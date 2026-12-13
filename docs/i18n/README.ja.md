@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: d94b75ca086ec4601c890112e23b099fb15ded072058abf4c4c47122f90aea1a -->
+<!-- cns-i18n-source-sha256: 2998a1418f2343e973ebce86647ef33267791216ddf0ce51209cfd7348c9086e -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source・Git ネイティブなマルチエージェント OS
 
@@ -117,6 +117,28 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 今日の作業に合ったレベルから始められます — すべての階層で基盤となるプレーンファイルの Git 状態は共通であり、ソロ作業時に余計な儀式は一切ありません。
 
+### 自律レベルを選ぶ（レベル 0〜5）
+
+日常の開発は **レベル 0** から始めましょう — どの高次レベルも 100% オプトインであり、基盤となる Git 安全性・ファイルロック・検証レシートをそのまま維持します。
+
+| レベル | モード | 実行の主導者 | 最適な用途 | 主なコマンド / 入口 | 安全ガードレール |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **0** | **ソロ Git メモリ** | あなた + コーディングチャット 1 つ | 日々の機能開発、バグ修正、チャットリセットを跨いだ決定の保持 | `cns new` -> `claim` -> `verify` -> `release` (`/cns-card`) | 儀式ゼロ、POSIX `flock`、SHA-256 検証レシート |
+| **1** | **ガイド付き次カードループ** | 優先順位付きキューから 1 カードずつ引くエージェント 1 体 | カードごとの人間レビューを挟みつつ小規模バックログを着実に消化 | `/cns-next` | 依存関係チェック、`owns_paths` 衝突ロック、厳格な `verify` |
+| **2** | **協調スウォーム・チーム・パネル・ワークフロー** | 並列チャット/IDE（`/swarm`）＋ オプトインの専門ペルソナ `13` 個・名前付きチーム `5` つ・ハイブリッド弁証法パネル | 複数ファイル機能、クロス IDE 協業、設計討論、再現可能な SDLC / R&D パイプライン | `/swarm` + `/cns-flow`, `/cns-panel`, `cns teams enable` | 排他的 `owns_paths` ロック、読み取り専用ペルソナ（`can_edit_code: false`）、`awaiting: human` シールド |
+| **3** | **Autopilot カナリア** *(最初の無人ステップ)* | **1 度に 1 カード**ずつ実行するオプトインのローカル Autopilot | 範囲を限定したタスクや `$0` Test Lab で安全に無人実行を試す | `/cns-autopilot dry-run <epic>` -> `/cns-autopilot start <epic> --once` | 隔離 Git worktree、カナリア第 1 波ロック、`basic` プロファイル、`<= 5s` キルスイッチ |
+| **4** | **上限付きマルチウェーブ Autopilot** | ハード上限内でマルチカード DAG を進める Autopilot v2（`3A–3D`） | 上限付き自己修復と翌朝レビュー用の Draft PR を備えた夜間スプリント | `/cns-autopilot start <epic> --profile engineer --max-waves 2 --budget-cap-usd 5` | Green/Amber/Orange/Red 予算上限、単調 `3A` 自己修復、クロスモデル `@verifier`、Draft 専用 Auto-PR |
+| **5** | **反応ツリー駆動の継続 Autopilot** | アクション可能なイベント時のみワーカーを起こす `$0` ローカル Reflex ルール | 継続的な受信箱トリアージ、CI 自動修復、複数日にまたがる自律ファクトリー | `cns reflex eval` + `cns service install` + `/cns-govern` | Layer `0.5` 憲法、3 択ポリシー・スタジオ、`DEC-*` ブロック、因果ロールバック、`L4` 人間専用ウォール |
+
+**4 層オプトイン・オーケストレーションスタック：** レベル 2+ で構造化が必要になったときに、**`13` 個の専門ペルソナ**（`cns personas catalog`）、`human:<handle>` 席を持つ **`5` つの名前付きチーム**（`cns teams list`）、**ハイブリッド弁証法パネル**（`/cns-panel`）、**上限付きコンポーザブル・ワークフロー**（`/cns-flow`、`cns workflow list`）を組み合わせられます — 未使用時は厳密にゼロ税・非表示です（[ワークフロー・チーム・ペルソナ＆パネルハンドブック](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)）。
+
+**レベル 3〜5 を 60 秒で安全に試す（`$0` トークン）：** 実プロジェクトに触れる前に、使い捨ての一時 Git リポジトリでクリーンルームの Advanced Test Lab を実行できます：
+
+```sh
+# 決定論的な Autopilot・ブレーカー・パネル・チーム・ワークフローの全スイートを実行（$0 トークン）
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+```
+
 ### 1. 単一 IDE での日常的なコーディング
 
 開発者 1 人・IDE 1 つ（**Antigravity、Claude Code、Codex、または Cursor**）であっても、SwarmCNS は壊れやすいチャットメモリをスペック駆動カード、アトミッククレーム、リンク済み Git worktree、そして `cns rewind` ネガティブメモリへと置き換えます。コードベースが成長するにつれて、設計判断・過去の修正（`cns recall`）・検証レシートがスレッドのコンパクションで消えることなく Git 内に蓄積されます — そして同じ IDE 内で 2〜3 個の並列チャットを開いても、SwarmCNS が宣言済み `owns_paths` をロックするため並列セッション同士がファイルを上書きすることは決してありません（[ユーザーガイド](../../docs/USER_GUIDE.md) · [Worktree & `cns rewind` ハンドブック](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)）。
@@ -153,7 +175,7 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 - **Lean 4 証明スウォーム：** 凍結された定義と互いに素なリーフ証明ファイルに対して 5〜100+ 体の並列エージェントによる Lean 4 定理証明を協調させ、自動 `#print axioms` チェックを実行します（[Lean 4 証明スウォームハンドブック](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)）。
 - **CRM と業務運用（CRM & Business Operations）：** 厳格な PII コミット防止ガードを備えた gitignore 済みプライベートストリームで、パートナー／投資家パイプライン、アウトリーチ周期、ウォッチリストを管理します — DevOps/SRE とは明確に区別されています（[CRM と業務運用ハンドブック](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)）。
 - **AutoResearch / 評価ラチェット：** ロックされた評価スクリプトと追記専用リーダーボードを用いて Karpathy 流の機械的オラクル最適化ループ（`greedy` または上位 $k$ 件の `beam`）を実行します（[実験 & AutoResearch ハンドブック](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
-- **マスターオーケストレーター / 参謀長 & 外部ボットフリート：** 最小権限 MCP（`70` ツール、`6` プロファイル、デフォルトは `20` ツールのコンパクトな `core`、`inbox_only` `2` ツール [`cns_intake_add` & 作成者限定の `cns_intake_resolve`]、`--profile cos` `68` / `--profile full` `70`）経由で OpenClaw、Claude Desktop/Cowork、Antigravity、Cursor、Gemini CLI、または外部ソーシャル/ブックマーク/メールボットを接続し、複数リポジトリの開発、コミュニティ/営業/サポートストリーム、個人ノートリポジトリを監督します（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [外部ボット & 自動化ストリーム](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) · [自律ボットフリートハンドブック](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)）。
+- **マスターオーケストレーター / 参謀長 & 外部ボットフリート：** 最小権限 MCP（`71` ツール、`6` プロファイル、デフォルトは `20` ツールのコンパクトな `core`、`inbox_only` `2` ツール [`cns_intake_add` & 作成者限定の `cns_intake_resolve`]、`--profile cos` `69` / `--profile full` `71`）経由で OpenClaw、Claude Desktop/Cowork、Antigravity、Cursor、Gemini CLI、または外部ソーシャル/ブックマーク/メールボットを接続し、複数リポジトリの開発、コミュニティ/営業/サポートストリーム、個人ノートリポジトリを監督します（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [外部ボット & 自動化ストリーム](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) · [自律ボットフリートハンドブック](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)）。
 - **SRE & インシデント運用：** 厳格に読み取り専用のマルチプレーン健全性スイープを実行し、異常を `INC-*`/`BUG-*` カードへ隔離し、非難なきポストモーテムループを完結させます（[SRE & インシデント運用ハンドブック](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)）。
 - **Demo Project、Advanced Test Lab & 衝突ラボ：** 同梱の 16 エピックショーケースを探索したり、`$0` の 8 スイート Advanced Test Lab と 20〜50 エージェントのカオス規模ベンチマークを実行したり、ライブのマルチ IDE 協調をローカルで 30 秒以内にストレステストしたりできます（[Demo Project & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) · [Advanced Test Lab](../../examples/advanced-test-lab/README.md)）。
 
@@ -169,7 +191,7 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 
 - **マルチストリーム取り込みルーティング & Cloudflare Worker ジェネレーター：** `$0` Reflex ルール、オプトインのローカル LLM ルーター、および `cns intake render-worker` により、受信メール（`support@`、`inquiries@`、`ideas@`、`notes@`、`+cns-inbox-<stream>`）と MCP 取り込みを専用受信箱や非コードストリームへ振り分けます（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。`96` 状態で形式検証済みです（`IntakeRoutingGateMatrix.lean`）。
 - **非破壊的な出荷済みカード GC（`DOC-21`、`cns gc --shipped`） & `14` ロケール設定 UI：** ファイル削除ゼロのまま、未クローズの古い出荷済みエピック・リリースゲートカード・関連出荷済みカードを検出してクリーンに閉じ、全 `2,472` UI キー × `14` ロケール対応のルーティング & GC ダッシュボード設定を提供します（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
-- **アップグレード堅牢化、コンパクト `core` MCP（`20` ツール）、`cns_intake_resolve`、拡張 SPI & Test Lab：** `install.py --upgrade` と `cns doctor --fix` が不要な旧 v1.x ファイルを自動削除し、管理対象ルールブロックを更新し（`DOC-02`）、FinOps 価格表を正規化します（`DOC-15`、`codex-auto-review` と `gpt-6.3-astra` を含む）。さらに `cns-mcp` は `20` ツールのコンパクトな `core` プロファイルをデフォルトとし（`--profile cos` `68` / `--profile full` `70`）、`cns_intake_resolve` と `cns intake resolve` により認証済み `inbox_only` ボットが自身が作成した返信済みカードを安全にクローズでき、`cns_extensions.py` がオーバーヘッドゼロの拡張 SPI を開放し、`examples/advanced-test-lab/` に `$0` 7+1 Test Lab と 20〜50 エージェントのカオス規模ハーネスを同梱しました（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
+- **アップグレード堅牢化、コンパクト `core` MCP（`20` ツール）、`cns_intake_resolve`、拡張 SPI & Test Lab：** `install.py --upgrade` と `cns doctor --fix` が不要な旧 v1.x ファイルを自動削除し、管理対象ルールブロックを更新し（`DOC-02`）、FinOps 価格表を正規化します（`DOC-15`、`codex-auto-review` と `gpt-6.3-astra` を含む）。さらに `cns-mcp` は `20` ツールのコンパクトな `core` プロファイルをデフォルトとし（`--profile cos` `69` / `--profile full` `71`）、`cns_intake_resolve` と `cns intake resolve` により認証済み `inbox_only` ボットが自身が作成した返信済みカードを安全にクローズでき、`cns_extensions.py` がオーバーヘッドゼロの拡張 SPI を開放し、`examples/advanced-test-lab/` に `$0` 7+1 Test Lab と 20〜50 エージェントのカオス規模ハーネスを同梱しました（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 
 ### 最近のリリース（`v1.9.3`–`v2.0.1`）
 
@@ -320,7 +342,7 @@ SwarmCNS は重複しない 3 つの独立したレイヤーで構成されて�
 | :--- | :--- | :--- | :--- |
 | **1. リポジトリごとのランタイム** | `<repo>/cns/` | リポジトリローカルの CLI、ルール（`cns/CNS_AGENT_RULES.md`）、テンプレート、ブループリント、ローカルダッシュボード | `scripts/install.py --destination <repo> --upgrade` |
 | **2. グローバルトラスト CLI** | `~/.cns/trusted/` & `~/.cns/bin/cns` | マルチリポジトリ・ポートフォリオダッシュボード、外部リポジトリのゼロトラスト検証、ライブ MCP サーバーバイナリ | `scripts/install_global.py --upgrade` |
-| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/cns/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`、`~/.config/zed/`、`~/.config/goose/`、`~/.amp/`） | SwarmCNS の 67 ツール（`cos`）構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、**16 個のネイティブ `/cns*` スラッシュコマンド**（`/cns-panel`、`/cns-flow`、`/cns-design`、`/cns-govern` 含む） + **`17` 個のスキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
+| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/cns/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`、`~/.config/zed/`、`~/.config/goose/`、`~/.amp/`） | SwarmCNS の 69 ツール（`cos`）構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、**17 個のネイティブ `/cns*` スラッシュコマンド**（`/cns-autopilot`、`/cns-panel`、`/cns-flow`、`/cns-design`、`/cns-govern` 含む） + **`18` 個のスキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
 
 - **すでにリポジトリごとに SwarmCNS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `cns/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex、OpenCode、Cline、Roo Code、Zed、Goose、Amp、または Hermes** に `~/.cns/bin/cns mcp serve --profile cos` を自動接続し、各ターンの前に未読の Antigravity ボード指示を自動プッシュするとともに、常時読み込みのグローバルルール予算を消費する代わりに詳細な SwarmCNS チェックリストをオンデマンドで読み込みます。
 - **6 エコシステムのマーケットプレイス & レジストリ対応：** ローカルインストーラー（`scripts/install_plugin.py`）に加え、SwarmCNS は **Antigravity**、**Claude Code**（`/plugin marketplace add swarmcns/swarmcns`）、**Cursor / Grok Build**（[.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)）、**OpenAI Codex / `skills.sh`**（`npx skills add swarmcns/swarmcns`）、**Nous Research Hermes**（[plugins/hermes-swarmcns/README.md](../../plugins/hermes-swarmcns/README.md)）、および **Official MCP Registry**（[server.json](../../server.json)）向けのネイティブマニフェストを同梱しています。
@@ -337,7 +359,7 @@ python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 ```
 
-### ワークフローを選ぶ（7 つのクイックスタート・ランブック）
+### ワークフローを選ぶ（8 つのクイックスタート・ランブック）
 
 そのままコピー＆ペーストできるコマンド一式は **[QUICKSTART.ja.md](QUICKSTART.ja.md)** と **[46 の運用ハンドブック](../../docs/handbooks/README.md)** に掲載されています：
 
@@ -348,6 +370,7 @@ python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 5. **AutoResearch / 評価ラチェット：** ロックされた評価スクリプトと追記専用リーダーボードで自律ベンチマーク／最適化ループを回します（[実験 & AutoResearch ハンドブック](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
 6. **マスターオーケストレーター / 参謀長（Chief of Staff）：** 常駐のエグゼクティブアシスタント（OpenClaw、Claude Desktop、Antigravity、Cursor、VS Code）をネイティブ MCP 経由で接続し、複数リポジトリの監視・トリアージ・誘導を行います（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [マスターオーケストレーターハンドブック](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)）。
 7. **Demo Project & 衝突ラボ（Collision Lab）：** バンドルされた 16 エピックの **Demo Project** を探索したり、使い捨ての **Collision Lab** でマルチ IDE 協調の 30 秒ストレステストを実施したりできます（[デモ & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)）。
+8. **安全な Autopilot 試行（`/cns-autopilot` ＆ `$0` Test Lab）：** `/cns-autopilot dry-run <epic>` で事前プレビューし、`cns autopilot report` でステータス要約を確認し、上限付きカナリアウェーブを起動する前に `$0` Advanced Test Lab を実行できます（[Autopilot & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
 
 [↑ 目次へ戻る](#目次)
 
@@ -523,12 +546,12 @@ SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバ
 
 | プロファイル | 許可されるツール階層 | 想定ロール |
 | :--- | :--- | :--- |
-| **`core`** *(cns-mcp デフォルト)* | `read` (`10`) + `inbox_write` (`2`) + `cos_write` (`6`) + `execution_claim` (`2`) | コンパクトなデフォルト MCP サーフェス（`CORE_PROFILE_TOOLS` 経由で `20` ツール：status/ready/read/search/recall/board/validate/proof/verify/trust、`cns_intake_add`/`cns_intake_resolve`、card/bug/comment/inbox/board/checkpoint、および `cns_claim`/`cns_release`。`68` ツールには `--profile cos`、`70` ツールには `--profile full` を指定） |
-| **`readonly`** | `read`（`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`）＋ `8` つのプライバシーフィルタ済み `cns://` リソース | ステータスダッシュボード、`O(N)` GraphRAG 検索（`cns_recall_related`）、バックログ整理＆一括プレビュー（`cns_backlog_hygiene`, `cns_bulk_preview`）、ペルソナ／チーム／ワークフロー検査（`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`）、モデルルーター検査（`cns_models_status`）、クロスリポジトリ状態（`cns_cross_repo_status`）、`L0..L4` ポリシーチェック（`cns_mandate_check_change`）、Autopilot／反応ツリー／スキル／カタログ検査、PR 証明準備状況、リンク済み worktree 検査、FinOps リーダーボード、ダーティ worktree 差分検査、Webhook ステータス、ルール／センチネル／オーケストレーター監視、読み取り専用監査（`33` ツール） |
-| **`owner_readonly`** | `read`（同一の `33` 読み取り専用ツール）＋オーナー承認済みプライベートストリーム読み取りアクセス & `8` `cns://` リソース | 強化ループバック HTTP MCP（`cns mcp serve --transport http`）+ ゼロオープンポート Cloudflare Tunnel 経由のリモート個人アシスタント向け（`33` ツール；書き込みゼロ） |
+| **`core`** *(cns-mcp デフォルト)* | `read` (`10`) + `inbox_write` (`2`) + `cos_write` (`6`) + `execution_claim` (`2`) | コンパクトなデフォルト MCP サーフェス（`CORE_PROFILE_TOOLS` 経由で `20` ツール：status/ready/read/search/recall/board/validate/proof/verify/trust、`cns_intake_add`/`cns_intake_resolve`、card/bug/comment/inbox/board/checkpoint、および `cns_claim`/`cns_release`。`69` ツールには `--profile cos`、`71` ツールには `--profile full` を指定） |
+| **`readonly`** | `read`（`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_autopilot_report`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`）＋ `8` つのプライバシーフィルタ済み `cns://` リソース | ステータスダッシュボード、`O(N)` GraphRAG 検索（`cns_recall_related`）、バックログ整理＆一括プレビュー（`cns_backlog_hygiene`, `cns_bulk_preview`）、ペルソナ／チーム／ワークフロー検査（`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`）、モデルルーター検査（`cns_models_status`）、クロスリポジトリ状態（`cns_cross_repo_status`）、`L0..L4` ポリシーチェック（`cns_mandate_check_change`）、Autopilot／反応ツリー／スキル／カタログ検査、PR 証明準備状況、リンク済み worktree 検査、FinOps リーダーボード、ダーティ worktree 差分検査、Webhook ステータス、ルール／センチネル／オーケストレーター監視、読み取り専用監査（`34` ツール） |
+| **`owner_readonly`** | `read`（同一の `34` 読み取り専用ツール）＋オーナー承認済みプライベートストリーム読み取りアクセス & `8` `cns://` リソース | 強化ループバック HTTP MCP（`cns mcp serve --transport http`）+ ゼロオープンポート Cloudflare Tunnel 経由のリモート個人アシスタント向け（`34` ツール；書き込みゼロ） |
 | **`inbox_only`** | `inbox_write`（`cns_intake_add` と作成者限定の `cns_intake_resolve`、`cns://` リソース 0 件） | Cloudflare Email Worker、`support@swarmcns.ai` バックオフィス、ソーシャル/コミュニティボット、Google Workspace Gemini、Webhook リレー向けのブラインド受信と作成者限定クローズ — リポジトリ読み取り表面積ゼロ（`2` ツール） |
-| **`cos`** *（プラグインプリセット）* | `read` + `cos_write` + `inbox_write`（`35` のオーケストレーション＆受信書き込みツール） | 参謀長オーケストレーション — カード起票、ブラインド受信＆クローズ、検疫済み外部スキル提案、アトミックなバックログ昇格、worktree GC、アーカイブ／リワインド／ゴミ箱、受信箱指示、ボード投稿、一時停止／再開、`<= 5s` キルスイッチ、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト、Owner Email-to-CoS、センチネル、競合裁定、スケプティック QA（`68` ツール） |
-| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim`（`cns_claim`, `cns_release`） | 認可済みワークスペース内の実行エージェント（`70` ツール；`openWorldHint` + `structuredContent` 付き MCP `2025-06-18` `ToolAnnotations`、型付き `effect_class` + `outcome_state`、すべての安全・憲法・クオータゲートを適用） |
+| **`cos`** *（プラグインプリセット）* | `read` + `cos_write` + `inbox_write`（`35` のオーケストレーション＆受信書き込みツール） | 参謀長オーケストレーション — カード起票、ブラインド受信＆クローズ、検疫済み外部スキル提案、アトミックなバックログ昇格、worktree GC、アーカイブ／リワインド／ゴミ箱、受信箱指示、ボード投稿、一時停止／再開、`<= 5s` キルスイッチ、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト、Owner Email-to-CoS、センチネル、競合裁定、スケプティック QA（`69` ツール） |
+| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim`（`cns_claim`, `cns_release`） | 認可済みワークスペース内の実行エージェント（`71` ツール；`openWorldHint` + `structuredContent` 付き MCP `2025-06-18` `ToolAnnotations`、型付き `effect_class` + `outcome_state`、すべての安全・憲法・クオータゲートを適用） |
 
 - **ユーザー登録のみ & 強化ループバック HTTP：** SwarmCNS MCP は常に個人用クライアント設定へ `~/.cns/bin/cns` を指す形で登録し、信頼できない `.mcp.json` を自動実行しないでください（`/freeze` や読み取り専用ペルソナの横でルート書き込み権限のある `filesystem`/`git` サーバーを兄弟 `.mcp.json` が同時マウントしている場合、`cns doctor` / `cns guard` が警告します）。リモート個人アシスタントには `cns mcp serve --transport http`（厳格ループバックバインド + `0o600` SHA-256 Bearer トークン + `60 req/min` レート制限）を使用してください。
 - **人間専用の憲法・安全回避操作は非公開：** 破壊的なゴミ箱完全消去、ポリシー有効化、マンデート操舵、人間による決定解決／ロールバック、スケプティック上書き、外部スキル承認、ライブ外部メール／GitHub 送信、サンドボックス解除、クオータ上書き、危険カード承認、チーム除名は `tools/list` から除外され、全 `6` プロファイルで無条件拒否されます（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) を参照）。
@@ -1012,6 +1035,7 @@ python3 cns/epic.py orchestrator skeptic --solo --json
 
 # オプションモジュール（--with-module で有効化時）、Autopilot/Reflex/Skills/ACP、署名付き Webhook、IDE プラグイン & UI ハイライトデッキ
 python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot report --since 24h --history 10 --json
 python3 cns/epic.py autopilot budget --json
 python3 cns/epic.py reflex eval --dry-run --json
 python3 cns/epic.py skills list --json

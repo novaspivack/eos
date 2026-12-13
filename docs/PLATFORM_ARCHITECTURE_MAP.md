@@ -39,7 +39,7 @@ A complete, numbered hierarchical guide to **SwarmCNS `v2.1.0`** — **the agent
    - [5.3 Outbound Reply Gate, Owner Email-to-CoS, Cross-Platform `cns service` & `--watch-inbox`](#53-outbound-reply-gate-owner-email-to-cos-cross-platform-cns-service----watch-inbox)
 6. [Opt-In Autopilot v2, Policy Studio, AI Constitution & Causal Rollback](#6-opt-in-autopilot-v2-policy-studio-ai-constitution--causal-rollback)
    - [6.1 Default SwarmCNS AI Constitution (`Layer 0.5`), Policy Studio & `L0..L4` Envelope](#61-default-swarmcns-ai-constitution-layer-05-policy-studio--l0l4-envelope)
-   - [6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal & `<= 5s` Global Kill-Switch](#62-autopilot-v2-3a3d-4-phase-journal---5s-global-kill-switch)
+   - [6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal, Periodic Status Digests & `<= 5s` Global Kill-Switch](#62-autopilot-v2-3a3d-4-phase-journal-periodic-status-digests---5s-global-kill-switch)
    - [6.3 Blocking `DEC-*` Decisions, Causal Rollback & Closed-Loop Authority](#63-blocking-dec--decisions-causal-rollback--closed-loop-authority)
    - [6.4 `$0` Reactive Reflexes, Admitted Skills, Sandboxed Methodologies & `cns_factory.yaml`](#64-0-reactive-reflexes-admitted-skills-sandboxed-methodologies--cns_factoryyaml)
 7. [Dashboard, Terminal Control Room & Empirical FinOps](#7-dashboard-terminal-control-room--empirical-finops)
@@ -48,9 +48,9 @@ A complete, numbered hierarchical guide to **SwarmCNS `v2.1.0`** — **the agent
    - [7.3 Terminal Control Room (`cns top`) & Build Replays (`cns replay`)](#73-terminal-control-room-cns-top--build-replays-cns-replay)
    - [7.4 Empirical FinOps Ledger, OTLP Receiver & Cost-Per-Card Leaderboards](#74-empirical-finops-ledger-otlp-receiver--cost-per-card-leaderboards)
 8. [IDE, Protocol, Tracker & Automation Integrations](#8-ide-protocol-tracker--automation-integrations)
-   - [8.1 Native MCP Server (`69` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-69-tools-6-profiles-loopback-http-mcp--16-presets)
+   - [8.1 Native MCP Server (`71` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-71-tools-6-profiles-loopback-http-mcp--16-presets)
    - [8.2 Native Agent Client Protocol (`cns acp serve`)](#82-native-agent-client-protocol-cns-acp-serve)
-   - [8.3 Official IDE Plugins & `16` Native `/cns*` Slash Commands (`/cns-flow`, `/cns-panel`, `/cns-govern`)](#83-official-ide-plugins--16-native-cns-slash-commands-cns-flow-cns-panel-cns-govern)
+   - [8.3 Official IDE Plugins & `17` Native `/cns*` Slash Commands (`/cns-autopilot`, `/cns-flow`, `/cns-panel`, `/cns-govern`)](#83-official-ide-plugins--17-native-cns-slash-commands-cns-autopilot-cns-flow-cns-panel-cns-govern)
    - [8.4 GitHub Bridge, Selective Trackers, Observability Intake & Signed Webhooks](#84-github-bridge-selective-trackers-observability-intake--signed-webhooks)
 9. [Composable Optional Modules (`modules/`)](#9-composable-optional-modules-modules)
    - [9.1 Software Delivery (`autopilot`, `releases`, `github_bridge`, `trackers`)](#91-software-delivery-autopilot-releases-github_bridge-trackers)
@@ -288,9 +288,9 @@ SwarmCNS enforces a strict **Non-Autopilot Zero-Tax default** (`is_governance_co
 
 - **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)
 
-### 6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal & `<= 5s` Global Kill-Switch
+### 6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal, Periodic Status Digests & `<= 5s` Global Kill-Switch
 
-`framework/cns_autopilot_kernel.py` and optional `modules/autopilot/` enforce Layer-1 `allow:`/`deny:` lattices (`basic`/`engineer` clamped by `master_policy.yaml`), Green/Amber/Orange/Red budget pacing + `$0.50` per-slot budget reservations, the **4-Phase Journal** (exit `0` cannot mark `done` directly without diff-size checks, fresh `HEAD` receipt, and Cross-Model audit), `3A` self-heal oscillation/monotonic/churn breakers, `3B–3C` Canary/Cooloff/watchdog, `3D` guarded Draft Auto-PR via `cns_remote_transport.py`, persona/model routing (`resolve_headless_worker_model_route()` + `CNS_MODEL_*` env wiring), `autopilot.cognitive_methodologies` (`recommend_only` default, `Green`-budget-gated non-recursive `auto_spawn`), fail-closed `awaiting:` human-gate shielding, bounded `--kind consult` (`consult_before_reject`), and the `<= 5s` `os.killpg` global kill-switch (`CnsAutopilotKillSwitch.tla`, `CnsAutopilotSelfHealLoop.tla`).
+`framework/cns_autopilot_kernel.py` and optional `modules/autopilot/` enforce Layer-1 `allow:`/`deny:` lattices (`basic`/`engineer` clamped by `master_policy.yaml`), Green/Amber/Orange/Red budget pacing + `$0.50` per-slot budget reservations, the **4-Phase Journal** (exit `0` cannot mark `done` directly without diff-size checks, fresh `HEAD` receipt, and Cross-Model audit), `3A` self-heal oscillation/monotonic/churn breakers, `3B–3C` Canary/Cooloff/watchdog, `3D` guarded Draft Auto-PR via `cns_remote_transport.py`, persona/model routing (`resolve_headless_worker_model_route()` + `CNS_MODEL_*` env wiring), `autopilot.cognitive_methodologies` (`recommend_only` default, `Green`-budget-gated non-recursive `auto_spawn`), fail-closed `awaiting:` human-gate shielding, bounded `--kind consult` (`consult_before_reject`), durable `$0` periodic status digests (`cns autopilot report`, `cns_autopilot_report`, `autopilot_status_digest` webhook, and Dashboard **Modules → Autopilot** Status Digest + 4-part Stop-and-Ask banner + `$0` Dry-Run Preview), **Autonomy Levels 0–5** (`examples/advanced-test-lab/` safe `$0` lab), and the `<= 5s` `os.killpg` global kill-switch (`CnsAutopilotKillSwitch.tla`, `CnsAutopilotSelfHealLoop.tla`).
 
 - **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
 
@@ -346,9 +346,9 @@ The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local 
 
 SwarmCNS plugs directly into the coding agents, editors, issue trackers, and automation pipelines you already run.
 
-### 8.1 Native MCP Server (`69` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)
+### 8.1 Native MCP Server (`71` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)
 
-`epic.py mcp serve` (and `cns-mcp`) runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `cns mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **6 least-privilege profiles** — defaulting to compact **`core`** (`19` tools via `CORE_PROFILE_TOOLS`: `10` read + `1` intake + `6` CoS write + `2` claim/release), alongside `readonly` (`33` tools), `owner_readonly` (`33` tools with owner private-stream access), `inbox_only` (`1` blind write-only tool), `cos` (`67` tools), and `full` (`69` tools) (`McpProfileMatrix.lean`, `30` states), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `6` profiles, complete MCP `2025-06-18` `ToolAnnotations` (`openWorldHint: false` on `65` offline tools / `true` on `4` outbound tools) + `structuredContent`, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `cns://` resources**, and **16 `--client` presets** (adding `codex`).
+`epic.py mcp serve` (and `cns-mcp`) runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `cns mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **6 least-privilege profiles** — defaulting to compact **`core`** (`20` tools via `CORE_PROFILE_TOOLS`: `10` read + `2` intake + `6` CoS write + `2` claim/release), alongside `readonly` (`34` tools incl. `cns_autopilot_report`), `owner_readonly` (`34` tools with owner private-stream access), `inbox_only` (`2` tools: `cns_intake_add` + creator-scoped `cns_intake_resolve`), `cos` (`69` tools), and `full` (`71` tools) (`McpProfileMatrix.lean`, `30` states), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `6` profiles, complete MCP `2025-06-18` `ToolAnnotations` (`openWorldHint: false` on `67` offline tools / `true` on `4` outbound tools) + `structuredContent`, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `cns://` resources**, and **16 `--client` presets** (adding `codex`).
 
 - **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
 
@@ -358,9 +358,9 @@ SwarmCNS plugs directly into the coding agents, editors, issue trackers, and aut
 
 - **Learn more:** [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
 
-### 8.3 Official IDE Plugins & `16` Native `/cns*` Slash Commands (`/cns-flow`, `/cns-panel`, `/cns-govern`)
+### 8.3 Official IDE Plugins & `17` Native `/cns*` Slash Commands (`/cns-autopilot`, `/cns-flow`, `/cns-panel`, `/cns-govern`)
 
-`scripts/install_plugin.py` packages and installs native SwarmCNS bundles for Antigravity, Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Zed, Goose, and Amp — shipping **16 native `/cns*` slash commands** (`/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-plan`, `/cns-design`, `/cns-flow`, `/cns-panel`, `/cns-govern`, `/cns-crucible`, `/cns-audit`, `/cns-harden`, `/cns-rewind`, `/cns-ship`, `/cns-top`) and `17` `Apache-2.0` skills, plus cross-IDE `PreToolUse` mechanical card guard (`plugins/antigravity-swarmcns/hooks/cns_card_guard.py`).
+`scripts/install_plugin.py` packages and installs native SwarmCNS bundles for Antigravity, Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Zed, Goose, and Amp — shipping **17 native `/cns*` slash commands** (`/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-plan`, `/cns-design`, `/cns-flow`, `/cns-panel`, `/cns-govern`, `/cns-autopilot`, `/cns-crucible`, `/cns-audit`, `/cns-harden`, `/cns-rewind`, `/cns-ship`, `/cns-top`) and `18` `Apache-2.0` skills, plus cross-IDE `PreToolUse` mechanical card guard (`plugins/antigravity-swarmcns/hooks/cns_card_guard.py`).
 
 - **Learn more:** [IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)
 

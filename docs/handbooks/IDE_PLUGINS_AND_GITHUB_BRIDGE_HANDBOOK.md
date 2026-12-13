@@ -19,7 +19,7 @@ Install official SwarmCNS plugin and skill bundles across your favorite AI codin
 
 This handbook covers two tightly paired capabilities that connect SwarmCNS to your coding tools and GitHub repositories:
 
-- **Official SwarmCNS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering SwarmCNS MCP wiring, lean pointer rules, and 16 `/cns*` slash commands (`17` skills total with `cns-workflow`) across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
+- **Official SwarmCNS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering SwarmCNS MCP wiring, lean pointer rules, and 17 `/cns*` slash commands (`18` skills total with `cns-workflow`) across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
 - **Two-Way GitHub Bridge & PR Proof Gate:** An optional, offline-deterministic GitHub module (`github_bridge`) plus reusable GitHub Actions workflows that turn labeled GitHub Issues into fenced SwarmCNS cards, detect open/closed drift, and publish `Verified by SwarmCNS` PR Proof Packets with SHA-256 verification receipts.
 
 ### What Problem It Solves
@@ -44,7 +44,7 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 
 - **Global Trusted CLI:** Your read-only (`0444`) SwarmCNS runtime installed at `~/.cns/bin/cns` and `~/.cns/trusted/`. IDE plugins point here rather than executing untrusted scripts inside cloned repositories.
 - **Three-Layer Zero-Conflict Architecture:** Keeps per-repo SwarmCNS scripts, the Global Trusted CLI, and user-level IDE plugin files completely decoupled so upgrading one never breaks the others.
-- **Native `/cns` Slash Command Pack:** Sixteen focused slash commands (plus the core `cns-workflow` skill for `17` bundled skills) that keep everyday non-SwarmCNS chats lightweight and load SwarmCNS discipline only when invoked.
+- **Native `/cns` Slash Command Pack:** Seventeen focused slash commands (plus the core `cns-workflow` skill for `18` bundled skills) that keep everyday non-SwarmCNS chats lightweight and load SwarmCNS discipline only when invoked.
 - **`github_bridge` Module:** An opt-in, network-free domain module enabled per repository via `--with-module github_bridge` that maps GitHub Issues into `todo` cards and renders collapsible `<!-- eos-pr-summary -->` receipt tables.
 
 [↑ Back to Top](#table-of-contents)
@@ -69,7 +69,7 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 
 Follow how a repository maintainer wires up IDE plugins and two-way GitHub sync from scratch:
 
-1. **Install the Global Trusted CLI and IDE plugins:** The maintainer installs `~/.cns/bin/cns` once via `install_global.py`, then runs `install_plugin.py --target antigravity` (and `--target cursor` for a teammate's editor). Both IDEs now share the same out-of-repo MCP server and 16 `/cns*` slash commands.
+1. **Install the Global Trusted CLI and IDE plugins:** The maintainer installs `~/.cns/bin/cns` once via `install_global.py`, then runs `install_plugin.py --target antigravity` (and `--target cursor` for a teammate's editor). Both IDEs now share the same out-of-repo MCP server and 17 `/cns*` slash commands.
 2. **Enable `github_bridge` and CI workflows:** In the repository, the maintainer enables `--with-module github_bridge` and copies `cns-github-bridge.yml` and `cns-pr-proof.yml` into `.github/workflows/`.
 3. **Issue-to-card automation:** A user files GitHub Issue `#42` ("Fix webhook timeout on retry") and a maintainer applies the `bug` and `p1` labels. The `issue-bridge` job runs `epic.py gh import-issue --stdin`, infers stage `BUG` and severity `P1`, fences the body inside `<untrusted_external>`, and commits card `BUG-02` cleanly.
 4. **Live mid-turn directive during fix:** While an agent is fixing `BUG-02` in Antigravity, the maintainer posts a `high`-priority steering note on `.cns-board/messages.jsonl`. On the next turn, the `PreInvocation` hook injects `<MSG-ID>` automatically; the agent replies via `board post` and advances its cursor via `board ack --up-to`.
@@ -226,22 +226,22 @@ SwarmCNS ships a self-contained official plugin bundle under [plugins/antigravit
 
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
-| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/cns/` (`plugin.json`, `hooks.json`, `hooks/cns_board_poll.py`, `hooks/cns_card_guard.py`, `assets/logo.svg`, `mcp_config.json`, `skills/cns-workflow/SKILL.md` + 16 `/cns*` skills = `17` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
-| **`claude`** | `~/.claude` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 16 `commands/cns*.md` (+ `cns-workflow.md`), `cns-claude.snippet.md`, `.cns-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
-| **`cursor`** | `~/.cursor` | `cns-mcp.snippet.json`, `rules/cns.mdc` (`alwaysApply: true`), `skills/cns-workflow/SKILL.md`, 16 `commands/cns*.md`, `.cns-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
+| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/cns/` (`plugin.json`, `hooks.json`, `hooks/cns_board_poll.py`, `hooks/cns_card_guard.py`, `assets/logo.svg`, `mcp_config.json`, `skills/cns-workflow/SKILL.md` + 17 `/cns*` skills = `18` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
+| **`claude`** | `~/.claude` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 17 `commands/cns*.md` (+ `cns-workflow.md`), `cns-claude.snippet.md`, `.cns-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
+| **`cursor`** | `~/.cursor` | `cns-mcp.snippet.json`, `rules/cns.mdc` (`alwaysApply: true`), `skills/cns-workflow/SKILL.md`, 17 `commands/cns*.md`, `.cns-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
 | **`codex`** | `~/.codex` | `cns-mcp.snippet.toml`, `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-agents.snippet.md`, `.cns-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
-| **`opencode`** | `~/.config/opencode` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 16 `commands/cns*.md`, `cns-opencode.snippet.md`, `.cns-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
+| **`opencode`** | `~/.config/opencode` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 17 `commands/cns*.md`, `cns-opencode.snippet.md`, `.cns-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
 | **`cline`** | `~/.cline` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-cline.snippet.md`, `.cns-plugin.json` | Existing `.clinerules` or MCP settings |
 | **`roo`** | `~/.roo` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `rules/cns.md`, `.cns-plugin.json` | Existing `.roo/rules/` or MCP settings |
 | **`zed`** | `~/.config/zed` | `cns-mcp.snippet.json` (`context_servers.cns`), `skills/cns-workflow/SKILL.md`, `cns-zed.snippet.md`, `.cns-plugin.json` | Existing `settings.json`, `.rules` |
 | **`goose`** | `~/.config/goose` | `cns-mcp.snippet.yaml` (`extensions.cns`), `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-goose.snippet.md`, `.cns-plugin.json` | Existing `config.yaml`, `.goosehints` |
 | **`amp`** | `~/.amp` | `cns-mcp.snippet.json` (`amp.mcpServers.cns`), `skills/cns-workflow/SKILL.md`, `cns-amp.snippet.md`, `.cns-plugin.json` | Existing `settings.json`, `AGENTS.md` |
 
-The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `cns-workflow` skill and the 16-command `/cns` Slash Command Pack (`17` skills total) so everyday non-SwarmCNS chats stay fast.
+The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `cns-workflow` skill and the 17-command `/cns` Slash Command Pack (`18` skills total) so everyday non-SwarmCNS chats stay fast.
 
-### Native `/cns` Slash Command Pack (16 Commands, 17 Skills with `cns-workflow`)
+### Native `/cns` Slash Command Pack (17 Commands, 18 Skills with `cns-workflow`)
 
-`install_plugin.py` ships 16 focused slash commands (plus `cns-workflow` for `17` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
+`install_plugin.py` ships 17 focused slash commands (plus `cns-workflow` for `18` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
 
 | Command | Purpose |
 | :--- | :--- |
@@ -261,6 +261,7 @@ The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and 
 | **`/cns-harden`** | Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, Lean 4 / TLA+ |
 | **`/cns-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
 | **`/cns-govern`** | Govern Layer `0.5` Constitution, 3-Choice Policy Studio (`cns/mandates.yaml`), `DEC-*` resolution/rollback, emergency cooloff/canary unlock, and `wait-human`/`archive`/`trash` lifecycle |
+| **`/cns-autopilot`** | Inspect (`status`, `report`), preview (`dry-run`), safely launch with mandatory Pre-Flight Confirmation (`start`), or emergency-stop in `<= 5s` (`stop`) opt-in Autopilot runs |
 
 ### Three-Layer Zero-Conflict Architecture & Staleness Detection (`DOC-10`)
 
@@ -299,7 +300,7 @@ In addition to the local `install_plugin.py` installer, SwarmCNS ships ready-to-
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add swarmcns/swarmcns` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/cns-workflow/SKILL.md` | `npx skills add swarmcns/swarmcns` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 33 tools / `owner_readonly` 33 tools / `inbox_only` 2 tools / `core` 20 tools / `cos` 68 tools / `full` 70 tools, `8` `cns://` resources) |
+| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 34 tools / `owner_readonly` 34 tools / `inbox_only` 2 tools / `core` 20 tools / `cos` 69 tools / `full` 71 tools, `8` `cns://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 

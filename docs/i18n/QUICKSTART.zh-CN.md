@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 97a61ac79a3246e292f6d3819da4735176adc9f949f865e098b4b1a286118add -->
+<!-- cns-i18n-source-sha256: c7341726d61fe6bdc83a06d9394b8366b2682178f028ed783a155fb740d45453 -->
 # SwarmCNS™ 快速开始（2 分钟上手 — `v2.1.0`）
 
 > [!TIP]
@@ -22,7 +22,7 @@
 2. [方案 B：手动安装与配置选项](#2-方案-b手动安装与配置选项)
 3. [第 1 天核心工作流](#3-第-1-天核心工作流)
 4. [试用内置演示项目与安全升级](#4-试用内置演示项目与安全升级)
-5. [快速上手指南（全部 7 大核心工作流）](#5-快速上手指南全部-7-大核心工作流)
+5. [快速上手指南（全部 8 大核心工作流）](#5-快速上手指南全部-8-大核心工作流)
 6. [CLI 速查表](#6-cli-速查表)
 
 ---
@@ -65,7 +65,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 | 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`autopilot`、`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 专项 Autopilot 派发、科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM/Sentry/CI 工作集、形式化证明、发布或运维工作流 |
 | 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.cns/trusted/` + `~/.cns/bin/cns` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
 | PyPI CLI 安装包（`pip install swarmcns`） | PATH 上的独立 `cns` 与 `cns-mcp`（默认采用紧凑型 `core` 20 工具配置文件；可传入 `--profile cos` 或 `full`）命令，配备零信任导入隔离 | 即用型 CLI、MCP 服务器（`uvx` / `cns-mcp`）、`$0` `cns sim-lab` 以及 Hermes / MCP Registry 客户端 |
-| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/cns/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos` `68` 个工具 / `core` `20` 个工具）、`16` 条原生 `/cns*` 斜杠命令（新增 `/cns-panel`、`/cns-flow`、`/cns-govern`）+ `17` 个按需技能与精简指引规则 |
+| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/cns/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos` `69` 个工具 / `core` `20` 个工具）、`17` 条原生 `/cns*` 斜杠命令（新增 `/cns-autopilot`、`/cns-panel`、`/cns-flow`、`/cns-govern`）+ `18` 个按需技能与精简指引规则 |
 
 ```sh
 # 通过 uvx 10 秒快速接入（先使用 --dry-run 预览只读 X-Ray 分析）
@@ -176,9 +176,20 @@ cd /path/to/your-repo && python3 cns/epic.py site serve --writable
 
 ---
 
-## 5. 快速上手指南（全部 7 大核心工作流）
+## 5. 快速上手指南（全部 8 大核心工作流）
 
 选择最契合你当前工作方式的复制即用指南。每种工作流均基于 Git 版本控制的 Markdown 与 YAML 离线运行，仅依赖 Python 3.10+ 标准库和 `PyYAML`。
+
+### 选择你的自主等级（Levels 0–5）
+
+| 等级 | 模式 | 主要命令 / 入口 | 安全护栏 |
+| :--- | :--- | :--- | :--- |
+| **0** | **单人 Git 记忆** | `cns new` -> `claim` -> `verify` -> `release` (`/cns-card`) | 零仪式感、POSIX `flock`、SHA-256 验证凭证 |
+| **1** | **引导式下一卡循环** | `/cns-next` | 前置依赖检查、`owns_paths` 冲突锁、严格 `verify` |
+| **2** | **集群、团队、辩证小组与工作流** | `/swarm` + `/cns-flow`、`/cns-panel`、`cns teams enable` | 互斥 `owns_paths` 锁、`can_edit_code: false` 人格、`awaiting: human` 护盾 |
+| **3** | **Autopilot 金丝雀** | `/cns-autopilot dry-run <epic>` -> `/cns-autopilot start <epic> --once` | 隔离 Git 工作树、金丝雀第 1 波次锁、`basic` 配置、`<= 5s` 急停开关 |
+| **4** | **有界多波次 Autopilot** | `/cns-autopilot start <epic> --profile engineer --max-waves 2 --budget-cap-usd 5` | Green/Amber/Orange/Red 预算上限、单调 `3A` 自愈、跨模型 `@verifier` |
+| **5** | **反应树持续 Autopilot** | `cns reflex eval` + `cns service install` + `/cns-govern` | Layer `0.5` 宪法、三选一策略工作室、`DEC-*` 阻塞决策、因果回滚 |
 
 ### 指南 1 — 单人编程（1 个仓库，零仪式感）
 
@@ -297,11 +308,11 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
 | **`core`** *(cns-mcp 默认)* | `20` 个工具 | 紧凑型默认 `cns-mcp` 配置文件（`10` 个只读 + `2` 个投递/结单 [`cns_intake_add`, `cns_intake_resolve`] + `6` 个 CoS 写入 + `2` 个认领/释放）；传入 `--profile cos` 或 `--profile full` 可启用完整工具集。 |
-| **`readonly`** | `33` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`cns_recall_related`）、积压项卫生与批量操作预览（`cns_backlog_hygiene`、`cns_bulk_preview`）、人格/团队/工作流检查（`cns_personas_catalog`、`cns_teams_list`、`cns_workflows_list`、`cns_workflow_plan`）、模型路由与技能目录状态（`cns_models_status`、`cns_skills_catalog_search`）、跨仓库依赖状态（`cns_cross_repo_status`）、`L0..L4` 策略检查（`cns_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`cns_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `cns_ops_due`，以及 `8` 个经隐私过滤的 `cns://` 资源。 |
-| **`owner_readonly`** | `33` 个工具 | 同样的 `33` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`cns mcp serve --transport http`）访问。 |
+| **`readonly`** | `34` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`cns_recall_related`、`cns_autopilot_report`）、积压项卫生与批量操作预览（`cns_backlog_hygiene`、`cns_bulk_preview`）、人格/团队/工作流检查（`cns_personas_catalog`、`cns_teams_list`、`cns_workflows_list`、`cns_workflow_plan`）、模型路由与技能目录状态（`cns_models_status`、`cns_skills_catalog_search`）、跨仓库依赖状态（`cns_cross_repo_status`）、`L0..L4` 策略检查（`cns_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`cns_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `cns_ops_due`，以及 `8` 个经隐私过滤的 `cns://` 资源。 |
+| **`owner_readonly`** | `34` 个工具 | 同样的 `34` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`cns mcp serve --transport http`）访问。 |
 | **`inbox_only`** | `2` 个工具 | 盲投递工具 `cns_intake_add` 与仅限创建者本人结单的 `cns_intake_resolve`（`inbox_intake` 层级），用于外部邮件桥接、`support@swarmcns.ai` 私有后台、Google Workspace Gemini 与社交/Slack/Discord 机器人；拒绝一切 `read`、`cos_write`、`execution_claim` 与 `resources/list` 访问。 |
-| **`cos`** *(插件预设)* | `68` 个工具 | 在只读基础上增加隔离投递与结单（`cns_intake_add`、`cns_intake_resolve`）、隔离外部技能提案（`cns_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`cns_promote_card`）、工作树 GC（`cns_worktree_gc`）、重置前归档回溯（`cns_rewind_card`）、可逆归档与回收站（`cns_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`cns_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
-| **`full`** | `70` 个工具 | 增加 `cns_claim` 与 `cns_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `6` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
+| **`cos`** *(插件预设)* | `69` 个工具 | 在只读基础上增加隔离投递与结单（`cns_intake_add`、`cns_intake_resolve`）、隔离外部技能提案（`cns_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`cns_promote_card`）、工作树 GC（`cns_worktree_gc`）、重置前归档回溯（`cns_rewind_card`）、可逆归档与回收站（`cns_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`cns_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `71` 个工具 | 增加 `cns_claim` 与 `cns_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `6` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
 
 - **严格非 Autopilot 零税默认 + 可选治理模式：** 在使用 `/cns-govern` 或配置 `cns/mandates.yaml` 主动开启前，SwarmCNS 不增加任何治理开销或 `DOC-19` 告警提示（开启后由智能体不可变的 `Layer 0.5` 默认 SwarmCNS AI 宪法、9 个授权模板、8 个单调调节旋钮与因果决策回滚提供保障）。参见[自主项目生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)。
 
@@ -337,6 +348,25 @@ python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
 # 3. 在 SwarmCNS 仓库中运行耗时 <1s 的静态 AST 棘轮与 Lean/TLA+ 形式化同步检查
 python3 scripts/check_cns_invariants.py
 python3 scripts/export_cns_tables_to_lean.py --check
+```
+
+### 指南 8 — 安全试用 Autopilot（`/cns-autopilot`、状态摘要与 `$0` 测试实验室）
+
+先以 `$0` 安全试用 **Levels 3–5**，通过 `cns autopilot report` 查看状态摘要，或启动带强制运行前确认的 `/cns-autopilot`（[Autopilot 与 ACP 手册](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [自主项目生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)）：
+
+```sh
+# 1. 以 $0 安全运行全部确定性 Autopilot、熔断器、辩证小组、团队与工作流套件
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+
+# 2. 在你的仓库中以 $0 预览 Autopilot 调度资格、能力边界与状态摘要
+python3 framework/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 framework/epic.py autopilot report --since 24h --history 10 --json
+
+# 3. 按需开启四层编排栈（13 个专家人格、5 个具名团队、辩证小组、可组合工作流）
+python3 framework/epic.py personas catalog
+python3 framework/epic.py teams list
+python3 framework/epic.py panel formats --json
+python3 framework/epic.py workflow list
 ```
 
 **下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)（`106` 问），探索 [46 本操作手册](../../docs/handbooks/README.md)（包括[外部 Bot 与自动化流](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)、[工作流、团队、人格与辩证小组](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)、[质量门控、远程租约与 Fork 模式](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)、[突破性发现与辩证小组](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md)、[模型路由与 API 密钥](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)、[自主项目生命周期](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[社区与支持控制平面](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[后台服务与自动启动](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git 原生知识工厂](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[收件箱分诊与双模式邮件桥接](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[严谨设计（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反应树、技能与 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[混合召回、`wake_on:` 触发器、对比评测与 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `cns rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM 与业务运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)以及[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)（私有支持邮箱：`support@swarmcns.ai`）与[架构指南](../../docs/ARCHITECTURE.md)。
@@ -542,6 +572,7 @@ python3 cns/epic.py orchestrator skeptic --solo --json
 
 # 可选模块（通过 --with-module 启用）、Autopilot/Reflex/Skills/ACP、签名 Webhook、IDE 插件与 UI 亮点展示板
 python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot report --since 24h --history 10 --json
 python3 cns/epic.py autopilot budget --json
 python3 cns/epic.py reflex eval --dry-run --json
 python3 cns/epic.py skills list --json

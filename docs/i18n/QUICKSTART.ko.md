@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 97a61ac79a3246e292f6d3819da4735176adc9f949f865e098b4b1a286118add -->
+<!-- cns-i18n-source-sha256: c7341726d61fe6bdc83a06d9394b8366b2682178f028ed783a155fb740d45453 -->
 # SwarmCNS™ 빠른 시작 (2분 — `v2.1.0`)
 
 > [!TIP]
@@ -22,7 +22,7 @@
 2. [방법 B: 수동 설정 및 설치 옵션](#2-방법-b-수동-설정-및-설치-옵션)
 3. [핵심 Day-1 워크플로](#3-핵심-day-1-워크플로)
 4. [번들 쇼케이스 체험 및 안전한 업그레이드](#4-번들-쇼케이스-체험-및-안전한-업그레이드)
-5. [빠른 시작 런북 (7가지 주요 워크플로 전체)](#5-빠른-시작-런북-7가지-주요-워크플로-전체)
+5. [빠른 시작 런북 (8가지 주요 워크플로 전체)](#5-빠른-시작-런북-8가지-주요-워크플로-전체)
 6. [CLI 치트 시트](#6-cli-치트-시트)
 
 ---
@@ -65,7 +65,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 | 도메인 모듈 (`--with-module <name>`) | 반복 지정 가능한 선택 모듈: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | 특화된 Autopilot 디스패치, 연구, GitHub Issues/PR 동기화, Jira/Linear/Trello/Notion/CRM/Sentry/CI 작업 세트, 증명, 릴리스 또는 운영 워크플로 |
 | 전역 신뢰 CLI (`scripts/install_global.py`) | 읽기 전용 `~/.cns/trusted/` + `~/.cns/bin/cns` 런처 | 멀티 저장소 포트폴리오 모드 및 외부 저장소 제로 트러스트 검증 |
 | PyPI CLI 패키지 (`pip install swarmcns`) | 제로 트러스트 임포트 격리를 갖춘 `PATH` 상의 독립형 `cns` 및 `cns-mcp` (컴팩트 `core` 20개 도구 프로필 기본값; `--profile cos` 또는 `full` 전달 가능) 명령 | 즉시 실행 가능한 CLI, MCP 서버(`uvx` / `cns-mcp`), `$0` `cns sim-lab` 및 Hermes / MCP Registry 클라이언트 |
-| IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/cns/`) 또는 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos` `68`개 도구 / `core` `20`개 도구), `16`개 네이티브 `/cns*` 슬래시 명령(`/cns-panel`, `/cns-flow`, `/cns-govern` 추가) + `17`개 스킬 및 경량 포인터 규칙 |
+| IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/cns/`) 또는 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos` `69`개 도구 / `core` `20`개 도구), `17`개 네이티브 `/cns*` 슬래시 명령(`/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-govern` 추가) + `18`개 스킬 및 경량 포인터 규칙 |
 
 ```sh
 # uvx를 통한 10초 온보딩 (먼저 --dry-run으로 읽기 전용 X-Ray 미리보기)
@@ -176,9 +176,20 @@ cd /path/to/your-repo && python3 cns/epic.py site serve --writable
 
 ---
 
-## 5. 빠른 시작 런북 (7가지 주요 워크플로 전체)
+## 5. 빠른 시작 런북 (8가지 주요 워크플로 전체)
 
 오늘 작업하는 방식에 맞는 복사 전용 런북을 선택하세요. 모든 워크플로는 Python 3.10+ 표준 라이브러리와 `PyYAML`만 사용하여 Git 버전 관리 마크다운 및 YAML 위에서 오프라인으로 실행됩니다.
+
+### 자율 수준 선택하기 (레벨 0–5)
+
+| 레벨 | 모드 | 주요 명령 / 진입점 | 안전 가드레일 |
+| :--- | :--- | :--- | :--- |
+| **0** | **솔로 Git 메모리** | `cns new` -> `claim` -> `verify` -> `release` (`/cns-card`) | 절차 부담 제로, POSIX `flock`, SHA-256 검증 영수증 |
+| **1** | **안내형 다음 카드 루프** | `/cns-next` | 선행 조건 점검, `owns_paths` 잠금, 엄격한 `verify` |
+| **2** | **스웜, 팀, 패널 및 워크플로** | `/swarm` + `/cns-flow`, `/cns-panel`, `cns teams enable` | 상호 배타적 `owns_paths` 잠금, `can_edit_code: false` 페르소나, `awaiting: human` 보호막 |
+| **3** | **Autopilot 카나리아** | `/cns-autopilot dry-run <epic>` -> `/cns-autopilot start <epic> --once` | 격리된 Git 워크트리, 카나리아 1웨이브 잠금, `basic` 프로필, `<= 5s` 킬 스위치 |
+| **4** | **제한된 다중 웨이브 Autopilot** | `/cns-autopilot start <epic> --profile engineer --max-waves 2 --budget-cap-usd 5` | Green/Amber/Orange/Red 지출 한도, 단조 `3A` 자가 치유, 교차 모델 `@verifier` |
+| **5** | **Reflex 연속 Autopilot** | `cns reflex eval` + `cns service install` + `/cns-govern` | Layer `0.5` 헌법, 3-선택 정책 스튜디오, `DEC-*` 차단, 인과 롤백 |
 
 ### 런북 1 — 단독 코딩 (1개 저장소, 절차 부담 없음)
 
@@ -297,11 +308,11 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | MCP 프로필 | 도구 수 | 역량 및 안전 경계 |
 | :--- | :--- | :--- |
 | **`core`** *(cns-mcp 기본값)* | `20`개 도구 | 컴팩트 기본 `cns-mcp` 프로필(읽기 `10` + 수신 `2` [`cns_intake_add`, `cns_intake_resolve`] + CoS 쓰기 `6` + claim/release `2`); 전체 도구 세트를 사용하려면 `--profile cos` 또는 `--profile full`을 전달하세요. |
-| **`readonly`** | `33`개 도구 | 상태, 준비 대기열, 카드 읽기, `O(N)` GraphRAG 메모리 검색(`cns_recall_related`), 백로그 정리 및 일괄 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 및 스킬 카탈로그 상태(`cns_models_status`, `cns_skills_catalog_search`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬 상태, PR 증명 게이트(`cns_check_pr_proof`), 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `cns_ops_due` 및 프라이버시 필터링된 `8`개의 `cns://` 리소스. |
-| **`owner_readonly`** | `33`개 도구 | 동일한 `33`개 읽기 전용 도구에 더해 루프백 HTTP MCP(`cns mcp serve --transport http`)를 통한 원격 개인 비서용 소유자 승인 프라이빗 스트림 읽기 접근을 제공합니다. |
+| **`readonly`** | `34`개 도구 | 상태, 준비 대기열, 카드 읽기, `O(N)` GraphRAG 메모리 검색(`cns_recall_related`, `cns_autopilot_report`), 백로그 정리 및 일괄 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 및 스킬 카탈로그 상태(`cns_models_status`, `cns_skills_catalog_search`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬 상태, PR 증명 게이트(`cns_check_pr_proof`), 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `cns_ops_due` 및 프라이버시 필터링된 `8`개의 `cns://` 리소스. |
+| **`owner_readonly`** | `34`개 도구 | 동일한 `34`개 읽기 전용 도구에 더해 루프백 HTTP MCP(`cns mcp serve --transport http`)를 통한 원격 개인 비서용 소유자 승인 프라이빗 스트림 읽기 접근을 제공합니다. |
 | **`inbox_only`** | `2`개 도구 | 블라인드 수신(`cns_intake_add`) 및 작성자 한정 해결 종료(`cns_intake_resolve`, `inbox_intake` 계층) — 외부 이메일 브리지, `support@swarmcns.ai` 백오피스, Google Workspace Gemini, 소셜/Slack/Discord 봇 전용이며 모든 `read`, `cos_write`, `execution_claim` 및 `resources/list` 접근을 거부합니다. |
-| **`cos`** *(플러그인 프리셋)* | `68`개 도구 | 격리 수신 및 종료(`cns_intake_add`, `cns_intake_resolve`), 격리된 외부 스킬 제안(`cns_skills_propose_external`), 카드/버그/코멘트, 원자적 백로그 승격(`cns_promote_card`), 워크트리 GC(`cns_worktree_gc`), 초기화 전 보관 되감기(`cns_rewind_card`), 가역적 카드 보관함/휴지통(`cns_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` 전역 킬 스위치(`cns_kill_switch_trigger`), 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안 및 이메일 작업, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
-| **`full`** | `70`개 도구 | `cns_claim`과 `cns_release` 추가; 형식화된 `effect_class` 및 `outcome_state` 메타데이터와 함께 모든 안전·헌법·할당량 게이트를 적용하며, `HUMAN_ONLY_ESCAPE_TOOLS`는 `6`개 프로필 모두에서 거부됩니다. |
+| **`cos`** *(플러그인 프리셋)* | `69`개 도구 | 격리 수신 및 종료(`cns_intake_add`, `cns_intake_resolve`), 격리된 외부 스킬 제안(`cns_skills_propose_external`), 카드/버그/코멘트, 원자적 백로그 승격(`cns_promote_card`), 워크트리 GC(`cns_worktree_gc`), 초기화 전 보관 되감기(`cns_rewind_card`), 가역적 카드 보관함/휴지통(`cns_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` 전역 킬 스위치(`cns_kill_switch_trigger`), 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안 및 이메일 작업, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
+| **`full`** | `71`개 도구 | `cns_claim`과 `cns_release` 추가; 형식화된 `effect_class` 및 `outcome_state` 메타데이터와 함께 모든 안전·헌법·할당량 게이트를 적용하며, `HUMAN_ONLY_ESCAPE_TOOLS`는 `6`개 프로필 모두에서 거부됩니다. |
 
 - **엄격한 비-Autopilot 제로-택스(Zero-Tax) 기본값 + 선택적 거버넌스:** `/cns-govern` 또는 `cns/mandates.yaml`로 활성화하기 전까지 SwarmCNS는 거버넌스 부담이나 `DOC-19` 알림을 전혀 발생시키지 않습니다(활성화 시 에이전트 불변 `Layer 0.5` 기본 SwarmCNS AI 헌법, 9개 위임 템플릿, 8개 단조 다이얼 및 인과적 의사결정 롤백이 적용됨). [자율 프로젝트 수명 주기 핸드북](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)을 참조하세요.
 
@@ -337,6 +348,25 @@ python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
 # 3. SwarmCNS 저장소에서 <1s 정적 AST 래칫 및 Lean/TLA+ 정형 동기화 검사 실행
 python3 scripts/check_cns_invariants.py
 python3 scripts/export_cns_tables_to_lean.py --check
+```
+
+### 런북 8 — 안전한 Autopilot 체험 (`/cns-autopilot`, 상태 요약 및 `$0` Test Lab)
+
+먼저 `$0`로 **레벨 3–5**를 안전하게 체험하고, `cns autopilot report`로 상태 요약을 확인하거나, 필수 사전 확인과 함께 `/cns-autopilot`을 실행하세요([Autopilot 및 ACP 핸드북](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [자율 프로젝트 수명 주기 핸드북](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)):
+
+```sh
+# 1. 모든 결정론적 Autopilot, 브레이커, 패널, 팀 및 워크플로 스위트를 $0로 안전하게 실행
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+
+# 2. 저장소에서 Autopilot 실행 가능 여부, 권한 범위 및 상태 요약 미리보기 ($0)
+python3 framework/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 framework/epic.py autopilot report --since 24h --history 10 --json
+
+# 3. 필요 시 4계층 오케스트레이션 옵트인 (13개 페르소나, 5개 팀, 패널, 조합형 워크플로)
+python3 framework/epic.py personas catalog
+python3 framework/epic.py teams list
+python3 framework/epic.py panel formats --json
+python3 framework/epic.py workflow list
 ```
 
 **다음 단계:** [FAQ](../../docs/FAQ.md)(`106`문)를 살펴보거나, [45개 운영 핸드북](../../docs/handbooks/README.md)([워크플로, 팀, 페르소나 및 변증법 패널](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [품질 게이트, 원격 리스 및 포크 모드](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [브레이크스루 발굴 및 변증법 패널](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [모델 라우팅 및 API 키](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [자율 프로젝트 수명 주기](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [커뮤니티 및 지원 제어 평면](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [백그라운드 서비스 및 자동 시작](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git 네이티브 지식 팩토리](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [수신함 트리아지 및 이메일 브리지](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [핫 패스 프로파일링 및 가속](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [엄격한 설계(`/cns-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE 및 인시던트 운영](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, 반응 트리, 스킬 및 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [하이브리드 리콜, `wake_on:` 트리거, 베이크오프 및 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR 증명 패킷 및 신뢰](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [교차 모델 검증 및 Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [워크트리 및 `cns rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [터미널 제어실 및 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [파워 워크플로 (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [트래커 및 CRM 브리지](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM 및 비즈니스 운영](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md)(비공개 지원: `support@swarmcns.ai`), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
@@ -542,6 +572,7 @@ python3 cns/epic.py orchestrator skeptic --solo --json
 
 # 선택적 모듈 (--with-module로 활성화한 경우), Autopilot/Reflex/Skills/ACP, 서명된 웹훅, IDE 플러그인 및 UI 하이라이트 덱
 python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot report --since 24h --history 10 --json
 python3 cns/epic.py autopilot budget --json
 python3 cns/epic.py reflex eval --dry-run --json
 python3 cns/epic.py skills list --json

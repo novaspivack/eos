@@ -1285,6 +1285,13 @@ def site_snapshot(
         meta.setdefault("autopilot_enabled", gov_flags["autopilot_enabled"])
         meta.setdefault("governance_configured", gov_flags["governance_configured"])
         meta.setdefault("pending_human_decisions", gov_flags["pending_human_decisions"])
+    snapshot["orchestration"] = _collect_orchestration_snapshot(
+        repo_root,
+        snapshot=snapshot,
+        epic_mod=epic_mod,
+        config_path=config_path,
+        exclude_private=exclude_private,
+    )
     return snapshot
 
 
@@ -1418,6 +1425,9 @@ def render_site_html(
         "board_resume_api": f"{prefix}/board/resume" if is_write else None,
         "board_archive_api": f"{prefix}/board/archive" if is_write else None,
         "autopilot_status_api": f"{prefix}/autopilot/status" if is_live else None,
+        "autopilot_report_api": f"{prefix}/autopilot/report" if is_live else None,
+        "autopilot_dry_run_api": f"{prefix}/autopilot/dry-run" if is_live else None,
+        "autopilot_reporting_cadence_api": f"{prefix}/autopilot/reporting-cadence" if is_write else None,
         "autopilot_kill_switch_api": f"{prefix}/autopilot/kill-switch" if is_write else None,
         "autopilot_enabled": eff_autopilot_enabled,
         "governance_configured": eff_governance_configured,
@@ -2522,6 +2532,537 @@ def _scrub_autopilot_private_text(
     return cns_proof.sanitize_public_text(s, repo_root=repo_root)
 
 
+def _load_cns_autopilot_module(repo_root: Path) -> Any | None:
+    try:
+        folder = cns_config.module_dir("autopilot", repo_root=repo_root)
+    except Exception:  # noqa: BLE001
+        folder = None
+    if folder is None or not (folder / "hooks.py").is_file():
+        return None
+    for cfg in (None, {"modules": ["autopilot"]}):
+        try:
+            for mod_name, mod_obj in cns_config.module_hooks_by_name(repo_root=repo_root, config=cfg):
+                if mod_name == "autopilot":
+                    return mod_obj
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _is_human_seat_token(token: str) -> bool:
+    clean = str(token or "").strip()
+    low = clean.lower()
+    return low == "human" or (low.startswith("human:") and bool(clean.split(":", 1)[1].strip()))
+
+
+def _extract_panel_notes_excerpt(card: Any) -> str:
+    body = str(getattr(card, "body", "") or "")
+    for heading in ("Panel Notes", "Consensus", "Findings", "Notes", "Summary", "Scope"):
+        m = re.search(rf"##\s+{re.escape(heading)}\s*\n+(.+?)(?:\n##\s+|\Z)", body, re.S | re.I)
+        if m:
+            txt = re.sub(r"\s+", " ", m.group(1)).strip()
+            if txt:
+                return txt[:240]
+    return ""
+
+
+def _discover_epics_for_site(repo_root: Path, epic_mod: Any) -> list[Any]:
+    """Discover all Epic objects under ``repo_root`` via board + stream scanners."""
+    if epic_mod is None or not hasattr(epic_mod, "load_epic"):
+        return []
+    found: list[Any] = []
+    seen_roots: set[Path] = set()
+    if hasattr(epic_mod, "_iter_repo_epics_for_board"):
+        try:
+            for ep in epic_mod._iter_repo_epics_for_board(repo_root):
+                res_r = ep.root.resolve()
+                if res_r not in seen_roots:
+                    seen_roots.add(res_r)
+                    found.append(ep)
+        except Exception:  # noqa: BLE001
+            pass
+    if streams is not None and hasattr(streams, "_discover_epic_dirs"):
+        try:
+            for ep_dir in streams._discover_epic_dirs(repo_root, max_depth=5, prune_nested_projects=False):
+                res_d = ep_dir.resolve()
+                if res_d not in seen_roots:
+                    seen_roots.add(res_d)
+                    found.append(epic_mod.load_epic(res_d))
+        except Exception:  # noqa: BLE001
+            pass
+    return found
+
+
+def _collect_orchestration_snapshot(
+    repo_root: Path | str,
+    *,
+    snapshot: dict[str, Any] | None = None,
+    epic_mod: Any | None = None,
+    config_path: Path | None = None,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Collect Zero-Tax read-only orchestration metadata (personas, teams, panels, workflows, loops)."""
+    root = Path(repo_root).expanduser().resolve()
+    empty: dict[str, Any] = {
+        "opted_in": False,
+        "personas": [],
+        "teams": [],
+        "panels": [],
+        "workflows": [],
+        "loop_cards": [],
+    }
+    if not root.is_dir():
+        return empty
+
+    eff_epic_mod = epic_mod
+    if eff_epic_mod is None:
+        try:
+            import epic as eff_epic_mod  # type: ignore[no-redef]
+        except ImportError:
+            eff_epic_mod = None
+
+    try:
+        repo_cfg = cns_config.load_repo_config(path=config_path, repo_root=root)
+    except Exception:  # noqa: BLE001
+        repo_cfg = {}
+
+    personas_map: dict[str, dict[str, Any]] = {}
+    persona_cards: dict[str, list[str]] = {}
+    teams_map: dict[str, dict[str, Any]] = {}
+    team_epics: dict[str, list[str]] = {}
+    team_cards: dict[str, list[str]] = {}
+    panels_out: list[dict[str, Any]] = []
+    workflows_map: dict[str, dict[str, Any]] = {}
+    loop_cards_out: list[dict[str, Any]] = []
+    card_orch_meta: dict[str, dict[str, Any]] = {}
+
+    # 1. Configured personas in cns_repo_config.yaml
+    raw_personas = repo_cfg.get("personas") if isinstance(repo_cfg, dict) else None
+    if isinstance(raw_personas, Mapping):
+        for slug_raw, pcfg in sorted(raw_personas.items()):
+            slug = str(slug_raw or "").strip()
+            if not slug or not isinstance(pcfg, Mapping):
+                continue
+            if exclude_private and bool(pcfg.get("private")):
+                continue
+            personas_map[slug] = {
+                "name": slug,
+                "role": str(pcfg.get("role") or slug).strip(),
+                "can_edit_code": bool(pcfg.get("can_edit_code", False)),
+                "allowed_write_paths": [str(p) for p in (pcfg.get("allowed_write_paths") or []) if isinstance(p, str)],
+                "recommended_model_tier": str(pcfg.get("recommended_model_tier") or pcfg.get("model_profile") or "standard").strip(),
+                "source": "config",
+                "cards": [],
+            }
+
+    # 2. Configured named teams in cns_repo_config.yaml
+    raw_teams = repo_cfg.get("teams") if isinstance(repo_cfg, dict) else None
+    if isinstance(raw_teams, Mapping):
+        for tslug_raw, tcfg in sorted(raw_teams.items()):
+            tslug = str(tslug_raw or "").strip()
+            if not tslug or not isinstance(tcfg, Mapping):
+                continue
+            members = [str(m).strip() for m in (tcfg.get("members") or []) if str(m).strip()]
+            teams_map[tslug] = {
+                "name": tslug,
+                "title": str(tcfg.get("title") or tslug),
+                "lead": str(tcfg.get("lead") or ""),
+                "members": members,
+                "human_seats": [m for m in members if _is_human_seat_token(m)],
+                "default_workflow": str(tcfg.get("default_workflow") or ""),
+                "epics": [],
+                "cards": [],
+                "source": "config",
+            }
+    raw_team_block = repo_cfg.get("team") if isinstance(repo_cfg, dict) else None
+    if isinstance(raw_team_block, Mapping):
+        t_members_raw = raw_team_block.get("members") or []
+        t_members: list[str] = []
+        for tm in t_members_raw:
+            if isinstance(tm, str) and tm.strip():
+                t_members.append(tm.strip())
+            elif isinstance(tm, Mapping) and str(tm.get("handle") or "").strip():
+                t_members.append(f"human:{str(tm.get('handle')).strip()}")
+        t_slug = str(raw_team_block.get("name") or raw_team_block.get("slug") or "").strip()
+        if t_members or t_slug:
+            key = t_slug or "repo_team"
+            teams_map.setdefault(
+                key,
+                {
+                    "name": key,
+                    "title": str(raw_team_block.get("title") or raw_team_block.get("mode") or key),
+                    "lead": str(raw_team_block.get("leader") or raw_team_block.get("lead") or ""),
+                    "members": t_members,
+                    "human_seats": [m for m in t_members if _is_human_seat_token(m)],
+                    "default_workflow": str(raw_team_block.get("default_workflow") or ""),
+                    "epics": [],
+                    "cards": [],
+                    "source": "repo_config",
+                },
+            )
+
+    # 3. Scan non-private epics & cards for active persona, team, panel, workflow, and loop_contract usage
+    if eff_epic_mod is not None and hasattr(eff_epic_mod, "load_cards"):
+        epics = _discover_epics_for_site(root, eff_epic_mod)
+        for ep in epics:
+            if exclude_private and cns_privacy.is_epic_in_private_stream(root, ep.root):
+                continue
+            ep_meta: dict[str, Any] = {}
+            epic_md = next(
+                (cand for cand in (getattr(ep, "meta_dir", ep.root) / "EPIC.md", ep.root / "EPIC.md") if cand.is_file() and not cand.is_symlink()),
+                None,
+            )
+            if epic_md is not None:
+                try:
+                    raw_ep = epic_md.read_text(encoding="utf-8", errors="replace")
+                    ep_meta, _ = streams._split_front_matter(raw_ep)
+                except Exception:  # noqa: BLE001
+                    ep_meta = {}
+            if exclude_private and streams._is_epic_meta_private(ep_meta):
+                continue
+            ep_team = str(ep_meta.get("team") or "").strip()
+            if ep_team:
+                team_epics.setdefault(ep_team, []).append(ep.name)
+
+            try:
+                cards, _ = eff_epic_mod.load_cards(ep)
+            except Exception:  # noqa: BLE001
+                continue
+            for cid, card in cards.items():
+                uid = f"{ep.name}/{cid}"
+                vis = str(card.opt("visibility") or "").strip().lower()
+                if exclude_private and (
+                    vis in ("private", "local_private")
+                    or bool(card.meta.get("private") is True)
+                    or str(card.opt("stream") or "").strip().lower() == "private"
+                ):
+                    continue
+                c_persona = str(card.opt("persona") or "").strip()
+                c_team = str(card.opt("team") or "").strip()
+                c_method = str(card.opt("methodology") or "").strip()
+                c_workflow = str(card.opt("workflow") or card.opt("blueprint") or "").strip()
+                c_tags = [str(tg).strip().lower() for tg in card.lst("tags")]
+                c_panel_type = str(card.opt("panel_type") or "").strip()
+                c_panel_fmt = str(card.opt("panel_format") or "").strip()
+                c_human_role = str(card.opt("human_role") or "").strip()
+                c_turn_mode = str(card.opt("turn_mode") or "").strip()
+                raw_lc = card.meta.get("loop_contract") if isinstance(card.meta.get("loop_contract"), Mapping) else None
+
+                if c_persona:
+                    persona_cards.setdefault(c_persona, []).append(uid)
+                    if c_persona not in personas_map:
+                        loaded_p = None
+                        if cns_blueprints is not None:
+                            try:
+                                cand_p = cns_blueprints.load_persona_template(c_persona, repo_root=root)
+                                if not (exclude_private and str(cand_p.get("_source") or "") == "repo"):
+                                    loaded_p = cand_p
+                            except Exception:  # noqa: BLE001
+                                loaded_p = None
+                        personas_map[c_persona] = {
+                            "name": c_persona,
+                            "role": str((loaded_p or {}).get("role") or c_persona),
+                            "can_edit_code": bool((loaded_p or {}).get("can_edit_code", False)),
+                            "allowed_write_paths": [
+                                str(p) for p in ((loaded_p or {}).get("allowed_write_paths") or []) if isinstance(p, str)
+                            ],
+                            "recommended_model_tier": str((loaded_p or {}).get("recommended_model_tier") or "standard"),
+                            "source": str((loaded_p or {}).get("_source") or "card_ref"),
+                            "cards": [],
+                        }
+
+                if c_team:
+                    team_cards.setdefault(c_team, []).append(uid)
+
+                is_panel = bool(
+                    c_method.lower() == "dialectical-panel"
+                    or c_workflow.lower() == "dialectical-panel"
+                    or c_panel_type
+                    or c_panel_fmt
+                    or "panel" in c_tags
+                    or "dialectical" in c_tags
+                )
+                if is_panel:
+                    notes_ex = _extract_panel_notes_excerpt(card)
+                    if exclude_private and notes_ex:
+                        notes_ex = cns_proof.sanitize_public_text(notes_ex, repo_root=root)
+                    panels_out.append({
+                        "uid": uid,
+                        "id": cid,
+                        "epic_id": ep.name,
+                        "title": cns_proof.sanitize_public_text(card.title, repo_root=root) if exclude_private else card.title,
+                        "status": card.status,
+                        "panel_type": c_panel_type or "genius_team",
+                        "panel_format": c_panel_fmt or "open_dialectic",
+                        "human_role": c_human_role or "observer",
+                        "turn_mode": c_turn_mode or "interactive",
+                        "awaiting": str(card.opt("awaiting") or ""),
+                        "question": (
+                            cns_proof.sanitize_public_text(str(card.opt("question") or ""), repo_root=root)
+                            if exclude_private
+                            else str(card.opt("question") or "")
+                        ),
+                        "notes_excerpt": notes_ex,
+                    })
+
+                if raw_lc is not None:
+                    loop_cards_out.append({
+                        "uid": uid,
+                        "id": cid,
+                        "epic_id": ep.name,
+                        "title": cns_proof.sanitize_public_text(card.title, repo_root=root) if exclude_private else card.title,
+                        "status": card.status,
+                        "iteration": int(raw_lc.get("iteration", 0) or 0),
+                        "max_iterations": int(raw_lc.get("max_iterations", 0) or 0),
+                        "exit_condition": str(raw_lc.get("exit_condition") or ""),
+                        "on_stall": str(raw_lc.get("on_stall") or ""),
+                        "evaluator_mode": str(raw_lc.get("evaluator_mode") or ""),
+                        "loop_status": str(raw_lc.get("status") or card.status),
+                    })
+
+                wf_slug = c_workflow or (c_method if c_method and c_method.lower() != "dialectical-panel" else "")
+                if wf_slug:
+                    wf_entry = workflows_map.setdefault(
+                        wf_slug,
+                        {"name": wf_slug, "title": wf_slug, "cards": [], "source": "card_ref"},
+                    )
+                    if uid not in wf_entry["cards"]:
+                        wf_entry["cards"].append(uid)
+
+                if c_persona or c_team or raw_lc is not None or is_panel or wf_slug:
+                    card_orch_meta[uid] = {
+                        "persona": c_persona,
+                        "can_edit_code": personas_map[c_persona]["can_edit_code"] if c_persona in personas_map else None,
+                        "team": c_team,
+                        "is_panel": is_panel,
+                        "workflow": wf_slug,
+                        "loop_contract": {
+                            "iteration": int(raw_lc.get("iteration", 0) or 0),
+                            "max_iterations": int(raw_lc.get("max_iterations", 0) or 0),
+                            "status": str(raw_lc.get("status") or card.status),
+                        }
+                        if raw_lc is not None
+                        else None,
+                    }
+
+    # Resolve named team slugs referenced by epics/cards
+    for tslug in sorted(set(team_epics.keys()) | set(team_cards.keys())):
+        if tslug not in teams_map:
+            loaded_t = None
+            if cns_blueprints is not None:
+                try:
+                    cand_t = cns_blueprints.load_team(tslug, repo_root=root)
+                    if not (exclude_private and str(cand_t.get("_source") or "") == "repo"):
+                        loaded_t = cand_t
+                except Exception:  # noqa: BLE001
+                    loaded_t = None
+            t_members = [str(m).strip() for m in ((loaded_t or {}).get("members") or []) if str(m).strip()]
+            teams_map[tslug] = {
+                "name": tslug,
+                "title": str((loaded_t or {}).get("title") or tslug),
+                "lead": str((loaded_t or {}).get("lead") or ""),
+                "members": t_members,
+                "human_seats": [m for m in t_members if _is_human_seat_token(m)],
+                "default_workflow": str((loaded_t or {}).get("default_workflow") or ""),
+                "epics": [],
+                "cards": [],
+                "source": str((loaded_t or {}).get("_source") or "ref"),
+            }
+
+    for slug, info in personas_map.items():
+        info["cards"] = sorted(set(persona_cards.get(slug, [])))
+    for tslug, tinfo in teams_map.items():
+        tinfo["epics"] = sorted(set(team_epics.get(tslug, [])))
+        tinfo["cards"] = sorted(set(team_cards.get(tslug, [])))
+
+    # Repo-local custom workflows (cns/workflows/*.yaml) when not exclude_private
+    if not exclude_private:
+        try:
+            wf_dir = cns_config.resolve_runtime_dir(root) / "workflows"
+            if wf_dir.is_dir() and not wf_dir.is_symlink():
+                for wf_file in sorted(wf_dir.glob("*.yaml")):
+                    if wf_file.is_file() and not wf_file.is_symlink():
+                        wf_name = wf_file.stem
+                        workflows_map.setdefault(
+                            wf_name,
+                            {"name": wf_name, "title": wf_name, "cards": [], "source": "repo"},
+                        )
+        except Exception:  # noqa: BLE001
+            pass
+
+    # Enrich snapshot items in-place only when card carries orchestration metadata
+    if isinstance(snapshot, dict) and isinstance(snapshot.get("items"), list) and card_orch_meta:
+        for item in snapshot["items"]:
+            if not isinstance(item, dict):
+                continue
+            om = card_orch_meta.get(str(item.get("uid") or "").strip())
+            if not om:
+                continue
+            if om["persona"]:
+                item["persona"] = om["persona"]
+                item["persona_can_edit_code"] = om["can_edit_code"]
+            if om["team"]:
+                item["team"] = om["team"]
+            if om["is_panel"]:
+                item["is_panel"] = True
+            if om["workflow"]:
+                item["workflow"] = om["workflow"]
+            if om["loop_contract"] is not None:
+                item["loop_contract"] = om["loop_contract"]
+
+    personas_out = [personas_map[k] for k in sorted(personas_map)]
+    teams_out = [teams_map[k] for k in sorted(teams_map)]
+    workflows_out = [workflows_map[k] for k in sorted(workflows_map)]
+    opted_in = bool(personas_out or teams_out or panels_out or workflows_out or loop_cards_out)
+    return {
+        "opted_in": opted_in,
+        "personas": personas_out,
+        "teams": teams_out,
+        "panels": panels_out,
+        "workflows": workflows_out,
+        "loop_cards": loop_cards_out,
+    }
+
+
+def _redact_reporting_payload_for_privacy(rep: dict[str, Any]) -> dict[str, Any]:
+    out = dict(rep)
+    if isinstance(out.get("budget"), dict):
+        bud = dict(out["budget"])
+        bud["spent_usd_24h"] = None
+        bud["session_cost_usd"] = None
+        bud["redacted"] = True
+        out["budget"] = bud
+    clean_hist: list[Any] = []
+    for row in out.get("history") or ():
+        if isinstance(row, dict):
+            rcopy = dict(row)
+            if isinstance(rcopy.get("budget"), dict):
+                rbud = dict(rcopy["budget"])
+                rbud["spent_usd_24h"] = None
+                rbud["session_cost_usd"] = None
+                rbud["redacted"] = True
+                rcopy["budget"] = rbud
+            clean_hist.append(rcopy)
+        else:
+            clean_hist.append(row)
+    out["history"] = clean_hist
+    out["status_md_path"] = "<local-only>"
+    out["log_path"] = "<local-only>"
+    out["redacted"] = True
+    return out
+
+
+def _collect_autopilot_report_payload(
+    ctx: _RepoContext,
+    *,
+    since: str = "24h",
+    history: int = 10,
+    epic_id: str | None = None,
+    include_markdown: bool = False,
+    site_repo_cfg: dict[str, Any] | None = None,
+    live_state: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    cns_kern_mod = _load_eos_autopilot_kernel()
+    excl_priv = bool(ctx.exclude_private)
+    if cns_kern_mod is None or not hasattr(cns_kern_mod, "build_autopilot_status_report"):
+        return {
+            "ok": False,
+            "error": "autopilot_kernel_unavailable",
+            "repo_id": ctx.repo_id,
+            "exclude_private": excl_priv,
+            "state": "idle",
+            "escalation_tier": 0,
+            "history": [],
+        }
+    if site_repo_cfg is None:
+        try:
+            site_repo_cfg = (
+                cns_config.load_repo_config(path=ctx.config_path, repo_root=ctx.repo_root)
+                if getattr(ctx, "config_path", None) is not None
+                else cns_config.load_repo_config(repo_root=ctx.repo_root)
+            )
+        except Exception:  # noqa: BLE001
+            site_repo_cfg = {}
+    rep_cfg = cns_config.load_autopilot_reporting_config(site_repo_cfg)
+    rep = cns_kern_mod.build_autopilot_status_report(
+        ctx.repo_root,
+        since=since,
+        history=history,
+        epic=epic_id,
+        include_markdown=include_markdown,
+        exclude_private=excl_priv,
+        repo_config=site_repo_cfg,
+        live_state=live_state,
+    )
+    out: dict[str, Any] = {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "exclude_private": excl_priv,
+        "config": rep_cfg,
+        **rep,
+        "latest": rep["history"][0] if rep.get("history") else None,
+    }
+    if excl_priv:
+        out = _redact_reporting_payload_for_privacy(out)
+    return out
+
+
+def _collect_autopilot_dry_run_payload(
+    ctx: _RepoContext,
+    *,
+    epic_id: str | None = None,
+    profile_name: str = "basic",
+    max_workers: int | None = None,
+) -> dict[str, Any]:
+    excl_priv = bool(ctx.exclude_private)
+    ap_mod = _load_cns_autopilot_module(ctx.repo_root)
+    if ap_mod is not None and hasattr(ap_mod, "dispatch_epic"):
+        res = ap_mod.dispatch_epic(
+            ctx.repo_root,
+            epic_path=epic_id,
+            dry_run=True,
+            once=True,
+            profile_name=profile_name or "basic",
+            max_workers=max_workers,
+            exclude_private=excl_priv,
+        )
+        out = dict(res)
+        out["repo_id"] = ctx.repo_id
+        out["module_installed"] = True
+        if excl_priv and isinstance(out.get("budget"), dict):
+            bud = dict(out["budget"])
+            bud["spent_usd"] = None
+            bud["cap_usd"] = None
+            bud["redacted"] = True
+            out["budget"] = bud
+        return out
+
+    # Fallback when modules/autopilot/ is not installed in the repo: $0 read-only ready check
+    ready_items: list[dict[str, Any]] = []
+    if ctx.epic_mod is not None:
+        try:
+            for ep in _discover_epics_for_site(ctx.repo_root, ctx.epic_mod):
+                if epic_id and ep.name != epic_id:
+                    continue
+                if excl_priv and cns_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root):
+                    continue
+                cards, _ = ctx.epic_mod.load_cards(ep)
+                for rc in ctx.epic_mod.ready_cards(cards, repo_root=ctx.repo_root):
+                    ready_items.append({"card_uid": f"{ep.name}/{rc.id}", "outcome": "ready_preview", "reason": "autopilot_module_not_installed"})
+        except Exception:  # noqa: BLE001
+            pass
+    return {
+        "ok": True,
+        "dry_run": True,
+        "module_installed": False,
+        "repo_id": ctx.repo_id,
+        "gate_reason": "autopilot_module_not_installed",
+        "dispatched": ready_items[:10],
+        "ready_count": len(ready_items),
+        "install_hint": "python3 scripts/install.py --destination . --upgrade --with-module autopilot",
+    }
+
+
 def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
     repo_root = ctx.repo_root
     excl_priv = bool(ctx.exclude_private)
@@ -2849,11 +3390,100 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             model_routing["error"] = cns_secret_patterns.redact_secrets(str(exc))[:240]
 
+    mand_mod = _load_eos_mandates()
+    autopilot_frozen = False
+    canary_active = False
+    cooloff_active = False
+    if mand_mod is not None:
+        try:
+            autopilot_frozen = bool(mand_mod.is_autopilot_frozen(repo_root))
+            canary_active = bool(mand_mod.is_canary_active(repo_root))
+            cooloff_active = bool(mand_mod.get_cooloff_state(repo_root).get("cooloff_active", False))
+        except Exception:  # noqa: BLE001
+            pass
+    board_paused = False
+    try:
+        board_paused = bool(cns_board.get_control_state(repo_root).get("paused", False))
+    except Exception:  # noqa: BLE001
+        board_paused = False
+
+    site_repo_cfg_for_rep: dict[str, Any] = {}
+    try:
+        site_repo_cfg_for_rep = (
+            cns_config.load_repo_config(path=ctx.config_path, repo_root=repo_root)
+            if getattr(ctx, "config_path", None) is not None
+            else cns_config.load_repo_config(repo_root=repo_root)
+        )
+    except Exception:  # noqa: BLE001
+        site_repo_cfg_for_rep = {}
+
+    reporting: dict[str, Any] = {
+        "ok": False,
+        "state": "kill_switch_active" if kill_switch.get("active") else ("frozen" if autopilot_frozen else "idle"),
+        "escalation_tier": 3 if kill_switch.get("active") else 0,
+        "history": [],
+        "config": cns_config.load_autopilot_reporting_config(site_repo_cfg_for_rep),
+    }
+    try:
+        reporting = _collect_autopilot_report_payload(
+            ctx,
+            since="24h",
+            history=10,
+            include_markdown=False,
+            site_repo_cfg=site_repo_cfg_for_rep,
+            live_state={
+                "kill_switch_active": bool(kill_switch.get("active", False)),
+                "board_paused": board_paused,
+                "autopilot_frozen": autopilot_frozen,
+                "canary_active": canary_active,
+                "cooloff_active": cooloff_active,
+                "budget": budget,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        reporting["error"] = cns_secret_patterns.redact_secrets(str(exc))[:240]
+
+    wave_history_out: list[dict[str, Any]] = []
+    if cns_kern_mod is not None and hasattr(cns_kern_mod, "load_wave_history"):
+        try:
+            wh_doc = cns_kern_mod.load_wave_history(repo_root)
+            raw_waves = wh_doc.get("waves") if isinstance(wh_doc, Mapping) else []
+            if isinstance(raw_waves, list):
+                for w in raw_waves[-10:]:
+                    if not isinstance(w, Mapping):
+                        continue
+                    if excl_priv and _is_autopilot_record_private(
+                        w, priv_epics, priv_rels, priv_card_uids, priv_only_cids
+                    ):
+                        continue
+                    w_copy = dict(w)
+                    if excl_priv and "cost_usd" in w_copy:
+                        w_copy["cost_usd"] = None
+                    wave_history_out.append(w_copy)
+        except Exception:  # noqa: BLE001
+            wave_history_out = []
+
+    rep_breakers = reporting.get("breakers") if isinstance(reporting.get("breakers"), Mapping) else {}
     return {
         "ok": True,
         "repo_id": ctx.repo_id,
         "writable": ctx.writable,
         "exclude_private": excl_priv,
+        "status": str(reporting.get("state") or "idle"),
+        "escalation_tier": int(reporting.get("escalation_tier") or 0),
+        "autopilot_frozen": autopilot_frozen,
+        "canary_active": canary_active,
+        "cooloff_active": cooloff_active,
+        "board_paused": board_paused,
+        "quarantined_cards": list(rep_breakers.get("quarantined_cards") or []),
+        "consecutive_failures": int(rep_breakers.get("consecutive_failures") or 0),
+        "why_stopped": reporting.get("why_stopped"),
+        "what_succeeded": list(reporting.get("what_succeeded") or []),
+        "question_for_human": reporting.get("question_for_human"),
+        "resume_command": reporting.get("resume_command"),
+        "reporting": reporting,
+        "cadence_options": list(cns_config.VALID_AUTOPILOT_REPORTING_SCHEDULES),
+        "wave_history": wave_history_out,
         "kill_switch": kill_switch,
         "budget": budget,
         "agents": agents,
@@ -8068,6 +8698,68 @@ def create_live_server(
                 ap_payload = _collect_autopilot_status_payload(target_ctx)
                 self._send_json(200, ap_payload, head_only=head_only)
                 return
+            if route_path == "/api/autopilot/report":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                since_arg = (qs.get("since") or ["24h"])[0].strip() or "24h"
+                raw_hist = (qs.get("history") or ["10"])[0].strip()
+                try:
+                    hist_val = max(1, min(100, int(raw_hist)))
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "invalid_history", "message": "history must be an integer 1..100"}, head_only=head_only)
+                    return
+                epic_arg = (qs.get("epic") or [""])[0].strip() or None
+                inc_md = (qs.get("include_markdown") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+                try:
+                    rep_payload = _collect_autopilot_report_payload(
+                        target_ctx,
+                        since=since_arg,
+                        history=hist_val,
+                        epic_id=epic_arg,
+                        include_markdown=inc_md,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_report_query", "message": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(200, rep_payload, head_only=head_only)
+                return
+            if route_path == "/api/autopilot/dry-run":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                epic_arg = (qs.get("epic") or [""])[0].strip() or None
+                profile_arg = (qs.get("profile") or ["basic"])[0].strip() or "basic"
+                raw_mw = (qs.get("max_workers") or [""])[0].strip()
+                mw_val: int | None = None
+                if raw_mw:
+                    try:
+                        mw_val = max(1, int(raw_mw))
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"error": "invalid_max_workers", "message": "max_workers must be >= 1"}, head_only=head_only)
+                        return
+                try:
+                    dr_payload = _collect_autopilot_dry_run_payload(
+                        target_ctx,
+                        epic_id=epic_arg,
+                        profile_name=profile_arg,
+                        max_workers=mw_val,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(400, {"error": "dry_run_failed", "message": cns_secret_patterns.redact_secrets(str(exc))[:240]}, head_only=head_only)
+                    return
+                self._send_json(200, dr_payload, head_only=head_only)
+                return
             if route_path == "/api/governance/state":
                 req_repo = (qs.get("repo") or [""])[0].strip()
                 target_ctx = ctx
@@ -9598,6 +10290,76 @@ def create_live_server(
                         "action": ks_action,
                         "repo_id": ctx.repo_id,
                         "kill_switch": _sanitize_kill_switch_payload(ks_res),
+                        "status": _collect_autopilot_status_payload(ctx),
+                    },
+                )
+                return
+
+            if route_path == "/api/autopilot/reporting-cadence":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "configure Autopilot reporting cadence")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                repo_cfg = cns_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
+                team_cfg = cns_config.load_team_config(repo_cfg)
+                local_ident, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                if team_cfg.get("mode") == "multi_user" and str(local_ident.get("role") or "").lower() != "leader":
+                    self._send_json(
+                        403,
+                        {"error": "leader_required", "message": f"Leader role required to update reporting cadence (actor={actor_handle})."},
+                    )
+                    return
+                schedule_val = str(body.get("schedule") or "").strip().lower()
+                if schedule_val not in cns_config.VALID_AUTOPILOT_REPORTING_SCHEDULES:
+                    self._send_json(
+                        400,
+                        {
+                            "error": "invalid_schedule",
+                            "message": f"schedule must be one of {', '.join(cns_config.VALID_AUTOPILOT_REPORTING_SCHEDULES)}.",
+                        },
+                    )
+                    return
+                new_rep: dict[str, Any] = dict((repo_cfg.get("autopilot") or {}).get("reporting") or {}) if isinstance(repo_cfg.get("autopilot"), Mapping) else {}
+                new_rep["schedule"] = schedule_val
+                if "custom_minutes" in body and body.get("custom_minutes") is not None:
+                    new_rep["custom_minutes"] = body.get("custom_minutes")
+                elif schedule_val == "custom_minutes" and not new_rep.get("custom_minutes"):
+                    new_rep["custom_minutes"] = 60
+                for bkey in ("on_blocker_or_question", "on_goal_complete", "on_task_complete"):
+                    if bkey in body and isinstance(body.get(bkey), bool):
+                        new_rep[bkey] = bool(body[bkey])
+
+                updated_cfg = dict(repo_cfg)
+                ap_sec = dict(updated_cfg.get("autopilot") or {}) if isinstance(updated_cfg.get("autopilot"), Mapping) else {}
+                ap_sec["reporting"] = new_rep
+                updated_cfg["autopilot"] = ap_sec
+                val_errs = cns_config.validate_autopilot_reporting_config(updated_cfg)
+                if val_errs:
+                    self._send_json(400, {"error": "invalid_reporting_config", "message": "; ".join(val_errs)})
+                    return
+
+                cfg_path = ctx.config_path or cns_config.resolve_repo_config_file(ctx.repo_root)
+                if cfg_path is None:
+                    cfg_dir = cns_config.resolve_runtime_dir(ctx.repo_root)
+                    cfg_dir.mkdir(parents=True, exist_ok=True)
+                    cfg_path = cfg_dir / "cns_repo_config.yaml"
+                if cfg_path.is_symlink():
+                    self._send_json(400, {"error": "symlink_refused", "message": "Refusing symlinked repo config."})
+                    return
+                cns_config._atomic_write_yaml_mapping(cfg_path, updated_cfg)
+                cns_config._CONFIG = None
+                ctx.invalidate_cache()
+                clamped_rep = cns_config.load_autopilot_reporting_config(updated_cfg)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "repo_id": ctx.repo_id,
+                        "config": clamped_rep,
                         "status": _collect_autopilot_status_payload(ctx),
                     },
                 )

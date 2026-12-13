@@ -238,6 +238,10 @@ Every dispatched run writes atomically to `0o600` `.cns-local/autopilot_journal.
 3. `VERIFYING_LOCAL` → `CROSS_MODEL_AUDITING`: Fresh `HEAD`-pinned verification receipt is checked, followed by Cross-Model `@verifier` audit (`max_verifier_rounds = 2`) enforcing `writer_model_family` separation (`Writer != Auditor`).
 4. `PR_OPENED` / `DONE` (or `REWOUND_TODO` / `HELD`): Terminal transition only after all gates pass; otherwise `cns rewind` archives the patch and restores the worktree cleanly.
 
+#### Periodic Status Digests, Stop-and-Ask Handoffs & `/cns-autopilot`
+
+When Autopilot runs in the background, `cns_autopilot_kernel.py` records durable `$0` status digests (`.cns-local/autopilot_status_log.jsonl`, `.cns-local/AUTOPILOT_STATUS.md`, and optional `autopilot_status_digest` webhooks) governed by `autopilot.reporting` (`on_blocker_or_question`, `on_goal_complete`, `on_task_complete`, `schedule: off|hourly|daily|custom_minutes`, monotonically clamped by `master_policy.yaml`). Query status digests anytime via `cns autopilot report --since 24h --json`, MCP `cns_autopilot_report`, the `/cns-autopilot` slash command (with mandatory Pre-Flight Confirmation on `start`), or Dashboard **Modules → Autopilot** — and test Levels 0–5 safely at `$0` in `examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json`.
+
 #### Persona & Model Routing, Consult-Before-Reject & Gherkin / `docs_sync` Gates
 
 - **Per-Card Persona & Model Routing (`resolve_headless_worker_model_route()`):** Autopilot resolves each card's specialist `persona:` and model tier into concrete runner environment variables (`CNS_MODEL_PROFILE`, `CNS_MODEL_PROVIDER`, `CNS_MODEL_ID`, `CNS_MODEL_FAMILY`) via `cns_llm_router.py` while stamping `writer_model_family` onto the claim so Cross-Model verification never uses the same vendor family as writer and auditor.

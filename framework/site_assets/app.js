@@ -480,6 +480,10 @@
     autopilotKillReason: "",
     autopilotKillConfirm: false,
     autopilotKillSubmitting: false,
+    autopilotDryRunData: null,
+    autopilotDryRunLoading: false,
+    autopilotDryRunError: "",
+    autopilotCadenceSaving: false,
     roomChannel: "all",
     boardReplyEpic: "",
     templatesCatalog: null,
@@ -866,6 +870,20 @@
       : Number((govData && govData.pending_external_skill_proposals) || 0);
     const trustedCatalogsCount = Number((govData && govData.trusted_catalogs_count) || 0);
     return { autopilotEnabled, governanceConfigured, pendingDecCount, pendingExtSkillsCount, trustedCatalogsCount };
+  }
+
+  function isOrchestrationSurfaced(snapOpt) {
+    const s = snapOpt && typeof snapOpt === "object" ? snapOpt : SNAP;
+    const orch = s && s.orchestration && typeof s.orchestration === "object" ? s.orchestration : null;
+    if (!orch) return false;
+    if (orch.opted_in === true) return true;
+    return Boolean(
+      (Array.isArray(orch.personas) && orch.personas.length > 0) ||
+      (Array.isArray(orch.teams) && orch.teams.length > 0) ||
+      (Array.isArray(orch.panels) && orch.panels.length > 0) ||
+      (Array.isArray(orch.workflows) && orch.workflows.length > 0) ||
+      (Array.isArray(orch.loop_cards) && orch.loop_cards.length > 0)
+    );
   }
 
   function isAutopilotSurfaced() {
@@ -5824,6 +5842,10 @@
     state.modelsTestResults = {};
     state.autopilotKillConfirm = false;
     state.autopilotKillSubmitting = false;
+    state.autopilotDryRunData = null;
+    state.autopilotDryRunLoading = false;
+    state.autopilotDryRunError = "";
+    state.autopilotCadenceSaving = false;
     state.roomChannel = "all";
     state.boardReplyEpic = "";
   }
@@ -6352,6 +6374,7 @@
     github_bridge: "modules.github_bridge",
     trackers: "modules.trackers",
     autopilot: "modules.autopilot",
+    orchestration: "modules.orchestration",
   };
 
   function formatModuleLabel(modName) {
@@ -6375,6 +6398,7 @@
     metaMods.forEach(add);
     dataMods.forEach(add);
     if (SNAP && SNAP.reasoning) add("theory");
+    if (isOrchestrationSurfaced(SNAP)) add("orchestration");
     if (isAutopilotSurfaced()) {
       add("autopilot");
     } else {
@@ -9851,7 +9875,8 @@
         ...metaMods,
         ...dataMods,
         ...(s.reasoning ? ["theory"] : []),
-        ...(RUNTIME && RUNTIME.autopilot_status_api ? ["autopilot"] : []),
+        ...(isOrchestrationSurfaced(s) ? ["orchestration"] : []),
+        ...(typeof RUNTIME !== "undefined" && RUNTIME && RUNTIME.autopilot_status_api ? ["autopilot"] : []),
       ].filter(Boolean))
     );
     const modSelectorHtml = mods.length > 1
@@ -9864,6 +9889,8 @@
     let bodyHtml = "";
     if (mod === "autopilot") {
       bodyHtml = renderAutopilotModuleBody(state.autopilotData);
+    } else if (mod === "orchestration") {
+      bodyHtml = renderOrchestrationModuleBody(s.orchestration);
     } else if (!modData && mod !== "theory") {
       bodyHtml = `<div class="panel"><div class="empty-state">${esc(t("modules.generic.enabled_in_config", { module: mod }))}</div></div>`;
     } else if (mod === "lean") {
@@ -14184,6 +14211,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         ${it.epic_id ? `<span class="pill pill-mono" title="${esc(it.epic_id)}">${esc(it.epic_id)}</span>` : ""}
         ${it.hold ? `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>` : ""}
         ${renderCardWakeChipHtml(it)}
+        ${it.persona ? `<span class="pill ${it.persona_can_edit_code === false ? "orch-badge-containment" : "pill-mono"}">${esc(t("orchestration.card_persona_badge", { name: String(it.persona) }))}${it.persona_can_edit_code === false ? ` · ${esc(t("orchestration.readonly_containment"))}` : ""}</span>` : ""}
+        ${it.team ? `<span class="pill pill-mono">${esc(t("orchestration.card_team_badge", { name: String(it.team) }))}</span>` : ""}
+        ${it.loop_contract && typeof it.loop_contract === "object" ? `<span class="pill pill-mono">${esc(t("orchestration.card_loop_badge", { iter: formatLocalizedNumber(Number(it.loop_contract.iteration || 0)), max: formatLocalizedNumber(Number(it.loop_contract.max_iterations || 0)) }))}</span>` : ""}
         ${it.stale_evidence ? `<span class="pill pill-danger">${esc(t("kanban.stale_badge"))}</span>` : ""}
         ${it.awaiting ? `<span class="pill pill-deferred" title="${esc(t("overview.awaiting_prefix", { who: it.awaiting }))}">${esc(t("overview.awaiting_prefix", { who: it.awaiting }))}</span>` : ""}
         ${it.depends_on && it.depends_on.length ? `<span class="pill">${esc(t("kanban.deps_count", { count: it.depends_on.length }))}</span>` : ""}
@@ -25710,23 +25740,299 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
+  async function fetchAutopilotReport() {
+    const rt = typeof RUNTIME !== "undefined" ? RUNTIME : null;
+    if (!rt || !rt.autopilot_report_api) return null;
+    try {
+      const res = await fetch(`${rt.autopilot_report_api}?since=24h&history=10`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && data.message) || t("autopilot.load_failed"), "danger");
+        return null;
+      }
+      if (state.autopilotData && typeof state.autopilotData === "object") {
+        state.autopilotData = {
+          ...state.autopilotData,
+          reporting: data,
+          status: data.state || state.autopilotData.status,
+          escalation_tier: data.escalation_tier != null ? data.escalation_tier : state.autopilotData.escalation_tier,
+          why_stopped: data.why_stopped !== undefined ? data.why_stopped : state.autopilotData.why_stopped,
+          what_succeeded: data.what_succeeded || state.autopilotData.what_succeeded,
+          question_for_human: data.question_for_human !== undefined ? data.question_for_human : state.autopilotData.question_for_human,
+          resume_command: data.resume_command || state.autopilotData.resume_command,
+        };
+      }
+      if (_HAS_DOCUMENT && state.tab === "module" && state.activeModule === "autopilot") {
+        const host = document.getElementById("panel-module");
+        if (host) renderModuleView("autopilot", host, SNAP, { setTab, renderReasoning });
+      }
+      return data;
+    } catch (_err) {
+      showToast(t("autopilot.load_failed"), "danger");
+      return null;
+    }
+  }
+
+  async function runAutopilotDryRun() {
+    const rt = typeof RUNTIME !== "undefined" ? RUNTIME : null;
+    if (!rt || !rt.autopilot_dry_run_api || state.autopilotDryRunLoading) return null;
+    state.autopilotDryRunLoading = true;
+    state.autopilotDryRunError = "";
+    try {
+      const res = await fetch(rt.autopilot_dry_run_api, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data || data.ok === false) {
+        state.autopilotDryRunError = (data && data.message) || t("autopilot.dry_run_failed");
+        return null;
+      }
+      state.autopilotDryRunData = data;
+      return data;
+    } catch (_err) {
+      state.autopilotDryRunError = t("autopilot.dry_run_failed");
+      return null;
+    } finally {
+      state.autopilotDryRunLoading = false;
+      if (_HAS_DOCUMENT && state.tab === "module" && state.activeModule === "autopilot") {
+        const host = document.getElementById("panel-module");
+        if (host) renderModuleView("autopilot", host, SNAP, { setTab, renderReasoning });
+      }
+    }
+  }
+
+  async function saveAutopilotCadence(scheduleVal) {
+    const rt = typeof RUNTIME !== "undefined" ? RUNTIME : null;
+    if (!rt || !rt.writable || !rt.autopilot_reporting_cadence_api || state.autopilotCadenceSaving) return null;
+    state.autopilotCadenceSaving = true;
+    try {
+      const { res, data } = await apiPostJson(rt.autopilot_reporting_cadence_api, { schedule: scheduleVal });
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && data.message) || t("autopilot.cadence_save_failed"), "danger");
+        return null;
+      }
+      if (data.status && typeof data.status === "object") {
+        state.autopilotData = data.status;
+      }
+      showToast(t("autopilot.cadence_saved"), "ok");
+      return data;
+    } catch (_err) {
+      showToast(t("autopilot.cadence_save_failed"), "danger");
+      return null;
+    } finally {
+      state.autopilotCadenceSaving = false;
+      if (_HAS_DOCUMENT && state.tab === "module" && state.activeModule === "autopilot") {
+        const host = document.getElementById("panel-module");
+        if (host) renderModuleView("autopilot", host, SNAP, { setTab, renderReasoning });
+      }
+    }
+  }
+
+  async function unfreezeAutopilotFromModule() {
+    const rt = typeof RUNTIME !== "undefined" ? RUNTIME : null;
+    if (!rt || !rt.writable || !rt.governance_freeze_api) return null;
+    try {
+      const { res, data } = await apiPostJson(rt.governance_freeze_api, { action: "unfreeze" });
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && data.message) || t("autopilot.load_failed"), "danger");
+        return null;
+      }
+      if (data.state && typeof data.state === "object") {
+        state.governanceData = data.state;
+      }
+      void fetchAutopilotStatus(true);
+      return data;
+    } catch (_err) {
+      showToast(t("autopilot.load_failed"), "danger");
+      return null;
+    }
+  }
+
+  function renderOrchestrationModuleBody(orchOpt) {
+    const orch = orchOpt && typeof orchOpt === "object"
+      ? orchOpt
+      : (SNAP && SNAP.orchestration && typeof SNAP.orchestration === "object" ? SNAP.orchestration : {});
+    const personas = Array.isArray(orch.personas) ? orch.personas : [];
+    const teams = Array.isArray(orch.teams) ? orch.teams : [];
+    const panels = Array.isArray(orch.panels) ? orch.panels : [];
+    const workflows = Array.isArray(orch.workflows) ? orch.workflows : [];
+    const loopCards = Array.isArray(orch.loop_cards) ? orch.loop_cards : [];
+    const hasAny = Boolean(orch.opted_in || personas.length || teams.length || panels.length || workflows.length || loopCards.length);
+
+    const headerHtml = `
+      <div class="panel" style="margin-block-end:14px">
+        <div class="ap-card-head">
+          <div>
+            <h2 class="ap-card-title">${escHtml(t("orchestration.panel_title"))}</h2>
+            <div style="font-size:12px;color:var(--text-secondary)">${escHtml(t("orchestration.subtitle"))}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    if (!hasAny) {
+      return `${headerHtml}<div class="panel"><div class="empty-state">${escHtml(t("orchestration.empty"))}</div></div>`;
+    }
+
+    const personasCard = personas.length
+      ? `<div class="ap-card">
+          <div class="ap-card-head">
+            <h3 class="ap-card-title">${escHtml(t("orchestration.personas_title"))}</h3>
+            <span class="pill">${escHtml(formatLocalizedNumber(personas.length))}</span>
+          </div>
+          <div class="ap-list">
+            ${personas.map((p) => {
+              const ro = p.can_edit_code === false;
+              const badgeCls = ro ? "orch-badge-containment" : "pill-ready";
+              const badgeTxt = ro ? t("orchestration.readonly_containment") : t("orchestration.code_edit_allowed");
+              const paths = Array.isArray(p.allowed_write_paths) ? p.allowed_write_paths : [];
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <strong>${escHtml(String(p.name || p.role || "persona"))}</strong>
+                  <span class="pill ${badgeCls}">${escHtml(badgeTxt)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary)">${escHtml(String(p.role || ""))} · ${escHtml(String(p.recommended_model_tier || "standard"))}</div>
+                ${paths.length ? `<div class="pill-mono ltr-iso" dir="ltr" style="font-size:11px;color:var(--text-muted)">${escHtml(paths.join(", "))}</div>` : ""}
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`
+      : "";
+
+    const teamsCard = teams.length
+      ? `<div class="ap-card">
+          <div class="ap-card-head">
+            <h3 class="ap-card-title">${escHtml(t("orchestration.teams_title"))}</h3>
+            <span class="pill">${escHtml(formatLocalizedNumber(teams.length))}</span>
+          </div>
+          <div class="ap-list">
+            ${teams.map((tm) => {
+              const members = Array.isArray(tm.members) ? tm.members : [];
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <strong>${escHtml(String(tm.title || tm.name || "team"))}</strong>
+                  ${tm.default_workflow ? `<span class="pill pill-mono">${escHtml(String(tm.default_workflow))}</span>` : ""}
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px">
+                  ${members.map((m) => {
+                    const ms = String(m || "");
+                    const isHuman = ms.toLowerCase() === "human" || ms.toLowerCase().startsWith("human:");
+                    return isHuman
+                      ? `<span class="pill orch-badge-human">${escHtml(t("orchestration.human_seat", { seat: ms }))}</span>`
+                      : `<span class="pill pill-mono">${escHtml(ms)}</span>`;
+                  }).join("")}
+                </div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`
+      : "";
+
+    const panelsCard = panels.length
+      ? `<div class="ap-card">
+          <div class="ap-card-head">
+            <h3 class="ap-card-title">${escHtml(t("orchestration.panels_title"))}</h3>
+            <span class="pill">${escHtml(formatLocalizedNumber(panels.length))}</span>
+          </div>
+          <div class="ap-list">
+            ${panels.map((pn) => {
+              const metaTxt = t("orchestration.panel_meta", {
+                type: String(pn.panel_type || "genius_team"),
+                format: String(pn.panel_format || "open_dialectic"),
+                role: String(pn.human_role || "observer"),
+                mode: String(pn.turn_mode || "interactive"),
+              });
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <strong>${escHtml(String(pn.uid || pn.id || "panel"))}: ${escHtml(String(pn.title || ""))}</strong>
+                  <span class="pill ${pillClass(pn.status)}">${escHtml(statusLabel(pn.status))}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary)">${escHtml(metaTxt)}</div>
+                ${pn.notes_excerpt ? `<div style="font-size:12px;color:var(--text-primary)">${escHtml(String(pn.notes_excerpt))}</div>` : ""}
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`
+      : "";
+
+    const loopsCard = (workflows.length || loopCards.length)
+      ? `<div class="ap-card">
+          <div class="ap-card-head">
+            <h3 class="ap-card-title">${escHtml(t("orchestration.loops_title"))}</h3>
+            <span class="pill">${escHtml(formatLocalizedNumber(workflows.length + loopCards.length))}</span>
+          </div>
+          ${workflows.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-block-end:8px"><span style="font-size:12px;font-weight:600">${escHtml(t("orchestration.workflows_title"))}:</span> ${workflows.map((wf) => `<span class="pill pill-mono">${escHtml(String(wf.name || wf.title || "workflow"))}</span>`).join("")}</div>` : ""}
+          <div class="ap-list">
+            ${loopCards.map((lc) => {
+              const progTxt = t("orchestration.loop_progress", {
+                iter: formatLocalizedNumber(Number(lc.iteration || 0)),
+                max: formatLocalizedNumber(Number(lc.max_iterations || 0)),
+                stall: String(lc.on_stall || "—"),
+              });
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <strong>${escHtml(String(lc.uid || lc.id || "loop"))}: ${escHtml(String(lc.title || ""))}</strong>
+                  <span class="pill pill-mono">${escHtml(String(lc.loop_status || lc.status || "todo"))}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary)">${escHtml(progTxt)}</div>
+                ${lc.exit_condition ? `<div class="pill-mono ltr-iso" dir="ltr" style="font-size:11px;color:var(--text-muted)">${escHtml(String(lc.exit_condition))}</div>` : ""}
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`
+      : "";
+
+    const sections = [personasCard, teamsCard, panelsCard, loopsCard].filter(Boolean);
+    return `${headerHtml}<div class="ap-grid-2">${sections.join("")}</div>`;
+  }
+
   function renderAutopilotModuleBody(dataOpt) {
     const data = dataOpt && typeof dataOpt === "object" ? dataOpt : state.autopilotData;
+    const rt = typeof RUNTIME !== "undefined" ? RUNTIME : null;
+    const ap = data || {};
+    const gov = state.governanceData;
+    const reporting = ap.reporting && typeof ap.reporting === "object" ? ap.reporting : {};
+    const statusStr = String(ap.status || reporting.state || (ap.kill_switch && ap.kill_switch.active ? "kill_switch_active" : "idle")).trim().toLowerCase();
+    const escTier = Number(ap.escalation_tier != null ? ap.escalation_tier : (reporting.escalation_tier || 0));
+    const isFrozen = Boolean(
+      ap.autopilot_frozen || ap.frozen || (gov && gov.freeze && gov.freeze.frozen) || statusStr === "frozen"
+    );
+    const isCanary = Boolean(ap.canary_active || (gov && gov.freeze && gov.freeze.canary_active));
+    const isCooloff = Boolean(ap.cooloff_active || (gov && gov.freeze && gov.freeze.cooloff && gov.freeze.cooloff.cooloff_active));
+    const isBoardPaused = Boolean(ap.board_paused);
+    const quarantinedCards = Array.isArray(ap.quarantined_cards) ? ap.quarantined_cards : [];
+
+    const statusPillsHtml = data
+      ? `<div class="ap-status-pills-row">
+          <span class="pill pill-mono">${escHtml(t("autopilot.state_tier_badge", { state: statusStr, tier: formatLocalizedNumber(escTier) }))}</span>
+          ${isFrozen ? `<span class="pill pill-held">⏸ ${escHtml(t("autopilot.pill_frozen"))}</span>` : ""}
+          ${isCanary ? `<span class="pill pill-mono">🐤 ${escHtml(t("autopilot.pill_canary"))}</span>` : ""}
+          ${isCooloff ? `<span class="pill pill-held">🧊 ${escHtml(t("autopilot.pill_cooloff"))}</span>` : ""}
+          ${isBoardPaused ? `<span class="pill pill-held">⏸ ${escHtml(t("autopilot.pill_board_paused"))}</span>` : ""}
+          ${quarantinedCards.length > 0 ? `<span class="pill pill-danger">${escHtml(t("autopilot.pill_quarantined", { count: formatLocalizedNumber(quarantinedCards.length) }))}</span>` : ""}
+          ${isFrozen && rt && rt.writable && rt.governance_freeze_api ? `<button type="button" class="btn btn-sm" id="apUnfreezeBtn">${escHtml(t("autopilot.unfreeze_btn"))}</button>` : ""}
+          ${isOrchestrationSurfaced(SNAP) ? `<button type="button" class="btn btn-sm btn-quiet" data-switch-mod="orchestration">${escHtml(t("orchestration.view_orchestration_btn"))}</button>` : ""}
+        </div>`
+      : "";
+
     const headerBar = `
       <div class="panel" style="margin-block-end:14px">
         <div class="ap-card-head">
           <div>
             <h2 class="ap-card-title">${escHtml(t("autopilot.panel_title"))}</h2>
             <div style="font-size:12px;color:var(--text-secondary)">${escHtml(t("autopilot.subtitle"))}</div>
+            ${statusPillsHtml}
           </div>
-          ${RUNTIME && RUNTIME.autopilot_status_api
-            ? `<button type="button" class="btn btn-sm" id="apRefreshBtn" data-ap-refresh="1">↻ ${escHtml(t("common.refresh"))}</button>`
-            : ""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${rt && rt.autopilot_dry_run_api
+              ? `<button type="button" class="btn btn-sm" id="apDryRunBtn"${state.autopilotDryRunLoading ? " disabled" : ""}>🧪 ${escHtml(t("autopilot.dry_run_btn"))}</button>`
+              : ""}
+            ${rt && rt.autopilot_status_api
+              ? `<button type="button" class="btn btn-sm" id="apRefreshBtn" data-ap-refresh="1">↻ ${escHtml(t("common.refresh"))}</button>`
+              : ""}
+          </div>
         </div>
       </div>
     `;
 
-    if ((!RUNTIME || !RUNTIME.autopilot_status_api) && !data) {
+    if ((!rt || !rt.autopilot_status_api) && !data) {
       return `${headerBar}<div class="dirty-diff-banner is-warn">${escHtml(t("autopilot.live_required"))}</div>`;
     }
     if (state.autopilotLoading && !data) {
@@ -25736,7 +26042,6 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return `${headerBar}<div class="dirty-diff-banner is-danger">${escHtml(state.autopilotError)}</div>`;
     }
 
-    const ap = data || {};
     const ks = ap.kill_switch || {};
     const budget = ap.budget || {};
     const agents = Array.isArray(ap.agents) ? ap.agents : [];
@@ -25745,6 +26050,134 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const ledger = ap.ledger || {};
     const profiles = Array.isArray(ap.profiles) ? ap.profiles : [];
     const routing = ap.model_routing || {};
+
+    // 0. 4-Part Stop-and-Ask Handoff Banner (shown whenever halted, frozen, kill-switched, or awaiting human)
+    const whyObj = ap.why_stopped !== undefined ? ap.why_stopped : reporting.why_stopped;
+    const whyText = whyObj && typeof whyObj === "object"
+      ? String(whyObj.summary || whyObj.reason || whyObj.code || "")
+      : String(whyObj || "");
+    const questionText = String(ap.question_for_human || reporting.question_for_human || "").trim();
+    const succeededList = Array.isArray(ap.what_succeeded)
+      ? ap.what_succeeded
+      : (Array.isArray(reporting.what_succeeded) ? reporting.what_succeeded : []);
+    const resumeCmd = String(ap.resume_command || reporting.resume_command || "").trim();
+    const isHaltedState = Boolean(
+      ks.active ||
+      isFrozen ||
+      isBoardPaused ||
+      whyText ||
+      questionText ||
+      statusStr === "stopped_breaker" ||
+      statusStr === "paused_awaiting_human" ||
+      statusStr === "kill_switch_active"
+    );
+    const stopAndAskBannerHtml = isHaltedState
+      ? `<div class="ap-stop-banner${statusStr === "paused_awaiting_human" && !ks.active ? " is-paused" : ""}" id="apStopAndAskBanner" role="alert">
+          <div class="ap-card-head">
+            <strong>🛑 ${escHtml(t("autopilot.stop_title"))}</strong>
+            ${resumeCmd ? `<button type="button" class="btn btn-sm" id="apCopyResumeBtn" data-copy-cmd="${escHtml(resumeCmd)}">${escHtml(t("autopilot.stop_copy_btn"))}</button>` : ""}
+          </div>
+          <div class="ap-stop-grid">
+            <div><strong>${escHtml(t("autopilot.stop_why_label"))}</strong> ${escHtml(whyText || statusStr)}</div>
+            <div><strong>${escHtml(t("autopilot.stop_succeeded_label"))}</strong> ${escHtml(succeededList.length ? succeededList.join(", ") : t("autopilot.stop_succeeded_none"))}</div>
+            ${questionText ? `<div><strong>${escHtml(t("autopilot.stop_question_label"))}</strong> ${escHtml(questionText)}</div>` : ""}
+            ${resumeCmd ? `<div><strong>${escHtml(t("autopilot.stop_resume_label"))}</strong> <code dir="ltr">${escHtml(resumeCmd)}</code></div>` : ""}
+          </div>
+        </div>`
+      : "";
+
+    // 0b. Status Digest & Reporting Cadence
+    const repProg = reporting.progress_since_last_report || {};
+    const repHist = Array.isArray(reporting.history) ? reporting.history : [];
+    const repCfg = reporting.config || {};
+    const curSched = String(repCfg.schedule || "daily").toLowerCase();
+    const cadenceDisabled = !(rt && rt.writable && rt.autopilot_reporting_cadence_api) || state.autopilotCadenceSaving;
+    const cadenceOpts = [
+      ["off", t("autopilot.cadence_off")],
+      ["hourly", t("autopilot.cadence_hourly")],
+      ["daily", t("autopilot.cadence_daily")],
+      ["custom_minutes", t("autopilot.cadence_custom_min", { minutes: formatLocalizedNumber(Number(repCfg.custom_minutes || 60)) })],
+    ];
+    const digestCardHtml = `
+      <div class="ap-card" id="apStatusDigestCard">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.digest_title"))}</h3>
+          ${rt && rt.autopilot_report_api
+            ? `<button type="button" class="btn btn-sm" id="apLoadReportBtn">${escHtml(t("autopilot.digest_load_btn"))}</button>`
+            : ""}
+        </div>
+        ${reporting.summary_one_liner
+          ? `<div style="font-size:12.5px;font-weight:600" dir="ltr">${escHtml(String(reporting.summary_one_liner))}</div>
+             <div style="font-size:12px;color:var(--text-secondary)">${escHtml(t("autopilot.digest_progress", {
+               done: formatLocalizedNumber(Number(repProg.cards_completed_session || 0)),
+               running: formatLocalizedNumber(Number(repProg.cards_in_progress || 0)),
+               blocked: formatLocalizedNumber(Number(repProg.cards_held_blocked || 0)),
+               ready: formatLocalizedNumber(Number(repProg.cards_remaining_ready || 0)),
+             }))}</div>`
+          : `<div class="empty-state">${escHtml(t("autopilot.digest_empty"))}</div>`}
+        ${repHist.length
+          ? `<div style="font-size:11.5px;font-weight:700;color:var(--text-secondary);margin-block-start:4px">${escHtml(t("autopilot.digest_history_title"))}</div>
+             <div class="ap-list">
+               ${repHist.slice(0, 5).map((h) => `<div class="ap-list-row">
+                 <div class="ap-list-row-head">
+                   <span class="pill pill-mono">${escHtml(String(h.state || h.event_type || "report"))}</span>
+                   <span style="font-size:11px;color:var(--text-muted)">${escHtml(String(h.ts_utc || h.timestamp || ""))}</span>
+                 </div>
+                 <div style="font-size:12px">${escHtml(String(h.summary_one_liner || h.summary || h.reason || "—"))}</div>
+               </div>`).join("")}
+             </div>`
+          : ""}
+      </div>
+    `;
+
+    const cadenceCardHtml = `
+      <div class="ap-card" id="apCadenceCard">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.cadence_title"))}</h3>
+          <span class="pill pill-mono">${escHtml(curSched)}</span>
+        </div>
+        <div class="ap-cadence-row">
+          <select id="apCadenceSelect" class="ap-cadence-select"${cadenceDisabled ? " disabled" : ""}>
+            ${cadenceOpts.map(([val, lbl]) => `<option value="${escHtml(val)}"${curSched === val ? " selected" : ""}>${escHtml(lbl)}</option>`).join("")}
+          </select>
+          ${rt && rt.writable && rt.autopilot_reporting_cadence_api
+            ? `<button type="button" class="btn btn-sm btn-primary" id="apSaveCadenceBtn"${state.autopilotCadenceSaving ? " disabled" : ""}>${escHtml(t("autopilot.cadence_btn_save"))}</button>`
+            : `<span style="font-size:12px;color:var(--text-secondary)">${escHtml(t("autopilot.cadence_readonly"))}</span>`}
+        </div>
+      </div>
+    `;
+
+    // 0c. $0 Dry-Run Preview Box (rendered when user clicked Dry-Run Preview)
+    const dryRunData = state.autopilotDryRunData;
+    const dryRunDispatched = dryRunData && Array.isArray(dryRunData.dispatched) ? dryRunData.dispatched : [];
+    const dryRunCardHtml = (dryRunData || state.autopilotDryRunError)
+      ? `<div class="ap-card" id="apDryRunPreviewBox" style="margin-block-end:14px">
+          <div class="ap-card-head">
+            <h3 class="ap-card-title">🧪 ${escHtml(t("autopilot.dry_run_title"))}</h3>
+            ${dryRunData ? `<span class="pill pill-mono">${escHtml(String(dryRunData.gate_reason || "ok"))}</span>` : ""}
+          </div>
+          ${state.autopilotDryRunError
+            ? `<div class="dirty-diff-banner is-danger">${escHtml(state.autopilotDryRunError)}</div>`
+            : dryRunData.module_installed === false
+            ? `<div class="dirty-diff-banner is-warn">${escHtml(t("autopilot.dry_run_not_installed"))}</div>`
+            : `<div style="font-size:12px;color:var(--text-secondary)">${escHtml(t("autopilot.dry_run_gate", {
+                gate: String(dryRunData.gate_reason || "ok"),
+                profile: String((dryRunData.profile && dryRunData.profile.name) || "basic"),
+                workers: formatLocalizedNumber(Number(dryRunData.clamped_max_workers || 1)),
+              }))}</div>`}
+          ${dryRunDispatched.length
+            ? `<div class="ap-list">
+                ${dryRunDispatched.map((d) => `<div class="ap-list-row">
+                  <div class="ap-list-row-head">
+                    <span class="pill pill-mono">${escHtml(String(d.card_uid || "—"))}</span>
+                    <span class="pill">${escHtml(String(d.outcome || "dry_run"))}</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--text-secondary)">${escHtml(String(d.reason || ""))}</div>
+                </div>`).join("")}
+              </div>`
+            : (!state.autopilotDryRunError ? `<div class="empty-state">${escHtml(t("autopilot.dry_run_empty"))}</div>` : "")}
+        </div>`
+      : "";
     const paidSurfCount = Array.isArray(routing.active_paid_surfaces) ? routing.active_paid_surfaces.length : 0;
     const isZeroRouting = routing.all_zero_cost !== false && paidSurfCount === 0;
     const advisoryBody = isZeroRouting
@@ -26070,7 +26503,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     return `
       ${headerBar}
+      ${stopAndAskBannerHtml}
+      ${dryRunCardHtml}
       ${tokenAdvisoryHtml}
+      <div class="ap-grid-2">${digestCardHtml}${cadenceCardHtml}</div>
       <div class="ap-grid-2">${budgetCardHtml}${killCardHtml}</div>
       ${agentsPanelHtml}
       <div class="ap-grid-2">${reflexCardHtml}${skillsCardHtml}</div>
@@ -26105,6 +26541,43 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (refBtn) {
       refBtn.addEventListener("click", () => {
         void fetchAutopilotStatus(true);
+      });
+    }
+    const dryRunBtn = containerEl.querySelector("#apDryRunBtn");
+    if (dryRunBtn) {
+      dryRunBtn.addEventListener("click", () => {
+        void runAutopilotDryRun();
+      });
+    }
+    const loadRepBtn = containerEl.querySelector("#apLoadReportBtn");
+    if (loadRepBtn) {
+      loadRepBtn.addEventListener("click", () => {
+        void fetchAutopilotReport();
+      });
+    }
+    const unfreezeBtn = containerEl.querySelector("#apUnfreezeBtn");
+    if (unfreezeBtn) {
+      unfreezeBtn.addEventListener("click", () => {
+        void unfreezeAutopilotFromModule();
+      });
+    }
+    const copyResumeBtn = containerEl.querySelector("#apCopyResumeBtn");
+    if (copyResumeBtn) {
+      copyResumeBtn.addEventListener("click", () => {
+        const cmd = copyResumeBtn.getAttribute("data-copy-cmd") || "";
+        if (cmd && typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+          void navigator.clipboard.writeText(cmd);
+        }
+        showToast(t("autopilot.stop_copied"), "ok");
+      });
+    }
+    const saveCadenceBtn = containerEl.querySelector("#apSaveCadenceBtn");
+    if (saveCadenceBtn) {
+      saveCadenceBtn.addEventListener("click", () => {
+        const sel = containerEl.querySelector("#apCadenceSelect");
+        if (sel && sel.value) {
+          void saveAutopilotCadence(sel.value);
+        }
       });
     }
     const reasonInput = containerEl.querySelector("#apKillReasonInput");
@@ -26286,9 +26759,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       formatAutopilotActionLabel,
       syncAutopilotControlPill,
       renderAutopilotModuleBody,
+      renderOrchestrationModuleBody,
       bindAutopilotModuleEvents,
       fetchAutopilotStatus,
+      fetchAutopilotReport,
+      runAutopilotDryRun,
+      saveAutopilotCadence,
       submitAutopilotKillSwitch,
+      isOrchestrationSurfaced,
       isInboxStream,
       isInboxItem,
       isInboxOpenItem,
