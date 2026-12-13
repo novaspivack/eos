@@ -3660,6 +3660,15 @@ def validate_orchestrator_config(cfg: dict[str, Any] | None) -> list[str]:
 
 DEFAULT_AUTOPILOT_PROFILE = "basic"
 DEFAULT_AUTOPILOT_MAX_WORKERS = 1
+DEFAULT_AUTOPILOT_IDLE_TIMEOUT_SECONDS = 120.0
+MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS = 86400.0
+DEFAULT_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD = 25
+MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD = 500
+DEFAULT_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS = 60.0
+MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS = 3600.0
+DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
+MIN_MAX_CONSECUTIVE_FAILURES = 1
+MAX_MAX_CONSECUTIVE_FAILURES = 20
 DEFAULT_REFLEX_MAX_HOPS = 3
 MIN_REFLEX_MAX_HOPS = 1
 MAX_REFLEX_MAX_HOPS = 20
@@ -3729,6 +3738,119 @@ def _clamp_int_bound(raw: Any, *, default: int, minimum: int, maximum: int) -> i
     except (TypeError, ValueError):
         return default
     return max(minimum, min(maximum, val))
+
+
+def _nonneg_finite_float(raw: Any, *, default: float, maximum: float) -> float:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(val) or val < 0.0:
+        return default
+    return min(maximum, val)
+
+
+def _clamp_stall_float(repo_val: float, mp_raw: Any, *, maximum: float) -> float:
+    """Monotonically tighten a non-negative timeout where 0 means disabled."""
+    if mp_raw is None or isinstance(mp_raw, bool):
+        return repo_val
+    try:
+        mp_val = float(mp_raw)
+    except (TypeError, ValueError):
+        return repo_val
+    if not math.isfinite(mp_val) or mp_val < 0.0:
+        return repo_val
+    mp_clamped = min(maximum, mp_val)
+    if mp_clamped == 0.0:
+        return repo_val
+    if repo_val == 0.0:
+        return mp_clamped
+    return min(repo_val, mp_clamped)
+
+
+def _clamp_stall_int(repo_val: int, mp_raw: Any, *, maximum: int) -> int:
+    """Monotonically tighten a non-negative threshold where 0 means disabled."""
+    if mp_raw is None or isinstance(mp_raw, bool):
+        return repo_val
+    try:
+        mp_val = int(mp_raw)
+    except (TypeError, ValueError):
+        return repo_val
+    if mp_val < 0:
+        return repo_val
+    mp_clamped = min(maximum, mp_val)
+    if mp_clamped == 0:
+        return repo_val
+    if repo_val == 0:
+        return mp_clamped
+    return min(repo_val, mp_clamped)
+
+
+def _load_runner_stall_overrides(
+    ap: Mapping[str, Any],
+    mp_srcs: Sequence[Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    raw_ro = ap.get("runner_overrides")
+    overrides: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_ro, Mapping):
+        for rname, rcfg in raw_ro.items():
+            clean_name = str(rname or "").strip()
+            if not clean_name or not isinstance(rcfg, Mapping):
+                continue
+            entry: dict[str, Any] = {}
+            if "idle_timeout_seconds" in rcfg and rcfg["idle_timeout_seconds"] is not None:
+                entry["idle_timeout_seconds"] = _nonneg_finite_float(
+                    rcfg["idle_timeout_seconds"],
+                    default=DEFAULT_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+                    maximum=MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+                )
+            if "repeat_output_threshold" in rcfg and rcfg["repeat_output_threshold"] is not None:
+                entry["repeat_output_threshold"] = _clamp_int_bound(
+                    rcfg["repeat_output_threshold"],
+                    default=DEFAULT_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+                    minimum=0,
+                    maximum=MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+                )
+            if "repeat_output_window_seconds" in rcfg and rcfg["repeat_output_window_seconds"] is not None:
+                win_v = _positive_finite_float(rcfg["repeat_output_window_seconds"])
+                if win_v is not None:
+                    entry["repeat_output_window_seconds"] = max(1.0, min(MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS, win_v))
+            if entry:
+                overrides[clean_name] = entry
+    for mp_src in mp_srcs:
+        mp_ro = mp_src.get("runner_overrides") if isinstance(mp_src, Mapping) else None
+        if not isinstance(mp_ro, Mapping):
+            continue
+        for rname, rcfg in mp_ro.items():
+            clean_name = str(rname or "").strip()
+            if not clean_name or not isinstance(rcfg, Mapping):
+                continue
+            cur = overrides.setdefault(clean_name, {})
+            if "idle_timeout_seconds" in rcfg and rcfg["idle_timeout_seconds"] is not None:
+                base_idle = float(cur.get("idle_timeout_seconds", DEFAULT_AUTOPILOT_IDLE_TIMEOUT_SECONDS))
+                cur["idle_timeout_seconds"] = _clamp_stall_float(
+                    base_idle,
+                    rcfg["idle_timeout_seconds"],
+                    maximum=MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+                )
+            if "repeat_output_threshold" in rcfg and rcfg["repeat_output_threshold"] is not None:
+                base_rep = int(cur.get("repeat_output_threshold", DEFAULT_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD))
+                cur["repeat_output_threshold"] = _clamp_stall_int(
+                    base_rep,
+                    rcfg["repeat_output_threshold"],
+                    maximum=MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+                )
+            if "repeat_output_window_seconds" in rcfg and rcfg["repeat_output_window_seconds"] is not None:
+                mp_win = _positive_finite_float(rcfg["repeat_output_window_seconds"])
+                if mp_win is not None:
+                    clamped_win = max(1.0, min(MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS, mp_win))
+                    cur["repeat_output_window_seconds"] = min(
+                        float(cur.get("repeat_output_window_seconds", DEFAULT_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS)),
+                        clamped_win,
+                    )
+    return overrides
 
 
 def _positive_finite_float(raw: Any) -> float | None:
@@ -3986,6 +4108,60 @@ def load_autopilot_config(
     cognitive_methodologies = _load_cognitive_methodologies_config(ap, mp_ap, mp)
     reporting = load_autopilot_reporting_config({"autopilot": ap}, master_policy=mp)
 
+    idle_timeout_seconds = _nonneg_finite_float(
+        ap.get("idle_timeout_seconds"),
+        default=DEFAULT_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+        maximum=MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+    )
+    repeat_output_threshold = _clamp_int_bound(
+        ap.get("repeat_output_threshold"),
+        default=DEFAULT_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+        minimum=0,
+        maximum=MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+    )
+    win_cand = _positive_finite_float(ap.get("repeat_output_window_seconds"))
+    repeat_output_window_seconds = (
+        max(1.0, min(MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS, win_cand))
+        if win_cand is not None
+        else DEFAULT_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS
+    )
+    max_consecutive_failures = _clamp_int_bound(
+        ap.get("max_consecutive_failures"),
+        default=DEFAULT_MAX_CONSECUTIVE_FAILURES,
+        minimum=MIN_MAX_CONSECUTIVE_FAILURES,
+        maximum=MAX_MAX_CONSECUTIVE_FAILURES,
+    )
+    mp_v2 = mp.get("autopilot_v2") if isinstance(mp.get("autopilot_v2"), dict) else {}
+    for mp_src in (mp_ap, mp_v2, mp):
+        if "idle_timeout_seconds" in mp_src:
+            idle_timeout_seconds = _clamp_stall_float(
+                idle_timeout_seconds,
+                mp_src.get("idle_timeout_seconds"),
+                maximum=MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+            )
+        if "repeat_output_threshold" in mp_src:
+            repeat_output_threshold = _clamp_stall_int(
+                repeat_output_threshold,
+                mp_src.get("repeat_output_threshold"),
+                maximum=MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+            )
+        mp_win = _positive_finite_float(mp_src.get("repeat_output_window_seconds"))
+        if mp_win is not None:
+            repeat_output_window_seconds = min(
+                repeat_output_window_seconds,
+                max(1.0, min(MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS, mp_win)),
+            )
+        if "max_consecutive_failures" in mp_src and mp_src["max_consecutive_failures"] is not None:
+            mp_mcf = _clamp_int_bound(
+                mp_src["max_consecutive_failures"],
+                default=max_consecutive_failures,
+                minimum=MIN_MAX_CONSECUTIVE_FAILURES,
+                maximum=MAX_MAX_CONSECUTIVE_FAILURES,
+            )
+            max_consecutive_failures = min(max_consecutive_failures, mp_mcf)
+
+    runner_overrides = _load_runner_stall_overrides(ap, (mp_ap, mp_v2, mp))
+
     return {
         "enabled": enabled,
         "explicit_enabled": explicit_enabled,
@@ -3998,6 +4174,11 @@ def load_autopilot_config(
         "deny_capabilities": sorted(deny_caps),
         "cognitive_methodologies": cognitive_methodologies,
         "reporting": reporting,
+        "idle_timeout_seconds": idle_timeout_seconds,
+        "repeat_output_threshold": repeat_output_threshold,
+        "repeat_output_window_seconds": repeat_output_window_seconds,
+        "max_consecutive_failures": max_consecutive_failures,
+        "runner_overrides": runner_overrides,
     }
 
 
@@ -4774,6 +4955,81 @@ def validate_autopilot_config(cfg: dict[str, Any] | None) -> list[str]:
                     )
     if "reporting" in raw and raw["reporting"] is not None:
         errors.extend(validate_autopilot_reporting_config({"autopilot": {"reporting": raw["reporting"]}}))
+    if "idle_timeout_seconds" in raw and raw["idle_timeout_seconds"] is not None:
+        it = raw["idle_timeout_seconds"]
+        if (
+            isinstance(it, bool)
+            or not isinstance(it, (int, float))
+            or not math.isfinite(float(it))
+            or float(it) < 0.0
+            or float(it) > MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS
+        ):
+            errors.append(
+                f"autopilot.idle_timeout_seconds must be a finite number between 0 and {int(MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS)}"
+            )
+    if "repeat_output_threshold" in raw and raw["repeat_output_threshold"] is not None:
+        rt = raw["repeat_output_threshold"]
+        if isinstance(rt, bool) or not isinstance(rt, int) or rt < 0 or rt > MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD:
+            errors.append(
+                f"autopilot.repeat_output_threshold must be an integer between 0 and {MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD}"
+            )
+    if "repeat_output_window_seconds" in raw and raw["repeat_output_window_seconds"] is not None:
+        rw = raw["repeat_output_window_seconds"]
+        if (
+            isinstance(rw, bool)
+            or not isinstance(rw, (int, float))
+            or not math.isfinite(float(rw))
+            or float(rw) < 1.0
+            or float(rw) > MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS
+        ):
+            errors.append(
+                f"autopilot.repeat_output_window_seconds must be a finite number between 1 and {int(MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS)}"
+            )
+    if "max_consecutive_failures" in raw and raw["max_consecutive_failures"] is not None:
+        mcf = raw["max_consecutive_failures"]
+        if (
+            isinstance(mcf, bool)
+            or not isinstance(mcf, int)
+            or mcf < MIN_MAX_CONSECUTIVE_FAILURES
+            or mcf > MAX_MAX_CONSECUTIVE_FAILURES
+        ):
+            errors.append(
+                f"autopilot.max_consecutive_failures must be an integer between "
+                f"{MIN_MAX_CONSECUTIVE_FAILURES} and {MAX_MAX_CONSECUTIVE_FAILURES}"
+            )
+    if "runner_overrides" in raw and raw["runner_overrides"] is not None:
+        ro = raw["runner_overrides"]
+        if not isinstance(ro, dict):
+            errors.append("autopilot.runner_overrides must be a mapping")
+        else:
+            for rname, rcfg in ro.items():
+                if not isinstance(rname, str) or not rname.strip() or not isinstance(rcfg, dict):
+                    errors.append("autopilot.runner_overrides entries must map runner names to mappings")
+                    continue
+                if "idle_timeout_seconds" in rcfg and rcfg["idle_timeout_seconds"] is not None:
+                    rit = rcfg["idle_timeout_seconds"]
+                    if (
+                        isinstance(rit, bool)
+                        or not isinstance(rit, (int, float))
+                        or not math.isfinite(float(rit))
+                        or float(rit) < 0.0
+                        or float(rit) > MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS
+                    ):
+                        errors.append(f"autopilot.runner_overrides.{rname}.idle_timeout_seconds is invalid")
+                if "repeat_output_threshold" in rcfg and rcfg["repeat_output_threshold"] is not None:
+                    rrt = rcfg["repeat_output_threshold"]
+                    if isinstance(rrt, bool) or not isinstance(rrt, int) or rrt < 0 or rrt > MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD:
+                        errors.append(f"autopilot.runner_overrides.{rname}.repeat_output_threshold is invalid")
+                if "repeat_output_window_seconds" in rcfg and rcfg["repeat_output_window_seconds"] is not None:
+                    rrw = rcfg["repeat_output_window_seconds"]
+                    if (
+                        isinstance(rrw, bool)
+                        or not isinstance(rrw, (int, float))
+                        or not math.isfinite(float(rrw))
+                        or float(rrw) < 1.0
+                        or float(rrw) > MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS
+                    ):
+                        errors.append(f"autopilot.runner_overrides.{rname}.repeat_output_window_seconds is invalid")
     return errors
 
 
@@ -5532,6 +5788,31 @@ def load_autopilot_v2_config(
             floor_candidates.append(fl)
     default_run_cost_floor_usd = max(floor_candidates)
 
+    idle_timeout_seconds = _nonneg_finite_float(
+        v2.get("idle_timeout_seconds"),
+        default=DEFAULT_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+        maximum=MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+    )
+    repeat_output_threshold = _clamp_int_bound(
+        v2.get("repeat_output_threshold"),
+        default=DEFAULT_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+        minimum=0,
+        maximum=MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+    )
+    for src in (mp_v2, mp_ap, mp):
+        if "idle_timeout_seconds" in src:
+            idle_timeout_seconds = _clamp_stall_float(
+                idle_timeout_seconds,
+                src.get("idle_timeout_seconds"),
+                maximum=MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS,
+            )
+        if "repeat_output_threshold" in src:
+            repeat_output_threshold = _clamp_stall_int(
+                repeat_output_threshold,
+                src.get("repeat_output_threshold"),
+                maximum=MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD,
+            )
+
     return {
         "enabled": enabled,
         "self_heal_enabled": self_heal_enabled,
@@ -5563,6 +5844,14 @@ def load_autopilot_v2_config(
         "max_reflex_wakes_per_minute": _int_min_clamp(
             "max_reflex_wakes_per_minute", default=5, minimum=1, maximum=60
         ),
+        "max_consecutive_failures": _int_min_clamp(
+            "max_consecutive_failures",
+            default=DEFAULT_MAX_CONSECUTIVE_FAILURES,
+            minimum=MIN_MAX_CONSECUTIVE_FAILURES,
+            maximum=MAX_MAX_CONSECUTIVE_FAILURES,
+        ),
+        "idle_timeout_seconds": idle_timeout_seconds,
+        "repeat_output_threshold": repeat_output_threshold,
     }
 
 
@@ -5603,11 +5892,25 @@ def validate_autopilot_v2_config(cfg: dict[str, Any] | None) -> list[str]:
         ("consecutive_rollback_cooloff_threshold", 1, 10),
         ("rejected_pr_cooloff_threshold", 1, 20),
         ("max_reflex_wakes_per_minute", 1, 60),
+        ("max_consecutive_failures", MIN_MAX_CONSECUTIVE_FAILURES, MAX_MAX_CONSECUTIVE_FAILURES),
+        ("repeat_output_threshold", 0, MAX_AUTOPILOT_REPEAT_OUTPUT_THRESHOLD),
     ):
         if ik in raw and raw[ik] is not None:
             iv = raw[ik]
             if isinstance(iv, bool) or not isinstance(iv, int) or iv < lo or iv > hi:
                 errors.append(f"autopilot_v2.{ik} must be an integer between {lo} and {hi}")
+    if "idle_timeout_seconds" in raw and raw["idle_timeout_seconds"] is not None:
+        it = raw["idle_timeout_seconds"]
+        if (
+            isinstance(it, bool)
+            or not isinstance(it, (int, float))
+            or not math.isfinite(float(it))
+            or float(it) < 0.0
+            or float(it) > MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS
+        ):
+            errors.append(
+                f"autopilot_v2.idle_timeout_seconds must be a finite number between 0 and {int(MAX_AUTOPILOT_IDLE_TIMEOUT_SECONDS)}"
+            )
     if "default_run_cost_floor_usd" in raw and raw["default_run_cost_floor_usd"] is not None:
         fv = raw["default_run_cost_floor_usd"]
         if isinstance(fv, bool) or not isinstance(fv, (int, float)) or not math.isfinite(float(fv)) or float(fv) <= 0:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -351,9 +352,12 @@ class RunnerSpec:
     enabled: bool = True
     source: str = "builtin"
     description: str = ""
+    idle_timeout_seconds: float | None = None
+    repeat_output_threshold: int | None = None
+    repeat_output_window_seconds: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "name": self.name,
             "command": list(self.command),
             "prompt_mode": self.prompt_mode,
@@ -364,6 +368,13 @@ class RunnerSpec:
             "source": self.source,
             "description": self.description,
         }
+        if self.idle_timeout_seconds is not None:
+            out["idle_timeout_seconds"] = self.idle_timeout_seconds
+        if self.repeat_output_threshold is not None:
+            out["repeat_output_threshold"] = self.repeat_output_threshold
+        if self.repeat_output_window_seconds is not None:
+            out["repeat_output_window_seconds"] = self.repeat_output_window_seconds
+        return out
 
 
 def builtin_runners() -> dict[str, RunnerSpec]:
@@ -445,6 +456,47 @@ def _parse_runner_entry(name: str, raw: Mapping[str, Any], *, source: str) -> Ru
     if timeout <= 0.0:
         raise AutopilotRunnerValidationError(f"Runner {clean_name!r} timeout_seconds must be > 0")
 
+    idle_timeout_seconds: float | None = None
+    if "idle_timeout_seconds" in raw and raw["idle_timeout_seconds"] is not None:
+        raw_idle = raw["idle_timeout_seconds"]
+        if isinstance(raw_idle, bool):
+            raise AutopilotRunnerValidationError(f"Runner {clean_name!r} idle_timeout_seconds must be numeric")
+        try:
+            idle_val = float(raw_idle)
+        except (TypeError, ValueError) as exc:
+            raise AutopilotRunnerValidationError(f"Runner {clean_name!r} idle_timeout_seconds must be numeric") from exc
+        if not math.isfinite(idle_val) or idle_val < 0.0:
+            raise AutopilotRunnerValidationError(f"Runner {clean_name!r} idle_timeout_seconds must be >= 0")
+        idle_timeout_seconds = idle_val
+
+    repeat_output_threshold: int | None = None
+    if "repeat_output_threshold" in raw and raw["repeat_output_threshold"] is not None:
+        raw_rep = raw["repeat_output_threshold"]
+        if isinstance(raw_rep, bool) or not isinstance(raw_rep, int) or raw_rep < 0:
+            raise AutopilotRunnerValidationError(
+                f"Runner {clean_name!r} repeat_output_threshold must be an integer >= 0"
+            )
+        repeat_output_threshold = int(raw_rep)
+
+    repeat_output_window_seconds: float | None = None
+    if "repeat_output_window_seconds" in raw and raw["repeat_output_window_seconds"] is not None:
+        raw_win = raw["repeat_output_window_seconds"]
+        if isinstance(raw_win, bool):
+            raise AutopilotRunnerValidationError(
+                f"Runner {clean_name!r} repeat_output_window_seconds must be numeric"
+            )
+        try:
+            win_val = float(raw_win)
+        except (TypeError, ValueError) as exc:
+            raise AutopilotRunnerValidationError(
+                f"Runner {clean_name!r} repeat_output_window_seconds must be numeric"
+            ) from exc
+        if not math.isfinite(win_val) or win_val <= 0.0:
+            raise AutopilotRunnerValidationError(
+                f"Runner {clean_name!r} repeat_output_window_seconds must be > 0"
+            )
+        repeat_output_window_seconds = win_val
+
     raw_allow_env = raw.get("allow_env") or []
     if not isinstance(raw_allow_env, (list, tuple)):
         raise AutopilotRunnerValidationError(f"Runner {clean_name!r} allow_env must be a list of strings")
@@ -479,6 +531,9 @@ def _parse_runner_entry(name: str, raw: Mapping[str, Any], *, source: str) -> Ru
         enabled=bool(raw.get("enabled", True)),
         source=source,
         description=desc,
+        idle_timeout_seconds=idle_timeout_seconds,
+        repeat_output_threshold=repeat_output_threshold,
+        repeat_output_window_seconds=repeat_output_window_seconds,
     )
 
 
@@ -725,12 +780,116 @@ def launch_runner(
         raise AutopilotRunnerNotFoundError(errno.ENOENT, msg, exe) from exc
 
 
+MAX_PARSED_RUNNER_COST_USD = 10000.0
+_COST_KEYVAL_RE = re.compile(
+    r"(?:^|[\s,;])(?:total_cost_usd|cost_usd)\s*[:=]\s*\$?\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+|nan|inf)(?:[eE][+-]?\d+)?)\b",
+    re.IGNORECASE,
+)
+_COST_HUMAN_LINE_RE = re.compile(
+    r"^\s*(?:total\s+cost|session\s+cost|api\s+cost)(?:\s*\([^)]*\))?\s*[:=]\s*\$\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+|nan|inf)(?:[eE][+-]?\d+)?)\b",
+    re.IGNORECASE,
+)
+
+
+def _coerce_valid_cost_usd(raw: Any) -> float | None:
+    """Validate and round parsed USD cost; reject bool, negative, NaN/Inf, or bogus huge numbers."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        if isinstance(raw, str):
+            cleaned = raw.strip().lstrip("$").replace(",", "")
+            if not cleaned:
+                return None
+            val = float(cleaned)
+        else:
+            val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val < 0.0 or val > MAX_PARSED_RUNNER_COST_USD:
+        return None
+    return round(val, 6)
+
+
+def _extract_cost_from_json_obj(obj: Any) -> tuple[bool, float | None]:
+    """Return ``(saw_cost_field, valid_cost)`` from a parsed JSON telemetry object."""
+    if isinstance(obj, list):
+        for item in reversed(obj):
+            saw, val = _extract_cost_from_json_obj(item)
+            if saw:
+                return True, val
+        return False, None
+    if not isinstance(obj, Mapping):
+        return False, None
+    for key in ("total_cost_usd", "totalCostUsd", "cost_usd", "costUsd"):
+        if key in obj and obj[key] is not None:
+            return True, _coerce_valid_cost_usd(obj[key])
+    for nested_key in ("usage", "result", "metrics", "stats"):
+        nested = obj.get(nested_key)
+        if isinstance(nested, Mapping):
+            for key in ("total_cost_usd", "totalCostUsd", "cost_usd", "costUsd", "total_cost", "cost"):
+                if key in nested and nested[key] is not None:
+                    return True, _coerce_valid_cost_usd(nested[key])
+    return False, None
+
+
+def _parse_cost_from_text_blob(text: str) -> tuple[bool, float | None]:
+    raw = str(text or "")
+    if not raw.strip():
+        return False, None
+    stripped = raw.strip()
+    if stripped.startswith("{") or stripped.startswith("["):
+        try:
+            parsed = json.loads(stripped)
+            saw, val = _extract_cost_from_json_obj(parsed)
+            if saw:
+                return True, val
+        except json.JSONDecodeError:
+            pass
+    lines = raw.splitlines()
+    for line in reversed(lines):
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            try:
+                parsed_line = json.loads(s)
+                saw, val = _extract_cost_from_json_obj(parsed_line)
+                if saw:
+                    return True, val
+            except json.JSONDecodeError:
+                pass
+        m_kv = _COST_KEYVAL_RE.search(s)
+        if m_kv:
+            return True, _coerce_valid_cost_usd(m_kv.group(1))
+        m_hm = _COST_HUMAN_LINE_RE.match(s)
+        if m_hm:
+            return True, _coerce_valid_cost_usd(m_hm.group(1))
+    return False, None
+
+
+def parse_runner_cost_usd(stdout: str | None, stderr: str | None = None) -> float | None:
+    """Safely parse USD cost telemetry from runner stdout/stderr without trusting bogus values.
+
+    Supports JSON/NDJSON ``total_cost_usd`` / ``cost_usd`` / ``usage`` fields and explicit
+    ``cost_usd=X`` / ``Total cost: $X`` telemetry lines. Rejects negative, NaN/Inf, and
+    implausibly huge numbers (> ``MAX_PARSED_RUNNER_COST_USD``).
+    """
+    for blob in (stdout, stderr):
+        if not blob:
+            continue
+        saw, val = _parse_cost_from_text_blob(blob)
+        if saw:
+            return val
+    return None
+
+
 __all__ = [
     "AutopilotRunnerError",
     "AutopilotRunnerNotFoundError",
     "AutopilotRunnerValidationError",
     "BUILTIN_RUNNER_NAMES",
     "FORBIDDEN_HUMAN_ONLY_FLAGS",
+    "MAX_PARSED_RUNNER_COST_USD",
     "RunnerSpec",
     "SAFE_EOS_INTERNAL_ENV_KEYS",
     "SAFE_PERSONA_MODEL_ENV_KEYS",
@@ -740,6 +899,7 @@ __all__ = [
     "launch_runner",
     "list_runners",
     "load_runner_registry",
+    "parse_runner_cost_usd",
     "resolve_runner",
     "scrub_forbidden_env",
     "validate_runner_argv",

@@ -4288,11 +4288,15 @@ def resolve_effective_autopilot_limits(
         "canary_gate_enabled": True,
         "max_reflex_wakes_per_minute": 5,
     }
+    ap_cfg: dict[str, Any] = {}
     try:
-        import cns_config as _eos_cfg  # type: ignore[import-not-found]
-        loaded_v2 = _eos_cfg.load_autopilot_v2_config(eff_rc, master_policy=eff_mp)
+        import cns_config as _cns_cfg  # type: ignore[import-not-found]
+        loaded_v2 = _cns_cfg.load_autopilot_v2_config(eff_rc, master_policy=eff_mp)
         if isinstance(loaded_v2, dict):
             ap_v2.update(loaded_v2)
+        loaded_ap = _cns_cfg.load_autopilot_config(eff_rc, master_policy=eff_mp)
+        if isinstance(loaded_ap, dict):
+            ap_cfg = loaded_ap
     except Exception:  # noqa: BLE001
         pass
 
@@ -4442,6 +4446,49 @@ def resolve_effective_autopilot_limits(
             except (TypeError, ValueError):
                 pass
 
+    max_consecutive_failures = int(
+        ap_cfg.get("max_consecutive_failures")
+        if ap_cfg.get("max_consecutive_failures") is not None
+        else (ap_v2.get("max_consecutive_failures") if ap_v2.get("max_consecutive_failures") is not None else 3)
+    )
+    max_consecutive_failures = max(1, min(20, max_consecutive_failures))
+    for src in (
+        eff_rc.get("autopilot_v2") if isinstance(eff_rc.get("autopilot_v2"), dict) else None,
+        eff_rc.get("autopilot") if isinstance(eff_rc.get("autopilot"), dict) else None,
+    ):
+        if isinstance(src, dict) and src.get("max_consecutive_failures") is not None and not isinstance(src.get("max_consecutive_failures"), bool):
+            try:
+                max_consecutive_failures = min(max_consecutive_failures, max(1, min(20, int(src["max_consecutive_failures"]))))
+            except (TypeError, ValueError):
+                pass
+    for src in (
+        eff_mp,
+        eff_mp.get("autopilot") if isinstance(eff_mp.get("autopilot"), dict) else None,
+        eff_mp.get("autopilot_v2") if isinstance(eff_mp.get("autopilot_v2"), dict) else None,
+    ):
+        if isinstance(src, dict) and src.get("max_consecutive_failures") is not None and not isinstance(src.get("max_consecutive_failures"), bool):
+            try:
+                max_consecutive_failures = min(max_consecutive_failures, max(1, min(20, int(src["max_consecutive_failures"]))))
+            except (TypeError, ValueError):
+                pass
+
+    idle_timeout_seconds = float(
+        ap_cfg.get("idle_timeout_seconds")
+        if ap_cfg.get("idle_timeout_seconds") is not None
+        else (ap_v2.get("idle_timeout_seconds") if ap_v2.get("idle_timeout_seconds") is not None else 120.0)
+    )
+    repeat_output_threshold = int(
+        ap_cfg.get("repeat_output_threshold")
+        if ap_cfg.get("repeat_output_threshold") is not None
+        else (ap_v2.get("repeat_output_threshold") if ap_v2.get("repeat_output_threshold") is not None else 25)
+    )
+    repeat_output_window_seconds = float(
+        ap_cfg.get("repeat_output_window_seconds")
+        if ap_cfg.get("repeat_output_window_seconds") is not None
+        else 60.0
+    )
+    runner_overrides = dict(ap_cfg.get("runner_overrides") or {}) if isinstance(ap_cfg.get("runner_overrides"), Mapping) else {}
+
     return {
         "autopilot_v2": ap_v2,
         "governance": gov,
@@ -4466,6 +4513,11 @@ def resolve_effective_autopilot_limits(
         "consult_before_reject": consult_before_reject,
         "consult_wait_seconds": consult_wait_seconds,
         "max_consult_rounds": max_consult_rounds,
+        "max_consecutive_failures": max_consecutive_failures,
+        "idle_timeout_seconds": idle_timeout_seconds,
+        "repeat_output_threshold": repeat_output_threshold,
+        "repeat_output_window_seconds": repeat_output_window_seconds,
+        "runner_overrides": runner_overrides,
     }
 
 
@@ -5713,6 +5765,8 @@ def _normalize_status_record(
         "canary_active": bool(brk_in.get("canary_active", False)),
         "cooloff_active": bool(brk_in.get("cooloff_active", False)),
         "consecutive_failures": max(0, int(brk_in.get("consecutive_failures") or 0)),
+        "max_consecutive_failures": max(1, int(brk_in.get("max_consecutive_failures") or DEFAULT_MAX_CONSECUTIVE_FAILURES)),
+        "consecutive_fuse_tripped": bool(brk_in.get("consecutive_fuse_tripped", False)),
         "quarantined_cards": [str(x).strip() for x in (brk_in.get("quarantined_cards") or ()) if str(x or "").strip()],
     }
 
@@ -6486,6 +6540,8 @@ def _derive_live_state_for_report(
 ) -> tuple[str, int]:
     if bool(live_breakers.get("kill_switch_active")) or bool(live_breakers.get("autopilot_frozen")):
         return "stopped_breaker", 3
+    if bool(live_breakers.get("consecutive_fuse_tripped")):
+        return "stopped_breaker", 3
     if bool(live_breakers.get("board_paused")):
         return "paused_awaiting_human", 3
     if str(live_budget.get("spend_band") or "").lower() in ("red", "orange"):
@@ -6650,12 +6706,32 @@ def build_autopilot_status_report(
         ),
     }
 
+    eff_limits = resolve_effective_autopilot_limits(root, master_policy=master_policy, repo_config=eff_rc)
+    eff_max_consec = int(eff_limits.get("max_consecutive_failures") or DEFAULT_MAX_CONSECUTIVE_FAILURES)
+
+    q_path = card_quarantine_path(root)
+    fuse_path = autopilot_fuse_state_path(root)
+    live_q_uids: list[str] | None = None
+    if q_path.exists():
+        try:
+            live_q_rows = list_active_quarantined_cards(root)
+            live_q_uids = [str(r.get("card_uid") or "").strip() for r in live_q_rows if r.get("card_uid")]
+        except AutopilotKernelError:
+            live_q_uids = None
+    live_fuse: dict[str, Any] | None = None
+    if fuse_path.exists():
+        try:
+            live_fuse = load_autopilot_fuse_state(root, max_consecutive_failures=eff_max_consec)
+        except AutopilotKernelError:
+            live_fuse = None
+
     latest_brk = (latest_any.get("breakers") or {}) if latest_any else {}
-    quarantined_cards = list(
-        ls.get("quarantined_cards")
-        if ls.get("quarantined_cards") is not None
-        else (latest_brk.get("quarantined_cards") or [])
-    )
+    if ls.get("quarantined_cards") is not None:
+        quarantined_cards = list(ls.get("quarantined_cards") or ())
+    elif live_q_uids is not None:
+        quarantined_cards = list(live_q_uids)
+    else:
+        quarantined_cards = list(latest_brk.get("quarantined_cards") or [])
     if exclude_private:
         quarantined_cards = [
             str(q)
@@ -6667,13 +6743,29 @@ def build_autopilot_status_report(
                 repo_root=root,
             )
         ]
+
+    if "consecutive_failures" in ls:
+        consec_failures = int(ls.get("consecutive_failures") or 0)
+    elif live_fuse is not None:
+        consec_failures = int(live_fuse.get("consecutive_failures") or 0)
+    else:
+        consec_failures = int(latest_brk.get("consecutive_failures", 0) or 0)
+
+    consec_tripped = bool(
+        ls.get(
+            "consecutive_fuse_tripped",
+            (live_fuse.get("tripped") if live_fuse is not None else consec_failures >= eff_max_consec),
+        )
+    )
     breakers = {
         "kill_switch_active": ks_active,
         "board_paused": board_paused,
         "autopilot_frozen": frozen,
         "canary_active": canary_active,
         "cooloff_active": cooloff_active,
-        "consecutive_failures": int(ls.get("consecutive_failures", latest_brk.get("consecutive_failures", 0)) or 0),
+        "consecutive_failures": consec_failures,
+        "max_consecutive_failures": eff_max_consec,
+        "consecutive_fuse_tripped": consec_tripped,
         "quarantined_cards": quarantined_cards,
     }
 
@@ -6704,6 +6796,11 @@ def build_autopilot_status_report(
             why_stopped = {"code": "autopilot_frozen", "summary": "Autopilot is frozen by governance mandate."}
         elif board_paused:
             why_stopped = {"code": "board_paused", "summary": "Board is paused awaiting human resume."}
+        elif consec_tripped:
+            why_stopped = {
+                "code": "consecutive_epic_failures_exceeded",
+                "summary": f"Consecutive failure fuse tripped ({consec_failures}/{eff_max_consec}).",
+            }
         elif budget["spend_band"] in ("red", "orange"):
             why_stopped = {"code": f"budget_{budget['spend_band']}", "summary": f"Budget band is {budget['spend_band']}."}
 
@@ -6741,6 +6838,11 @@ def build_autopilot_status_report(
         question_for_human = "Resume board (`cns board resume`) when ready for Autopilot to continue?"
     elif question_for_human is None and frozen:
         question_for_human = "Unfreeze Autopilot (`cns autopilot unfreeze`) when ready to resume?"
+    elif question_for_human is None and consec_tripped:
+        question_for_human = (
+            f"Consecutive failure fuse tripped ({consec_failures}/{eff_max_consec}). "
+            "Fix root cause and run `cns autopilot unquarantine --all` before resuming?"
+        )
 
     state, escalation_tier = _derive_live_state_for_report(
         root,
@@ -6855,9 +6957,587 @@ def build_autopilot_status_report(
     return out
 
 
+# ---------------------------------------------------------------------------
+# 8. Persistent Poison-Card Quarantine & Consecutive Failure Fuse (S2-02)
+# ---------------------------------------------------------------------------
+
+CARD_QUARANTINE_FILENAME = "card_quarantine.json"
+AUTOPILOT_QUARANTINE_LOCK_FILENAME = "autopilot_quarantine.lock"
+CARD_QUARANTINE_COOLDOWN_SECONDS: tuple[int, ...] = (900, 3600)
+
+AUTOPILOT_FUSE_STATE_FILENAME = "autopilot_fuse_state.json"
+AUTOPILOT_FUSE_LOCK_FILENAME = "autopilot_fuse.lock"
+DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
+
+
+def card_quarantine_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/card_quarantine.json`` (or legacy ``.eos-local/...``)."""
+    return _repo_local_dir(repo_root) / CARD_QUARANTINE_FILENAME
+
+
+def autopilot_quarantine_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/autopilot_quarantine.lock``."""
+    return _repo_local_dir(repo_root) / AUTOPILOT_QUARANTINE_LOCK_FILENAME
+
+
+@contextmanager
+def autopilot_quarantine_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.cns-local/autopilot_quarantine.lock``."""
+    with _non_nested_eos_local_lock(repo_root, AUTOPILOT_QUARANTINE_LOCK_FILENAME, "autopilot_quarantine_lock") as lp:
+        yield lp
+
+
+def autopilot_fuse_state_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/autopilot_fuse_state.json`` (or legacy ``.eos-local/...``)."""
+    return _repo_local_dir(repo_root) / AUTOPILOT_FUSE_STATE_FILENAME
+
+
+def autopilot_fuse_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/autopilot_fuse.lock``."""
+    return _repo_local_dir(repo_root) / AUTOPILOT_FUSE_LOCK_FILENAME
+
+
+@contextmanager
+def autopilot_fuse_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.cns-local/autopilot_fuse.lock``."""
+    with _non_nested_eos_local_lock(repo_root, AUTOPILOT_FUSE_LOCK_FILENAME, "autopilot_fuse_lock") as lp:
+        yield lp
+
+
+def _empty_card_quarantine_doc() -> dict[str, Any]:
+    return {"schema_version": 1, "cards": {}}
+
+
+def _empty_fuse_state_doc() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "consecutive_failures": 0,
+        "tripped": False,
+        "tripped_at": None,
+        "last_failure_card_uid": None,
+        "last_failure_reason": None,
+        "last_win_card_uid": None,
+        "last_reset_at": None,
+        "last_reset_reason": None,
+        "recent_failed_cards": [],
+        "updated_at": None,
+    }
+
+
+def _resolve_card_file_in_epic(epic_root: Path, card_id: str) -> Path | None:
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid or "/" in clean_cid or "\\" in clean_cid or ".." in clean_cid:
+        return None
+    try:
+        ep = Path(epic_root).expanduser().resolve()
+    except OSError:
+        return None
+    for meta_name in ("_cns", "_eos"):
+        meta_dir = ep / meta_name
+        if not meta_dir.is_dir() or meta_dir.is_symlink():
+            continue
+        cand = meta_dir / "work" / f"{clean_cid}.md"
+        if cand.is_symlink():
+            return None
+        if cand.is_file():
+            try:
+                _assert_safe_boundary_file(cand, boundary_root=ep, label=f"card:{clean_cid}")
+            except AutopilotPolicyError:
+                return None
+            return cand
+    return None
+
+
+def _card_file_fingerprint(
+    epic_root: Path | str | None,
+    card_id: str,
+    *,
+    card_meta: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    claim_epoch = 0
+    if isinstance(card_meta, Mapping):
+        try:
+            claim_epoch = max(0, int(card_meta.get("claim_epoch") or 0))
+        except (TypeError, ValueError):
+            claim_epoch = 0
+    mtime_ns: int | None = None
+    sha256: str | None = None
+    if epic_root is not None:
+        ep = Path(epic_root).expanduser().resolve()
+        cpath = _resolve_card_file_in_epic(ep, card_id)
+        if cpath is not None:
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(str(cpath), flags)
+            except OSError:
+                fd = -1
+            if fd >= 0:
+                try:
+                    st = os.fstat(fd)
+                    if stat.S_ISREG(st.st_mode):
+                        mtime_ns = int(st.st_mtime_ns)
+                        with os.fdopen(fd, "rb") as fh:
+                            fd = -1
+                            raw = fh.read()
+                        sha256 = hashlib.sha256(raw).hexdigest()
+                        if not isinstance(card_meta, Mapping):
+                            txt = raw.decode("utf-8", errors="replace")
+                            m = re.search(r"(?m)^claim_epoch:\s*(\d+)\s*$", txt)
+                            if m:
+                                claim_epoch = max(0, int(m.group(1)))
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    if fd >= 0:
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+    return {
+        "card_mtime_ns": mtime_ns,
+        "card_sha256": sha256,
+        "claim_epoch": claim_epoch,
+    }
+
+
+def _normalize_card_quarantine_doc(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise AutopilotLedgerError("card_quarantine.json must be a JSON object")
+    cards_raw = raw.get("cards")
+    if cards_raw is None:
+        cards_raw = {}
+    elif not isinstance(cards_raw, dict):
+        raise AutopilotLedgerError("card_quarantine.json 'cards' must be an object")
+    cards: dict[str, dict[str, Any]] = {}
+    for uid, rec in cards_raw.items():
+        if not isinstance(rec, Mapping):
+            continue
+        clean_uid = str(rec.get("card_uid") or uid or "").strip()
+        if not clean_uid:
+            continue
+        cards[clean_uid] = scrub_obj_secrets(dict(rec))
+    return {"schema_version": int(raw.get("schema_version") or 1), "cards": cards}
+
+
+def _resolve_epic_dir_by_id(repo_root: Path, epic_id: str) -> Path | None:
+    clean_ep = str(epic_id or "").strip()
+    if not clean_ep or "/" in clean_ep or "\\" in clean_ep or ".." in clean_ep:
+        return None
+    for base in (repo_root / "specs", repo_root / "internal" / "specs", repo_root / "internal" / "founder-private"):
+        cand = base / clean_ep
+        if cand.is_dir() and not cand.is_symlink() and ((cand / "_cns").is_dir() or (cand / "_eos").is_dir()):
+            return cand.resolve()
+    return None
+
+
+def _entry_auto_cleared_by_card_change(
+    repo_root: Path,
+    entry: Mapping[str, Any],
+    *,
+    epic_root: Path | str | None = None,
+    card_meta: Mapping[str, Any] | None = None,
+) -> bool:
+    ep_id = str(entry.get("epic_id") or "").strip()
+    cid = str(entry.get("card_id") or "").strip()
+    eff_ep_root: Path | None = None
+    if epic_root is not None:
+        eff_ep_root = Path(epic_root).expanduser().resolve()
+    elif ep_id:
+        eff_ep_root = _resolve_epic_dir_by_id(repo_root, ep_id)
+    if eff_ep_root is None:
+        if isinstance(card_meta, Mapping) and entry.get("claim_epoch") is not None:
+            try:
+                cur_ep = max(0, int(card_meta.get("claim_epoch") or 0))
+                if cur_ep != int(entry.get("claim_epoch") or 0):
+                    return True
+            except (TypeError, ValueError):
+                pass
+        return False
+
+    fp = _card_file_fingerprint(eff_ep_root, cid, card_meta=card_meta)
+    stored_sha = entry.get("card_sha256")
+    stored_mtime = entry.get("card_mtime_ns")
+    stored_epoch = entry.get("claim_epoch")
+    if stored_sha and fp["card_sha256"] and str(stored_sha) != str(fp["card_sha256"]):
+        return True
+    if stored_mtime is not None and fp["card_mtime_ns"] is not None and int(stored_mtime) != int(fp["card_mtime_ns"]):
+        return True
+    if stored_epoch is not None and int(stored_epoch) != int(fp["claim_epoch"]):
+        return True
+    return False
+
+
+def load_card_quarantine(repo_root: Path | str) -> dict[str, Any]:
+    """Load ``.cns-local/card_quarantine.json`` safely with ``O_NOFOLLOW`` and boundary checks."""
+    raw = _read_eos_local_json(repo_root, CARD_QUARANTINE_FILENAME, _empty_card_quarantine_doc())
+    return _normalize_card_quarantine_doc(raw)
+
+
+def check_card_quarantine(
+    repo_root: Path | str,
+    *,
+    epic_root: Path | str | None = None,
+    epic_id: str | None = None,
+    card_id: str | None = None,
+    card_uid: str | None = None,
+    card_meta: Mapping[str, Any] | None = None,
+    now_ts: float | None = None,
+    auto_clear: bool = True,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return ``(is_quarantined, entry_or_none)`` for a card, auto-clearing if card file/epoch changed."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_ep = str(epic_id or (Path(epic_root).name if epic_root is not None else "") or "").strip()
+    eff_cid = str(card_id or (card_meta.get("id") if isinstance(card_meta, Mapping) else "") or "").strip()
+    eff_uid = str(card_uid or (f"{eff_ep}/{eff_cid}" if eff_ep and eff_cid else "")).strip()
+    if not eff_uid:
+        return False, None
+
+    q_path = card_quarantine_path(root)
+    if not q_path.exists() and not q_path.is_symlink():
+        return False, None
+
+    doc = load_card_quarantine(root)
+    entry = doc["cards"].get(eff_uid)
+    if not isinstance(entry, dict):
+        return False, None
+
+    if auto_clear and _entry_auto_cleared_by_card_change(
+        root,
+        entry,
+        epic_root=epic_root,
+        card_meta=card_meta,
+    ):
+        clear_card_quarantine(root, card_uid=eff_uid, reason="card_file_or_epoch_changed", actor="autopilot")
+        return False, None
+
+    eff_now = float(now_ts) if now_ts is not None else time.time()
+    until_human = bool(entry.get("quarantine_until_human", False))
+    cooldown_until = entry.get("cooldown_until_ts")
+    if until_human:
+        return True, dict(entry)
+    if cooldown_until is not None:
+        try:
+            if eff_now < float(cooldown_until):
+                return True, dict(entry)
+        except (TypeError, ValueError):
+            return True, dict(entry)
+    return False, dict(entry)
+
+
+def record_card_quarantine_failure(
+    repo_root: Path | str,
+    *,
+    epic_root: Path | str | None = None,
+    epic_id: str,
+    card_id: str,
+    reason: str,
+    escalation_tier: int = 2,
+    force_until_human: bool = False,
+    card_meta: Mapping[str, Any] | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Record a card failure with exponential cooldown backoff (15m -> 60m -> quarantine_until_human)."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_ep = str(epic_id or "").strip()
+    eff_cid = str(card_id or "").strip()
+    card_uid = f"{eff_ep}/{eff_cid}"
+    eff_now = float(now_ts) if now_ts is not None else time.time()
+    clean_reason = scrub_secrets(str(reason or "card_failed")).strip()[:240]
+    fp = _card_file_fingerprint(epic_root, eff_cid, card_meta=card_meta)
+
+    with autopilot_quarantine_lock(root):
+        raw = _read_eos_local_json(root, CARD_QUARANTINE_FILENAME, _empty_card_quarantine_doc())
+        doc = _normalize_card_quarantine_doc(raw)
+        prev = doc["cards"].get(card_uid)
+        prev_count = int(prev.get("failure_count") or 0) if isinstance(prev, Mapping) else 0
+        fail_count = prev_count + 1
+
+        if force_until_human or fail_count >= 3:
+            tier_label = "quarantine_until_human"
+            until_human = True
+            cooldown_sec = 0
+            cooldown_until_ts: float | None = None
+            cooldown_until_utc: str | None = None
+        elif fail_count == 1:
+            cooldown_sec = CARD_QUARANTINE_COOLDOWN_SECONDS[0]  # 15m
+            tier_label = "cooldown_15m"
+            until_human = False
+            cooldown_until_ts = round(eff_now + cooldown_sec, 3)
+            cooldown_until_utc = datetime.fromtimestamp(cooldown_until_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        else:
+            cooldown_sec = CARD_QUARANTINE_COOLDOWN_SECONDS[1]  # 60m
+            tier_label = "cooldown_60m"
+            until_human = False
+            cooldown_until_ts = round(eff_now + cooldown_sec, 3)
+            cooldown_until_utc = datetime.fromtimestamp(cooldown_until_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        rec: dict[str, Any] = {
+            "card_uid": card_uid,
+            "epic_id": eff_ep,
+            "card_id": eff_cid,
+            "failure_count": fail_count,
+            "tier": tier_label,
+            "quarantine_until_human": until_human,
+            "cooldown_seconds": cooldown_sec,
+            "quarantined_at": datetime.fromtimestamp(eff_now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "quarantined_ts": round(eff_now, 3),
+            "cooldown_until_ts": cooldown_until_ts,
+            "cooldown_until_utc": cooldown_until_utc,
+            "last_reason": clean_reason,
+            "escalation_tier": max(2, min(3, int(escalation_tier))),
+            "card_mtime_ns": fp["card_mtime_ns"],
+            "card_sha256": fp["card_sha256"],
+            "claim_epoch": fp["claim_epoch"],
+            "updated_at": _utc_iso(),
+        }
+        doc["cards"][card_uid] = scrub_obj_secrets(rec)
+        _write_eos_local_json_0600(root, CARD_QUARANTINE_FILENAME, doc)
+        return dict(doc["cards"][card_uid])
+
+
+def clear_card_quarantine(
+    repo_root: Path | str,
+    *,
+    card_uid: str | None = None,
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    clear_all: bool = False,
+    actor: str = "human",
+    reason: str = "unquarantine",
+) -> dict[str, Any]:
+    """Clear matching entries from ``.cns-local/card_quarantine.json`` atomically."""
+    root = Path(repo_root).expanduser().resolve()
+    clean_uid = str(card_uid or "").strip()
+    clean_cid = str(card_id or "").strip()
+    clean_ep = str(epic_id or "").strip()
+    if clean_ep and ("/" in clean_ep or "\\" in clean_ep):
+        clean_ep = Path(clean_ep).name
+    if clean_cid and "/" in clean_cid and not clean_uid:
+        clean_uid = clean_cid
+        left, right = clean_cid.split("/", 1)
+        clean_ep = clean_ep or left.strip()
+        clean_cid = right.strip()
+    elif clean_ep and clean_cid and not clean_uid:
+        clean_uid = f"{clean_ep}/{clean_cid}"
+
+    with autopilot_quarantine_lock(root):
+        q_path = card_quarantine_path(root)
+        if not q_path.exists() and not q_path.is_symlink():
+            return {"ok": True, "cleared": [], "remaining": [], "actor": actor, "reason": reason}
+        raw = _read_eos_local_json(root, CARD_QUARANTINE_FILENAME, _empty_card_quarantine_doc())
+        doc = _normalize_card_quarantine_doc(raw)
+        cleared: list[str] = []
+        kept: dict[str, dict[str, Any]] = {}
+        for uid, rec in doc["cards"].items():
+            matched = False
+            if clear_all:
+                matched = True
+            elif clean_uid and uid == clean_uid:
+                matched = True
+            elif clean_cid and not clean_ep and str(rec.get("card_id") or "").strip() == clean_cid:
+                matched = True
+            if matched:
+                cleared.append(uid)
+            else:
+                kept[uid] = rec
+        doc["cards"] = kept
+        _write_eos_local_json_0600(root, CARD_QUARANTINE_FILENAME, doc)
+        return {
+            "ok": True,
+            "cleared": sorted(cleared),
+            "remaining": sorted(kept.keys()),
+            "actor": str(actor or "human").strip(),
+            "reason": scrub_secrets(str(reason or "unquarantine")).strip()[:200],
+        }
+
+
+def list_active_quarantined_cards(
+    repo_root: Path | str,
+    *,
+    now_ts: float | None = None,
+    auto_clear: bool = True,
+) -> list[dict[str, Any]]:
+    """Return active quarantined card entries (auto-clearing edited/epoch-changed cards)."""
+    root = Path(repo_root).expanduser().resolve()
+    q_path = card_quarantine_path(root)
+    if not q_path.exists() and not q_path.is_symlink():
+        return []
+    doc = load_card_quarantine(root)
+    eff_now = float(now_ts) if now_ts is not None else time.time()
+    active: list[dict[str, Any]] = []
+    stale_uids: list[str] = []
+    for uid, entry in sorted(doc["cards"].items()):
+        if auto_clear and _entry_auto_cleared_by_card_change(root, entry):
+            stale_uids.append(uid)
+            continue
+        until_human = bool(entry.get("quarantine_until_human", False))
+        cooldown_until = entry.get("cooldown_until_ts")
+        is_active = until_human
+        if not is_active and cooldown_until is not None:
+            try:
+                is_active = eff_now < float(cooldown_until)
+            except (TypeError, ValueError):
+                is_active = True
+        if is_active:
+            active.append(dict(entry))
+    for uid in stale_uids:
+        clear_card_quarantine(root, card_uid=uid, reason="card_file_or_epoch_changed", actor="autopilot")
+    return active
+
+
+def load_autopilot_fuse_state(
+    repo_root: Path | str,
+    *,
+    max_consecutive_failures: int | None = None,
+) -> dict[str, Any]:
+    """Load ``.cns-local/autopilot_fuse_state.json`` safely."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_max = (
+        max(1, min(20, int(max_consecutive_failures)))
+        if max_consecutive_failures is not None
+        else int(resolve_effective_autopilot_limits(root).get("max_consecutive_failures") or DEFAULT_MAX_CONSECUTIVE_FAILURES)
+    )
+    raw = _read_eos_local_json(root, AUTOPILOT_FUSE_STATE_FILENAME, _empty_fuse_state_doc())
+    if not isinstance(raw, dict):
+        raise AutopilotLedgerError("autopilot_fuse_state.json must be a JSON object")
+    consec = max(0, int(raw.get("consecutive_failures") or 0))
+    tripped = bool(consec >= eff_max)
+    recent = [
+        scrub_obj_secrets(dict(r))
+        for r in (raw.get("recent_failed_cards") or ())
+        if isinstance(r, Mapping)
+    ][-20:]
+    return {
+        "schema_version": int(raw.get("schema_version") or 1),
+        "consecutive_failures": consec,
+        "max_consecutive_failures": eff_max,
+        "tripped": tripped,
+        "tripped_at": raw.get("tripped_at"),
+        "last_failure_card_uid": raw.get("last_failure_card_uid"),
+        "last_failure_reason": raw.get("last_failure_reason"),
+        "last_win_card_uid": raw.get("last_win_card_uid"),
+        "last_reset_at": raw.get("last_reset_at"),
+        "last_reset_reason": raw.get("last_reset_reason"),
+        "recent_failed_cards": recent,
+        "updated_at": raw.get("updated_at"),
+    }
+
+
+def record_autopilot_fuse_failure(
+    repo_root: Path | str,
+    *,
+    card_uid: str,
+    reason: str,
+    max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
+) -> dict[str, Any]:
+    """Increment consecutive failure counter atomically and trip fuse when threshold reached."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_max = max(1, min(20, int(max_consecutive_failures)))
+    clean_uid = str(card_uid or "").strip()
+    clean_reason = scrub_secrets(str(reason or "card_failed")).strip()[:240]
+    now_iso = _utc_iso()
+    with autopilot_fuse_lock(root):
+        raw = _read_eos_local_json(root, AUTOPILOT_FUSE_STATE_FILENAME, _empty_fuse_state_doc())
+        if not isinstance(raw, dict):
+            raw = _empty_fuse_state_doc()
+        consec = max(0, int(raw.get("consecutive_failures") or 0)) + 1
+        tripped = consec >= eff_max
+        recent = [
+            scrub_obj_secrets(dict(r))
+            for r in (raw.get("recent_failed_cards") or ())
+            if isinstance(r, Mapping)
+        ][-19:]
+        recent.append({"card_uid": clean_uid, "reason": clean_reason, "ts_utc": now_iso})
+        doc: dict[str, Any] = {
+            "schema_version": 1,
+            "consecutive_failures": consec,
+            "max_consecutive_failures": eff_max,
+            "tripped": tripped,
+            "tripped_at": (raw.get("tripped_at") or now_iso) if tripped else None,
+            "last_failure_card_uid": clean_uid,
+            "last_failure_reason": clean_reason,
+            "last_win_card_uid": raw.get("last_win_card_uid"),
+            "last_reset_at": raw.get("last_reset_at"),
+            "last_reset_reason": raw.get("last_reset_reason"),
+            "recent_failed_cards": recent,
+            "updated_at": now_iso,
+        }
+        _write_eos_local_json_0600(root, AUTOPILOT_FUSE_STATE_FILENAME, scrub_obj_secrets(doc))
+        return doc
+
+
+def record_autopilot_fuse_win(
+    repo_root: Path | str,
+    *,
+    card_uid: str,
+    max_consecutive_failures: int | None = None,
+) -> dict[str, Any]:
+    """Reset consecutive failure fuse to 0 on any verified win."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_max = max(1, min(20, int(max_consecutive_failures or DEFAULT_MAX_CONSECUTIVE_FAILURES)))
+    now_iso = _utc_iso()
+    with autopilot_fuse_lock(root):
+        raw = _read_eos_local_json(root, AUTOPILOT_FUSE_STATE_FILENAME, _empty_fuse_state_doc())
+        if not isinstance(raw, dict):
+            raw = _empty_fuse_state_doc()
+        doc: dict[str, Any] = {
+            "schema_version": 1,
+            "consecutive_failures": 0,
+            "max_consecutive_failures": eff_max,
+            "tripped": False,
+            "tripped_at": None,
+            "last_failure_card_uid": raw.get("last_failure_card_uid"),
+            "last_failure_reason": raw.get("last_failure_reason"),
+            "last_win_card_uid": str(card_uid or "").strip(),
+            "last_reset_at": now_iso,
+            "last_reset_reason": "verified_win",
+            "recent_failed_cards": [],
+            "updated_at": now_iso,
+        }
+        _write_eos_local_json_0600(root, AUTOPILOT_FUSE_STATE_FILENAME, scrub_obj_secrets(doc))
+        return doc
+
+
+def reset_autopilot_fuse(
+    repo_root: Path | str,
+    *,
+    reason: str = "human_resume",
+    actor: str = "human",
+    max_consecutive_failures: int | None = None,
+) -> dict[str, Any]:
+    """Reset consecutive failure fuse to 0 on explicit human resume/unquarantine/kill-switch clear."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_max = max(1, min(20, int(max_consecutive_failures or DEFAULT_MAX_CONSECUTIVE_FAILURES)))
+    now_iso = _utc_iso()
+    clean_reason = scrub_secrets(str(reason or "human_resume")).strip()[:160]
+    with autopilot_fuse_lock(root):
+        raw = _read_eos_local_json(root, AUTOPILOT_FUSE_STATE_FILENAME, _empty_fuse_state_doc())
+        if not isinstance(raw, dict):
+            raw = _empty_fuse_state_doc()
+        doc: dict[str, Any] = {
+            "schema_version": 1,
+            "consecutive_failures": 0,
+            "max_consecutive_failures": eff_max,
+            "tripped": False,
+            "tripped_at": None,
+            "last_failure_card_uid": raw.get("last_failure_card_uid"),
+            "last_failure_reason": raw.get("last_failure_reason"),
+            "last_win_card_uid": raw.get("last_win_card_uid"),
+            "last_reset_at": now_iso,
+            "last_reset_reason": f"{clean_reason} ({str(actor or 'human').strip()})",
+            "recent_failed_cards": [],
+            "updated_at": now_iso,
+        }
+        _write_eos_local_json_0600(root, AUTOPILOT_FUSE_STATE_FILENAME, scrub_obj_secrets(doc))
+        return doc
+
+
 __all__ = [
     "AUTOPILOT_CAPABILITY_GATE_DECISIONS",
     "AUTOPILOT_DISPATCH_GATE_DECISIONS",
+    "AUTOPILOT_FUSE_LOCK_FILENAME",
+    "AUTOPILOT_FUSE_STATE_FILENAME",
+    "AUTOPILOT_QUARANTINE_LOCK_FILENAME",
     "AUTOPILOT_STATUS_LOCK_FILENAME",
     "AUTOPILOT_STATUS_LOG_FILENAME",
     "AUTOPILOT_STATUS_MD_FILENAME",
@@ -6867,11 +7547,14 @@ __all__ = [
     "AutopilotSpiError",
     "BUDGET_PACING_ACTIONS",
     "BUILTIN_CAPABILITY_PROFILES",
+    "CARD_QUARANTINE_COOLDOWN_SECONDS",
+    "CARD_QUARANTINE_FILENAME",
     "CapabilityProfile",
     "DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS",
     "DEFAULT_CAPABILITY_PROFILE",
     "DEFAULT_MAX_CARD_FILES",
     "DEFAULT_MAX_CARD_LOC",
+    "DEFAULT_MAX_CONSECUTIVE_FAILURES",
     "DEFAULT_MAX_CONSULT_WAIT_SECONDS",
     "DEFAULT_MAX_LEDGER_ENTRIES",
     "DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR",
@@ -6913,12 +7596,17 @@ __all__ = [
     "append_autopilot_status_entry",
     "autopilot_dispatch_lock",
     "autopilot_dispatch_lock_path",
+    "autopilot_fuse_lock",
+    "autopilot_fuse_lock_path",
+    "autopilot_fuse_state_path",
     "autopilot_journal_lock",
     "autopilot_journal_lock_path",
     "autopilot_journal_path",
     "autopilot_prs_lock",
     "autopilot_prs_lock_path",
     "autopilot_prs_path",
+    "autopilot_quarantine_lock",
+    "autopilot_quarantine_lock_path",
     "autopilot_status_lock",
     "autopilot_status_lock_path",
     "autopilot_status_log_path",
@@ -6926,11 +7614,14 @@ __all__ = [
     "budget_reservations_path",
     "build_autopilot_status_report",
     "build_spi_plugin_env",
+    "card_quarantine_path",
     "check_capability",
     "check_card_inbox_quarantine",
+    "check_card_quarantine",
     "clamp_capability_profile",
     "clamp_profile_for_persona",
     "classify_spend_band",
+    "clear_card_quarantine",
     "compute_diff_and_inverse_hashes",
     "compute_failure_signature",
     "create_journal_entry",
@@ -6941,11 +7632,14 @@ __all__ = [
     "evaluate_self_heal_candidate",
     "get_budget_reservation_summary",
     "invoke_spi_plugin",
+    "list_active_quarantined_cards",
+    "load_autopilot_fuse_state",
     "load_autopilot_journal",
     "load_autopilot_prs",
     "load_autopilot_status_log",
     "load_budget_reservations",
     "load_capability_profile",
+    "load_card_quarantine",
     "load_spi_plugins",
     "load_wave_history",
     "maybe_emit_scheduled_status_report",
@@ -6955,10 +7649,14 @@ __all__ = [
     "profile_search_dirs",
     "reconcile_autopilot_crash_journal",
     "reconcile_budget_reservation",
+    "record_autopilot_fuse_failure",
+    "record_autopilot_fuse_win",
     "record_autopilot_pr",
+    "record_card_quarantine_failure",
     "record_wave_history_event",
     "render_autopilot_status_markdown",
     "reserve_dispatch_slots",
+    "reset_autopilot_fuse",
     "resolve_effective_autopilot_limits",
     "resolve_headless_worker_model_route",
     "resolve_persona_spec",

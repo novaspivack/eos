@@ -8,7 +8,9 @@ entire process group via ``os.killpg(pgid, ...)`` and reaping cleanly.
 
 from __future__ import annotations
 
+import collections
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -42,16 +44,46 @@ DEFAULT_POLL_INTERVAL = 0.025
 DEFAULT_MAX_TAIL_BYTES = 8192
 DEFAULT_HEARTBEAT_SECONDS = 60.0
 DEFAULT_POST_KILL_QUIET_SECONDS = 0.20
+DEFAULT_IDLE_TIMEOUT_SECONDS = 120.0
+DEFAULT_REPEAT_OUTPUT_THRESHOLD = 25
+DEFAULT_REPEAT_OUTPUT_WINDOW_SECONDS = 60.0
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_SPINNER_GLYPHS = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/\\-*"
 _QUIET_SKIP_DIRS = frozenset({".git", ".cns-local", ".cns-board", ".cns-chat", ".cns-site", ".eos-local", ".eos-board", ".eos-chat", ".eos-site", "__pycache__"})
 
 
-def _drain_stream(stream: Any, chunks: list[bytes], max_keep_bytes: int) -> None:
+def _normalize_stall_line(raw_line: str) -> str:
+    """Normalize a single stdout/stderr line for repetitive-output loop detection."""
+    cleaned = _ANSI_ESCAPE_RE.sub("", str(raw_line or "")).strip()
+    cleaned = cleaned.strip(_SPINNER_GLYPHS).strip()
+    if not cleaned:
+        return ""
+    norm_fn = getattr(cns_autopilot_kernel, "_normalize_retry_loop_text", None)
+    if callable(norm_fn):
+        return str(norm_fn(cleaned)).strip()
+    return " ".join(cleaned.lower().split())
+
+
+def _drain_stream(
+    stream: Any,
+    chunks: list[bytes],
+    max_keep_bytes: int,
+    *,
+    stall_lock: threading.Lock | None = None,
+    stall_state: dict[str, Any] | None = None,
+    stream_name: str = "stdout",
+    repeat_threshold: int = 0,
+    repeat_window_seconds: float = DEFAULT_REPEAT_OUTPUT_WINDOW_SECONDS,
+) -> None:
     if stream is None:
         return
     total = 0
+    read_fn = getattr(stream, "read1", None)
+    if not callable(read_fn):
+        read_fn = stream.read
     try:
         while True:
-            chunk = stream.read(4096)
+            chunk = read_fn(4096)
             if not chunk:
                 break
             chunks.append(chunk)
@@ -59,6 +91,40 @@ def _drain_stream(stream: Any, chunks: list[bytes], max_keep_bytes: int) -> None
             while total > max_keep_bytes and len(chunks) > 1:
                 dropped = chunks.pop(0)
                 total -= len(dropped)
+            if stall_lock is not None and stall_state is not None:
+                now = time.monotonic()
+                text_chunk = chunk.decode("utf-8", errors="replace") if repeat_threshold > 0 else ""
+                with stall_lock:
+                    stall_state["last_activity_ts"] = now
+                    if repeat_threshold > 0 and text_chunk:
+                        line_bufs = stall_state["line_buf"]
+                        combined = str(line_bufs.get(stream_name) or "") + text_chunk
+                        parts = re.split(r"[\r\n]+", combined)
+                        if combined.endswith(("\n", "\r")):
+                            line_bufs[stream_name] = ""
+                            complete_lines = parts
+                        else:
+                            line_bufs[stream_name] = parts[-1] if parts else ""
+                            complete_lines = parts[:-1]
+                        events = stall_state["repeat_events"]
+                        counts = stall_state["repeat_counts"]
+                        for raw_line in complete_lines:
+                            norm = _normalize_stall_line(raw_line)
+                            if not norm:
+                                continue
+                            while events and (now - events[0][0]) > repeat_window_seconds:
+                                _old_ts, old_norm = events.popleft()
+                                new_cnt = counts.get(old_norm, 0) - 1
+                                if new_cnt <= 0:
+                                    counts.pop(old_norm, None)
+                                else:
+                                    counts[old_norm] = new_cnt
+                            events.append((now, norm))
+                            cur_cnt = counts.get(norm, 0) + 1
+                            counts[norm] = cur_cnt
+                            if cur_cnt >= repeat_threshold:
+                                stall_state["repetitive_loop_detected"] = True
+                                stall_state["repetitive_line_sample"] = norm[:160]
     except (OSError, ValueError):
         pass
     finally:
@@ -261,6 +327,9 @@ def run_with_watchdog(
     status_report_fn: Callable[[], Any] | None = None,
     quiet_seconds: float = DEFAULT_POST_KILL_QUIET_SECONDS,
     run_token: str | None = None,
+    idle_timeout_seconds: float = DEFAULT_IDLE_TIMEOUT_SECONDS,
+    repeat_output_threshold: int = DEFAULT_REPEAT_OUTPUT_THRESHOLD,
+    repeat_output_window_seconds: float = DEFAULT_REPEAT_OUTPUT_WINDOW_SECONDS,
 ) -> dict[str, Any]:
     """Run ``argv`` in a dedicated session/pgid under deterministic watchdog supervision.
 
@@ -278,6 +347,9 @@ def run_with_watchdog(
     eff_grace = max(MIN_GRACE_SECONDS, float(grace_seconds))
     eff_poll = max(0.005, min(float(poll_interval), 0.25))
     eff_tail = max(256, int(max_tail_bytes))
+    eff_idle_timeout = max(0.0, float(idle_timeout_seconds or 0.0))
+    eff_repeat_threshold = max(0, int(repeat_output_threshold or 0))
+    eff_repeat_window = max(1.0, float(repeat_output_window_seconds or DEFAULT_REPEAT_OUTPUT_WINDOW_SECONDS))
 
     work_dir = Path(cwd).expanduser().resolve()
     if not work_dir.is_dir():
@@ -349,14 +421,39 @@ def run_with_watchdog(
 
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
+    stall_lock = threading.Lock()
+    stall_state: dict[str, Any] = {
+        "last_activity_ts": t0,
+        "line_buf": {"stdout": "", "stderr": ""},
+        "repeat_events": collections.deque(),
+        "repeat_counts": {},
+        "repetitive_loop_detected": False,
+        "repetitive_line_sample": "",
+    }
+    last_mtime_sample = _sample_worktree_mtime(work_dir)
+    last_mtime_check_ts = t0
     out_thread = threading.Thread(
         target=_drain_stream,
         args=(proc.stdout, stdout_chunks, eff_tail * 4),
+        kwargs={
+            "stall_lock": stall_lock,
+            "stall_state": stall_state,
+            "stream_name": "stdout",
+            "repeat_threshold": eff_repeat_threshold,
+            "repeat_window_seconds": eff_repeat_window,
+        },
         daemon=True,
     )
     err_thread = threading.Thread(
         target=_drain_stream,
         args=(proc.stderr, stderr_chunks, eff_tail * 4),
+        kwargs={
+            "stall_lock": stall_lock,
+            "stall_state": stall_state,
+            "stream_name": "stderr",
+            "repeat_threshold": eff_repeat_threshold,
+            "repeat_window_seconds": eff_repeat_window,
+        },
         daemon=True,
     )
     out_thread.start()
@@ -424,12 +521,52 @@ def run_with_watchdog(
                 break
 
         now = time.monotonic()
+        if eff_repeat_threshold > 0:
+            with stall_lock:
+                rep_detected = bool(stall_state["repetitive_loop_detected"])
+            if rep_detected:
+                halted = True
+                halt_reason = "repetitive_output_loop"
+                break
+
+        if eff_idle_timeout > 0.0:
+            with stall_lock:
+                last_act = float(stall_state["last_activity_ts"])
+            idle_elapsed = now - last_act
+            probe_interval = min(5.0, max(0.05, eff_idle_timeout * 0.2))
+            if idle_elapsed >= (eff_idle_timeout * 0.8) and (now - last_mtime_check_ts) >= probe_interval:
+                cur_mtime = _sample_worktree_mtime(work_dir)
+                last_mtime_check_ts = now
+                if cur_mtime != last_mtime_sample:
+                    last_mtime_sample = cur_mtime
+                    with stall_lock:
+                        stall_state["last_activity_ts"] = max(float(stall_state["last_activity_ts"]), now)
+                        last_act = float(stall_state["last_activity_ts"])
+                    idle_elapsed = now - last_act
+            if idle_elapsed >= eff_idle_timeout:
+                # Final worktree mtime cross-check before firing so silent disk-active builds are never false-killed.
+                cur_mtime = _sample_worktree_mtime(work_dir)
+                last_mtime_check_ts = now
+                if cur_mtime != last_mtime_sample:
+                    last_mtime_sample = cur_mtime
+                    with stall_lock:
+                        stall_state["last_activity_ts"] = max(float(stall_state["last_activity_ts"]), now)
+                else:
+                    halted = True
+                    halt_reason = "idle_stdout_stall"
+                    break
+
         if now >= deadline:
             halted = True
             halt_reason = "timeout"
             break
 
-        sleep_for = min(eff_poll, max(0.005, deadline - now))
+        next_stop = deadline
+        if eff_idle_timeout > 0.0:
+            with stall_lock:
+                cur_act = float(stall_state["last_activity_ts"])
+            next_stop = min(next_stop, cur_act + eff_idle_timeout)
+        sleep_for = min(eff_poll, max(0.005, next_stop - now))
         time.sleep(sleep_for)
 
     quiet_check_ok = True
@@ -465,8 +602,10 @@ def run_with_watchdog(
     out_thread.join(timeout=1.0)
     err_thread.join(timeout=1.0)
     elapsed_ms = max(0, int(round((time.monotonic() - t0) * 1000.0)))
+    with stall_lock:
+        rep_sample = str(stall_state.get("repetitive_line_sample") or "")
 
-    return {
+    res_payload: dict[str, Any] = {
         "exit_code": int(exit_code),
         "halted": bool(halted),
         "halt_reason": halt_reason,
@@ -477,17 +616,25 @@ def run_with_watchdog(
         "run_token": eff_run_token,
         "quiet_check_ok": quiet_check_ok,
         "heartbeat_count": heartbeat_count,
+        "idle_timeout_seconds": eff_idle_timeout,
+        "repeat_output_threshold": eff_repeat_threshold,
         "stdout_tail": _decode_tail(stdout_chunks, eff_tail),
         "stderr_tail": _decode_tail(stderr_chunks, eff_tail),
     }
+    if rep_sample:
+        res_payload["repetitive_line_sample"] = cns_autopilot_kernel.scrub_secrets(rep_sample)
+    return res_payload
 
 
 __all__ = [
     "DEFAULT_GRACE_SECONDS",
     "DEFAULT_HEARTBEAT_SECONDS",
+    "DEFAULT_IDLE_TIMEOUT_SECONDS",
     "DEFAULT_MAX_TAIL_BYTES",
     "DEFAULT_POLL_INTERVAL",
     "DEFAULT_POST_KILL_QUIET_SECONDS",
+    "DEFAULT_REPEAT_OUTPUT_THRESHOLD",
+    "DEFAULT_REPEAT_OUTPUT_WINDOW_SECONDS",
     "MIN_GRACE_SECONDS",
     "run_post_kill_quiet_check",
     "run_with_watchdog",

@@ -19688,6 +19688,15 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ap_rep.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     ap_rep.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    ap_unq = ap_sub.add_parser("unquarantine", help="clear poison-card quarantine and reset consecutive failure fuse")
+    ap_unq.add_argument("card_id", nargs="?", default=None, help="card ID or <EPIC>/<CARD> UID to unquarantine")
+    ap_unq.add_argument("--epic", default=None, help="optional epic ID or path")
+    ap_unq.add_argument("--all", dest="clear_all", action="store_true", help="unquarantine all quarantined cards")
+    ap_unq.add_argument("--actor", default="human", help="actor handle (default: human)")
+    ap_unq.add_argument("--reason", default="human_unquarantine", help="reason for clearing quarantine")
+    ap_unq.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_unq.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     def _populate_mandate_subparsers(mnd_sub: Any) -> None:
         mnd_show = mnd_sub.add_parser("show", help="show effective clamped L0->L1->L2->L3 governance, dials, and mandate_epoch")
         mnd_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
@@ -24546,6 +24555,17 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 except (_eos_board.BoardPolicyError, ValueError) as exc:
                     raise CnsError(str(exc)) from exc
+                try:
+                    import cns_autopilot_kernel as _cns_kernel_ks  # noqa: PLC0415
+
+                    _cns_kernel_ks.reset_autopilot_fuse(
+                        repo_root,
+                        reason="kill_switch_clear",
+                        actor=eff_actor,
+                    )
+                    res["fuse_reset"] = True
+                except Exception:  # noqa: BLE001
+                    res["fuse_reset"] = False
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -24672,6 +24692,24 @@ def main(argv: list[str] | None = None) -> int:
                 agents = _filter_presence_for_privacy(repo_root, agents_raw, exclude_private=excl_priv)
                 ledger = _eos_kernel.ResultsLedger(repo_root)
                 ledger_summary = ledger.summarize(exclude_private=excl_priv, limit=10)
+                eff_max_consec = int(ap_cfg.get("max_consecutive_failures") or _eos_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
+                fuse_state = _eos_kernel.load_autopilot_fuse_state(
+                    repo_root,
+                    max_consecutive_failures=eff_max_consec,
+                )
+                q_rows = _eos_kernel.list_active_quarantined_cards(repo_root)
+                q_uids = [str(r.get("card_uid") or "") for r in q_rows if r.get("card_uid")]
+                if excl_priv:
+                    priv_epics, priv_uids = _eos_kernel._collect_private_epic_scope(repo_root)
+                    q_uids = [
+                        u for u in q_uids
+                        if not _eos_kernel._is_private_record(
+                            {"card_uid": u},
+                            private_epic_ids=priv_epics,
+                            private_card_uids=priv_uids,
+                            repo_root=repo_root,
+                        )
+                    ]
                 payload = {
                     "ok": policy_err is None,
                     "repo_root": str(repo_root),
@@ -24685,6 +24723,10 @@ def main(argv: list[str] | None = None) -> int:
                     "kill_switch_active": bool(ks_state.get("active", False)),
                     "kill_switch": ks_state,
                     "board_paused": bool(ctrl_state.get("paused", False)),
+                    "consecutive_failures": int(fuse_state.get("consecutive_failures") or 0),
+                    "max_consecutive_failures": eff_max_consec,
+                    "consecutive_fuse_tripped": bool(fuse_state.get("tripped")),
+                    "quarantined_cards": q_uids,
                     "budget": budget_info,
                     "active_agents": agents,
                     "results_ledger": ledger_summary,
@@ -24848,6 +24890,51 @@ def main(argv: list[str] | None = None) -> int:
                         print(md_out)
                     else:
                         print(report.get("summary_one_liner") or f"Autopilot status: {report.get('state')}")
+                return 0
+            if args.autopilot_cmd == "unquarantine":
+                target_cid = str(getattr(args, "card_id", None) or "").strip() or None
+                target_ep = str(getattr(args, "epic", None) or "").strip() or None
+                clear_all = bool(getattr(args, "clear_all", False))
+                if not clear_all and not target_cid:
+                    raise CnsError("Provide <CARD_ID> or --all to `cns autopilot unquarantine`.")
+                try:
+                    strict_mp = cns_config.load_master_policy()
+                except cns_config.SwarmCNSConfigError:
+                    strict_mp = {}
+                ap_cfg_u = cns_config.load_autopilot_config(repo_cfg, master_policy=strict_mp)
+                eff_max_u = int(ap_cfg_u.get("max_consecutive_failures") or _eos_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
+                unq_res = _eos_kernel.clear_card_quarantine(
+                    repo_root,
+                    card_id=target_cid,
+                    epic_id=target_ep,
+                    clear_all=clear_all,
+                    actor=str(getattr(args, "actor", "human") or "human"),
+                    reason=str(getattr(args, "reason", "human_unquarantine") or "human_unquarantine"),
+                )
+                fuse_res = _eos_kernel.reset_autopilot_fuse(
+                    repo_root,
+                    reason=str(getattr(args, "reason", "human_unquarantine") or "human_unquarantine"),
+                    actor=str(getattr(args, "actor", "human") or "human"),
+                    max_consecutive_failures=eff_max_u,
+                )
+                out_payload = {
+                    "ok": True,
+                    "repo_root": str(repo_root),
+                    "cleared": unq_res.get("cleared") or [],
+                    "remaining": unq_res.get("remaining") or [],
+                    "consecutive_failures": int(fuse_res.get("consecutive_failures") or 0),
+                    "fuse_tripped": bool(fuse_res.get("tripped")),
+                    "actor": unq_res.get("actor"),
+                    "reason": unq_res.get("reason"),
+                }
+                if args.as_json:
+                    print(json.dumps(out_payload, indent=2))
+                else:
+                    cleared_s = ", ".join(out_payload["cleared"]) if out_payload["cleared"] else "none"
+                    print(
+                        f"AUTOPILOT UNQUARANTINED ({cleared_s}); "
+                        f"consecutive_failures=0 remaining={len(out_payload['remaining'])}"
+                    )
                 return 0
             return 2
         if args.cmd == "govern":

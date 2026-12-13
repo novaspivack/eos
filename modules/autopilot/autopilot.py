@@ -24,6 +24,8 @@ import json
 import math
 import os
 import secrets
+import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -521,7 +523,16 @@ def _claim_card_with_skipped_precedence(
             try:
                 all_cards, _ = epic_mod.load_cards(ep)
                 top_card = all_cards.get(top_cid)
-                if top_card is not None and _is_card_cyclic_deadlocked(primary_root, ep, top_card):
+                if top_card is not None and (
+                    _is_card_cyclic_deadlocked(primary_root, ep, top_card)
+                    or cns_autopilot_kernel.check_card_quarantine(
+                        primary_root,
+                        epic_root=ep.root,
+                        epic_id=ep.name,
+                        card_id=top_card.id,
+                        card_meta=top_card.meta,
+                    )[0]
+                ):
                     top_skipped = True
             except Exception:  # noqa: BLE001
                 top_skipped = False
@@ -592,9 +603,19 @@ def _select_ready_candidates(
             )
             if exclude_private and is_priv_card:
                 continue
-            # Filter deadlocked cards per-candidate unless --card explicitly targets one.
-            if not card_filter and _is_card_cyclic_deadlocked(repo_root, ep, card):
-                continue
+            # Filter deadlocked and poison-quarantined cards per-candidate unless --card explicitly targets one.
+            if not card_filter:
+                if _is_card_cyclic_deadlocked(repo_root, ep, card):
+                    continue
+                is_pq, _pq_info = cns_autopilot_kernel.check_card_quarantine(
+                    repo_root,
+                    epic_root=ep.root,
+                    epic_id=ep.name,
+                    card_id=card.id,
+                    card_meta=card.meta,
+                )
+                if is_pq:
+                    continue
 
             owns = card.lst("owns_paths")
             if owns and claimed_paths and cns_board.find_path_overlaps(owns, claimed_paths):
@@ -1621,6 +1642,367 @@ def tombstone_results_ledger(
     )
 
 
+def _is_external_or_systemic_halt_reason(reason: str) -> bool:
+    clean = str(reason or "").strip()
+    if clean in (
+        "kill_switch_active",
+        "board_paused",
+        "autopilot_frozen",
+        "mandate_epoch_changed",
+        "mandate_epoch_error",
+        "external_halt",
+        "rollback_fence_active",
+        "hard_cap_breached",
+        "consecutive_epic_failures_exceeded",
+        "session_max_cost_usd_reached",
+        "session_max_cards_reached",
+        "session_max_wall_minutes_reached",
+    ):
+        return True
+    return clean.startswith("budget_") or clean.startswith("session_max_")
+
+
+def _is_tier3_card_failure_reason(reason: str) -> bool:
+    clean = str(reason or "").strip()
+    if _is_external_or_systemic_halt_reason(clean):
+        return True
+    return clean.startswith("protected_or_holdout_path_modified:")
+
+
+def _resolve_effective_stall_settings(
+    *,
+    runner_spec: runners.RunnerSpec,
+    ap_limits: Mapping[str, Any],
+    master_policy: Mapping[str, Any] | None = None,
+    idle_timeout_override: float | None = None,
+    repeat_threshold_override: int | None = None,
+    repeat_window_override: float | None = None,
+) -> tuple[float, int, float]:
+    """Resolve effective ``(idle_timeout_seconds, repeat_output_threshold, repeat_output_window_seconds)``."""
+    runner_overrides = ap_limits.get("runner_overrides") if isinstance(ap_limits.get("runner_overrides"), Mapping) else {}
+    r_cfg = runner_overrides.get(runner_spec.name) if isinstance(runner_overrides, Mapping) else None
+
+    idle_s = float(ap_limits.get("idle_timeout_seconds", watchdog.DEFAULT_IDLE_TIMEOUT_SECONDS))
+    if runner_spec.idle_timeout_seconds is not None:
+        idle_s = float(runner_spec.idle_timeout_seconds)
+    if isinstance(r_cfg, Mapping) and r_cfg.get("idle_timeout_seconds") is not None:
+        idle_s = float(r_cfg["idle_timeout_seconds"])
+    if idle_timeout_override is not None and not isinstance(idle_timeout_override, bool):
+        idle_s = max(0.0, float(idle_timeout_override))
+
+    rep_thresh = int(ap_limits.get("repeat_output_threshold", watchdog.DEFAULT_REPEAT_OUTPUT_THRESHOLD))
+    if runner_spec.repeat_output_threshold is not None:
+        rep_thresh = int(runner_spec.repeat_output_threshold)
+    if isinstance(r_cfg, Mapping) and r_cfg.get("repeat_output_threshold") is not None:
+        rep_thresh = int(r_cfg["repeat_output_threshold"])
+    if repeat_threshold_override is not None and not isinstance(repeat_threshold_override, bool):
+        rep_thresh = max(0, int(repeat_threshold_override))
+
+    rep_win = float(ap_limits.get("repeat_output_window_seconds", watchdog.DEFAULT_REPEAT_OUTPUT_WINDOW_SECONDS))
+    if runner_spec.repeat_output_window_seconds is not None:
+        rep_win = float(runner_spec.repeat_output_window_seconds)
+    if isinstance(r_cfg, Mapping) and r_cfg.get("repeat_output_window_seconds") is not None:
+        rep_win = float(r_cfg["repeat_output_window_seconds"])
+    if repeat_window_override is not None and not isinstance(repeat_window_override, bool):
+        rep_win = max(1.0, float(repeat_window_override))
+
+    mp = master_policy if isinstance(master_policy, Mapping) else {}
+    mp_ap = mp.get("autopilot") if isinstance(mp.get("autopilot"), Mapping) else {}
+    mp_v2 = mp.get("autopilot_v2") if isinstance(mp.get("autopilot_v2"), Mapping) else {}
+    for src in (mp_ap, mp_v2, mp):
+        if "idle_timeout_seconds" in src and src.get("idle_timeout_seconds") is not None and not isinstance(src["idle_timeout_seconds"], bool):
+            try:
+                mp_idle = float(src["idle_timeout_seconds"])
+                if math.isfinite(mp_idle) and mp_idle > 0.0:
+                    idle_s = mp_idle if idle_s == 0.0 else min(idle_s, mp_idle)
+            except (TypeError, ValueError):
+                pass
+        if "repeat_output_threshold" in src and src.get("repeat_output_threshold") is not None and not isinstance(src["repeat_output_threshold"], bool):
+            try:
+                mp_rep = int(src["repeat_output_threshold"])
+                if mp_rep > 0:
+                    rep_thresh = mp_rep if rep_thresh == 0 else min(rep_thresh, mp_rep)
+            except (TypeError, ValueError):
+                pass
+        if "repeat_output_window_seconds" in src and src.get("repeat_output_window_seconds") is not None and not isinstance(src["repeat_output_window_seconds"], bool):
+            try:
+                mp_win = float(src["repeat_output_window_seconds"])
+                if math.isfinite(mp_win) and mp_win > 0.0:
+                    rep_win = min(rep_win, max(1.0, mp_win))
+            except (TypeError, ValueError):
+                pass
+    return idle_s, rep_thresh, rep_win
+
+
+def _emergency_halt_active_workers_and_rewind(
+    primary_root: Path,
+    *,
+    grace_seconds: float = DEFAULT_WATCHDOG_GRACE_SECONDS,
+) -> dict[str, Any]:
+    """Terminate any active autopilot-managed worker PGIDs and reconcile/rewind dirty worktrees."""
+    self_pid = os.getpid()
+    self_pgid = os.getpgrp() if hasattr(os, "getpgrp") else -1
+    targets: list[tuple[dict[str, Any], int, int]] = []
+    try:
+        active_recs = cns_board.list_presence(primary_root, include_inactive=False)
+    except Exception:  # noqa: BLE001
+        active_recs = []
+
+    for rec in active_recs:
+        if not isinstance(rec, Mapping) or not bool(rec.get("managed_by_autopilot", False)):
+            continue
+        pid_raw = rec.get("pid")
+        pgid_raw = rec.get("pgid")
+        try:
+            pid = int(pid_raw) if pid_raw is not None else -1
+        except (TypeError, ValueError):
+            pid = -1
+        try:
+            pgid = int(pgid_raw) if pgid_raw is not None else pid
+        except (TypeError, ValueError):
+            pgid = pid
+        if pid <= 1 or pid == self_pid or (self_pgid > 1 and pgid == self_pgid):
+            continue
+        targets.append((dict(rec), pid, pgid))
+
+    terminated_pids: list[int] = []
+    sigkilled_pids: list[int] = []
+    for _rec, pid, pgid in targets:
+        try:
+            if hasattr(os, "killpg") and pgid > 1 and pgid != self_pgid:
+                os.killpg(pgid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+            terminated_pids.append(pid)
+        except OSError:
+            pass
+
+    if terminated_pids:
+        eff_grace = max(0.05, min(float(grace_seconds), 5.0))
+        deadline = time.monotonic() + eff_grace
+        while time.monotonic() < deadline:
+            still_alive = False
+            for _rec, pid, _pgid in targets:
+                try:
+                    os.kill(pid, 0)
+                    still_alive = True
+                    break
+                except OSError:
+                    continue
+            if not still_alive:
+                break
+            time.sleep(0.02)
+        for _rec, pid, pgid in targets:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                continue
+            try:
+                if hasattr(os, "killpg") and pgid > 1 and pgid != self_pgid:
+                    os.killpg(pgid, signal.SIGKILL)
+                else:
+                    os.kill(pid, signal.SIGKILL)
+                sigkilled_pids.append(pid)
+            except OSError:
+                pass
+
+    for rec, _pid, _pgid in targets:
+        ag = str(rec.get("agent") or "").strip()
+        if not ag:
+            continue
+        try:
+            cns_board.record_presence(
+                primary_root,
+                agent=ag,
+                status="released",
+                role=str(rec.get("role") or "worker"),
+                tool=str(rec.get("tool") or ""),
+                session_id=rec.get("session_id"),
+                epic=rec.get("epic"),
+                card=rec.get("card"),
+                worktree=rec.get("worktree"),
+                branch=rec.get("branch"),
+                profile=rec.get("profile"),
+                runner=rec.get("runner"),
+                managed_by_autopilot=True,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    reconcile_res: dict[str, Any] = {}
+    try:
+        reconcile_res = reconcile_autopilot_crash_journal(primary_root)
+    except Exception:  # noqa: BLE001
+        reconcile_res = {}
+
+    return {
+        "terminated_pids": terminated_pids,
+        "sigkilled_pids": sigkilled_pids,
+        "reconcile": reconcile_res,
+    }
+
+
+def _check_session_caps_exceeded(
+    sess: Mapping[str, Any],
+    *,
+    max_cost_usd: float | None = None,
+    max_cards: int | None = None,
+    max_wall_minutes: float | None = None,
+) -> tuple[str | None, str]:
+    """Return ``(cap_code, summary)`` when a session cap is reached, else ``(None, '')``."""
+    if max_cards is not None and int(sess.get("session_cards_dispatched") or 0) >= int(max_cards):
+        return (
+            "session_max_cards_reached",
+            f"Session card cap reached ({int(sess.get('session_cards_dispatched') or 0)}/{int(max_cards)} cards).",
+        )
+    if max_cost_usd is not None and float(sess.get("session_cost_usd") or 0.0) >= float(max_cost_usd):
+        return (
+            "session_max_cost_usd_reached",
+            f"Session USD cap reached (${float(sess.get('session_cost_usd') or 0.0):.2f} / ${float(max_cost_usd):.2f}).",
+        )
+    if max_wall_minutes is not None:
+        elapsed_min = max(0.0, (time.monotonic() - float(sess.get("session_start_monotonic") or time.monotonic())) / 60.0)
+        if elapsed_min >= float(max_wall_minutes):
+            return (
+                "session_max_wall_minutes_reached",
+                f"Session wall-time cap reached ({elapsed_min:.2f}m / {float(max_wall_minutes):.2f}m).",
+            )
+    return None, ""
+
+
+def _build_4part_stop_and_ask(
+    *,
+    stop_code: str,
+    epic_id: str | None,
+    runner_name: str,
+    profile_name: str,
+    what_succeeded: Sequence[str],
+    blockers: Sequence[Mapping[str, Any]],
+    fuse_state: Mapping[str, Any] | None = None,
+    session_info: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Construct deterministic 4-part Stop-and-Ask Handoff fields."""
+    clean_code = str(stop_code or "stopped").strip()
+    resume_ep = f" --epic {epic_id}" if epic_id else ""
+    base_dispatch = f"cns dispatch{resume_ep} --multi-wave --runner {runner_name} --profile {profile_name}"
+
+    if clean_code in ("kill_switch_active", "deny_kill_switch_active", "deny_kill_switch"):
+        summary = "Global Autopilot kill-switch is active."
+        question = "Clear kill-switch and unpause board before resuming Autopilot?"
+        resume_cmd = "cns kill-switch clear --unpause-board"
+    elif clean_code in ("board_paused", "deny_board_paused"):
+        summary = "Board is paused awaiting human resume."
+        question = "Resume board when ready for Autopilot to continue?"
+        resume_cmd = "cns board resume"
+    elif clean_code in ("autopilot_frozen", "deny_autopilot_frozen"):
+        summary = "Autopilot is frozen by governance mandate."
+        question = "Unfreeze Autopilot when ready to resume?"
+        resume_cmd = "cns autopilot unfreeze"
+    elif clean_code in ("consecutive_epic_failures_exceeded", "deny_consecutive_epic_failures_exceeded"):
+        consec = int((fuse_state or {}).get("consecutive_failures") or 0)
+        max_consec = int((fuse_state or {}).get("max_consecutive_failures") or 3)
+        summary = f"Consecutive epic-wide failure fuse tripped ({consec}/{max_consec} consecutive card failures)."
+        question = "Inspect failing card logs/environment, fix root cause, and unquarantine cards before resuming?"
+        resume_cmd = f"cns autopilot unquarantine --all{resume_ep}"
+    elif clean_code in ("session_max_cost_usd_reached", "deny_session_max_cost_usd_reached"):
+        sc = float((session_info or {}).get("session_cost_usd") or 0.0)
+        mc = (session_info or {}).get("max_cost_usd")
+        summary = f"Session cost cap reached (${sc:.2f} / ${float(mc):.2f})." if mc is not None else "Session cost cap reached."
+        question = "Review session progress and authorize another dispatch wave if more work remains?"
+        resume_cmd = base_dispatch
+    elif clean_code in ("session_max_cards_reached", "deny_session_max_cards_reached"):
+        done_c = int((session_info or {}).get("session_cards_dispatched") or 0)
+        max_c = (session_info or {}).get("max_cards")
+        summary = f"Session card cap reached ({done_c}/{max_c} cards dispatched)." if max_c is not None else "Session card cap reached."
+        question = "Review dispatched cards and continue remaining waves when ready?"
+        resume_cmd = base_dispatch
+    elif clean_code in ("session_max_wall_minutes_reached", "deny_session_max_wall_minutes_reached"):
+        summary = "Session wall-time cap reached."
+        question = "Review progress and continue remaining waves when ready?"
+        resume_cmd = base_dispatch
+    elif clean_code in ("deny_card_quarantined", "card_quarantined"):
+        first_uid = str(blockers[0].get("card_uid") or "") if blockers else ""
+        first_cid = first_uid.split("/", 1)[-1] if "/" in first_uid else first_uid
+        summary = f"Target card(s) quarantined awaiting human review ({first_uid or clean_code})."
+        question = f"Inspect blocker and unquarantine `{first_uid or 'card'}` before resuming?"
+        resume_cmd = f"cns autopilot unquarantine {first_cid or '--all'}{resume_ep}"
+    else:
+        summary = f"Autopilot stopped on {clean_code}."
+        if blockers:
+            b0 = blockers[0]
+            question = f"Resolve {len(blockers)} blocker(s) ({b0.get('card_uid')}: {b0.get('reason')}) before resuming?"
+        else:
+            question = f"Resolve blocker `{clean_code}` before resuming Autopilot?"
+        resume_cmd = base_dispatch
+
+    return {
+        "why_stopped": {
+            "code": clean_code,
+            "summary": cns_autopilot_kernel.scrub_secrets(summary),
+        },
+        "what_succeeded": [str(u).strip() for u in what_succeeded if str(u or "").strip()],
+        "question_for_human": cns_autopilot_kernel.scrub_secrets(question),
+        "resume_command": resume_cmd,
+    }
+
+
+def _emit_stop_and_ask_to_owner_inbox(
+    primary_root: Path,
+    *,
+    epics: Sequence[epic_mod.Epic],
+    epic_path: Path | str | None,
+    entry: Mapping[str, Any],
+    blockers: Sequence[Mapping[str, Any]],
+    exclude_private: bool,
+) -> dict[str, Any] | None:
+    """Append structured 4-part Stop-and-Ask Handoff entry to ``_cns/OWNER_INBOX.md`` (outside other locks)."""
+    if not epics:
+        return None
+    if exclude_private and bool(entry.get("is_private")):
+        return None
+    target_ep = epics[0]
+    if len(epics) > 1 and epic_path is None and blockers:
+        blk_uid = str(blockers[0].get("card_uid") or "")
+        blk_ep = blk_uid.split("/", 1)[0].strip() if "/" in blk_uid else ""
+        matched = next((e for e in epics if e.name == blk_ep), None)
+        if matched is not None:
+            target_ep = matched
+    if exclude_private and cns_privacy.is_epic_in_private_stream(primary_root, target_ep.root):
+        return None
+
+    ws = entry.get("why_stopped") if isinstance(entry.get("why_stopped"), Mapping) else {}
+    ws_code = str(ws.get("code") or "stopped").strip()
+    ws_sum = str(ws.get("summary") or ws_code).strip()
+    succeeded = [str(x).strip() for x in (entry.get("what_succeeded") or ()) if str(x or "").strip()]
+    succeeded_str = ", ".join(succeeded[:10]) if succeeded else "none"
+    q_human = str(entry.get("question_for_human") or f"Resolve {ws_code} before resuming.").strip()
+    resume_cmd = str(entry.get("resume_command") or "cns dispatch --multi-wave").strip()
+
+    first_blk_uid = str(blockers[0].get("card_uid") or "") if blockers else ""
+    target_cid: str | None = None
+    if int(entry.get("escalation_tier") or 0) == 2 and first_blk_uid:
+        target_cid = first_blk_uid.split("/", 1)[-1] if "/" in first_blk_uid else first_blk_uid
+
+    msg = cns_autopilot_kernel.scrub_secrets(
+        f"[autopilot tier-{int(entry.get('escalation_tier') or 2)}] "
+        f"why_stopped={ws_code}: {ws_sum} | "
+        f"what_succeeded=[{succeeded_str}] | "
+        f"question_for_human={q_human} | "
+        f"resume_command=`{resume_cmd}`"
+    )
+    try:
+        return epic_mod.append_owner_inbox(
+            target_ep,
+            message=msg,
+            kind="escalation",
+            card_id=target_cid,
+            author="autopilot",
+            shared=False,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _execute_claimed_card_worker(
     *,
     primary_root: Path,
@@ -1670,6 +2052,9 @@ def _execute_claimed_card_worker(
     consult_before_reject: bool | None = None,
     consult_wait_seconds: float | None = None,
     max_consult_rounds: int | None = None,
+    idle_timeout_seconds: float | None = None,
+    repeat_output_threshold: int | None = None,
+    repeat_output_window_seconds: float | None = None,
     _from_multi_wave: bool = False,
     _reporting_once: bool | None = None,
 ) -> dict[str, Any]:
@@ -1765,15 +2150,39 @@ def _execute_claimed_card_worker(
 
     total_wall_seconds = 0.0
     final_outcome = "loss"
+    parsed_cost_usd: float | None = None
+    max_consecutive_failures = int(eff_limits.get("max_consecutive_failures") or cns_autopilot_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
+    eff_idle_timeout, eff_repeat_threshold, eff_repeat_window = _resolve_effective_stall_settings(
+        runner_spec=runner_spec,
+        ap_limits=eff_limits,
+        master_policy=master_policy,
+        idle_timeout_override=idle_timeout_seconds,
+        repeat_threshold_override=repeat_output_threshold,
+        repeat_window_override=repeat_output_window_seconds,
+    )
+
+    def _effective_cost_for_ledger() -> float:
+        if reported_cost_usd is not None and not isinstance(reported_cost_usd, bool) and math.isfinite(float(reported_cost_usd)) and float(reported_cost_usd) >= 0.0:
+            return round(float(reported_cost_usd), 6)
+        if parsed_cost_usd is not None and math.isfinite(parsed_cost_usd) and parsed_cost_usd >= 0.0:
+            return round(float(parsed_cost_usd), 6)
+        return 0.0
+
+    def _effective_cost_for_session() -> float:
+        actual = reported_cost_usd if reported_cost_usd is not None else parsed_cost_usd
+        if actual is not None and not isinstance(actual, bool) and math.isfinite(float(actual)) and float(actual) > 0.0:
+            return round(float(actual), 6)
+        return float(eff_limits.get("default_run_reservation_usd") or DEFAULT_RUN_RESERVATION_USD)
 
     def _reconcile_on_exit(outcome_label: str) -> None:
         if not reservation_id:
             return
+        actual_arg = reported_cost_usd if reported_cost_usd is not None else parsed_cost_usd
         try:
             cns_autopilot_kernel.reconcile_budget_reservation(
                 primary_root,
                 reservation_id,
-                actual_cost_usd=reported_cost_usd,
+                actual_cost_usd=actual_arg,
                 wall_seconds=total_wall_seconds,
                 runner=runner_spec.name,
                 card_uid=card_uid,
@@ -2180,6 +2589,9 @@ def _execute_claimed_card_worker(
                     heartbeat_interval=heartbeat_interval,
                     status_report_fn=_emit_heartbeat_status_report,
                     run_token=eff_run_token,
+                    idle_timeout_seconds=eff_idle_timeout,
+                    repeat_output_threshold=eff_repeat_threshold,
+                    repeat_output_window_seconds=eff_repeat_window,
                 )
             finally:
                 if presence_registered:
@@ -2203,6 +2615,12 @@ def _execute_claimed_card_worker(
                         pass
 
             total_wall_seconds = round(total_wall_seconds + float(wd_res["elapsed_ms"]) / 1000.0, 3)
+            attempt_cost_usd = runners.parse_runner_cost_usd(
+                wd_res.get("stdout_tail"),
+                wd_res.get("stderr_tail"),
+            )
+            if attempt_cost_usd is not None:
+                parsed_cost_usd = round((parsed_cost_usd or 0.0) + attempt_cost_usd, 6)
             diff_details = _collect_worktree_diff_details(worktree_path, has_git)
             diffstat = diff_details["diffstat"]
 
@@ -2279,6 +2697,18 @@ def _execute_claimed_card_worker(
             if not eff_strict_v2:
                 # Legacy v1.7.0 compatibility: keep card in_progress (never DONE without verification), record win.
                 final_outcome = "win"
+                win_cost = _effective_cost_for_ledger()
+                cns_autopilot_kernel.record_autopilot_fuse_win(
+                    primary_root,
+                    card_uid=card_uid,
+                    max_consecutive_failures=max_consecutive_failures,
+                )
+                cns_autopilot_kernel.clear_card_quarantine(
+                    primary_root,
+                    card_uid=card_uid,
+                    reason="verified_win",
+                    actor="autopilot",
+                )
                 ledger.record_outcome(
                     "win",
                     card_uid=card_uid,
@@ -2290,7 +2720,7 @@ def _execute_claimed_card_worker(
                     runner=runner_spec.name,
                     profile=profile.name,
                     duration_seconds=total_wall_seconds,
-                    cost_usd=0.0,
+                    cost_usd=win_cost,
                     attempt_epoch=claim_epoch,
                     is_private=is_private,
                 )
@@ -2302,6 +2732,10 @@ def _execute_claimed_card_worker(
                     "outcome": "win",
                     "phase": "VERIFYING_LOCAL",
                     "reason": "runner_succeeded",
+                    "escalation_tier": 1 if budget_state.get("spend_band") == "amber" else 0,
+                    "parsed_cost_usd": parsed_cost_usd,
+                    "cost_usd": win_cost,
+                    "session_cost_usd": _effective_cost_for_session(),
                     "auto_spawned": auto_spawn_info,
                     "worktree": str(worktree_path),
                     "branch": branch_name,
@@ -2359,6 +2793,22 @@ def _execute_claimed_card_worker(
                     expected_claim_epoch=claim_epoch,
                     note=f"Autopilot diff-size breaker tripped (files={files_changed}, loc={total_loc}); held",
                 )
+                q_rec_diff = cns_autopilot_kernel.record_card_quarantine_failure(
+                    primary_root,
+                    epic_root=ep.root,
+                    epic_id=ep.name,
+                    card_id=card.id,
+                    reason="diff_size_exceeded",
+                    escalation_tier=2,
+                    force_until_human=True,
+                )
+                fuse_diff = cns_autopilot_kernel.record_autopilot_fuse_failure(
+                    primary_root,
+                    card_uid=card_uid,
+                    reason="diff_size_exceeded",
+                    max_consecutive_failures=max_consecutive_failures,
+                )
+                loss_cost_diff = _effective_cost_for_ledger()
                 ledger.record_outcome(
                     "loss",
                     card_uid=card_uid,
@@ -2370,7 +2820,7 @@ def _execute_claimed_card_worker(
                     runner=runner_spec.name,
                     profile=profile.name,
                     duration_seconds=total_wall_seconds,
-                    cost_usd=0.0,
+                    cost_usd=loss_cost_diff,
                     attempt_epoch=claim_epoch,
                     is_private=is_private,
                 )
@@ -2382,6 +2832,12 @@ def _execute_claimed_card_worker(
                     "outcome": "loss",
                     "phase": "HELD",
                     "reason": "diff_size_exceeded",
+                    "escalation_tier": 3 if fuse_diff.get("tripped") else 2,
+                    "quarantine": q_rec_diff,
+                    "fuse": fuse_diff,
+                    "parsed_cost_usd": parsed_cost_usd,
+                    "cost_usd": loss_cost_diff,
+                    "session_cost_usd": _effective_cost_for_session(),
                     "worktree": str(worktree_path),
                     "branch": branch_name,
                     "diffstat": diffstat,
@@ -2690,6 +3146,22 @@ def _execute_claimed_card_worker(
                     expected_claim_epoch=claim_epoch,
                     note=f"Autopilot cross-model verifier held ({cm_res['reason']})",
                 )
+                q_rec_cm = cns_autopilot_kernel.record_card_quarantine_failure(
+                    primary_root,
+                    epic_root=ep.root,
+                    epic_id=ep.name,
+                    card_id=card.id,
+                    reason=str(cm_res["reason"]),
+                    escalation_tier=2,
+                    force_until_human=True,
+                )
+                fuse_cm = cns_autopilot_kernel.record_autopilot_fuse_failure(
+                    primary_root,
+                    card_uid=card_uid,
+                    reason=str(cm_res["reason"]),
+                    max_consecutive_failures=max_consecutive_failures,
+                )
+                loss_cost_cm = _effective_cost_for_ledger()
                 ledger.record_outcome(
                     "loss",
                     card_uid=card_uid,
@@ -2701,7 +3173,7 @@ def _execute_claimed_card_worker(
                     runner=runner_spec.name,
                     profile=eff_profile.name,
                     duration_seconds=total_wall_seconds,
-                    cost_usd=0.0,
+                    cost_usd=loss_cost_cm,
                     attempt_epoch=claim_epoch,
                     is_private=is_private,
                 )
@@ -2713,6 +3185,12 @@ def _execute_claimed_card_worker(
                     "outcome": "loss",
                     "phase": "HELD",
                     "reason": cm_res["reason"],
+                    "escalation_tier": 3 if fuse_cm.get("tripped") else 2,
+                    "quarantine": q_rec_cm,
+                    "fuse": fuse_cm,
+                    "parsed_cost_usd": parsed_cost_usd,
+                    "cost_usd": loss_cost_cm,
+                    "session_cost_usd": _effective_cost_for_session(),
                     "persona": persona_slug or None,
                     "model_route": eff_route,
                     "consult": consult_info,
@@ -2783,6 +3261,18 @@ def _execute_claimed_card_worker(
                 files=diff_details["changed_paths"],
             )
             final_outcome = "win"
+            win_v2_cost = _effective_cost_for_ledger()
+            cns_autopilot_kernel.record_autopilot_fuse_win(
+                primary_root,
+                card_uid=card_uid,
+                max_consecutive_failures=max_consecutive_failures,
+            )
+            cns_autopilot_kernel.clear_card_quarantine(
+                primary_root,
+                card_uid=card_uid,
+                reason="verified_win",
+                actor="autopilot",
+            )
             ledger.record_outcome(
                 "win",
                 card_uid=card_uid,
@@ -2794,10 +3284,14 @@ def _execute_claimed_card_worker(
                 runner=runner_spec.name,
                 profile=eff_profile.name,
                 duration_seconds=total_wall_seconds,
-                cost_usd=0.0,
+                cost_usd=win_v2_cost,
                 attempt_epoch=claim_epoch,
                 is_private=is_private,
             )
+            win_tier = 1 if (
+                budget_state.get("spend_band") == "amber"
+                or (eff_timeout > 0.0 and total_wall_seconds > (eff_timeout * 0.70))
+            ) else 0
             return {
                 "card_uid": card_uid,
                 "card_id": card.id,
@@ -2806,6 +3300,10 @@ def _execute_claimed_card_worker(
                 "outcome": "win",
                 "phase": final_phase,
                 "reason": "verified_and_audited",
+                "escalation_tier": win_tier,
+                "parsed_cost_usd": parsed_cost_usd,
+                "cost_usd": win_v2_cost,
+                "session_cost_usd": _effective_cost_for_session(),
                 "persona": persona_slug or None,
                 "model_route": eff_route,
                 "consult": consult_info,
@@ -2850,6 +3348,26 @@ def _execute_claimed_card_worker(
             note=f"Autopilot failed/halted ({fail_reason}); archived & rewound",
         )
         _safe_transition("REWOUND_TODO", reason=fail_reason)
+        q_rec_fail: dict[str, Any] | None = None
+        fuse_fail: dict[str, Any] | None = None
+        is_tier3_reason = _is_tier3_card_failure_reason(fail_reason)
+        if not _is_external_or_systemic_halt_reason(fail_reason):
+            q_rec_fail = cns_autopilot_kernel.record_card_quarantine_failure(
+                primary_root,
+                epic_root=ep.root,
+                epic_id=ep.name,
+                card_id=card.id,
+                reason=fail_reason,
+                escalation_tier=3 if is_tier3_reason else 2,
+                force_until_human=is_tier3_reason,
+            )
+            fuse_fail = cns_autopilot_kernel.record_autopilot_fuse_failure(
+                primary_root,
+                card_uid=card_uid,
+                reason=fail_reason,
+                max_consecutive_failures=max_consecutive_failures,
+            )
+        loss_cost_fail = _effective_cost_for_ledger()
         ledger.record_outcome(
             "loss",
             card_uid=card_uid,
@@ -2861,10 +3379,11 @@ def _execute_claimed_card_worker(
             runner=runner_spec.name,
             profile=eff_profile.name,
             duration_seconds=total_wall_seconds,
-            cost_usd=0.0,
+            cost_usd=loss_cost_fail,
             attempt_epoch=claim_epoch,
             is_private=is_private,
         )
+        fail_tier = 3 if (is_tier3_reason or bool((fuse_fail or {}).get("tripped"))) else 2
         return {
             "card_uid": card_uid,
             "card_id": card.id,
@@ -2873,6 +3392,12 @@ def _execute_claimed_card_worker(
             "outcome": "loss",
             "phase": "REWOUND_TODO",
             "reason": fail_reason,
+            "escalation_tier": fail_tier,
+            "quarantine": q_rec_fail,
+            "fuse": fuse_fail,
+            "parsed_cost_usd": parsed_cost_usd,
+            "cost_usd": loss_cost_fail,
+            "session_cost_usd": _effective_cost_for_session(),
             "worktree": str(worktree_path),
             "branch": branch_name,
             "diffstat": diffstat,
@@ -2924,6 +3449,13 @@ def dispatch_epic(
     consult_before_reject: bool | None = None,
     consult_wait_seconds: float | None = None,
     max_consult_rounds: int | None = None,
+    idle_timeout_seconds: float | None = None,
+    repeat_output_threshold: int | None = None,
+    repeat_output_window_seconds: float | None = None,
+    max_cost_usd: float | None = None,
+    max_cards: int | None = None,
+    max_wall_minutes: float | None = None,
+    session_state: dict[str, Any] | None = None,
     _from_multi_wave: bool = False,
     _reporting_once: bool | None = None,
 ) -> dict[str, Any]:
@@ -2933,6 +3465,30 @@ def dispatch_epic(
     eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
     ap_limits = _load_ap_v2_limits(primary_root, master_policy=eff_mp, repo_config=eff_rc)
     ap_v2_cfg = ap_limits["autopilot_v2"]
+    max_consecutive_failures = int(ap_limits.get("max_consecutive_failures") or cns_autopilot_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
+
+    if max_cost_usd is not None:
+        if isinstance(max_cost_usd, bool) or not math.isfinite(float(max_cost_usd)) or float(max_cost_usd) < 0.0:
+            raise AutopilotDispatchError(f"Invalid max_cost_usd: {max_cost_usd!r}")
+    if max_cards is not None:
+        if isinstance(max_cards, bool) or not isinstance(max_cards, int) or max_cards < 0:
+            raise AutopilotDispatchError(f"Invalid max_cards: {max_cards!r}")
+    if max_wall_minutes is not None:
+        if isinstance(max_wall_minutes, bool) or not math.isfinite(float(max_wall_minutes)) or float(max_wall_minutes) < 0.0:
+            raise AutopilotDispatchError(f"Invalid max_wall_minutes: {max_wall_minutes!r}")
+
+    sess: dict[str, Any] = (
+        session_state
+        if isinstance(session_state, dict)
+        else {
+            "session_cost_usd": 0.0,
+            "session_cards_dispatched": 0,
+            "session_start_monotonic": time.monotonic(),
+        }
+    )
+    sess.setdefault("session_cost_usd", 0.0)
+    sess.setdefault("session_cards_dispatched", 0)
+    sess.setdefault("session_start_monotonic", time.monotonic())
 
     reconcile_summary: dict[str, Any] | None = None
     if not dry_run and not skip_crash_reconcile:
@@ -3049,8 +3605,37 @@ def dispatch_epic(
     eff_first_profile = profile
 
     deadlocked_candidate_found = False
+    quarantined_candidate_found = False
+    quarantined_target_blocked = False
+    quarantine_diagnostics: list[dict[str, Any]] = []
     if has_candidate:
         first_ep, first_card, _first_priv = candidates[0]
+        if card_id:
+            for c_ep, c_card, _c_priv in candidates:
+                is_q, q_info = cns_autopilot_kernel.check_card_quarantine(
+                    primary_root,
+                    epic_root=c_ep.root,
+                    epic_id=c_ep.name,
+                    card_id=c_card.id,
+                    card_meta=c_card.meta,
+                )
+                if is_q and isinstance(q_info, Mapping):
+                    diag = {
+                        "card_uid": f"{c_ep.name}/{c_card.id}",
+                        "tier": q_info.get("tier"),
+                        "failure_count": q_info.get("failure_count"),
+                        "quarantine_until_human": bool(q_info.get("quarantine_until_human", False)),
+                        "cooldown_until_utc": q_info.get("cooldown_until_utc"),
+                        "last_reason": q_info.get("last_reason"),
+                        "status": (
+                            "blocked_until_human_unquarantine"
+                            if q_info.get("quarantine_until_human")
+                            else "cooldown_bypassed_by_explicit_card"
+                        ),
+                    }
+                    quarantine_diagnostics.append(diag)
+                    if bool(q_info.get("quarantine_until_human", False)):
+                        quarantined_target_blocked = True
         q_clear, q_details = cns_autopilot_kernel.check_card_inbox_quarantine(
             first_card.meta,
             epic_root=first_ep.root,
@@ -3127,7 +3712,18 @@ def dispatch_epic(
                             deadlocked_candidate_found = True
                             has_candidate = True
                             break
-                    if deadlocked_candidate_found:
+                        is_pq, _pq_info = cns_autopilot_kernel.check_card_quarantine(
+                            primary_root,
+                            epic_root=q_ep.root,
+                            epic_id=q_ep.name,
+                            card_id=q_card.id,
+                            card_meta=q_card.meta,
+                        )
+                        if is_pq:
+                            quarantined_candidate_found = True
+                            has_candidate = True
+                            break
+                    if deadlocked_candidate_found or quarantined_candidate_found:
                         break
         cap_ok, cap_reason = cns_autopilot_kernel.check_capability(
             profile,
@@ -3220,15 +3816,38 @@ def dispatch_epic(
                 if bool(target_b_card.opt("awaiting")):
                     gate_reason = "deny_awaiting_human"
                     break
+    fuse_state = cns_autopilot_kernel.load_autopilot_fuse_state(
+        primary_root,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+    active_quarantined_rows = cns_autopilot_kernel.list_active_quarantined_cards(primary_root)
+    active_quarantined_uids = [str(r.get("card_uid") or "") for r in active_quarantined_rows if r.get("card_uid")]
+
     if gate_allowed and not first_persona_ok:
         gate_allowed = False
         gate_reason = first_persona_err or "deny_unknown_persona"
     elif gate_allowed and frozen:
         gate_allowed = False
         gate_reason = "deny_autopilot_frozen"
+    elif gate_allowed and fuse_state.get("tripped"):
+        gate_allowed = False
+        gate_reason = "deny_consecutive_epic_failures_exceeded"
     elif gate_allowed and fence_active:
         gate_allowed = False
         gate_reason = "deny_rollback_fence_active"
+    elif gate_allowed and (quarantined_target_blocked or (not candidates and quarantined_candidate_found)):
+        gate_allowed = False
+        gate_reason = "deny_card_quarantined"
+
+    sess_cap_code, sess_cap_msg = _check_session_caps_exceeded(
+        sess,
+        max_cost_usd=max_cost_usd,
+        max_cards=max_cards,
+        max_wall_minutes=max_wall_minutes,
+    )
+    if gate_allowed and sess_cap_code is not None:
+        gate_allowed = False
+        gate_reason = f"deny_{sess_cap_code}"
 
     chain = cns_autopilot_kernel.MiddlewareChain(
         primary_root,
@@ -3250,7 +3869,11 @@ def dispatch_epic(
         "runner": runner_spec.to_dict(),
         "requested_max_workers": requested_workers,
         "clamped_max_workers": clamped_workers,
-        "budget": budget_state,
+        "budget": {
+            **budget_state,
+            "session_cost_usd": round(float(sess.get("session_cost_usd") or 0.0), 6),
+            "session_cap_usd": round(float(max_cost_usd), 6) if max_cost_usd is not None else None,
+        },
         "gate_allowed": gate_allowed,
         "gate_reason": gate_reason,
         "capability_reason": cap_reason,
@@ -3268,11 +3891,26 @@ def dispatch_epic(
         "candidate_cards": [f"{ep.name}/{c.id}" for ep, c, _ in candidates],
         "dispatched": [],
         "claim_errors": [],
+        "quarantined_cards": active_quarantined_uids,
+        "quarantine_diagnostics": quarantine_diagnostics,
+        "fuse": fuse_state,
+        "session": {
+            "session_cost_usd": round(float(sess.get("session_cost_usd") or 0.0), 6),
+            "session_cards_dispatched": int(sess.get("session_cards_dispatched") or 0),
+            "session_wall_minutes": round(max(0.0, (time.monotonic() - float(sess.get("session_start_monotonic") or time.monotonic())) / 60.0), 4),
+            "max_cost_usd": max_cost_usd,
+            "max_cards": max_cards,
+            "max_wall_minutes": max_wall_minutes,
+            "cap_reached": sess_cap_code,
+            "cap_summary": sess_cap_msg or None,
+        },
     }
 
     if not gate_allowed:
         base_summary["ok"] = (gate_reason == "deny_card_not_ready_or_claimed" and not card_id)
         if not dry_run:
+            if gate_reason in ("deny_consecutive_epic_failures_exceeded", "deny_kill_switch_active", "deny_autopilot_frozen"):
+                _emergency_halt_active_workers_and_rewind(primary_root, grace_seconds=grace_seconds)
             _emit_dispatch_outcome_status_report(
                 primary_root,
                 epics=epics,
@@ -3285,6 +3923,11 @@ def dispatch_epic(
                 once=(once if _reporting_once is None else _reporting_once),
                 exclude_private=exclude_private,
                 from_multi_wave=_from_multi_wave,
+                tier3_halt_reason=(
+                    "consecutive_epic_failures_exceeded"
+                    if gate_reason == "deny_consecutive_epic_failures_exceeded"
+                    else (sess_cap_code if sess_cap_code is not None else None)
+                ),
             )
         return base_summary
 
@@ -3434,6 +4077,43 @@ def dispatch_epic(
                 from_multi_wave=_from_multi_wave,
             )
         return base_summary
+
+    # Re-check session caps and clamp candidate count right BEFORE slot reservation.
+    sess_cap_pre, sess_msg_pre = _check_session_caps_exceeded(
+        sess,
+        max_cost_usd=max_cost_usd,
+        max_cards=max_cards,
+        max_wall_minutes=max_wall_minutes,
+    )
+    if sess_cap_pre is not None:
+        base_summary["gate_allowed"] = False
+        base_summary["gate_reason"] = f"deny_{sess_cap_pre}"
+        base_summary["session"]["cap_reached"] = sess_cap_pre
+        base_summary["session"]["cap_summary"] = sess_msg_pre
+        _emit_dispatch_outcome_status_report(
+            primary_root,
+            epics=epics,
+            epic_path=epic_path,
+            repo_config=eff_rc,
+            master_policy=eff_mp,
+            summary=base_summary,
+            runner_name=runner_spec.name,
+            profile_name=eff_first_profile.name,
+            once=(once if _reporting_once is None else _reporting_once),
+            exclude_private=exclude_private,
+            from_multi_wave=_from_multi_wave,
+            tier3_halt_reason=sess_cap_pre,
+        )
+        return base_summary
+
+    if max_cards is not None:
+        rem_cards = max(0, int(max_cards) - int(sess.get("session_cards_dispatched") or 0))
+        eligible_candidates = eligible_candidates[:rem_cards]
+    if max_cost_usd is not None and len(eligible_candidates) > 1:
+        rem_usd = max(0.0, float(max_cost_usd) - float(sess.get("session_cost_usd") or 0.0))
+        per_slot_usd = max(0.01, float(ap_limits["default_run_reservation_usd"]))
+        max_affordable = max(1, int(rem_usd // per_slot_usd))
+        eligible_candidates = eligible_candidates[:max_affordable]
 
     try:
         initial_mandate_epoch = cns_mandates.get_mandate_epoch(primary_root)
@@ -3744,6 +4424,9 @@ def dispatch_epic(
         "consult_before_reject": consult_before_reject,
         "consult_wait_seconds": consult_wait_seconds,
         "max_consult_rounds": max_consult_rounds,
+        "idle_timeout_seconds": idle_timeout_seconds,
+        "repeat_output_threshold": repeat_output_threshold,
+        "repeat_output_window_seconds": repeat_output_window_seconds,
     }
 
     results: list[dict[str, Any]] = []
@@ -3829,7 +4512,38 @@ def dispatch_epic(
     base_summary["claim_errors"] = claim_errors
     base_summary["dispatched"] = results
     base_summary["ok"] = bool(results) and all(bool(r.get("ok")) for r in results)
+
+    sess["session_cards_dispatched"] = int(sess.get("session_cards_dispatched") or 0) + len(results)
+    batch_session_cost = sum(float(r.get("session_cost_usd") or r.get("cost_usd") or 0.0) for r in results)
+    sess["session_cost_usd"] = round(float(sess.get("session_cost_usd") or 0.0) + batch_session_cost, 6)
+    base_summary["budget"]["session_cost_usd"] = sess["session_cost_usd"]
+    base_summary["session"]["session_cost_usd"] = sess["session_cost_usd"]
+    base_summary["session"]["session_cards_dispatched"] = sess["session_cards_dispatched"]
+    base_summary["session"]["session_wall_minutes"] = round(
+        max(0.0, (time.monotonic() - float(sess.get("session_start_monotonic") or time.monotonic())) / 60.0),
+        4,
+    )
+
+    fuse_after = cns_autopilot_kernel.load_autopilot_fuse_state(
+        primary_root,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+    q_after = cns_autopilot_kernel.list_active_quarantined_cards(primary_root)
+    base_summary["fuse"] = fuse_after
+    base_summary["quarantined_cards"] = [str(r.get("card_uid") or "") for r in q_after if r.get("card_uid")]
+
     if not dry_run:
+        post_tier3_reason: str | None = None
+        if fuse_after.get("tripped"):
+            post_tier3_reason = "consecutive_epic_failures_exceeded"
+        else:
+            post_tier3_reason = _classify_wave_tier3_halt(primary_root, base_summary)
+        if post_tier3_reason is not None and not _from_multi_wave:
+            _emergency_halt_active_workers_and_rewind(primary_root, grace_seconds=grace_seconds)
+            base_summary["tier3_halt_reason"] = post_tier3_reason
+        elif post_tier3_reason is not None:
+            base_summary["tier3_halt_reason"] = post_tier3_reason
+
         _emit_dispatch_outcome_status_report(
             primary_root,
             epics=epics,
@@ -3842,6 +4556,7 @@ def dispatch_epic(
             once=(once if _reporting_once is None else _reporting_once),
             exclude_private=exclude_private,
             from_multi_wave=_from_multi_wave,
+            tier3_halt_reason=post_tier3_reason,
         )
     return base_summary
 
@@ -4010,14 +4725,25 @@ def _emit_dispatch_outcome_status_report(
     resume_ep = f" --epic {epic_id}" if epic_id else ""
     resume_cmd = f"cns dispatch{resume_ep} --multi-wave --runner {runner_name} --profile {profile_name}"
 
+    ap_limits_rep = _load_ap_v2_limits(primary_root, master_policy=master_policy, repo_config=repo_config)
+    max_consec_rep = int(ap_limits_rep.get("max_consecutive_failures") or cns_autopilot_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
+    fuse_live = cns_autopilot_kernel.load_autopilot_fuse_state(
+        primary_root,
+        max_consecutive_failures=max_consec_rep,
+    )
+    active_q_rows = cns_autopilot_kernel.list_active_quarantined_cards(primary_root)
+    active_q_uids = [str(r.get("card_uid") or "") for r in active_q_rows if r.get("card_uid")]
+
     breakers_dict = {
         "kill_switch_active": is_kill_switch_active(primary_root),
         "board_paused": is_board_paused(primary_root),
         "autopilot_frozen": bool(summary.get("autopilot_frozen")),
         "canary_active": bool(summary.get("canary_active")),
         "cooloff_active": bool(summary.get("cooloff_active")),
-        "consecutive_failures": len(failures),
-        "quarantined_cards": [],
+        "consecutive_failures": int(fuse_live.get("consecutive_failures") or len(failures)),
+        "max_consecutive_failures": max_consec_rep,
+        "consecutive_fuse_tripped": bool(fuse_live.get("tripped")),
+        "quarantined_cards": active_q_uids,
     }
     progress_dict = {
         "cards_completed_session": counts["done"],
@@ -4030,6 +4756,21 @@ def _emit_dispatch_outcome_status_report(
     }
     budget_dict = dict(summary.get("budget") or {})
     what_succeeded = [str(w.get("card_uid") or "") for w in wins if w.get("card_uid")]
+    if not what_succeeded:
+        try:
+            ledger_w = cns_autopilot_kernel.ResultsLedger(primary_root)
+            for lw in ledger_w.list_entries(outcome="win", epic_id=epic_id, limit=10, exclude_private=exclude_private):
+                wuid = str(lw.get("card_uid") or "").strip()
+                if wuid and wuid not in what_succeeded:
+                    what_succeeded.append(wuid)
+        except Exception:  # noqa: BLE001
+            pass
+
+    amber_or_warn_tier1 = bool(
+        str(budget_dict.get("spend_band") or "").strip().lower() == "amber"
+        or any(int(w.get("escalation_tier") or 0) == 1 for w in wins)
+    )
+    win_tier = 1 if amber_or_warn_tier1 else 0
 
     emitted: dict[str, Any] | None = None
     if bool(rep_cfg.get("on_task_complete")) and wins and not from_multi_wave:
@@ -4041,7 +4782,7 @@ def _emit_dispatch_outcome_status_report(
                     "run_id": str(w.get("run_id") or ""),
                     "epic_id": str(w.get("epic_id") or epic_id or ""),
                     "state": "completed" if counts["goal_complete"] else "running",
-                    "escalation_tier": 0,
+                    "escalation_tier": int(w.get("escalation_tier") or win_tier),
                     "runner": runner_name,
                     "profile": profile_name,
                     "progress": progress_dict,
@@ -4071,7 +4812,7 @@ def _emit_dispatch_outcome_status_report(
                     "run_id": str(w.get("run_id") or ""),
                     "epic_id": str(w.get("epic_id") or epic_id or ""),
                     "state": "running",
-                    "escalation_tier": 0,
+                    "escalation_tier": int(w.get("escalation_tier") or win_tier),
                     "runner": runner_name,
                     "profile": profile_name,
                     "progress": progress_dict,
@@ -4100,12 +4841,17 @@ def _emit_dispatch_outcome_status_report(
         "deny_budget_hard_cap",
         "deny_rollback_fence_active",
         "deny_quarantined",
+        "deny_card_quarantined",
         "deny_inbox_quarantine",
         "deny_cyclic_deadlock",
         "deny_blocking_decision",
         "deny_awaiting_human",
         "deny_missing_worktree_isolation",
         "deny_profile_disallows_card",
+        "deny_consecutive_epic_failures_exceeded",
+        "deny_session_max_cost_usd_reached",
+        "deny_session_max_cards_reached",
+        "deny_session_max_wall_minutes_reached",
     }
     has_gate_blocker = (
         not bool(summary.get("gate_allowed", True))
@@ -4113,21 +4859,23 @@ def _emit_dispatch_outcome_status_report(
             gate_reason in blocker_reasons
             or gate_reason.startswith("deny_budget")
             or gate_reason.startswith("deny_control_loop:")
+            or gate_reason.startswith("deny_session_")
             or (gate_reason in ("deny_card_not_ready_or_claimed", "deny_no_eligible_candidates") and bool(counts["blockers"]))
         )
     )
-    has_exec_blocker = bool(failures or claim_errors or tier3_halt_reason)
+    has_exec_blocker = bool(failures or claim_errors or tier3_halt_reason or fuse_live.get("tripped"))
 
     if (has_gate_blocker or has_exec_blocker) and bool(rep_cfg.get("on_blocker_or_question")):
         blockers_out: list[dict[str, Any]] = list(counts["blockers"])
         for f_res in failures:
+            q_info_f = f_res.get("quarantine") if isinstance(f_res.get("quarantine"), Mapping) else {}
             blockers_out.append(
                 {
                     "card_uid": str(f_res.get("card_uid") or ""),
                     "kind": str(f_res.get("outcome") or "failed"),
                     "decision_id": None,
                     "reason": str(f_res.get("reason") or "worker_failed"),
-                    "quarantine_until_human": False,
+                    "quarantine_until_human": bool(q_info_f.get("quarantine_until_human", f_res.get("phase") == "HELD")),
                 }
             )
         for c_err in claim_errors:
@@ -4141,32 +4889,58 @@ def _emit_dispatch_outcome_status_report(
                 }
             )
         stop_code = tier3_halt_reason or (
-            str(failures[0].get("reason") or "worker_failed")
-            if failures
-            else (gate_reason or "blocker")
+            "consecutive_epic_failures_exceeded"
+            if fuse_live.get("tripped")
+            else (
+                str(failures[0].get("reason") or "worker_failed")
+                if failures
+                else (gate_reason or "blocker")
+            )
         )
         is_human_wait = (
             "paused" in stop_code
             or "decision" in stop_code
             or "awaiting" in stop_code
             or "quarantine" in stop_code
+            or stop_code.startswith("session_max_")
+            or stop_code.startswith("deny_session_max_")
         )
         state_val = "paused_awaiting_human" if is_human_wait else "stopped_breaker"
         tier_val = (
             3
             if (
                 tier3_halt_reason
+                or fuse_live.get("tripped")
                 or breakers_dict["kill_switch_active"]
                 or breakers_dict["autopilot_frozen"]
                 or breakers_dict["board_paused"]
                 or str(budget_dict.get("spend_band") or "") in ("red", "orange")
+                or any(_is_tier3_card_failure_reason(str(f.get("reason") or "")) for f in failures)
+                or gate_reason in (
+                    "deny_kill_switch",
+                    "deny_kill_switch_active",
+                    "deny_board_paused",
+                    "deny_autopilot_frozen",
+                    "deny_rollback_fence_active",
+                    "deny_consecutive_epic_failures_exceeded",
+                    "deny_session_max_cost_usd_reached",
+                    "deny_session_max_cards_reached",
+                    "deny_session_max_wall_minutes_reached",
+                )
+                or gate_reason.startswith("deny_budget")
+                or gate_reason.startswith("deny_session_")
             )
             else 2
         )
-        q_human = (
-            f"Resolve blocker `{stop_code}` before resuming Autopilot."
-            if not blockers_out
-            else f"Resolve {len(blockers_out)} blocker(s) ({blockers_out[0].get('card_uid')}: {blockers_out[0].get('reason')}) before resuming?"
+        handoff = _build_4part_stop_and_ask(
+            stop_code=stop_code,
+            epic_id=epic_id,
+            runner_name=runner_name,
+            profile_name=profile_name,
+            what_succeeded=what_succeeded,
+            blockers=blockers_out,
+            fuse_state=fuse_live,
+            session_info=summary.get("session") if isinstance(summary.get("session"), Mapping) else None,
         )
         emitted = cns_autopilot_kernel.append_autopilot_status_entry(
             primary_root,
@@ -4181,23 +4955,33 @@ def _emit_dispatch_outcome_status_report(
                 "progress": progress_dict,
                 "budget": budget_dict,
                 "breakers": breakers_dict,
-                "why_stopped": {
-                    "code": stop_code,
-                    "summary": f"Autopilot stopped on {stop_code}.",
-                },
-                "what_succeeded": what_succeeded,
+                "why_stopped": handoff["why_stopped"],
+                "what_succeeded": handoff["what_succeeded"],
                 "blockers": blockers_out,
-                "question_for_human": q_human,
-                "resume_command": resume_cmd,
+                "question_for_human": handoff["question_for_human"],
+                "resume_command": handoff["resume_command"],
                 "is_private": is_priv,
             },
             history_limit=int(rep_cfg["history_limit"]),
             render_tracked_status_md=bool(rep_cfg["render_tracked_status_md"]),
             epic_root=epic_root,
         )
-        if bool(rep_cfg.get("post_to_board")):
+        if tier_val == 3 or bool(rep_cfg.get("post_to_board")):
             _post_status_digest_to_board_safe(
                 primary_root, emitted, repo_config=repo_config, exclude_private=exclude_private
+            )
+        has_quarantine_alert = any(
+            bool((f.get("quarantine") or {}).get("quarantine_until_human")) or f.get("phase") == "HELD" or bool(f.get("quarantine"))
+            for f in failures
+        ) or gate_reason in ("deny_card_quarantined", "deny_quarantined", "deny_blocking_decision", "deny_awaiting_human")
+        if tier_val == 3 or (tier_val == 2 and has_quarantine_alert):
+            _emit_stop_and_ask_to_owner_inbox(
+                primary_root,
+                epics=epics,
+                epic_path=epic_path,
+                entry=emitted,
+                blockers=blockers_out,
+                exclude_private=exclude_private,
             )
         return emitted
 
@@ -4210,7 +4994,7 @@ def _emit_dispatch_outcome_status_report(
                     "run_id": str((wins[0].get("run_id") if wins else "") or ""),
                     "epic_id": epic_id,
                     "state": "completed",
-                    "escalation_tier": 0,
+                    "escalation_tier": win_tier,
                     "runner": runner_name,
                     "profile": profile_name,
                     "progress": progress_dict,
@@ -4242,7 +5026,7 @@ def _emit_dispatch_outcome_status_report(
             runner=runner_name,
             profile=profile_name,
             state="completed" if counts["goal_complete"] else "running",
-            escalation_tier=0,
+            escalation_tier=win_tier,
             progress=progress_dict,
             budget=budget_dict,
             breakers=breakers_dict,
@@ -4263,7 +5047,12 @@ def _emit_dispatch_outcome_status_report(
     return emitted
 
 
-def _classify_wave_tier3_halt(primary_root: Path, wave_res: Mapping[str, Any]) -> str | None:
+def _classify_wave_tier3_halt(
+    primary_root: Path,
+    wave_res: Mapping[str, Any],
+    *,
+    max_consecutive_failures: int | None = None,
+) -> str | None:
     """Return a Tier 3 halt reason when a wave must abort all remaining waves; else None."""
     if cns_mandates.is_autopilot_frozen(primary_root):
         return "autopilot_frozen"
@@ -4275,6 +5064,18 @@ def _classify_wave_tier3_halt(primary_root: Path, wave_res: Mapping[str, Any]) -
         return "autopilot_frozen"
     if bool(wave_res.get("rollback_fence_active")):
         return "rollback_fence_active"
+    try:
+        fuse_st = cns_autopilot_kernel.load_autopilot_fuse_state(
+            primary_root,
+            max_consecutive_failures=max_consecutive_failures,
+        )
+        if bool(fuse_st.get("tripped")):
+            return "consecutive_epic_failures_exceeded"
+    except Exception:  # noqa: BLE001
+        pass
+    sess_cap = (wave_res.get("session") or {}).get("cap_reached") if isinstance(wave_res.get("session"), Mapping) else None
+    if sess_cap:
+        return str(sess_cap)
     wave_budget = wave_res.get("budget")
     if isinstance(wave_budget, Mapping):
         if bool(wave_budget.get("kill_switch_active")):
@@ -4288,20 +5089,7 @@ def _classify_wave_tier3_halt(primary_root: Path, wave_res: Mapping[str, Any]) -
         if not isinstance(res, Mapping) or bool(res.get("ok")):
             continue
         reason = str(res.get("reason") or "").strip()
-        if (
-            reason
-            in (
-                "kill_switch_active",
-                "board_paused",
-                "autopilot_frozen",
-                "mandate_epoch_changed",
-                "mandate_epoch_error",
-                "external_halt",
-                "rollback_fence_active",
-            )
-            or reason.startswith("budget_")
-            or reason.startswith("protected_or_holdout_path_modified:")
-        ):
+        if _is_tier3_card_failure_reason(reason):
             return reason
     return None
 
@@ -4417,6 +5205,18 @@ def dispatch_multi_wave(
     tier3_halt_reason: str | None = None
     mw_succeeded_uids: list[str] = []
     last_wave_res: dict[str, Any] | None = None
+    max_consec_mw = int(ap_limits.get("max_consecutive_failures") or cns_autopilot_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
+
+    max_cost_usd_mw = dispatch_kwargs.get("max_cost_usd")
+    max_cards_mw = dispatch_kwargs.get("max_cards")
+    max_wall_minutes_mw = dispatch_kwargs.get("max_wall_minutes")
+    mw_session: dict[str, Any] = {
+        "session_cost_usd": 0.0,
+        "session_cards_dispatched": 0,
+        "session_start_monotonic": time.monotonic(),
+    }
+    mw_dispatch_kwargs = dict(dispatch_kwargs)
+    mw_dispatch_kwargs["session_state"] = mw_session
 
     for idx in range(eff_waves):
         if cns_mandates.is_autopilot_frozen(primary_root):
@@ -4428,6 +5228,23 @@ def dispatch_multi_wave(
         if is_board_paused(primary_root):
             tier3_halt_reason = "board_paused"
             break
+        fuse_pre = cns_autopilot_kernel.load_autopilot_fuse_state(
+            primary_root,
+            max_consecutive_failures=max_consec_mw,
+        )
+        if fuse_pre.get("tripped"):
+            tier3_halt_reason = "consecutive_epic_failures_exceeded"
+            break
+        sess_code, _sess_msg = _check_session_caps_exceeded(
+            mw_session,
+            max_cost_usd=max_cost_usd_mw,
+            max_cards=max_cards_mw,
+            max_wall_minutes=max_wall_minutes_mw,
+        )
+        if sess_code is not None:
+            tier3_halt_reason = sess_code
+            break
+
         wave_num = int(wave_start) + idx
         wave_res = dispatch_epic(
             primary_root,
@@ -4438,7 +5255,7 @@ def dispatch_multi_wave(
             repo_config=eff_rc,
             _from_multi_wave=True,
             _reporting_once=False,
-            **dispatch_kwargs,
+            **mw_dispatch_kwargs,
         )
         last_wave_res = wave_res
         waves.append({"wave": wave_num, "result": wave_res})
@@ -4450,11 +5267,36 @@ def dispatch_multi_wave(
                 if uid_s not in mw_succeeded_uids:
                     mw_succeeded_uids.append(uid_s)
         if not dispatched_cards:
+            sess_post = (wave_res.get("session") or {}).get("cap_reached") if isinstance(wave_res.get("session"), Mapping) else None
+            if sess_post:
+                tier3_halt_reason = str(sess_post)
             break
         # Isolate Tier 2 card-scoped failures so healthy waves continue unless a Tier 3 halt fires.
-        tier3_halt_reason = _classify_wave_tier3_halt(primary_root, wave_res)
+        tier3_halt_reason = _classify_wave_tier3_halt(
+            primary_root,
+            wave_res,
+            max_consecutive_failures=max_consec_mw,
+        )
         if tier3_halt_reason is not None:
             break
+        sess_code_after, _sess_msg_after = _check_session_caps_exceeded(
+            mw_session,
+            max_cost_usd=max_cost_usd_mw,
+            max_cards=max_cards_mw,
+            max_wall_minutes=max_wall_minutes_mw,
+        )
+        if sess_code_after is not None and idx + 1 < eff_waves:
+            # Check if more ready work actually remains before halting on session cap.
+            rem_ready = _select_ready_candidates(
+                epics_mw,
+                max_count=1,
+                card_filter=dispatch_kwargs.get("card_id"),
+                exclude_private=excl_priv_mw,
+                repo_root=primary_root,
+            )
+            if rem_ready:
+                tier3_halt_reason = sess_code_after
+                break
         if not dry_run_mw:
             wave_counts = _collect_epic_reporting_counts(primary_root, epics_mw, exclude_private=excl_priv_mw)
             sched_ev = cns_autopilot_kernel.maybe_emit_scheduled_status_report(
@@ -4488,6 +5330,11 @@ def dispatch_multi_wave(
                 )
 
     if not dry_run_mw:
+        if tier3_halt_reason is not None:
+            _emergency_halt_active_workers_and_rewind(
+                primary_root,
+                grace_seconds=float(dispatch_kwargs.get("grace_seconds", DEFAULT_WATCHDOG_GRACE_SECONDS)),
+            )
         mw_counts = _collect_epic_reporting_counts(primary_root, epics_mw, exclude_private=excl_priv_mw)
         target_ep_mw = epics_mw[0] if len(epics_mw) == 1 else None
         ep_id_mw = target_ep_mw.name if target_ep_mw is not None else (str(epic_path) if epic_path else None)
@@ -4504,12 +5351,34 @@ def dispatch_multi_wave(
             )
         )
         if tier3_halt_reason is not None and bool(rep_cfg_mw.get("on_blocker_or_question")) and not emitted_blocker_in_last_wave:
+            fuse_mw = cns_autopilot_kernel.load_autopilot_fuse_state(primary_root, max_consecutive_failures=max_consec_mw)
+            q_mw = cns_autopilot_kernel.list_active_quarantined_cards(primary_root)
+            handoff_mw = _build_4part_stop_and_ask(
+                stop_code=tier3_halt_reason,
+                epic_id=ep_id_mw,
+                runner_name=runner_mw,
+                profile_name=profile_mw,
+                what_succeeded=mw_succeeded_uids,
+                blockers=mw_counts["blockers"],
+                fuse_state=fuse_mw,
+                session_info={
+                    "session_cost_usd": round(float(mw_session["session_cost_usd"]), 6),
+                    "session_cards_dispatched": int(mw_session["session_cards_dispatched"]),
+                    "max_cost_usd": max_cost_usd_mw,
+                    "max_cards": max_cards_mw,
+                    "max_wall_minutes": max_wall_minutes_mw,
+                },
+            )
+            mw_is_paused = (
+                tier3_halt_reason == "board_paused"
+                or tier3_halt_reason.startswith("session_max_")
+            )
             halt_ev = cns_autopilot_kernel.append_autopilot_status_entry(
                 primary_root,
                 {
                     "trigger": "blocker_or_question",
                     "epic_id": ep_id_mw,
-                    "state": "paused_awaiting_human" if tier3_halt_reason == "board_paused" else "stopped_breaker",
+                    "state": "paused_awaiting_human" if mw_is_paused else "stopped_breaker",
                     "escalation_tier": 3,
                     "runner": runner_mw,
                     "profile": profile_mw,
@@ -4522,21 +5391,44 @@ def dispatch_multi_wave(
                         "waves_executed": len(waves),
                         "wave_current": int(wave_start) + max(0, len(waves) - 1),
                     },
-                    "why_stopped": {"code": tier3_halt_reason, "summary": f"Multi-wave halted: {tier3_halt_reason}"},
-                    "what_succeeded": mw_succeeded_uids,
+                    "budget": {
+                        **dict((last_wave_res or {}).get("budget") or {}),
+                        "session_cost_usd": round(float(mw_session["session_cost_usd"]), 6),
+                        "session_cap_usd": round(float(max_cost_usd_mw), 6) if max_cost_usd_mw is not None else None,
+                    },
+                    "breakers": {
+                        "kill_switch_active": is_kill_switch_active(primary_root),
+                        "board_paused": is_board_paused(primary_root),
+                        "autopilot_frozen": cns_mandates.is_autopilot_frozen(primary_root),
+                        "canary_active": canary_active,
+                        "cooloff_active": bool(cooloff_state.get("cooloff_active")),
+                        "consecutive_failures": int(fuse_mw.get("consecutive_failures") or 0),
+                        "max_consecutive_failures": max_consec_mw,
+                        "consecutive_fuse_tripped": bool(fuse_mw.get("tripped")),
+                        "quarantined_cards": [str(r.get("card_uid") or "") for r in q_mw if r.get("card_uid")],
+                    },
+                    "why_stopped": handoff_mw["why_stopped"],
+                    "what_succeeded": handoff_mw["what_succeeded"],
                     "blockers": mw_counts["blockers"],
-                    "question_for_human": f"Resolve Tier 3 halt `{tier3_halt_reason}` before resuming?",
-                    "resume_command": resume_cmd_mw,
+                    "question_for_human": handoff_mw["question_for_human"],
+                    "resume_command": handoff_mw["resume_command"],
                     "is_private": is_priv_mw,
                 },
                 history_limit=int(rep_cfg_mw["history_limit"]),
                 render_tracked_status_md=bool(rep_cfg_mw["render_tracked_status_md"]),
                 epic_root=ep_root_mw,
             )
-            if bool(rep_cfg_mw.get("post_to_board")):
-                _post_status_digest_to_board_safe(
-                    primary_root, halt_ev, repo_config=eff_rc, exclude_private=excl_priv_mw
-                )
+            _post_status_digest_to_board_safe(
+                primary_root, halt_ev, repo_config=eff_rc, exclude_private=excl_priv_mw
+            )
+            _emit_stop_and_ask_to_owner_inbox(
+                primary_root,
+                epics=epics_mw,
+                epic_path=epic_path,
+                entry=halt_ev,
+                blockers=mw_counts["blockers"],
+                exclude_private=excl_priv_mw,
+            )
         elif mw_counts["goal_complete"] and bool(rep_cfg_mw.get("on_goal_complete")):
             goal_ev = cns_autopilot_kernel.append_autopilot_status_entry(
                 primary_root,
@@ -4586,6 +5478,14 @@ def dispatch_multi_wave(
         "gate_reason": waves[-1]["result"].get("gate_reason") if waves else "no_waves_executed",
         "waves_executed": len(waves),
         "total_dispatched": total_dispatched,
+        "session": {
+            "session_cost_usd": round(float(mw_session["session_cost_usd"]), 6),
+            "session_cards_dispatched": int(mw_session["session_cards_dispatched"]),
+            "session_wall_minutes": round(max(0.0, (time.monotonic() - float(mw_session["session_start_monotonic"])) / 60.0), 4),
+            "max_cost_usd": max_cost_usd_mw,
+            "max_cards": max_cards_mw,
+            "max_wall_minutes": max_wall_minutes_mw,
+        },
         "waves": waves,
     }
 
@@ -4786,12 +5686,20 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
     root = Path(repo_root).expanduser().resolve()
     rc = cns_config.load_repo_config(repo_root=root)
     ks_active = is_kill_switch_active(root)
+    rep_summary = _site_snapshot_reporting_summary(root, repo_config=rc, exclude_private=exclude_private)
+    rep_brk = rep_summary.get("breakers") if isinstance(rep_summary.get("breakers"), Mapping) else {}
+    q_cards_snap = list(rep_brk.get("quarantined_cards") or [])
+    consec_snap = int(rep_brk.get("consecutive_failures") or 0)
+    max_consec_snap = int(rep_brk.get("max_consecutive_failures") or cns_autopilot_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
     if exclude_private:
         return {
             "enabled": _is_module_enabled(root, repo_config=rc),
             "exclude_private": True,
             "kill_switch_active": ks_active,
             "board_paused": is_board_paused(root),
+            "quarantined_cards": q_cards_snap,
+            "consecutive_failures": consec_snap,
+            "max_consecutive_failures": max_consec_snap,
             "budget": {
                 "spent_usd": None,
                 "cap_usd": None,
@@ -4816,7 +5724,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
                 "redacted": True,
             },
             "runners": sorted(runners.BUILTIN_RUNNER_NAMES),
-            "reporting": _site_snapshot_reporting_summary(root, repo_config=rc, exclude_private=True),
+            "reporting": rep_summary,
         }
     ledger = cns_autopilot_kernel.ResultsLedger(root)
     summary = ledger.summarize(exclude_private=True, limit=10)
@@ -4841,11 +5749,14 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
         "autopilot_frozen": cns_mandates.is_autopilot_frozen(root),
         "canary_active": cns_mandates.is_canary_active(root),
         "cooloff_active": bool(cns_mandates.get_cooloff_state(root).get("cooloff_active")),
+        "quarantined_cards": q_cards_snap,
+        "consecutive_failures": consec_snap,
+        "max_consecutive_failures": max_consec_snap,
         "journal_active_count": len(active_runs),
         "budget": budget,
         "results_ledger": summary,
         "runners": runner_names,
-        "reporting": _site_snapshot_reporting_summary(root, repo_config=rc, exclude_private=False),
+        "reporting": rep_summary,
     }
 
 
@@ -4869,6 +5780,9 @@ def _handle_dispatch(args: argparse.Namespace, _epic_mod: Any) -> int:
         "verify_cmd": verify_cmd,
         "auto_pr_enabled": True if getattr(args, "auto_pr", False) else None,
         "self_heal_enabled": True if getattr(args, "self_heal", False) else None,
+        "max_cost_usd": getattr(args, "max_cost_usd", None),
+        "max_cards": getattr(args, "max_cards", None),
+        "max_wall_minutes": getattr(args, "max_wall_minutes", None),
     }
     if getattr(args, "from_reflex", False):
         res = dispatch_from_reflex(repo_root, **common_kwargs)
@@ -4917,6 +5831,9 @@ def register_cli(subparsers: Any, _common_parent: Any) -> None:
     dp.add_argument("--profile", default=cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE, help="capability profile (basic, engineer, or local custom)")
     dp.add_argument("--runner", default="dry-run", help="declarative runner name (dry-run, mock, claude-code, codex, antigravity, opencode, custom-local)")
     dp.add_argument("--budget-cap-usd", dest="budget_cap_usd", type=float, default=None, help="daily budget cap in USD (clamped by master_policy)")
+    dp.add_argument("--max-cost-usd", dest="max_cost_usd", type=float, default=None, help="session-scoped maximum cost cap in USD")
+    dp.add_argument("--max-cards", dest="max_cards", type=int, default=None, help="session-scoped maximum cards dispatched cap")
+    dp.add_argument("--max-wall-minutes", dest="max_wall_minutes", type=float, default=None, help="session-scoped maximum wall-clock duration in minutes")
     dp.add_argument("--spent-usd", dest="spent_usd", type=float, default=None, help="optional explicit spend override in USD")
     dp.add_argument("--card", default=None, help="optional specific ready card ID to dispatch")
     dp.add_argument("--verify-cmd", dest="verify_cmd", default=None, help="optional local verification command to run inside card worktree")
