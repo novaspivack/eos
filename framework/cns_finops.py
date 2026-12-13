@@ -159,6 +159,39 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_write_per_1m": 3.75,
             "billing_mode": "api",
         },
+        "claude-3-7-sonnet": {
+            "input_per_1m": 3.0,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.30,
+            "cache_write_per_1m": 3.75,
+            "billing_mode": "api",
+        },
+        "claude-3-5-sonnet": {
+            "input_per_1m": 3.0,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.30,
+            "cache_write_per_1m": 3.75,
+            "billing_mode": "api",
+        },
+        "claude-3-5-haiku": {
+            "input_per_1m": 0.80,
+            "output_per_1m": 4.0,
+            "cache_read_per_1m": 0.08,
+            "cache_write_per_1m": 1.00,
+            "billing_mode": "api",
+        },
+        "gpt-6.3": {
+            "input_per_1m": 2.50,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.25,
+            "billing_mode": "api",
+        },
+        "gpt-6.3-astra": {
+            "input_per_1m": 2.50,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.25,
+            "billing_mode": "api",
+        },
         "gpt-6": {
             "input_per_1m": 2.50,
             "output_per_1m": 15.0,
@@ -171,10 +204,28 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_read_per_1m": 0.15,
             "billing_mode": "api",
         },
+        "codex-auto-review": {
+            "input_per_1m": 1.50,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.15,
+            "billing_mode": "api",
+        },
         "gpt-5.4": {
             "input_per_1m": 2.50,
             "output_per_1m": 15.0,
             "cache_read_per_1m": 0.25,
+            "billing_mode": "api",
+        },
+        "gpt-5.4-mini": {
+            "input_per_1m": 0.40,
+            "output_per_1m": 1.60,
+            "cache_read_per_1m": 0.04,
+            "billing_mode": "api",
+        },
+        "gpt-5.4-nano": {
+            "input_per_1m": 0.10,
+            "output_per_1m": 0.40,
+            "cache_read_per_1m": 0.01,
             "billing_mode": "api",
         },
         "gpt-5.3": {
@@ -187,6 +238,12 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "input_per_1m": 1.75,
             "output_per_1m": 14.0,
             "cache_read_per_1m": 0.175,
+            "billing_mode": "api",
+        },
+        "gpt-5.3-codex-spark": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 2.00,
+            "cache_read_per_1m": 0.05,
             "billing_mode": "api",
         },
         "gpt-5.2": {
@@ -207,10 +264,28 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_read_per_1m": 0.025,
             "billing_mode": "api",
         },
+        "gpt-4o": {
+            "input_per_1m": 2.50,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 1.25,
+            "billing_mode": "api",
+        },
+        "gpt-4o-mini": {
+            "input_per_1m": 0.15,
+            "output_per_1m": 0.60,
+            "cache_read_per_1m": 0.075,
+            "billing_mode": "api",
+        },
         "o4-mini": {
             "input_per_1m": 1.10,
             "output_per_1m": 4.40,
             "cache_read_per_1m": 0.275,
+            "billing_mode": "api",
+        },
+        "o3-mini": {
+            "input_per_1m": 1.10,
+            "output_per_1m": 4.40,
+            "cache_read_per_1m": 0.55,
             "billing_mode": "api",
         },
         "gemini-3.1-pro": {
@@ -247,6 +322,12 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "input_per_1m": 1.25,
             "output_per_1m": 10.0,
             "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
+        "gemini-4-helium": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.025,
             "billing_mode": "api",
         },
         "deepseek-v3.2": {
@@ -792,7 +873,11 @@ def check_pricing_staleness(
     }
 
 
-_EFFORT_SUFFIX_RE = re.compile(r"[-_](?:xhigh|x-high|high|medium|low|minimal|max|none)$")
+_EFFORT_SUFFIX_RE = re.compile(
+    r"(?:\s*\((?:xhigh|x-high|high|medium|med|low|minimal|max|none)\)|"
+    r"[-_](?:xhigh|x-high|high|medium|med|low|minimal|max|none))$"
+)
+_CLAUDE_GEMINI_THINKING_SUFFIX_RE = re.compile(r"[-_]thinking$")
 _SNAPSHOT_SUFFIX_RE = re.compile(
     r"^(?:-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{4}-\d{2}|\d{4}|latest)(?:-(?:latest|preview|exp|beta))?|[@:][A-Za-z0-9._-]+)$"
 )
@@ -812,10 +897,13 @@ _VARIANT_TIER_TOKENS: frozenset[str] = frozenset({
 
 
 def _strip_effort_suffixes(name: str) -> str:
-    """Strip trailing reasoning-effort tags (``-high``, ``-xhigh``, ``-low`` ...) from a model slug."""
+    """Strip trailing reasoning-effort tags (``-high``, ``-xhigh``, ``-medium``, ``-low``, ``(high)``; plus ``-thinking`` on Claude/Gemini) from a model slug."""
     out = str(name or "").strip().lower()
-    for _ in range(3):
+    is_claude_or_gemini = out.startswith(("claude", "gemini"))
+    for _ in range(4):
         nxt = _EFFORT_SUFFIX_RE.sub("", out)
+        if nxt == out and is_claude_or_gemini:
+            nxt = _CLAUDE_GEMINI_THINKING_SUFFIX_RE.sub("", out)
         if nxt == out:
             break
         out = nxt
@@ -1709,9 +1797,16 @@ def _event_has_cost_telemetry(rec: dict[str, Any]) -> bool:
 
 
 def summarize_unpriced_and_prefix_models(repo_root: Path | str) -> dict[str, Any]:
-    """Summarize unpriced token events and prefix-fallback events across rollup and live ledger."""
+    """Summarize unpriced token events and prefix-fallback events across rollup and live ledger.
+
+    Re-evaluates historical unpriced or ``prefix_fallback`` records against the current
+    effective pricing table so models newly added to ``DEFAULT_PRICING_FALLBACK`` or
+    ``pricing.json`` (or newly normalized effort variants) do not trigger stale warnings.
+    """
     root = Path(repo_root).expanduser().resolve()
     records, _, _ = _combine_rollup_and_ledger_records(root)
+    table = load_pricing_table(root)
+    models = table.get("models") if isinstance(table.get("models"), dict) else {}
     unpriced_models: set[str] = set()
     prefix_fallback_models: set[str] = set()
     unpriced_events = 0
@@ -1722,14 +1817,27 @@ def summarize_unpriced_and_prefix_models(repo_root: Path | str) -> dict[str, Any
         ev_tok = _nonneg_int(rec.get("tokens"))
         ev_cnt = max(1, _nonneg_int(rec.get("event_count")))
         cs = str(rec.get("cost_source") or "").strip().lower()
-        model_label = str(rec.get("model") or "").strip() or str(rec.get("tool") or "").strip() or "unknown"
-        if _event_is_unpriced(rec) and ev_tok > 0:
-            unpriced_events += _nonneg_int(rec.get("unpriced_events")) or ev_cnt
-            unpriced_tokens += _nonneg_int(rec.get("unpriced_tokens")) or ev_tok
-            unpriced_models.add(model_label)
-        if cs == "prefix_fallback":
-            prefix_fallback_events += ev_cnt
-            prefix_fallback_models.add(model_label)
+        raw_model = str(rec.get("model") or "").strip()
+        raw_tool = str(rec.get("tool") or "").strip()
+        model_label = raw_model or raw_tool or "unknown"
+        is_unpriced = _event_is_unpriced(rec) and ev_tok > 0
+        if is_unpriced or cs == "prefix_fallback":
+            _mk, _entry, live_match = _match_pricing_model_detail(
+                models,
+                model=raw_model,
+                tool=raw_tool,
+            )
+            if is_unpriced:
+                if live_match == "unpriced":
+                    unpriced_events += _nonneg_int(rec.get("unpriced_events")) or ev_cnt
+                    unpriced_tokens += _nonneg_int(rec.get("unpriced_tokens")) or ev_tok
+                    unpriced_models.add(model_label)
+                elif live_match == "prefix_fallback":
+                    prefix_fallback_events += ev_cnt
+                    prefix_fallback_models.add(model_label)
+            elif cs == "prefix_fallback" and live_match != "exact":
+                prefix_fallback_events += ev_cnt
+                prefix_fallback_models.add(model_label)
 
     return {
         "unpriced_models": sorted(unpriced_models),
@@ -1737,6 +1845,139 @@ def summarize_unpriced_and_prefix_models(repo_root: Path | str) -> dict[str, Any
         "unpriced_events": unpriced_events,
         "unpriced_tokens": unpriced_tokens,
         "prefix_fallback_events": prefix_fallback_events,
+    }
+
+
+def reprice_unpriced_records(
+    repo_root: Path | str,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Re-price historical unpriced or stale ``prefix_fallback`` ledger/rollup records using current rates."""
+    root = Path(repo_root).expanduser().resolve()
+    table = load_pricing_table(root)
+    repriced_events = 0
+    repriced_buckets = 0
+    repriced_models: set[str] = set()
+
+    ledger_p = cns_device.usage_ledger_path(root)
+    if ledger_p.is_file() and not ledger_p.is_symlink():
+        with cns_device._usage_ledger_lock(root):
+            ledger = cns_device.load_usage_ledger(root)
+            events = ledger.get("events") or []
+            changed_ledger = False
+            for ev in events:
+                if not isinstance(ev, dict):
+                    continue
+                ev_tok = _nonneg_int(ev.get("tokens"))
+                in_tok = _nonneg_int(ev.get("input_tokens"))
+                out_tok = _nonneg_int(ev.get("output_tokens"))
+                cache_tok = _nonneg_int(ev.get("cache_read_tokens"))
+                cache_write_tok = _nonneg_int(ev.get("cache_creation_tokens"))
+                eff_tok = ev_tok if ev_tok > 0 else (in_tok + out_tok + cache_tok)
+                ev_acus = _nonneg_float(ev.get("acus"))
+                if eff_tok <= 0 and ev_acus <= 0.0:
+                    continue
+                ev_cs = str(ev.get("cost_source") or "").strip().lower()
+                was_unpriced = _event_is_unpriced({**ev, "tokens": eff_tok})
+                if not (was_unpriced or ev_cs == "prefix_fallback"):
+                    continue
+                raw_model = str(ev.get("model") or "").strip()
+                raw_tool = str(ev.get("tool") or "").strip()
+                est = estimate_event_cost(
+                    root,
+                    model=raw_model,
+                    tool=raw_tool,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    cache_read_tokens=cache_tok,
+                    cache_creation_tokens=cache_write_tok,
+                    total_tokens=eff_tok,
+                    acus=ev_acus,
+                    pricing_table=table,
+                )
+                if est["unpriced"]:
+                    continue
+                if not was_unpriced and ev_cs == "prefix_fallback" and est["cost_source"] == "prefix_fallback":
+                    continue
+                ev["cost_usd"] = est["cost_usd"]
+                ev["cost_source"] = est["cost_source"]
+                if "unpriced" in ev:
+                    ev["unpriced"] = False
+                repriced_events += 1
+                repriced_models.add(raw_model or raw_tool or "unknown")
+                changed_ledger = True
+            if changed_ledger and not dry_run:
+                cns_device._write_ledger_atomically(ledger_p, ledger)
+
+    rollup_p = finops_rollup_path(root)
+    if rollup_p.is_file() and not rollup_p.is_symlink():
+        with _finops_rollup_lock(root):
+            rollup = load_finops_rollup(root)
+            buckets = rollup.get("buckets") or {}
+            changed_rollup = False
+            for bucket in buckets.values():
+                if not isinstance(bucket, dict):
+                    continue
+                b_tok = _nonneg_int(bucket.get("tokens"))
+                in_tok = _nonneg_int(bucket.get("input_tokens"))
+                out_tok = _nonneg_int(bucket.get("output_tokens"))
+                cache_tok = _nonneg_int(bucket.get("cache_read_tokens"))
+                cache_write_tok = _nonneg_int(bucket.get("cache_creation_tokens"))
+                eff_tok = b_tok if b_tok > 0 else (in_tok + out_tok + cache_tok)
+                b_acus = _nonneg_float(bucket.get("acus"))
+                if eff_tok <= 0 and b_acus <= 0.0:
+                    continue
+                b_cs = str(bucket.get("cost_source") or "").strip().lower()
+                b_unpriced = bool(bucket.get("unpriced") is True) or _nonneg_int(bucket.get("unpriced_events")) > 0 or (
+                    b_cs == "unattributed" and _nonneg_float(bucket.get("cost_usd")) <= 0.0 and b_acus <= 0.0
+                ) or (bucket.get("cost_usd") is None and b_acus <= 0.0)
+                if not (b_unpriced or b_cs == "prefix_fallback"):
+                    continue
+                raw_model = str(bucket.get("model") or "").strip()
+                raw_tool = str(bucket.get("tool") or "").strip()
+                est = estimate_event_cost(
+                    root,
+                    model=raw_model,
+                    tool=raw_tool,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    cache_read_tokens=cache_tok,
+                    cache_creation_tokens=cache_write_tok,
+                    total_tokens=eff_tok,
+                    acus=b_acus,
+                    pricing_table=table,
+                )
+                if est["unpriced"]:
+                    continue
+                if not b_unpriced and b_cs == "prefix_fallback" and est["cost_source"] == "prefix_fallback":
+                    continue
+                bucket["cost_usd"] = est["cost_usd"]
+                bucket["cost_source"] = est["cost_source"]
+                bucket["unpriced"] = False
+                bucket["unpriced_events"] = 0
+                bucket["unpriced_tokens"] = 0
+                repriced_buckets += 1
+                repriced_models.add(raw_model or raw_tool or "unknown")
+                changed_rollup = True
+            if changed_rollup and not dry_run:
+                rollup["updated_at"] = _utc_iso()
+                rollup["summary"] = {
+                    "total_tokens": sum(_nonneg_int(b.get("tokens")) for b in buckets.values()),
+                    "total_cost_usd": round(sum(_nonneg_float(b.get("cost_usd")) for b in buckets.values()), 6),
+                    "total_wall_seconds": round(sum(_nonneg_float(b.get("wall_seconds")) for b in buckets.values()), 6),
+                    "total_acus": round(sum(_nonneg_float(b.get("acus")) for b in buckets.values()), 6),
+                    "total_events": sum(_nonneg_int(b.get("event_count")) for b in buckets.values()),
+                    "unpriced_events": sum(_nonneg_int(b.get("unpriced_events")) for b in buckets.values()),
+                    "unpriced_tokens": sum(_nonneg_int(b.get("unpriced_tokens")) for b in buckets.values()),
+                }
+                _write_json_0600(rollup_p, rollup)
+
+    return {
+        "repriced_events": repriced_events,
+        "repriced_buckets": repriced_buckets,
+        "repriced_models": sorted(repriced_models),
+        "dry_run": dry_run,
     }
 
 
@@ -2643,6 +2884,7 @@ __all__ = [
     "load_pricing_table",
     "local_pricing_path",
     "record_explicit_usage",
+    "reprice_unpriced_records",
     "resolve_model_family",
     "summarize_unpriced_and_prefix_models",
 ]
