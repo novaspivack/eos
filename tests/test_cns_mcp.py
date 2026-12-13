@@ -154,7 +154,7 @@ def _create_repo(
     install_mod.install(repo)
 
     if multi_user:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         raw_cfg = cfg_path.read_text(encoding="utf-8")
         team_lines = [
             "",
@@ -1357,7 +1357,7 @@ def test_ops_due_mcp_key_parity_privacy_and_readonly_pii_redaction(
 
     # 2. Solo repo with ops enabled, public CRM card + gitignored private CRM card
     solo_repo, _ = _create_repo(tmp_path, name="ops_solo_mcp")
-    cfg_path = solo_repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = solo_repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").rstrip()
         + "\n\nmodules:\n  - ops\n\nstreams:\n  - id: private-crm\n    path: internal/private-crm/EPIC_002_PRV\n    private: true\n",
@@ -1428,7 +1428,7 @@ def test_ops_due_mcp_key_parity_privacy_and_readonly_pii_redaction(
 
     # Multi-user cos: exclude_private=True by default (cannot bypass with exclude_private=False) + fenced
     mu_repo, mu_ep = _setup_joined_collaborator(tmp_path, monkeypatch, name="ops_mu_mcp", sandboxed=True)
-    mu_cfg = mu_repo / "eos" / "cns_repo_config.yaml"
+    mu_cfg = mu_repo / "cns" / "cns_repo_config.yaml"
     mu_cfg.write_text(
         mu_cfg.read_text(encoding="utf-8").rstrip()
         + "\n\nmodules:\n  - ops\n\nstreams:\n  - id: private-crm\n    path: internal/private-crm/EPIC_002_PRV\n    private: true\n",
@@ -1476,7 +1476,7 @@ def test_mcp_eos_recall_related_privacy_and_untrusted_fencing(
     # 1. Solo repo with public epic + private stream epic
     solo_repo, pub_ep = _create_repo(tmp_path, name="recall_solo_mcp")
     assert pub_ep is not None
-    cfg_path = solo_repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = solo_repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").rstrip()
         + "\n\nstreams:\n  - id: secret-vault\n    path: .eos-local/streams/EPIC_900_SEC\n    private: true\n",
@@ -1554,7 +1554,7 @@ def test_mcp_eos_recall_related_privacy_and_untrusted_fencing(
         owns_paths=["app/core.py"],
         created_by="alice",
     )
-    mu_cfg = mu_repo / "eos" / "cns_repo_config.yaml"
+    mu_cfg = mu_repo / "cns" / "cns_repo_config.yaml"
     mu_cfg.write_text(
         mu_cfg.read_text(encoding="utf-8").rstrip()
         + "\n\nstreams:\n  - id: secret-mu\n    path: .eos-local/streams/EPIC_901_SEC\n    private: true\n",

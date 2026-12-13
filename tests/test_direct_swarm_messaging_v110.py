@@ -50,7 +50,7 @@ def _setup_repo(tmp_path: Path, name: str = "direct_msg_repo") -> tuple[Path, Pa
     )
     (repo / ".gitignore").write_text(".eos-site/\n.eos-chat/\n.eos-board/\n**/.eos.lock\n", encoding="utf-8")
     epic_dir = repo / "specs" / "EPIC_001_MSG"
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
     subprocess.run(
         [sys.executable, epic_py, "init", "--epic", str(epic_dir), "--id", "EPIC_001_MSG", "--title", "Messaging Test"],
         cwd=repo,
@@ -362,7 +362,7 @@ def test_agent_rules_and_handbook_contain_direct_messaging_and_orchestrator_rule
         # 2. Proactive Multi-Swarm Program Orchestrator Offer (--role program-lead)
         assert "Proactive Multi-Swarm Program Orchestrator Offer (`--role program-lead`)" in txt, doc_name
         assert ">= 2" in txt, doc_name
-        assert ".eos-board/presence.json" in txt, doc_name
+        assert ".cns-board/presence.json" in txt, doc_name
         assert "## Decisions for you" in txt, doc_name
         assert "15–20 min" in txt, doc_name
         assert "ready-to-paste" in txt, doc_name
@@ -405,7 +405,7 @@ def test_founder_directives_addendum_and_agent_permissions_doc() -> None:
         assert "ready-to-commit" in txt, doc_name
         assert "draft" in txt, doc_name
         assert "@program-lead" in txt, doc_name
-        assert ".eos-board/" in txt, doc_name
+        assert ".cns-board/" in txt, doc_name
 
         # 2. Dangling-Files Sweep (Consumer Rule)
         assert "Dangling-Files Sweep" in txt, doc_name
@@ -416,7 +416,7 @@ def test_founder_directives_addendum_and_agent_permissions_doc() -> None:
         assert "Announce-on-Join" in txt, doc_name
         assert "board post --from program-lead --role program-lead --to @all" in txt, doc_name
         assert "--priority high --kind directive" in txt, doc_name
-        assert ".eos-board/presence.json" in txt, doc_name
+        assert ".cns-board/presence.json" in txt, doc_name
 
         # 4. Explicit Optionality & 3-Step Mid-Run Routing Ladder
         assert "optional" in txt.lower(), doc_name
@@ -443,14 +443,14 @@ def test_founder_directives_addendum_and_agent_permissions_doc() -> None:
     for needle in (
         "## Table of Contents",
         "## Battle-Tested Defensive Allow & Defensive Deny Starter Pack",
-        "python eos/epic.py",
-        "python3 eos/epic.py",
-        "~/.eos/bin/eos",
-        "<env>/bin/python eos/epic.py",
-        "eos/epic.py board",
-        "eos/epic.py status",
-        "eos/epic.py claim",
-        "eos/epic.py release",
+        "python cns/epic.py",
+        "python3 cns/epic.py",
+        "~/.cns/bin/cns",
+        "<env>/bin/python cns/epic.py",
+        "cns/epic.py board",
+        "cns/epic.py status",
+        "cns/epic.py claim",
+        "cns/epic.py release",
         "git status",
         "git diff",
         "git log",
@@ -932,8 +932,8 @@ def test_program_orchestrator_ux_rules_and_wake_on_message_docs() -> None:
 
         # 2. Orchestrator First-Turn Dashboard Command
         assert "Orchestrator First-Turn Dashboard Command" in txt, doc_name
-        assert "python3 eos/epic.py site serve --writable --port 8765" in txt, doc_name
-        assert "~/.eos/bin/eos site serve --repos <repo1> <repo2> --writable-repos <repo1> <repo2> --port 8765" in txt, doc_name
+        assert "python3 cns/epic.py site serve --writable --port 8765" in txt, doc_name
+        assert "~/.cns/bin/cns site serve --repos <repo1> <repo2> --writable-repos <repo1> <repo2> --port 8765" in txt, doc_name
 
         # 3. Bidirectional Chat <-> Dashboard Mirroring
         assert "Bidirectional Chat <-> Dashboard Mirroring" in txt, doc_name
@@ -1010,7 +1010,7 @@ def test_solo_local_identity_and_presence_handle_alignment(
     assert [p["user"] for p in snap["presence"]] == ["alice-dev"]
 
     # 2. team.leader takes precedence over git/OS user in solo mode
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
         "team:\n  mode: solo\n  leader: lead-bob\n",
         encoding="utf-8",
     )

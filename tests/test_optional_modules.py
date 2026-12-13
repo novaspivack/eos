@@ -58,7 +58,7 @@ def _init_repo(tmp_path: Path, name: str, *, modules: tuple[str, ...] = (), epic
     _git(repo, "config", "user.name", "Tester")
     installer.install(repo, modules=modules)
     ep_rel = f"specs/{epic_id}"
-    _run_py(repo, "eos/epic.py", "init", "--epic", ep_rel, "--id", epic_id, "--title", f"Test {epic_id}")
+    _run_py(repo, "cns/epic.py", "init", "--epic", ep_rel, "--id", epic_id, "--title", f"Test {epic_id}")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init")
     return repo, ep_rel
@@ -106,7 +106,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
     base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
     # Create 2 candidate cards in wave 1: EXP-01 improves (0.35 < 0.50), EXP-02 regresses (0.75 > 0.50).
-    _run_py(repo, "eos/epic.py", "new", "EXP-01", "--epic", ep_rel, "--title", "Lower lr", "--stage", "EXP")
+    _run_py(repo, "cns/epic.py", "new", "EXP-01", "--epic", ep_rel, "--title", "Lower lr", "--stage", "EXP")
     _add_fm(
         repo,
         ep_rel,
@@ -126,7 +126,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
             "wave: 1",
         ],
     )
-    _run_py(repo, "eos/epic.py", "new", "EXP-02", "--epic", ep_rel, "--title", "Bad step", "--stage", "EXP")
+    _run_py(repo, "cns/epic.py", "new", "EXP-02", "--epic", ep_rel, "--title", "Bad step", "--stage", "EXP")
     _add_fm(
         repo,
         ep_rel,
@@ -147,7 +147,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
         ],
     )
 
-    res = _run_py(repo, "eos/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, "--strategy", "greedy", "--json")
+    res = _run_py(repo, "cns/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, "--strategy", "greedy", "--json")
     payload = json.loads(res.stdout)
     by_id = {r["card_id"]: r for r in payload["results"]}
     assert by_id["EXP-01"]["keep_decision"] == "keep"
@@ -163,21 +163,21 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
     assert len(lines) == 2
 
     # Validate passes after render.
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
-    _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel)
 
     # Compare and leaderboard commands work.
-    cmp_res = json.loads(_run_py(repo, "eos/epic.py", "exp", "compare", "EXP-01", "EXP-02", "--epic", ep_rel, "--json").stdout)
+    cmp_res = json.loads(_run_py(repo, "cns/epic.py", "exp", "compare", "EXP-01", "EXP-02", "--epic", ep_rel, "--json").stdout)
     assert cmp_res["winner"] == "EXP-01"
-    lb_res = json.loads(_run_py(repo, "eos/epic.py", "exp", "leaderboard", "--epic", ep_rel, "--json").stdout)
+    lb_res = json.loads(_run_py(repo, "cns/epic.py", "exp", "leaderboard", "--epic", ep_rel, "--json").stdout)
     assert lb_res["entries"][0]["id"] == "EXP-01"
 
     # Tampering eval_oracle.py fails BOTH validate AND exp evaluate before running!
     eval_script.write_text("print('{\"val_loss\": 0.0001}')\n", encoding="utf-8")
-    bad_val = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
+    bad_val = _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert bad_val.returncode != 0
     assert "eval_script_sha256 mismatch" in bad_val.stdout + bad_val.stderr
-    bad_eval = _run_py(repo, "eos/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, ok=False)
+    bad_eval = _run_py(repo, "cns/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, ok=False)
     assert bad_eval.returncode != 0
     assert "eval_script_sha256 mismatch" in bad_eval.stdout + bad_eval.stderr
 
@@ -192,7 +192,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
     )
     target_file.write_text("COEFF = 999.0 # candidate dirty edit\n", encoding="utf-8")
     unrelated.write_text("user local edit preserved\n", encoding="utf-8")
-    _run_py(repo, "eos/epic.py", "new", "EXP-03", "--epic", ep_rel, "--title", "Discarded dirty candidate", "--stage", "EXP")
+    _run_py(repo, "cns/epic.py", "new", "EXP-03", "--epic", ep_rel, "--title", "Discarded dirty candidate", "--stage", "EXP")
     _add_fm(
         repo,
         ep_rel,
@@ -214,7 +214,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
     # Protected checkout (main/master) refuses git checkout and uses snapshot_restore only.
     res_w2_prot = _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "exp",
         "evaluate",
         "--wave",
@@ -233,7 +233,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
 
     # On a non-protected experiment branch, safe_discard_restore restores editable_paths to baseline_sha.
     _git(repo, "checkout", "-qb", "exp/wave-2")
-    _run_py(repo, "eos/epic.py", "new", "EXP-04", "--epic", ep_rel, "--title", "Branch discarded candidate", "--stage", "EXP")
+    _run_py(repo, "cns/epic.py", "new", "EXP-04", "--epic", ep_rel, "--title", "Branch discarded candidate", "--stage", "EXP")
     _add_fm(
         repo,
         ep_rel,
@@ -254,7 +254,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
     )
     res_w3 = _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "exp",
         "evaluate",
         "--wave",
@@ -283,7 +283,7 @@ def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_p
     # Wave 1 in beam mode (width=2) with 3 candidates, all worse than baseline 0.50 (rugged landscape).
     for idx, val in ((1, 0.55), (2, 0.62), (3, 0.95)):
         cid = f"EXP-0{idx}"
-        _run_py(repo, "eos/epic.py", "new", cid, "--epic", ep_rel, "--title", f"Beam cand {idx}", "--stage", "EXP")
+        _run_py(repo, "cns/epic.py", "new", cid, "--epic", ep_rel, "--title", f"Beam cand {idx}", "--stage", "EXP")
         _add_fm(
             repo,
             ep_rel,
@@ -312,23 +312,23 @@ def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_p
         p = repo / ep_rel / "_cns" / "work" / f"EXP-0{idx}.md"
         p.write_text(p.read_text(encoding="utf-8").replace(f"eval_script_sha256: {eval_sha}\n", ""), encoding="utf-8")
 
-    res = json.loads(_run_py(repo, "eos/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, "--strategy", "beam", "--beam-width", "2", "--json").stdout)
+    res = json.loads(_run_py(repo, "cns/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, "--strategy", "beam", "--beam-width", "2", "--json").stdout)
     decs = {r["card_id"]: r["keep_decision"] for r in res["results"]}
     assert decs == {"EXP-01": "beam_keep", "EXP-02": "beam_keep", "EXP-03": "discard"}
 
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
-    _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel)
 
     # Validation rejects non-improving keep_decision: keep without D-* override, and rejects >beam_width beam_keep
     _add_fm(repo, ep_rel, "EXP-03", [])
     p3 = repo / ep_rel / "_cns" / "work" / "EXP-03.md"
     p3.write_text(p3.read_text(encoding="utf-8").replace("keep_decision: discard", "keep_decision: beam_keep"), encoding="utf-8")
-    v_over = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
+    v_over = _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert v_over.returncode != 0
     assert "exceeding beam_width=2" in v_over.stdout
 
     # Anti-Goodhart warning triggers when eval_cmd script mentions llm_as_judge
-    _run_py(repo, "eos/epic.py", "new", "EXP-04", "--epic", ep_rel, "--title", "Goodhart test", "--stage", "EXP")
+    _run_py(repo, "cns/epic.py", "new", "EXP-04", "--epic", ep_rel, "--title", "Goodhart test", "--stage", "EXP")
     _add_fm(
         repo,
         ep_rel,
@@ -346,7 +346,7 @@ def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_p
             "wave: 2",
         ],
     )
-    v_bad = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
+    v_bad = _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert v_bad.returncode != 0
     assert "strictly improve" in v_bad.stdout
     assert "Goodhart" in v_bad.stdout
@@ -363,12 +363,12 @@ def test_releases_gates_changelog_postmortem_and_core_release_intact(tmp_path: P
 
     # Tag v0.9.0 at initial commit, then add done feature, P0 bug, SEV1 incident, and REL-01.
     _git(repo, "tag", "v0.9.0")
-    _run_py(repo, "eos/epic.py", "new", "S1-01", "--epic", ep_rel, "--title", "Add streaming parser", "--stage", "S1", "--status", "done")
-    _run_py(repo, "eos/epic.py", "new", "BUG-01", "--epic", ep_rel, "--title", "Crash on null header", "--stage", "BUG", "--severity", "P0")
-    _run_py(repo, "eos/epic.py", "new", "INC-01", "--epic", ep_rel, "--title", "Queue stall outage", "--stage", "INC")
+    _run_py(repo, "cns/epic.py", "new", "S1-01", "--epic", ep_rel, "--title", "Add streaming parser", "--stage", "S1", "--status", "done")
+    _run_py(repo, "cns/epic.py", "new", "BUG-01", "--epic", ep_rel, "--title", "Crash on null header", "--stage", "BUG", "--severity", "P0")
+    _run_py(repo, "cns/epic.py", "new", "INC-01", "--epic", ep_rel, "--title", "Queue stall outage", "--stage", "INC")
     _add_fm(repo, ep_rel, "INC-01", ["incident_severity: SEV1"])
 
-    _run_py(repo, "eos/epic.py", "new", "REL-01", "--epic", ep_rel, "--title", "Release v1.0.0", "--stage", "REL", "--depends-on", "S1-01")
+    _run_py(repo, "cns/epic.py", "new", "REL-01", "--epic", ep_rel, "--title", "Release v1.0.0", "--stage", "REL", "--depends-on", "S1-01")
     _add_fm(
         repo,
         ep_rel,
@@ -380,10 +380,10 @@ def test_releases_gates_changelog_postmortem_and_core_release_intact(tmp_path: P
         ],
     )
     _set_status(repo, ep_rel, "REL-01", "done")
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
 
     # Validate MUST block REL-01 done on open P0 bug, open SEV1 incident, and missing rollback_plan.
-    v_blocked = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
+    v_blocked = _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert v_blocked.returncode != 0
     out = v_blocked.stdout
     assert "missing rollback_plan" in out
@@ -391,35 +391,35 @@ def test_releases_gates_changelog_postmortem_and_core_release_intact(tmp_path: P
     assert "open blocking incident: INC-01" in out
 
     # gate-check CLI returns exit 1 while blocked.
-    gc_blocked = _run_py(repo, "eos/epic.py", "rel", "gate-check", "REL-01", "--epic", ep_rel, "--json", ok=False)
+    gc_blocked = _run_py(repo, "cns/epic.py", "rel", "gate-check", "REL-01", "--epic", ep_rel, "--json", ok=False)
     assert gc_blocked.returncode == 1
     assert json.loads(gc_blocked.stdout)["ready"] is False
 
     # Closing INC-01 without root_cause_card or action_items fails validate.
     _set_status(repo, ep_rel, "INC-01", "done")
-    v_inc = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
+    v_inc = _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert "must link root_cause_card or non-empty action_items" in v_inc.stdout
 
     # Fix BUG-01, link INC-01 root_cause_card + action_items, add rollback_plan to REL-01.
     _set_status(repo, ep_rel, "BUG-01", "done")
     _add_fm(repo, ep_rel, "INC-01", ["root_cause_card: BUG-01", 'action_items: ["Add regression test for null header"]'])
     _add_fm(repo, ep_rel, "REL-01", ['rollback_plan: "Revert tag v1.0.0 to v0.9.0"'])
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
-    _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel)
 
-    gc_ok = _run_py(repo, "eos/epic.py", "rel", "gate-check", "REL-01", "--epic", ep_rel, "--json")
+    gc_ok = _run_py(repo, "cns/epic.py", "rel", "gate-check", "REL-01", "--epic", ep_rel, "--json")
     assert json.loads(gc_ok.stdout)["ready"] is True
 
     # Auto-changelog draft and postmortem commands work.
-    draft = json.loads(_run_py(repo, "eos/epic.py", "rel", "draft", "--tag", "v1.0.0", "--since", "v0.9.0", "--epic", ep_rel, "--json").stdout)
+    draft = json.loads(_run_py(repo, "cns/epic.py", "rel", "draft", "--tag", "v1.0.0", "--since", "v0.9.0", "--epic", ep_rel, "--json").stdout)
     assert "S1-01" in draft["markdown"] and "BUG-01" in draft["markdown"] and "INC-01" in draft["markdown"]
-    pm = json.loads(_run_py(repo, "eos/epic.py", "rel", "postmortem", "INC-01", "--epic", ep_rel, "--json").stdout)
+    pm = json.loads(_run_py(repo, "cns/epic.py", "rel", "postmortem", "INC-01", "--epic", ep_rel, "--json").stdout)
     assert "Add regression test for null header" in pm["markdown"]
 
     # Core `epic.py release <CARD_ID>` remains 100% intact!
-    _run_py(repo, "eos/epic.py", "new", "S1-02", "--epic", ep_rel, "--title", "Claimable task", "--stage", "S1")
-    _run_py(repo, "eos/epic.py", "claim", "S1-02", "--epic", ep_rel, "--agent", "worker-1")
-    _run_py(repo, "eos/epic.py", "release", "S1-02", "--epic", ep_rel, "--agent", "worker-1", "--status", "done", "--note", "finished")
+    _run_py(repo, "cns/epic.py", "new", "S1-02", "--epic", ep_rel, "--title", "Claimable task", "--stage", "S1")
+    _run_py(repo, "cns/epic.py", "claim", "S1-02", "--epic", ep_rel, "--agent", "worker-1")
+    _run_py(repo, "cns/epic.py", "release", "S1-02", "--epic", ep_rel, "--agent", "worker-1", "--status", "done", "--note", "finished")
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +434,7 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
     # 1. Tracked public CRM card with unredacted email fails validate AND pii-scan, even if pii_redacted: true.
     _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "new",
         "CRM-01",
         "--epic",
@@ -455,28 +455,28 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
     _add_fm(repo, ep_rel, "CRM-01", ["cadence_days: 7", "pii_redacted: true"])
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "add tracked crm card with pii")
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
 
-    v_pii = _run_py(repo, "eos/epic.py", "validate", "--strict", "--epic", ep_rel, ok=False)
+    v_pii = _run_py(repo, "cns/epic.py", "validate", "--strict", "--epic", ep_rel, ok=False)
     assert v_pii.returncode != 0
     assert "unredacted PII/secret" in v_pii.stdout
-    scan_fail = _run_py(repo, "eos/epic.py", "ops", "pii-scan", "--repo", str(repo), "--json", ok=False)
+    scan_fail = _run_py(repo, "cns/epic.py", "ops", "pii-scan", "--repo", str(repo), "--json", ok=False)
     assert scan_fail.returncode == 1
     assert json.loads(scan_fail.stdout)["violations"][0]["id"] == "CRM-01"
 
     # 2. Scrubbing PII on public CRM-01 + pii_redacted: true passes validate --strict!
     p1 = repo / ep_rel / "_cns" / "work" / "CRM-01.md"
     p1.write_text(p1.read_text(encoding="utf-8").replace("Alice <alice@realcompany.com>", "[REDACTED]"), encoding="utf-8")
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
-    _run_py(repo, "eos/epic.py", "validate", "--strict", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "validate", "--strict", "--epic", ep_rel)
 
     # 3. Gitignored private CRM stream CAN hold real contact email without failing validate --strict or pii-scan!
     (repo / ".gitignore").write_text("internal/founder-private/\n", encoding="utf-8")
     priv_ep = "internal/founder-private/EPIC_002_CRM"
-    _run_py(repo, "eos/epic.py", "init", "--epic", priv_ep, "--id", "EPIC_002_CRM", "--title", "Private CRM")
+    _run_py(repo, "cns/epic.py", "init", "--epic", priv_ep, "--id", "EPIC_002_CRM", "--title", "Private CRM")
     _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "new",
         "CRM-02",
         "--epic",
@@ -495,9 +495,9 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
         "2026-11-27",
     )
     _add_fm(repo, priv_ep, "CRM-02", ["cadence_days: 14"])
-    _run_py(repo, "eos/epic.py", "render", "--epic", priv_ep)
-    _run_py(repo, "eos/epic.py", "validate", "--strict", "--epic", priv_ep)
-    scan_ok = json.loads(_run_py(repo, "eos/epic.py", "ops", "pii-scan", "--repo", str(repo), "--json").stdout)
+    _run_py(repo, "cns/epic.py", "render", "--epic", priv_ep)
+    _run_py(repo, "cns/epic.py", "validate", "--strict", "--epic", priv_ep)
+    scan_ok = json.loads(_run_py(repo, "cns/epic.py", "ops", "pii-scan", "--repo", str(repo), "--json").stdout)
     assert scan_ok["ok"] is True
     assert scan_ok["skipped_gitignored"] == 1
 
@@ -505,7 +505,7 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
     touched = json.loads(
         _run_py(
             repo,
-            "eos/epic.py",
+            "cns/epic.py",
             "ops",
             "touch",
             "CRM-02",
@@ -525,7 +525,7 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
     due_res = hooks_list["ops"].ops_due(repo, days=7)
     due_ids = {it["id"] for it in due_res["items"]}
     assert "CRM-01" in due_ids
-    due_cli = json.loads(_run_py(repo, "eos/epic.py", "ops", "due", "--days", "7", "--repo", str(repo), "--json").stdout)
+    due_cli = json.loads(_run_py(repo, "cns/epic.py", "ops", "due", "--days", "7", "--repo", str(repo), "--json").stdout)
     assert any(it["id"] == "CRM-01" for it in due_cli["items"])
 
 
@@ -539,13 +539,13 @@ def test_four_module_simultaneous_composition(tmp_path: Path) -> None:
     mods = ("theory", "experiments", "releases", "ops")
     repo, ep_rel = _init_repo(tmp_path, "composed_repo", modules=mods, epic_id="EPIC_001_ALL")
 
-    cfg_text = (repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8")
+    cfg_text = (repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8")
     for m in mods:
         assert m in cfg_text
 
     # Create cards from every module in the same epic and verify zero schema/stage/snapshot collisions.
-    _run_py(repo, "eos/epic.py", "new", "IDE-H1", "--epic", ep_rel, "--title", "Hypothesis 1", "--stage", "IDE", "--status", "deferred")
-    _run_py(repo, "eos/epic.py", "new", "EXP-01", "--epic", ep_rel, "--title", "Experiment 1", "--stage", "EXP")
+    _run_py(repo, "cns/epic.py", "new", "IDE-H1", "--epic", ep_rel, "--title", "Hypothesis 1", "--stage", "IDE", "--status", "deferred")
+    _run_py(repo, "cns/epic.py", "new", "EXP-01", "--epic", ep_rel, "--title", "Experiment 1", "--stage", "EXP")
     _add_fm(
         repo,
         ep_rel,
@@ -562,16 +562,16 @@ def test_four_module_simultaneous_composition(tmp_path: Path) -> None:
             "supports: [IDE-H1]",
         ],
     )
-    _run_py(repo, "eos/epic.py", "new", "INC-01", "--epic", ep_rel, "--title", "Minor incident", "--stage", "INC", "--status", "done")
+    _run_py(repo, "cns/epic.py", "new", "INC-01", "--epic", ep_rel, "--title", "Minor incident", "--stage", "INC", "--status", "done")
     _add_fm(repo, ep_rel, "INC-01", ["incident_severity: SEV2", 'action_items: ["Document runbook"]'])
-    _run_py(repo, "eos/epic.py", "new", "REL-01", "--epic", ep_rel, "--title", "Release v0.1.0", "--stage", "REL", "--depends-on", "INC-01")
+    _run_py(repo, "cns/epic.py", "new", "REL-01", "--epic", ep_rel, "--title", "Release v0.1.0", "--stage", "REL", "--depends-on", "INC-01")
     _add_fm(repo, ep_rel, "REL-01", ["release_tag: v0.1.0", 'rollback_plan: "Revert commit"'])
     _set_status(repo, ep_rel, "REL-01", "done")
-    _run_py(repo, "eos/epic.py", "new", "CRM-01", "--epic", ep_rel, "--title", "Redacted partner", "--stage", "CRM")
+    _run_py(repo, "cns/epic.py", "new", "CRM-01", "--epic", ep_rel, "--title", "Redacted partner", "--stage", "CRM")
     _add_fm(repo, ep_rel, "CRM-01", ["cadence_days: 7", "pii_redacted: true"])
 
-    _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
-    _run_py(repo, "eos/epic.py", "validate", "--strict", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "render", "--epic", ep_rel)
+    _run_py(repo, "cns/epic.py", "validate", "--strict", "--epic", ep_rel)
 
     snap = streams.collect_repo_snapshot(repo, epic_mod=epic_mod)
     assert "reasoning" in snap
@@ -649,7 +649,7 @@ def test_experiments_multi_user_zero_trust_eval_cmd_gates(
     )
 
     repo, ep_rel = _init_repo(tmp_path, "exp_mu", modules=("experiments",), epic_id="EPIC_001_EMU")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nteam:\n  mode: multi_user\n  leader: alice\n  members:\n    - uid: u-alice\n      handle: alice\n      role: leader\n    - uid: u-bob\n      handle: bob\n      role: member\n",
@@ -924,9 +924,9 @@ def test_releases_cross_epic_depends_on_and_git_ref_injection(tmp_path: Path) ->
     cns_config.clear_module_hook_cache()
     repo, ep1_rel = _init_repo(tmp_path, "rel_xepic", modules=("releases",), epic_id="EPIC_001_REL")
     ep2_rel = "specs/EPIC_002_DEP"
-    _run_py(repo, "eos/epic.py", "init", "--epic", ep2_rel, "--id", "EPIC_002_DEP", "--title", "Dep Epic")
-    _run_py(repo, "eos/epic.py", "new", "S1-01", "--epic", ep2_rel, "--title", "Upstream dep", "--stage", "S1")
-    _run_py(repo, "eos/epic.py", "new", "REL-01", "--epic", ep1_rel, "--title", "Cross-epic release", "--stage", "REL", "--depends-on", "EPIC_002_DEP/S1-01")
+    _run_py(repo, "cns/epic.py", "init", "--epic", ep2_rel, "--id", "EPIC_002_DEP", "--title", "Dep Epic")
+    _run_py(repo, "cns/epic.py", "new", "S1-01", "--epic", ep2_rel, "--title", "Upstream dep", "--stage", "S1")
+    _run_py(repo, "cns/epic.py", "new", "REL-01", "--epic", ep1_rel, "--title", "Cross-epic release", "--stage", "REL", "--depends-on", "EPIC_002_DEP/S1-01")
     _add_fm(repo, ep1_rel, "REL-01", ['rollback_plan: "Revert tag"'])
 
     hooks_mod = dict(cns_config.module_hooks_by_name(repo_root=repo))["releases"]
@@ -973,7 +973,7 @@ def test_ops_modern_tokens_and_snapshot_masks_title_org_addresses(tmp_path: Path
     today_str = epic_mod.now_et().strftime("%Y-%m-%d")
     _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "new",
         "CRM-01",
         "--epic",

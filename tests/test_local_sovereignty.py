@@ -76,14 +76,14 @@ def _setup_repo(
         text=True,
     )
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     if multi_user:
         cfg_text = (
             f"repo_id: {name}\n"
             "approval_authority: Project Owner\n"
             "worktree:\n  enabled: false\n"
             "brief:\n  footer_template: portable\n"
-            "tool_path: eos/epic.py\n"
+            "tool_path: cns/epic.py\n"
             "team:\n"
             "  mode: multi_user\n"
             "  leader: alice\n"
@@ -121,7 +121,7 @@ def _setup_repo(
     ep_dir = repo / "specs" / "EPIC_001_SOV"
     epic_mod.init_epic(ep_dir, "EPIC_001_SOV", "Sovereignty Epic", light=False, scope="Test scope")
     ep = epic_mod.load_epic(ep_dir)
-    _git(repo, "add", ".gitignore", "app", "eos", "specs")
+    _git(repo, "add", ".gitignore", "app", "cns", "specs")
     _git(repo, "commit", "-m", "init repo")
     cns_board.clear_caches()
     epic_mod.clear_path_caches()
@@ -186,7 +186,7 @@ def test_validate_reports_invalid_team_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _home, repo, ep = _setup_repo(tmp_path, monkeypatch, "team_val_repo", multi_user=True)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
 
     # Valid team config -> ok
     rep_ok = epic_mod.validate(ep)
@@ -250,7 +250,7 @@ def test_new_card_and_bug_stamp_created_by_including_shallow_clone(
     )
     _git(shallow, "config", "user.name", "Carol")
     _git(shallow, "config", "user.email", "carol@example.com")
-    monkeypatch.setenv(cns_config.CONFIG_ENV_VAR, str(shallow / "eos" / "cns_repo_config.yaml"))
+    monkeypatch.setenv(cns_config.CONFIG_ENV_VAR, str(shallow / "cns" / "cns_repo_config.yaml"))
     monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
 

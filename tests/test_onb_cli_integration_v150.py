@@ -116,18 +116,18 @@ def test_swarmcns_pkg_init_replay_and_wheel_bundling(tmp_path: Path, monkeypatch
     # 1. Dry-run via swarmcns_pkg.main() leaves repo untouched
     rc_dry = swarmcns_pkg.main(["init", "--repo", str(repo), "--dry-run", "--json"])
     assert rc_dry == 0
-    assert not (repo / "eos").exists()
+    assert not (repo / "cns").exists()
 
     # 2. Apply via swarmcns_pkg.main() (--yes --no-open)
     rc_apply = swarmcns_pkg.main(["init", "--repo", str(repo), "--yes", "--no-open", "--json"])
     assert rc_apply == 0
-    assert (repo / "eos" / "epic.py").is_file()
-    assert (repo / "eos" / "cns_proof.py").is_file()
-    assert (repo / "eos" / "cns_clients.py").is_file()
-    assert (repo / "eos" / "cns_init.py").is_file()
-    assert (repo / "eos" / "cns_replay.py").is_file()
-    assert (repo / "eos" / "site_assets" / "replay.html").is_file()
-    assert (repo / "eos" / "CNS_MANIFEST.json").is_file()
+    assert (repo / "cns" / "epic.py").is_file()
+    assert (repo / "cns" / "cns_proof.py").is_file()
+    assert (repo / "cns" / "cns_clients.py").is_file()
+    assert (repo / "cns" / "cns_init.py").is_file()
+    assert (repo / "cns" / "cns_replay.py").is_file()
+    assert (repo / "cns" / "site_assets" / "replay.html").is_file()
+    assert (repo / "cns" / "CNS_MANIFEST.json").is_file()
     assert "Keep me intact." in (repo / "AGENTS.md").read_text(encoding="utf-8")
 
     # 3. install.py --upgrade upgrades an eos init-bootstrapped repo with ZERO drift!
@@ -161,7 +161,7 @@ def test_swarmcns_pkg_init_replay_and_wheel_bundling(tmp_path: Path, monkeypatch
     # 5. Uninstall reversibly removes EOS markers and runtime while keeping specs/
     rc_un = swarmcns_pkg.main(["init", "--repo", str(repo), "--uninstall", "--json"])
     assert rc_un == 0
-    assert not (repo / "eos" / "epic.py").exists()
+    assert not (repo / "cns" / "epic.py").exists()
     assert "Keep me intact." in (repo / "AGENTS.md").read_text(encoding="utf-8")
     assert (repo / "specs" / "CNS_HOME.md").is_file()
     assert "CNS_TRUSTED_RUNTIME" not in os.environ
@@ -262,21 +262,21 @@ def test_cns_trust_manifest_deletion_catches_v140_core_modules(tmp_path: Path) -
     repo = tmp_path / "trust_core_repo"
     _init_git_repo(repo)
     install_mod.install(repo)
-    ref_manifest = json.loads((repo / "eos" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
+    ref_manifest = json.loads((repo / "cns" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     trusted_path = tmp_path / "OFFICIAL_MANIFEST.json"
     trusted_path.write_text(json.dumps(ref_manifest), encoding="utf-8")
 
     # Delete CNS_MANIFEST.json and tamper with cns_proof.py & cns_init.py
-    (repo / "eos" / "CNS_MANIFEST.json").unlink()
+    (repo / "cns" / "CNS_MANIFEST.json").unlink()
     for mod_name in ("cns_proof.py", "cns_init.py", "cns_replay.py", "cns_clients.py"):
         assert mod_name in cns_trust.CORE_REQUIRED_EOS_FILES
-    (repo / "eos" / "cns_proof.py").write_text("# tampered proof\n", encoding="utf-8")
-    (repo / "eos" / "cns_init.py").write_text("# tampered init\n", encoding="utf-8")
+    (repo / "cns" / "cns_proof.py").write_text("# tampered proof\n", encoding="utf-8")
+    (repo / "cns" / "cns_init.py").write_text("# tampered init\n", encoding="utf-8")
 
     rep = cns_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
     assert rep["ok"] is False
-    assert any("eos/cns_proof.py SHA-256 differs" in f for f in rep["critical_findings"])
-    assert any("eos/cns_init.py SHA-256 differs" in f for f in rep["critical_findings"])
+    assert any("cns/cns_proof.py SHA-256 differs" in f for f in rep["critical_findings"])
+    assert any("cns/cns_init.py SHA-256 differs" in f for f in rep["critical_findings"])
 
 
 def test_xray_and_onboard_aliases(tmp_path: Path) -> None:
@@ -286,21 +286,21 @@ def test_xray_and_onboard_aliases(tmp_path: Path) -> None:
     assert res_xray.returncode == 0, res_xray.stderr
     parsed = json.loads(res_xray.stdout)
     assert parsed["status"] == "dry_run"
-    assert not (repo / "eos").exists()
+    assert not (repo / "cns").exists()
 
     res_onb = _run_cli(repo, "onboard", "--repo", str(repo), "--yes", "--no-open", "--json")
     assert res_onb.returncode == 0, res_onb.stderr
     assert json.loads(res_onb.stdout)["status"] == "applied"
-    assert (repo / "eos" / "epic.py").is_file()
+    assert (repo / "cns" / "epic.py").is_file()
 
 
 def test_stale_tracked_only_catches_gitignored_verify_receipts(tmp_path: Path) -> None:
     repo = tmp_path / "stale_ci_repo"
     _init_git_repo(repo)
     (repo / ".gitignore").write_text("specs/**/evidence/verify-*.log\nignored_local/\n", encoding="utf-8")
-    (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
-        "repo_id: stale-ci\napproval_authority: Owner\ntool_path: eos/epic.py\n",
+    (repo / "cns").mkdir(parents=True, exist_ok=True)
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
+        "repo_id: stale-ci\napproval_authority: Owner\ntool_path: cns/epic.py\n",
         encoding="utf-8",
     )
     ep_dir = repo / "specs" / "EPIC_001_CIR"

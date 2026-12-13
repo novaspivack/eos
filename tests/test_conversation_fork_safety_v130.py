@@ -80,7 +80,7 @@ def _init_repo_with_epic(tmp_path: Path, name: str = "fork_repo") -> tuple[Path,
     (repo / ".gitignore").write_text(".eos-site/\n.eos-chat/\n.eos-board/\n**/.eos.lock\n", encoding="utf-8")
 
     epic_dir = repo / "specs" / "EPIC_001_FRK"
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
     subprocess.run(
         [sys.executable, epic_py, "init", "--epic", str(epic_dir), "--id", "EPIC_001_FRK", "--title", "Fork Safety"],
         cwd=repo,
@@ -166,7 +166,7 @@ def test_forked_session_collision_cli_exit_2_on_reclaim_and_release(
 ) -> None:
     _clean_env(monkeypatch)
     repo, epic_dir = _init_repo_with_epic(tmp_path, "cli_collision")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
     parent_env = _clean_env(ANTIGRAVITY_CONVERSATION_ID="conv-parent-aaa111")
     fork_env = _clean_env(ANTIGRAVITY_CONVERSATION_ID="conv-forked-bbb222")
 
@@ -348,7 +348,7 @@ def test_explicit_reclaim_recovers_and_updates_session_id(
 ) -> None:
     _clean_env(monkeypatch)
     repo, epic_dir = _init_repo_with_epic(tmp_path, "reclaim_recovery")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
     ep = epic_mod.load_epic(epic_dir)
 
     # Parent claims S1-01 under parent session
@@ -412,7 +412,7 @@ def test_board_presence_records_and_surfaces_distinct_forked_sessions(
 ) -> None:
     _clean_env(monkeypatch)
     repo, epic_dir = _init_repo_with_epic(tmp_path, "presence_forks")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     # Parent records presence via claim
     c1 = subprocess.run(

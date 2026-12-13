@@ -62,7 +62,7 @@ def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 def _run_epic(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), *args],
+        [sys.executable, str(repo / "cns" / "epic.py"), *args],
         cwd=str(repo),
         capture_output=True,
         text=True,
@@ -156,7 +156,7 @@ def test_evaluate_card_privacy_gate_exhaustive_32_cases() -> None:
 
 def test_privacy_policy_loader_merges_shared_and_local_and_validates(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nprivacy:\n"
@@ -207,7 +207,7 @@ def test_privacy_policy_loader_merges_shared_and_local_and_validates(tmp_path: P
 
 def test_write_time_refusal_and_gitignored_allow_cli_and_mcp(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nprivacy:\n"
@@ -216,7 +216,7 @@ def test_write_time_refusal_and_gitignored_allow_cli_and_mcp(tmp_path: Path) -> 
         "  force_private_tags: [pii, private, personal]\n",
         encoding="utf-8",
     )
-    pub_epic = repo / "specs" / "EPIC_000_EOS"
+    pub_epic = repo / "specs" / "EPIC_000_CNS"
     priv_epic = _setup_private_stream(repo, stream_id="crm-vip", category="crm")
 
     # A. CLI `epic.py new` refusals in tracked epic
@@ -263,7 +263,7 @@ def test_write_time_refusal_and_gitignored_allow_cli_and_mcp(tmp_path: Path) -> 
         category="advisory",
         epic_id="EPIC_003_PRV",
         rel_epic_dir="specs/EPIC_003_PRV_UNIGNORED",
-        local_streams_rel="eos/cns_local_streams.yaml",
+        local_streams_rel="cns/cns_local_streams.yaml",
     )
     with pytest.raises(cns_privacy.PrivacyPolicyError) as exc_unig:
         epic_mod.new_card(
@@ -304,7 +304,7 @@ def test_write_time_refusal_and_gitignored_allow_cli_and_mcp(tmp_path: Path) -> 
         "params": {
             "name": "cns_new_card",
             "arguments": {
-                "epic": "EPIC_000_EOS",
+                "epic": "EPIC_000_CNS",
                 "card_id": "S1-95",
                 "title": "MCP private leak",
                 "stage": "S1",
@@ -323,7 +323,7 @@ def test_write_time_refusal_and_gitignored_allow_cli_and_mcp(tmp_path: Path) -> 
         "params": {
             "name": "cns_new_card",
             "arguments": {
-                "epic": "EPIC_000_EOS",
+                "epic": "EPIC_000_CNS",
                 "card_id": "S1-96",
                 "title": "MCP PII tag leak",
                 "stage": "S1",
@@ -356,7 +356,7 @@ def test_write_time_refusal_and_gitignored_allow_cli_and_mcp(tmp_path: Path) -> 
 
 def test_auto_redirect_to_verified_private_stream(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nprivacy:\n"
@@ -365,7 +365,7 @@ def test_auto_redirect_to_verified_private_stream(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     priv_epic = _setup_private_stream(repo, stream_id="crm", category="crm")
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
 
     written = epic_mod.new_card(
         pub_epic,
@@ -410,7 +410,7 @@ def test_check_privacy_and_doctor_doc11_catch_unignored_staged_tracked_and_pass_
         category="advisory",
         epic_id="EPIC_004_PRV",
         rel_epic_dir="specs/EPIC_004_PRV_UNIGNORED",
-        local_streams_rel="eos/cns_local_streams.yaml",
+        local_streams_rel="cns/cns_local_streams.yaml",
     )
     rep_unig = cns_privacy.check_privacy(repo, strict=True)
     assert rep_unig["ok"] is False
@@ -420,7 +420,7 @@ def test_check_privacy_and_doctor_doc11_catch_unignored_staged_tracked_and_pass_
     assert any(f["code"] == "DOC-11" and "specs/EPIC_004_PRV_UNIGNORED" in f["path"] for f in doc_unig["findings"])
 
     # Clean up unignored stream for next case
-    (repo / "eos" / "cns_local_streams.yaml").unlink()
+    (repo / "cns" / "cns_local_streams.yaml").unlink()
 
     # Case 2: Staged private card (manually crafted & git add -f)
     staged_card = unig_dir / "_cns" / "work" / "S1-01.md"
@@ -503,7 +503,7 @@ def test_install_privacy_hooks_preserves_existing_idempotent_and_blocks_git_comm
     assert "custom-ran" in log_file.read_text(encoding="utf-8")
 
     # Staging a private card causes real `git commit` to fail closed!
-    leak_card = repo / "specs" / "EPIC_000_EOS" / "_cns" / "work" / "S1-77.md"
+    leak_card = repo / "specs" / "EPIC_000_CNS" / "_cns" / "work" / "S1-77.md"
     leak_card.write_text(
         "---\nid: S1-77\ntitle: Hook test leak\nstage: S1\nlane: core\ngate: null\nstatus: todo\n"
         "visibility: private\nowner: null\ndepends_on: []\ndecisions: []\nspec: []\nevidence: []\n"
@@ -528,7 +528,7 @@ def test_move_card_to_private_stream_happy_path_and_refusals(tmp_path: Path) -> 
     repo = _init_repo(tmp_path)
     priv_epic = _setup_private_stream(repo, stream_id="crm", category="crm")
 
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     src_card = epic_mod.new_card(
         pub_epic,
         "S1-40",
@@ -539,14 +539,14 @@ def test_move_card_to_private_stream_happy_path_and_refusals(tmp_path: Path) -> 
     assert src_card.is_file()
 
     # Refusal: non-private stream
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nstreams:\n"
         "  - id: epics\n"
         "    title: Epics\n"
         "    kind: epic_stream\n"
-        "    path: specs/EPIC_000_EOS\n"
+        "    path: specs/EPIC_000_CNS\n"
         "    private: false\n",
         encoding="utf-8",
     )
@@ -562,7 +562,7 @@ def test_move_card_to_private_stream_happy_path_and_refusals(tmp_path: Path) -> 
         category="advisory",
         epic_id="EPIC_005_PRV",
         rel_epic_dir="specs/EPIC_005_PRV_UNIGNORED",
-        local_streams_rel="eos/cns_local_streams.yaml",
+        local_streams_rel="cns/cns_local_streams.yaml",
     )
     with pytest.raises(cns_privacy.PrivacyPolicyError) as exc_unig:
         cns_privacy.move_card_to_private_stream(repo, card_path=src_card, target_stream_id="unignored-priv")
@@ -576,7 +576,7 @@ def test_move_card_to_private_stream_happy_path_and_refusals(tmp_path: Path) -> 
     assert mv_res["ok"] is True
     assert mv_res["stream_id"] == "crm"
     assert mv_res["verified_gitignored"] is True
-    assert mv_res["old_path"] == "specs/EPIC_000_EOS/_cns/work/S1-40.md"
+    assert mv_res["old_path"] == "specs/EPIC_000_CNS/_cns/work/S1-40.md"
     assert mv_res["new_path"] == ".eos-local/streams/crm/EPIC_001_CRM/_cns/work/S1-40.md"
     assert not src_card.exists()
 
@@ -701,13 +701,13 @@ def test_apply_blueprint_enforces_write_time_privacy_atomically(tmp_path: Path) 
     import cns_blueprints
 
     repo = _init_repo(tmp_path, name="bp_privacy")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\nprivacy:\n  force_private_tags: [pii]\n  auto_redirect_enabled: true\n",
         encoding="utf-8",
     )
     _setup_private_stream(repo, stream_id="crm", category="crm")
-    bp_dir = repo / "eos" / "templates" / "blueprints"
+    bp_dir = repo / "cns" / "templates" / "blueprints"
     bp_dir.mkdir(parents=True, exist_ok=True)
     (bp_dir / "leak-bp.yaml").write_text(
         "name: leak-bp\n"
@@ -724,7 +724,7 @@ def test_apply_blueprint_enforces_write_time_privacy_atomically(tmp_path: Path) 
         "    tags: [pii]\n",
         encoding="utf-8",
     )
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     before_cards = sorted(pub_epic.work.glob("*.md"))
     with pytest.raises(cns_privacy.PrivacyPolicyError):
         cns_blueprints.apply_blueprint(pub_epic, "leak-bp", epic_mod=epic_mod, dry_run=True)
@@ -735,13 +735,13 @@ def test_apply_blueprint_enforces_write_time_privacy_atomically(tmp_path: Path) 
 
 def test_bug_and_mcp_new_card_redirect_lock_safe_and_return_actual_epic(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, name="bug_redirect")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\nprivacy:\n  force_private_tags: [pii]\n  auto_redirect_enabled: true\n",
         encoding="utf-8",
     )
     priv_epic_dir = _setup_private_stream(repo, stream_id="crm", category="crm")
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
 
     # allow_redirect=False fails closed even when auto_redirect_enabled is true
     with pytest.raises(cns_privacy.PrivacyPolicyError):
@@ -760,7 +760,7 @@ def test_bug_and_mcp_new_card_redirect_lock_safe_and_return_actual_epic(tmp_path
     bug_res = srv._handle_tools_call({
         "name": "cns_bug",
         "arguments": {
-            "epic": "EPIC_000_EOS",
+            "epic": "EPIC_000_CNS",
             "title": "MCP secret P0 bug",
             "severity": "P0",
             "tags": ["pii"],
@@ -774,7 +774,7 @@ def test_bug_and_mcp_new_card_redirect_lock_safe_and_return_actual_epic(tmp_path
     nc_res = srv._handle_tools_call({
         "name": "cns_new_card",
         "arguments": {
-            "epic": "EPIC_000_EOS",
+            "epic": "EPIC_000_CNS",
             "card_id": "S1-97",
             "title": "MCP redirected card",
             "stage": "S1",
@@ -812,13 +812,13 @@ def test_knowledge_inventory_skips_private_dirs_and_trust_fallback_checks_privac
     )
 
     # Manifest-deletion fallback in cns_trust checks cns_privacy.py against OFFICIAL_MANIFEST.json
-    ref_manifest = json.loads((repo / "eos" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
+    ref_manifest = json.loads((repo / "cns" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     trusted_path = tmp_path / "OFFICIAL_MANIFEST.json"
     trusted_path.write_text(json.dumps(ref_manifest), encoding="utf-8")
-    (repo / "eos" / "CNS_MANIFEST.json").unlink()
-    (repo / "eos" / "cns_privacy.py").write_text("# tampered\n", encoding="utf-8")
+    (repo / "cns" / "CNS_MANIFEST.json").unlink()
+    (repo / "cns" / "cns_privacy.py").write_text("# tampered\n", encoding="utf-8")
     vrep = cns_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
-    assert any("eos/cns_privacy.py SHA-256 differs" in c for c in vrep["critical_findings"])
+    assert any("cns/cns_privacy.py SHA-256 differs" in c for c in vrep["critical_findings"])
 
 
 
@@ -840,7 +840,7 @@ def test_site_snapshot_exclude_private_filters_private_epics_from_board_snapshot
     epic_mod.release_card(ep_priv, "CRM-01", status="done", agent="priv-agent", note="Closed deal")
 
     # Also test a second private stream under specs/private_bucket/EPIC_088_CNF
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nstreams:\n  - id: epics\n    title: Epics\n    kind: epics_dir\n    path: specs\n"

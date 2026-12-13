@@ -178,7 +178,7 @@ def test_ci_workflows_valid_yaml_and_security_invariants() -> None:
 def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "intake_repo")
     # Enable multi_user mode to prove external-webhook cards are NEVER auto-approved
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\nmodules: []\nteam:\n  mode: multi_user\n  leader: owner\n",
         encoding="utf-8",
@@ -282,7 +282,7 @@ def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) 
 
 def test_gh_import_issue_create_dry_run_dedup_and_fencing(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "imp_repo")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\nmodules: []\nteam:\n  mode: multi_user\n  leader: owner\n",
         encoding="utf-8",

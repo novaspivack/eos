@@ -136,7 +136,7 @@ def _setup_replay_repo(tmp_path: Path, name: str = "replay_dash_repo") -> Path:
     repo.mkdir()
     _git(repo, "init", "-b", "main")
     install_mod.install(repo, with_starter=True)
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
         f"repo_id: {name}\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"

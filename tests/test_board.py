@@ -52,7 +52,7 @@ def _setup_repo(tmp_path: Path, name: str = "board_repo") -> tuple[Path, Path]:
         encoding="utf-8",
     )
     epic_dir = repo / "specs" / "EPIC_001_BRD"
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
     subprocess.run([sys.executable, epic_py, "init", "--epic", str(epic_dir), "--id", "EPIC_001_BRD", "--title", "Board Test"], cwd=repo, check=True, capture_output=True, text=True)
     subprocess.run([sys.executable, epic_py, "new", "S1-01", "--epic", str(epic_dir), "--stage", "S1", "--title", "Task A", "--owns-paths", "app/a.py"], cwd=repo, check=True, capture_output=True, text=True)
     subprocess.run([sys.executable, epic_py, "new", "S1-02", "--epic", str(epic_dir), "--stage", "S1", "--title", "Task B", "--owns-paths", "app/b.py"], cwd=repo, check=True, capture_output=True, text=True)
@@ -63,7 +63,7 @@ def _setup_repo(tmp_path: Path, name: str = "board_repo") -> tuple[Path, Path]:
 
 def test_auto_quiet_solo_and_multi_session_surfacing_with_ack(tmp_path: Path) -> None:
     repo, epic_dir = _setup_repo(tmp_path, "solo_vs_multi")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     # 0 active sessions -> ready is silent about the board
     r0 = subprocess.run([sys.executable, epic_py, "ready", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
@@ -110,7 +110,7 @@ def test_linked_worktree_shares_primary_board_and_ttl_expiry(tmp_path: Path) -> 
 
     # Post from inside linked worktree -> visible in primary repo's board!
     subprocess.run(
-        [sys.executable, str(wt / "eos" / "epic.py"), "board", "post", "--from", "codex-wt", "--message", "Hello from worktree"],
+        [sys.executable, str(wt / "cns" / "epic.py"), "board", "post", "--from", "codex-wt", "--message", "Hello from worktree"],
         cwd=wt,
         capture_output=True,
         text=True,
@@ -286,7 +286,7 @@ def test_dashboard_board_api_get_and_csrf_protected_post(tmp_path: Path) -> None
 
 def test_atomic_reserve_epic_card_and_unreserve(tmp_path: Path) -> None:
     repo, epic_dir = _setup_repo(tmp_path, "reserve_ids")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     # Existing EPIC_001_BRD -> next epic prefix is EPIC_002, then EPIC_003
     r1 = subprocess.run(
@@ -345,7 +345,7 @@ def test_atomic_reserve_epic_card_and_unreserve(tmp_path: Path) -> None:
 
 def test_reserve_path_overlap_and_claim_enforcement(tmp_path: Path) -> None:
     repo, epic_dir = _setup_repo(tmp_path, "reserve_paths")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     # Agent A reserves a not-yet-created directory tree
     subprocess.run(
@@ -454,7 +454,7 @@ def test_sync_git_ref_merges_reservations_and_surfaces_offline_conflicts(tmp_pat
 
 def test_threaded_messages_roles_and_kind_filtering(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "threaded_board")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     # Role on presence via heartbeat
     subprocess.run(

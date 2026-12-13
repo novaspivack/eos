@@ -77,7 +77,7 @@ def _make_repo(
 
     install_mod.install(repo)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     if multi_user:
         raw_cfg = cfg_path.read_text(encoding="utf-8")
         team_lines = [
@@ -451,8 +451,8 @@ def test_cns_mandate_decide_cosign_propose_and_decision_resolve(tmp_path: Path) 
     repo, _ = _make_repo(tmp_path, "mandates_mcp_repo")
     cos_srv = cns_mcp.EosMcpServer(repo, profile="cos", agent="arbiter-bot")
 
-    # Configure a require_cosign and a deny rule in eos/mandates.yaml (human/repo setup)
-    mandates_yaml = repo / "eos" / "mandates.yaml"
+    # Configure a require_cosign and a deny rule in cns/mandates.yaml (human/repo setup)
+    mandates_yaml = repo / "cns" / "mandates.yaml"
     mandates_yaml.write_text(
         "\n".join(
             [

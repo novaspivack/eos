@@ -752,7 +752,13 @@ rules:
 # ---------------------------------------------------------------------------
 
 
-def test_launchd_plist_generation_dry_run_and_custom_dir(tmp_path: Path) -> None:
+def test_launchd_plist_generation_dry_run_and_custom_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "isolated_home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".cns"))
     repo = _init_git_repo(tmp_path)
     custom_la = tmp_path / "custom_launch_agents"
 

@@ -77,7 +77,7 @@ def _create_repo(
 
     install_mod.install(repo)
     if orchestrator_enabled:
-        cfg_p = repo / "eos" / "cns_repo_config.yaml"
+        cfg_p = repo / "cns" / "cns_repo_config.yaml"
         cfg_p.write_text(
             cfg_p.read_text(encoding="utf-8").rstrip() + "\norchestrator:\n  enabled: true\n",
             encoding="utf-8",
@@ -456,20 +456,20 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     assert inst_proc.returncode == 0, inst_proc.stdout + inst_proc.stderr
 
     # Verify packaged files and module enablement
-    assert (target_repo / "eos" / "cns_webhooks.py").is_file()
-    assert (target_repo / "eos" / "modules" / "github_bridge" / "hooks.py").is_file()
-    assert (target_repo / "eos" / "modules" / "github_bridge" / "bridge.py").is_file()
-    assert (target_repo / "eos" / "modules" / "github_bridge" / "GITHUB_BRIDGE_RULES.md").is_file()
-    cfg_data = yaml.safe_load((target_repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    assert (target_repo / "cns" / "cns_webhooks.py").is_file()
+    assert (target_repo / "cns" / "modules" / "github_bridge" / "hooks.py").is_file()
+    assert (target_repo / "cns" / "modules" / "github_bridge" / "bridge.py").is_file()
+    assert (target_repo / "cns" / "modules" / "github_bridge" / "GITHUB_BRIDGE_RULES.md").is_file()
+    cfg_data = yaml.safe_load((target_repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert "github_bridge" in (cfg_data.get("modules") or [])
-    assert "github_bridge" in (target_repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+    assert "github_bridge" in (target_repo / "AGENTS.cns.example.md").read_text(encoding="utf-8")
 
-    # Initialize an epic in target_repo and test `eos/epic.py gh ...` via subprocess
+    # Initialize an epic in target_repo and test `cns/epic.py gh ...` via subprocess
     ep_dir = target_repo / "specs" / "EPIC_001_GHB"
     init_proc = subprocess.run(
         [
             sys.executable,
-            str(target_repo / "eos" / "epic.py"),
+            str(target_repo / "cns" / "epic.py"),
             "init",
             "--epic",
             str(ep_dir),
@@ -502,7 +502,7 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     imp_proc = subprocess.run(
         [
             sys.executable,
-            str(target_repo / "eos" / "epic.py"),
+            str(target_repo / "cns" / "epic.py"),
             "gh",
             "import-issue",
             "--epic",
@@ -526,7 +526,7 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     fmt_proc = subprocess.run(
         [
             sys.executable,
-            str(target_repo / "eos" / "epic.py"),
+            str(target_repo / "cns" / "epic.py"),
             "gh",
             "format-pr-comment",
             "--epic",
@@ -568,7 +568,7 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     sp_proc = subprocess.run(
         [
             sys.executable,
-            str(target_repo / "eos" / "epic.py"),
+            str(target_repo / "cns" / "epic.py"),
             "gh",
             "sync-plan",
             "--epic",

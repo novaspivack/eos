@@ -56,7 +56,7 @@ def _init_repo(tmp_path: Path, name: str = "parser_proj") -> tuple[Path, Path]:
     install_mod.install(repo, with_starter=True)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     return repo, ep_dir
 
 
@@ -499,7 +499,7 @@ def test_unambiguous_vs_ambiguous_card_attribution(tmp_path: Path) -> None:
         status="active",
         tool="codex",
         session_id="sess-pres-only",
-        epic="EPIC_000_EOS",
+        epic="EPIC_000_CNS",
         card="S2-02",
     )
     # 3. Ambiguous: two different cards share the same session_id -> MUST set card_uid=""
@@ -553,11 +553,11 @@ def test_unambiguous_vs_ambiguous_card_attribution(tmp_path: Path) -> None:
     assert any(w["code"] == "ambiguous_session_attribution" for w in res["warnings"])
 
     by_sid = {ev["session_id"]: ev for ev in cns_device.load_usage_ledger(repo)["events"]}
-    assert by_sid["sess-yaml-only"]["card_uid"] == "EPIC_000_EOS/S1-01"
+    assert by_sid["sess-yaml-only"]["card_uid"] == "EPIC_000_CNS/S1-01"
     assert by_sid["sess-yaml-only"]["stage"] == "S1"
     assert by_sid["sess-yaml-only"]["actor"] == "worker-a"
 
-    assert by_sid["sess-pres-only"]["card_uid"] == "EPIC_000_EOS/S2-02"
+    assert by_sid["sess-pres-only"]["card_uid"] == "EPIC_000_CNS/S2-02"
     assert by_sid["sess-pres-only"]["stage"] == "S2"
     assert by_sid["sess-pres-only"]["actor"] == "worker-b"
 
@@ -682,7 +682,7 @@ def test_record_explicit_usage_helper(tmp_path: Path) -> None:
     repo, _ep = _init_repo(tmp_path)
     out_exp = cns_finops_parsers.record_explicit_usage(
         repo,
-        card_uid="EPIC_000_EOS/S1-05",
+        card_uid="EPIC_000_CNS/S1-05",
         tool="devin",
         model="devin-acu",
         input_tokens=100,
@@ -698,7 +698,7 @@ def test_record_explicit_usage_helper(tmp_path: Path) -> None:
 
     out_est = cns_finops_parsers.record_explicit_usage(
         repo,
-        card_uid="EPIC_000_EOS/S2-01",
+        card_uid="EPIC_000_CNS/S2-01",
         tool="claude",
         model="claude-sonnet-4-5",
         input_tokens=1_000_000,

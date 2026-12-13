@@ -69,13 +69,13 @@ def _init_repo(tmp_path: Path, *, repo_quotas: dict[str, Any] | None = None) -> 
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=True)
     if repo_quotas is not None:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         cfg["quotas"] = dict(repo_quotas)
         cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     return repo, ep_dir
 
 
@@ -93,7 +93,7 @@ def _set_card_budget(ep_dir: Path, card_id: str, budget: dict[str, Any]) -> Path
 
 def _run_epic(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), *args],
+        [sys.executable, str(repo / "cns" / "epic.py"), *args],
         cwd=str(repo),
         capture_output=True,
         text=True,
@@ -134,7 +134,7 @@ def test_card_schema_validates_budget_front_matter(tmp_path: Path) -> None:
     errs = epic_mod.validate_card_schema(bad_card, repo_root=repo)
     assert any("budget.max_tokens" in e for e in errs)
     assert any("budget.on_exceed" in e for e in errs)
-    assert ep.name == "EPIC_000_EOS"
+    assert ep.name == "EPIC_000_CNS"
 
 
 def test_monotonic_zero_trust_per_card_ceiling(tmp_path: Path) -> None:
@@ -166,8 +166,8 @@ def test_monotonic_zero_trust_per_card_ceiling(tmp_path: Path) -> None:
     assert tighter["max_cost_usd"] == 1.0
 
     # When local cap is breached, peer card's on_exceed: warn CANNOT weaken it!
-    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=10500, cost_usd=0.2)
-    ev = cns_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=peer_budget, profile=profile)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_CNS/S1-01", tokens=10500, cost_usd=0.2)
+    ev = cns_device.evaluate_card_budget(repo, "EPIC_000_CNS/S1-01", card_budget=peer_budget, profile=profile)
     assert ev["status"] == "exceeded"
     assert ev["effective_on_exceed"] == "block"
     assert ev["should_block"] is True
@@ -182,14 +182,14 @@ def test_evaluate_card_budget_thresholds_and_wall_time(tmp_path: Path) -> None:
         "on_exceed": "pause_and_escalate",
     }
     # Under 80% -> ok
-    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=5000, cost_usd=0.5)
-    ev1 = cns_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=card_budget)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_CNS/S1-01", tokens=5000, cost_usd=0.5)
+    ev1 = cns_device.evaluate_card_budget(repo, "EPIC_000_CNS/S1-01", card_budget=card_budget)
     assert ev1["status"] == "ok"
     assert ev1["should_block"] is False
 
     # 80-99% -> warning
-    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=3500, cost_usd=0.1)
-    ev2 = cns_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=card_budget)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_CNS/S1-01", tokens=3500, cost_usd=0.1)
+    ev2 = cns_device.evaluate_card_budget(repo, "EPIC_000_CNS/S1-01", card_budget=card_budget)
     assert ev2["status"] == "warning"
     assert ev2["warnings"]
     assert ev2["should_block"] is False
@@ -199,7 +199,7 @@ def test_evaluate_card_budget_thresholds_and_wall_time(tmp_path: Path) -> None:
     claimed_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ep - 65 * 60))
     ev3 = cns_device.evaluate_card_budget(
         repo,
-        "EPIC_000_EOS/S1-01",
+        "EPIC_000_CNS/S1-01",
         card_budget=card_budget,
         claimed_at=claimed_iso,
         now_epoch=now_ep,
@@ -357,7 +357,7 @@ def test_mcp_cannot_bypass_per_card_budget(tmp_path: Path) -> None:
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
-            "params": {"name": "cns_claim", "arguments": {"card_id": "S1-01", "epic": "EPIC_000_EOS"}},
+            "params": {"name": "cns_claim", "arguments": {"card_id": "S1-01", "epic": "EPIC_000_CNS"}},
         }
     )
     assert resp_claim is not None
@@ -370,14 +370,14 @@ def test_orchestrator_tick_and_dashboard_snapshot_surface_card_budget(tmp_path: 
     repo, ep_dir = _init_repo(tmp_path, repo_quotas={"max_tokens_per_card": 100000})
     _set_card_budget(ep_dir, "S1-01", {"max_tokens": 10000, "max_cost_usd": 1.0, "on_exceed": "pause_and_escalate"})
     # Enable orchestrator in solo mode for testing
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg["orchestrator"] = {"enabled": True}
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "enable orchestrator and S1-01 budget")
 
-    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=12000, cost_usd=1.25)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_CNS/S1-01", tokens=12000, cost_usd=1.25)
 
     # Orchestrator tick detects breach and emits Tier-3 spend_quota_breach escalation
     tick = cns_orchestrator.orchestrator_tick(repo, apply=True)

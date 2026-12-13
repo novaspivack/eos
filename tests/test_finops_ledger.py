@@ -56,7 +56,7 @@ def _init_repo(tmp_path: Path, name: str = "finops_proj") -> tuple[Path, Path]:
     install_mod.install(repo, with_starter=True)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     return repo, ep_dir
 
 
@@ -121,7 +121,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
             "events": [
                 {
                     "kind": "claim",
-                    "card_uid": "EPIC_000_EOS/S1-01",
+                    "card_uid": "EPIC_000_CNS/S1-01",
                     "tokens": 1200,
                     "cost_usd": 0.12,
                     "actor": "legacy-agent",
@@ -137,7 +137,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     ev1 = cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=800,
         cost_usd=0.08,
         actor="worker-1",
@@ -150,7 +150,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     ev2 = cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=5000,
         input_tokens=3500,
         output_tokens=1000,
@@ -180,7 +180,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     ev2_dup = cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=5000,
         cost_usd=0.25,
         source_fingerprint="sha256:fp-unique-1",
@@ -198,7 +198,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
 
     budget_eval = cns_device.evaluate_card_budget(
         repo,
-        "EPIC_000_EOS/S1-01",
+        "EPIC_000_CNS/S1-01",
         card_budget={"max_tokens": 10000, "max_cost_usd": 1.0, "on_exceed": "warn"},
         now_epoch=now_ep,
     )
@@ -231,7 +231,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=10000,
         cost_usd=0.40,
         tool="claude",
@@ -244,7 +244,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=4000,
         cost_usd=0.15,
         tool="codex",
@@ -258,7 +258,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=2000,
         cost_usd=0.10,
         tool="claude",
@@ -289,7 +289,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=10000,
         cost_usd=0.40,
         source_fingerprint="fp-old-1",
@@ -303,7 +303,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
         [
             {
                 "kind": "usage",
-                "card_uid": "EPIC_000_EOS/S1-01",
+                "card_uid": "EPIC_000_CNS/S1-01",
                 "tokens": 4000,
                 "cost_usd": 0.15,
                 "tool": "codex",
@@ -514,7 +514,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="claim",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=12000,
         cost_usd=0.40,
         tool="claude",
@@ -526,7 +526,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=8000,
         cost_usd=0.25,
         tool="codex",
@@ -540,7 +540,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-02",
+        card_uid="EPIC_000_CNS/S1-02",
         tokens=5000,
         cost_usd=0.15,
         tool="codex",
@@ -552,7 +552,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-03",
+        card_uid="EPIC_000_CNS/S1-03",
         tokens=6000,
         cost_usd=0.20,
         tool="codex",
@@ -565,7 +565,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="claim",
-        card_uid="EPIC_000_EOS/S2-01",
+        card_uid="EPIC_000_CNS/S2-01",
         tokens=9000,
         cost_usd=0.60,
         tool="claude",
@@ -576,7 +576,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="retry_loop_stall",
-        card_uid="EPIC_000_EOS/S2-01",
+        card_uid="EPIC_000_CNS/S2-01",
         tokens=1000,
         cost_usd=0.05,
         tool="claude",
@@ -588,7 +588,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S2-02",
+        card_uid="EPIC_000_CNS/S2-02",
         tokens=7000,
         cost_usd=0.30,
         tool="claude",
@@ -678,7 +678,7 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=4000,
         cost_usd=0.20,
         tool="codex",

@@ -142,7 +142,7 @@ def _setup_repo(tmp_path: Path, name: str = "dash_repo") -> tuple[Path, epic_mod
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, with_starter=True)
     (repo / ".gitignore").write_text("\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         f"repo_id: {name}\n"
         "approval_authority: Owner\n"

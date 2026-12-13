@@ -131,7 +131,7 @@ def _setup_worktree_repo(tmp_path: Path) -> dict[str, Any]:
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, modules=[], with_starter=False)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: wt-dash-repo\n"
         "approval_authority: Owner\n"
@@ -371,7 +371,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
     _git(repo2, "config", "user.name", "Tester")
     _git(repo2, "config", "user.email", "tester@example.com")
     install_mod.install(repo2, modules=[], with_starter=False)
-    (repo2 / "eos" / "cns_repo_config.yaml").write_text(
+    (repo2 / "cns" / "cns_repo_config.yaml").write_text(
         "repo_id: second-repo\napproval_authority: Owner\nworktree:\n  enabled: false\nvalidate:\n  worktree_check: false\n",
         encoding="utf-8",
     )

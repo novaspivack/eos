@@ -85,7 +85,7 @@ def _init_repo_with_epic(
     }
     import yaml
 
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(cfg, sort_keys=False),
         encoding="utf-8",
     )
@@ -562,7 +562,7 @@ def test_v19_cli_subcommands_end_to_end(tmp_path: Path, capsys: pytest.CaptureFi
     assert json.loads(capsys.readouterr().out)["allowed"] is True
 
     # mandate lint, simulate, activate, steer, propose-amendment
-    pol_file = repo / "eos" / "mandates.yaml"
+    pol_file = repo / "cns" / "mandates.yaml"
     pol_file.write_text("version: 1\nself_improvement_tier: L2\nrules:\n  - id: allow-src\n    verdict: allow\n    when:\n      field: card_id\n      op: eq\n      value: S1-01\n", encoding="utf-8")
     assert epic_mod.main(["mandate", "lint", "--repo", str(repo), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
@@ -738,7 +738,7 @@ def test_streams_stall_exemptions_and_stream_kind(tmp_path: Path) -> None:
 
     import yaml
 
-    (repo / "eos" / "streams.yaml").write_text(
+    (repo / "cns" / "streams.yaml").write_text(
         yaml.safe_dump(
             {
                 "streams": [
@@ -778,7 +778,7 @@ def test_board_poll_hook_zero_tax_and_governance_markers(tmp_path: Path) -> None
     assert "pending DEC-" not in silent_msg
 
     # 2. With governance configured & pending DEC-* -> surfaces unread markers
-    (repo / "eos" / "mandates.yaml").write_text("version: 1\nself_improvement_tier: L1\nrules: []\n", encoding="utf-8")
+    (repo / "cns" / "mandates.yaml").write_text("version: 1\nself_improvement_tier: L1\nrules: []\n", encoding="utf-8")
     _seed_pending_decision(repo, "DEC-777", status="pending")
     cns_board.broadcast_governance_directive(
         repo,

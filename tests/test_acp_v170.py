@@ -76,7 +76,7 @@ def _create_repo(
     install_mod.install(repo)
 
     if multi_user:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         raw_cfg = cfg_path.read_text(encoding="utf-8")
         team_lines = [
             "",

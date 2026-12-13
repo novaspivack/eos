@@ -66,7 +66,7 @@ def _make_repo(tmp_path: Path, name: str = "devin_repo", *, multi_user_collab: b
     install_mod.install(repo)
 
     if multi_user_collab:
-        (repo / "eos" / "cns_repo_config.yaml").write_text(
+        (repo / "cns" / "cns_repo_config.yaml").write_text(
             "\n".join([
                 f"repo_id: {name}",
                 "approval_authority: Alice Leader",

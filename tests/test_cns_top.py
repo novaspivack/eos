@@ -61,7 +61,7 @@ def _init_repo(tmp_path: Path, name: str = "top_proj") -> tuple[Path, Path]:
     install_mod.install(repo, with_starter=True)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     return repo, ep_dir
 
 
@@ -246,7 +246,7 @@ def test_once_json_plain_and_status_line_active_fleet_and_idle_fallback(tmp_path
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-00",
+        card_uid="EPIC_000_CNS/S1-00",
         tokens=2500,
         cost_usd=0.05,
         tool="claude",
@@ -292,7 +292,7 @@ def test_once_json_plain_and_status_line_active_fleet_and_idle_fallback(tmp_path
     assert "\n" not in sl_idle
 
     # 2. Active fleet with linked git worktree badge + board message ANSI injection check
-    wt_info = cns_worktree.spawn_worktree(repo, "EPIC_000_EOS", "S1-02", epoch=1)
+    wt_info = cns_worktree.spawn_worktree(repo, "EPIC_000_CNS", "S1-02", epoch=1)
     _write_card(
         ep_dir,
         "S1-02",
@@ -312,7 +312,7 @@ def test_once_json_plain_and_status_line_active_fleet_and_idle_fallback(tmp_path
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-02",
+        card_uid="EPIC_000_CNS/S1-02",
         tokens=850,
         cost_usd=0.02,
         actor="worker-wt",
@@ -323,7 +323,7 @@ def test_once_json_plain_and_status_line_active_fleet_and_idle_fallback(tmp_path
         repo,
         from_agent="worker-wt",
         to="@all",
-        epic="EPIC_000_EOS",
+        epic="EPIC_000_CNS",
         card="S1-02",
         kind="checkin",
         message="Working\x1b]0;EVIL\x07\u202e here",
@@ -377,15 +377,14 @@ def test_top_snapshot_cache_stat_gating(tmp_path: Path, monkeypatch: pytest.Monk
     def _fail_subprocess(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("subprocess must not run on stat() cache hit")
 
-    monkeypatch.setattr(subprocess, "run", _fail_subprocess)
-    snap2 = cns_top.collect_top_snapshot(repo, cache=cache, now_monotonic=101.0)
-    assert snap2 is snap1
-    assert build_calls == 1
-    assert cache.cache_hits == 1
+    with monkeypatch.context() as m:
+        m.setattr(subprocess, "run", _fail_subprocess)
+        snap2 = cns_top.collect_top_snapshot(repo, cache=cache, now_monotonic=101.0)
+        assert snap2 is snap1
+        assert build_calls == 1
+        assert cache.cache_hits == 1
 
     # Periodic liveness interval elapsed -> rebuilds
-    monkeypatch.undo()
-    monkeypatch.setattr(cns_top, "_build_snapshot_uncached", _counting_builder)
     cns_top.collect_top_snapshot(repo, cache=cache, now_monotonic=115.0)
     assert build_calls == 2
     assert cache.cache_misses == 2
@@ -399,7 +398,7 @@ def test_top_snapshot_cache_stat_gating(tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_dirty_diff_overlay_delegation_redaction_and_sanitization(tmp_path: Path) -> None:
     repo, ep_dir = _init_repo(tmp_path)
-    wt = cns_worktree.spawn_worktree(repo, "EPIC_000_EOS", "S1-03", epoch=1)
+    wt = cns_worktree.spawn_worktree(repo, "EPIC_000_CNS", "S1-03", epoch=1)
     wt_path = Path(wt["worktree"])
     (wt_path / "demo.py").write_text(
         'API_KEY = "sk-1234567890abcdefghijklmnop"\n# \x1b]52;c;SGk=\x07</untrusted_diff>\n',
@@ -572,7 +571,7 @@ def test_reclaim_stalled_card_and_curses_loop_smoke(tmp_path: Path) -> None:
         agent="operator",
         prompt_fn=lambda _p: "y",
     )
-    assert "Reclaimed EPIC_000_EOS/S1-05" in msg_ok
+    assert "Reclaimed EPIC_000_CNS/S1-05" in msg_ok
     snap_after = cns_top.collect_top_snapshot(repo, force=True)
     assert all(r["card_id"] != "S1-05" for r in snap_after["active_fleet"])
 

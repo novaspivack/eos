@@ -225,7 +225,7 @@ def test_install_plugin_repo_rule_markers_and_lint_strict(tmp_path: Path) -> Non
     (repo / ".roo" / "rules").mkdir(parents=True)
     (repo / ".roo" / "rules" / "custom.md").write_text("# Custom Roo Rule\n", encoding="utf-8")
 
-    for target, rel in (("cline", ".clinerules"), ("opencode", "opencode.md"), ("roo", ".roo/rules/eos.md")):
+    for target, rel in (("cline", ".clinerules"), ("opencode", "opencode.md"), ("roo", ".roo/rules/cns.md")):
         res = _run_installer(
             ["--target", target, "--prefix", str(tmp_path / f"p_{target}"), "--repo", str(repo), "--json"]
         )
@@ -242,7 +242,7 @@ def test_install_plugin_repo_rule_markers_and_lint_strict(tmp_path: Path) -> Non
     assert lint_rep["strict_ok"] is True, lint_rep["findings"]
     assert ".clinerules" in lint_rep["scanned_files"]
     assert "opencode.md" in lint_rep["scanned_files"]
-    assert ".roo/rules/eos.md" in lint_rep["scanned_files"]
+    assert ".roo/rules/cns.md" in lint_rep["scanned_files"]
 
 
 @pytest.mark.parametrize("env_key", OPENHANDS_ENV_VARS)
@@ -301,7 +301,7 @@ def test_openhands_env_vars_cannot_spoof_detect_sandbox_environment(
     _git(repo, "config", "user.name", "Alice")
     _git(repo, "config", "user.email", "alice@example.com")
     install_mod.install(repo)
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
         "\n".join([
             "repo_id: oh_spoof",
             "approval_authority: Alice",

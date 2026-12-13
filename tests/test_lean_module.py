@@ -70,7 +70,7 @@ def _init_lean_repo(
     mods = list(with_modules if with_modules is not None else ["lean"])
     install_mod.install(repo, modules=mods)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_lines = cfg_path.read_text(encoding="utf-8").rstrip().splitlines()
     cfg_lines.extend(
         [

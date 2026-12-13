@@ -122,7 +122,7 @@ def _setup_proof_repo(tmp_path: Path, *, with_github_bridge: bool = True) -> tup
     mods = ["github_bridge"] if with_github_bridge else []
     install_mod.install(repo, modules=mods, with_starter=False)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_txt = (
         "repo_id: proof-dash-repo\n"
         "approval_authority: Owner\n"

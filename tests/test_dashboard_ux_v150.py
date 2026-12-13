@@ -148,7 +148,7 @@ def _init_sample_repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, modules=[], with_starter=False)
 
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
         "repo_id: ux-repo\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"

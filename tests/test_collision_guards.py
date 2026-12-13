@@ -46,7 +46,7 @@ def _init_git_repo_with_epic(tmp_path: Path, name: str = "repo", *, strict_path_
         check=True,
     )
     assert install.returncode == 0
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_text = cfg_path.read_text(encoding="utf-8")
     if strict_path_locks:
         cfg_text += "\nstrict_path_locks: true\n"
@@ -54,28 +54,28 @@ def _init_git_repo_with_epic(tmp_path: Path, name: str = "repo", *, strict_path_
 
     epic_dir = repo / "specs" / "EPIC_001_TST"
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "init", "--epic", str(epic_dir), "--id", "EPIC_001_TST", "--title", "Collision Guard Test"],
+        [sys.executable, str(repo / "cns" / "epic.py"), "init", "--epic", str(epic_dir), "--id", "EPIC_001_TST", "--title", "Collision Guard Test"],
         cwd=repo,
         check=True,
         capture_output=True,
         text=True,
     )
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "new", "S1-01", "--epic", str(epic_dir), "--stage", "S1", "--title", "Card A", "--owns-paths", "app/scoring.py"],
+        [sys.executable, str(repo / "cns" / "epic.py"), "new", "S1-01", "--epic", str(epic_dir), "--stage", "S1", "--title", "Card A", "--owns-paths", "app/scoring.py"],
         cwd=repo,
         check=True,
         capture_output=True,
         text=True,
     )
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "new", "S1-02", "--epic", str(epic_dir), "--stage", "S1", "--title", "Card B", "--owns-paths", "app/scoring.py"],
+        [sys.executable, str(repo / "cns" / "epic.py"), "new", "S1-02", "--epic", str(epic_dir), "--stage", "S1", "--title", "Card B", "--owns-paths", "app/scoring.py"],
         cwd=repo,
         check=True,
         capture_output=True,
         text=True,
     )
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "new", "S1-03", "--epic", str(epic_dir), "--stage", "S1", "--title", "Card C", "--owns-paths", "app/stats.py"],
+        [sys.executable, str(repo / "cns" / "epic.py"), "new", "S1-03", "--epic", str(epic_dir), "--stage", "S1", "--title", "Card C", "--owns-paths", "app/stats.py"],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -101,7 +101,7 @@ def test_paths_overlap_edge_cases() -> None:
 
 def test_shared_tree_owns_paths_overlap_hard_refused_and_disjoint_allowed(tmp_path: Path) -> None:
     repo, epic_dir = _init_git_repo_with_epic(tmp_path, "shared")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     r1 = subprocess.run([sys.executable, epic_py, "claim", "S1-01", "--agent", "claude-code-1", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True)
     assert r1.returncode == 0, r1.stderr
@@ -122,7 +122,7 @@ def test_shared_tree_owns_paths_overlap_hard_refused_and_disjoint_allowed(tmp_pa
 
 def test_separate_worktrees_warn_by_default_and_refuse_in_strict_mode(tmp_path: Path) -> None:
     repo, epic_dir = _init_git_repo_with_epic(tmp_path, "wt_default", strict_path_locks=False)
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
     wt1 = tmp_path / "wt1"
     wt2 = tmp_path / "wt2"
     _git(repo, "worktree", "add", str(wt1), "-b", "feat/s1-01")
@@ -138,7 +138,7 @@ def test_separate_worktrees_warn_by_default_and_refuse_in_strict_mode(tmp_path: 
 
     # Strict mode repo: refuses overlapping owns_paths even across separate worktrees
     srepo, sepic = _init_git_repo_with_epic(tmp_path, "wt_strict", strict_path_locks=True)
-    sepic_py = str(srepo / "eos" / "epic.py")
+    sepic_py = str(srepo / "cns" / "epic.py")
     swt1 = tmp_path / "swt1"
     swt2 = tmp_path / "swt2"
     _git(srepo, "worktree", "add", str(swt1), "-b", "feat/s1-01")
@@ -156,7 +156,7 @@ def test_claim_and_release_from_inside_linked_worktree_lock_primary_checkout(tmp
 
     # Invoke claim FROM INSIDE the linked worktree using relative --epic specs/EPIC_001_TST
     r1 = subprocess.run(
-        [sys.executable, str(wt1 / "eos" / "epic.py"), "claim", "S1-01", "--agent", "codex-wt", "--worktree", str(wt1), "--branch", "feat/inner", "--epic", "specs/EPIC_001_TST"],
+        [sys.executable, str(wt1 / "cns" / "epic.py"), "claim", "S1-01", "--agent", "codex-wt", "--worktree", str(wt1), "--branch", "feat/inner", "--epic", "specs/EPIC_001_TST"],
         cwd=wt1,
         capture_output=True,
         text=True,
@@ -167,7 +167,7 @@ def test_claim_and_release_from_inside_linked_worktree_lock_primary_checkout(tmp
     primary_card = (epic_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
     assert "agent: codex-wt" in primary_card
     r2 = subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "claim", "S1-01", "--agent", "claude-main", "--epic", str(epic_dir)],
+        [sys.executable, str(repo / "cns" / "epic.py"), "claim", "S1-01", "--agent", "claude-main", "--epic", str(epic_dir)],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -177,7 +177,7 @@ def test_claim_and_release_from_inside_linked_worktree_lock_primary_checkout(tmp
 
     # Releasing from inside the linked worktree releases the primary checkout's card
     r3 = subprocess.run(
-        [sys.executable, str(wt1 / "eos" / "epic.py"), "release", "S1-01", "--agent", "codex-wt", "--status", "done", "--note", "Finished in worktree", "--epic", "specs/EPIC_001_TST"],
+        [sys.executable, str(wt1 / "cns" / "epic.py"), "release", "S1-01", "--agent", "codex-wt", "--status", "done", "--note", "Finished in worktree", "--epic", "specs/EPIC_001_TST"],
         cwd=wt1,
         capture_output=True,
         text=True,
@@ -188,7 +188,7 @@ def test_claim_and_release_from_inside_linked_worktree_lock_primary_checkout(tmp
 
 def test_release_warns_when_working_tree_modifies_another_active_cards_owns_paths(tmp_path: Path) -> None:
     repo, epic_dir = _init_git_repo_with_epic(tmp_path, "release_warn")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     assert subprocess.run([sys.executable, epic_py, "claim", "S1-01", "--agent", "claude-code-1", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True).returncode == 0
     assert subprocess.run([sys.executable, epic_py, "claim", "S1-03", "--agent", "codex-1", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True).returncode == 0
@@ -204,7 +204,7 @@ def test_release_warns_when_working_tree_modifies_another_active_cards_owns_path
 
 def test_dynamic_midflight_path_expansion_blocks_second_agent_until_release(tmp_path: Path) -> None:
     repo, epic_dir = _init_git_repo_with_epic(tmp_path, "dynamic_expand")
-    epic_py = str(repo / "eos" / "epic.py")
+    epic_py = str(repo / "cns" / "epic.py")
 
     # Both agents start on disjoint files (app/scoring.py vs app/stats.py)
     assert subprocess.run([sys.executable, epic_py, "claim", "S1-01", "--agent", "claude-code-1", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True).returncode == 0

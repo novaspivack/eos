@@ -115,7 +115,7 @@ def _setup_repo_with_public_and_private_streams(
     install_mod.install(repo)
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.worktrees/\ninternal/private-ops/\n", encoding="utf-8")
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_lines = [
         cfg_path.read_text(encoding="utf-8").rstrip(),
         "",
@@ -223,7 +223,7 @@ def _setup_repo_with_public_and_private_streams(
         encoding="utf-8",
     )
 
-    _git(repo, "add", "app", "eos", "specs")
+    _git(repo, "add", "app", "cns", "specs")
     _git(repo, "commit", "-m", "initial commit")
 
     # Verify S1-01 cleanly so cns://proof-packets has a valid PASS receipt

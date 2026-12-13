@@ -526,7 +526,7 @@ def test_cns_proof_delegates_model_normalization_inherits_skeptic_and_fails_clos
     monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(master))
     repo, ep_dir = _init_git_epic_repo(tmp_path, "cm_inherit_repo")
     # Even if repo sets pr_proof.require_cross_model: false, Master Policy lock keeps it True
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\npr_proof:\n  require_cross_model: false\n",
         encoding="utf-8",
@@ -540,7 +540,7 @@ def test_cns_proof_delegates_model_normalization_inherits_skeptic_and_fails_clos
     # 3. Missing/unknown model families fail CLOSED when require_cross_model=True, even when agent handles differ!
     monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "none_master_policy.yaml"))
     cfg_path.write_text(
-        "repo_id: cm-inherit\napproval_authority: Owner\ntool_path: eos/epic.py\n"
+        "repo_id: cm-inherit\napproval_authority: Owner\ntool_path: cns/epic.py\n"
         "skeptic:\n  require_different_model_family: true\n",
         encoding="utf-8",
     )
@@ -581,7 +581,7 @@ def test_cns_proof_delegates_model_normalization_inherits_skeptic_and_fails_clos
 def test_nested_private_epic_full_redaction_and_receipt_command_repo_root_scrubbing(tmp_path: Path) -> None:
     repo, _pub_ep = _init_git_epic_repo(tmp_path, "priv_nested_repo")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nstreams:\n  - id: priv\n    title: Private Stream\n    path: .eos-local/private\n    kind: epics_dir\n    private: true\n",
@@ -819,9 +819,9 @@ def test_require_different_agent_does_not_enable_require_cross_model(tmp_path: P
     # End-to-end: repo with require_different_agent: true & require_different_model_family: false
     # and release(..., skeptic_by=...) with auto_on_done: false shows real auditor attribution and passes
     repo, ep_dir = _init_git_epic_repo(tmp_path, "diff_agent_only_repo")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
-        "repo_id: diff-agent-only\napproval_authority: Owner\ntool_path: eos/epic.py\n"
+        "repo_id: diff-agent-only\napproval_authority: Owner\ntool_path: cns/epic.py\n"
         "skeptic:\n  auto_on_done: false\n  require_different_agent: true\n  require_different_model_family: false\n",
         encoding="utf-8",
     )

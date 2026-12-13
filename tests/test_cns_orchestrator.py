@@ -67,7 +67,7 @@ def _make_repo(
     _git(repo, "config", "user.email", "alice@example.com")
     install_mod.install(repo)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     extra_blocks: list[str] = []
     if multi_user:
         extra_blocks.append(
@@ -361,7 +361,7 @@ def test_recursive_cycle_detection_and_max_depth_termination(tmp_path: Path) -> 
             ]
         ),
     )
-    cfg_a = repo_a / "eos" / "cns_repo_config.yaml"
+    cfg_a = repo_a / "cns" / "cns_repo_config.yaml"
     cfg_a.write_text(
         cfg_a.read_text(encoding="utf-8")
         + f"\norchestrator:\n  enabled: true\n  leader_type: agent\n  leader_id: orch-a\n  parent_repo: {repo_b}\n  escalation_target: parent_orchestrator\n",
@@ -675,7 +675,7 @@ def test_multi_hop_recursive_parent_ceiling_and_cycle_guard(
         orchestrator_yaml=f"orchestrator:\n  enabled: true\n  parent_repo: {cyc_b}\n  escalation_target: parent_orchestrator\n",
         with_epic=False,
     )
-    cfg_a = cyc_a / "eos" / "cns_repo_config.yaml"
+    cfg_a = cyc_a / "cns" / "cns_repo_config.yaml"
     cfg_a.write_text(
         cfg_a.read_text(encoding="utf-8")
         + f"\norchestrator:\n  enabled: true\n  parent_repo: {cyc_c}\n  escalation_target: parent_orchestrator\n",

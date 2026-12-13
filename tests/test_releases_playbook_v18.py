@@ -66,7 +66,7 @@ def _init_git_releases_repo(tmp_path: Path, name: str) -> tuple[Path, str]:
     (repo / "src" / "app.py").write_text("def version():\n    return '1.0.0'\n", encoding="utf-8")
     installer.install(repo, modules=("releases",))
     ep_rel = "specs/EPIC_001_REL"
-    _run_py(repo, "eos/epic.py", "init", "--epic", ep_rel, "--id", "EPIC_001_REL", "--title", "Release Epic")
+    _run_py(repo, "cns/epic.py", "init", "--epic", ep_rel, "--id", "EPIC_001_REL", "--title", "Release Epic")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init releases repo")
     return repo, ep_rel
@@ -163,12 +163,12 @@ def test_evaluate_release_formal_qa_gate_all_64_states() -> None:
 def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> None:
     cns_config.clear_module_hook_cache()
     repo, _ep_rel = _init_git_releases_repo(tmp_path, "pb_init")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     original_cfg_text = cfg_path.read_text(encoding="utf-8")
 
     # Preview without --write leaves cns_repo_config.yaml untouched.
     preview_min = json.loads(
-        _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "minimal", "--json").stdout
+        _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "minimal", "--json").stdout
     )
     assert preview_min["profile"] == "minimal"
     assert preview_min["written"] is False
@@ -180,7 +180,7 @@ def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> N
 
     # --profile standard --write atomically merges while preserving existing modules:.
     std_res = json.loads(
-        _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "standard", "--write", "--json").stdout
+        _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "standard", "--write", "--json").stdout
     )
     assert std_res["written"] is True
     assert std_res["release_playbook"]["formal_qa"] == {
@@ -195,7 +195,7 @@ def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> N
 
     # --profile high-assurance --write enables cross-model + visual QA.
     ha_res = json.loads(
-        _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write", "--json").stdout
+        _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write", "--json").stdout
     )
     assert ha_res["profile"] == "high_assurance"
     assert ha_res["release_playbook"]["formal_qa"] == {
@@ -208,7 +208,7 @@ def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> N
     assert ha_res["release_playbook"]["i18n_sync"] == {"enabled": False}
 
     # Invalid profile rejected cleanly.
-    bad_prof = _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "bogus", ok=False)
+    bad_prof = _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "bogus", ok=False)
     assert bad_prof.returncode != 0
 
     # Symlink rejection (both target symlink and parent directory symlink).
@@ -240,8 +240,8 @@ def test_rel_gate_check_fresh_pass_and_all_failure_modes(
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_gates_v18")
 
     # Enable high-assurance playbook via CLI.
-    _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write")
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable high-assurance release_playbook")
 
     # 1. Clean verified HEAD with distinct cross-model Writer != Auditor passes!
@@ -253,20 +253,20 @@ def test_rel_gate_check_fresh_pass_and_all_failure_modes(
         auditor_family="gemini",
     )
     ok_cli = json.loads(
-        _run_py(repo, "eos/epic.py", "rel", "gate-check", "--epic", ep_rel, "--card", "REL-01", "--json").stdout
+        _run_py(repo, "cns/epic.py", "rel", "gate-check", "--epic", ep_rel, "--card", "REL-01", "--json").stdout
     )
     assert ok_cli["ready"] is True
     assert ok_cli["gate_decision"] == "allow_release"
     assert all(ok_cli["gates"].values())
 
     # Auto-discovery without --epic or --card also finds REL-01 and passes.
-    auto_cli = json.loads(_run_py(repo, "eos/epic.py", "rel", "gate-check", "--json").stdout)
+    auto_cli = json.loads(_run_py(repo, "cns/epic.py", "rel", "gate-check", "--json").stdout)
     assert auto_cli["ready"] is True
     assert auto_cli["id"] == "REL-01"
 
     # 2. Dirty working tree fails closed with deny_dirty_working_tree.
     (repo / "src" / "app.py").write_text("def version():\n    return 'dirty'\n", encoding="utf-8")
-    dirty_cli = _run_py(repo, "eos/epic.py", "rel", "gate-check", "--epic", ep_rel, "--json", ok=False)
+    dirty_cli = _run_py(repo, "cns/epic.py", "rel", "gate-check", "--epic", ep_rel, "--json", ok=False)
     assert dirty_cli.returncode == 1
     dirty_payload = json.loads(dirty_cli.stdout)
     assert dirty_payload["ready"] is False
@@ -296,7 +296,7 @@ def test_rel_gate_check_fresh_pass_and_all_failure_modes(
     assert no_rb["gate_decision"] == "deny_missing_rollback_plan"
 
     # 6. Open P0 bug blocks release with deny_open_blockers_or_bugs.
-    _run_py(repo, "eos/epic.py", "new", "BUG-01", "--epic", ep_rel, "--title", "Critical crash", "--stage", "BUG", "--severity", "P0")
+    _run_py(repo, "cns/epic.py", "new", "BUG-01", "--epic", ep_rel, "--title", "Critical crash", "--stage", "BUG", "--severity", "P0")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "add open P0 bug")
     bug_block = rel_mod.run_release_gate_check(repo, epic_path=ep_rel, card_id="REL-01")
@@ -313,8 +313,8 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_master_lock")
 
     # Standard profile does NOT require cross-model verifier by default.
-    _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "standard", "--write")
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "standard", "--write")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable standard release_playbook")
 
     _create_verified_rel_card(
@@ -346,7 +346,7 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
     # CLI subprocess also respects CNS_MASTER_POLICY_PATH lock and exits non-zero.
     cli_locked = _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "rel",
         "gate-check",
         "--epic",
@@ -361,7 +361,7 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
     assert json.loads(cli_locked.stdout)["gate_decision"] == "deny_missing_cross_model_signoff"
 
     # Master policy locking clean tree + head-pinned receipts cannot be weakened by repo config.
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["release_playbook"]["require_clean_tree"] = False
     cfg_data["release_playbook"]["require_head_pinned_receipts"] = False
@@ -378,12 +378,12 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
 def test_releases_validate_rejects_malformed_playbook_and_hooks_exports(tmp_path: Path) -> None:
     cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_validate_pb")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["release_playbook"] = {"profile": "unknown_tier"}
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
 
-    bad_val = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
+    bad_val = _run_py(repo, "cns/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert bad_val.returncode != 0
     assert "Unsupported release_playbook profile" in bad_val.stdout + bad_val.stderr
 
@@ -406,7 +406,7 @@ def test_releases_validate_rejects_malformed_playbook_and_hooks_exports(tmp_path
 def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(tmp_path: Path) -> None:
     cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_priv_snap")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["streams"] = [
         {"id": "epics", "kind": "epics_dir", "path": "specs"},
@@ -440,7 +440,7 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
 
     # Add a private-stream epic with a SEV0 incident card
     priv_ep = repo / ".eos-local" / "streams" / "priv_vault" / "EPIC_900_PRV"
-    _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Vault")
+    _run_py(repo, "cns/epic.py", "init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Vault")
     (priv_ep / "_cns" / "work" / "INC-77.md").write_text(
         "---\nid: INC-77\ntitle: \"PRIVATE_EPIC_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nincident_severity: SEV0\nstatus: todo\n---\n\n# INC-77\n",
         encoding="utf-8",
@@ -448,7 +448,7 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
 
     # Add a specs/ epic whose EPIC.md itself sets visibility: private with an open P0 bug
     priv_meta_ep = repo / "specs" / "EPIC_901_SEC"
-    _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_meta_ep), "--id", "EPIC_901_SEC", "--title", "Secret Epic")
+    _run_py(repo, "cns/epic.py", "init", "--epic", str(priv_meta_ep), "--id", "EPIC_901_SEC", "--title", "Secret Epic")
     ep_md = priv_meta_ep / "_cns" / "EPIC.md"
     ep_md.write_text(
         ep_md.read_text(encoding="utf-8").replace("status: active", "status: active\nvisibility: private"),
