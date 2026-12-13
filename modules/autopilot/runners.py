@@ -18,14 +18,18 @@ Security guarantees:
 
 from __future__ import annotations
 
+import errno
 import json
+import logging
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import uuid
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -51,6 +55,13 @@ class AutopilotRunnerError(RuntimeError):
 
 class AutopilotRunnerValidationError(ValueError, AutopilotRunnerError):
     """Raised when runner config, argv, env, or path validation fails."""
+
+
+class AutopilotRunnerNotFoundError(FileNotFoundError, AutopilotRunnerError):
+    """Raised when a runner executable cannot be found on PATH."""
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 BUILTIN_RUNNER_NAMES: tuple[str, ...] = (
@@ -90,7 +101,26 @@ SAFE_PERSONA_MODEL_ENV_KEYS: frozenset[str] = frozenset(
 
 _RUNNER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_MINIMAL_SAFE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+
+def _build_minimal_safe_path(home: Path | str | None = None) -> str:
+    """Build fallback PATH including user CLI bin (~/.local/bin) and standard system dirs."""
+    base_home = Path(home).expanduser() if home else Path.home()
+    entries = (
+        str(base_home / ".local" / "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    )
+    deduped: list[str] = []
+    for entry in entries:
+        if entry and entry not in deduped:
+            deduped.append(entry)
+    return os.pathsep.join(deduped)
+
+
+_MINIMAL_SAFE_PATH = _build_minimal_safe_path()
 
 
 def _has_control_chars(value: str, *, allow_whitespace_controls: bool = False) -> bool:
@@ -167,17 +197,51 @@ def validate_runner_argv(
     return parts
 
 
-def is_forbidden_env_key(key: str) -> bool:
-    """Return True if environment variable ``key`` carries forbidden credentials or secrets."""
+def _classify_forbidden_env_key(key: str) -> str:
+    """Return the stripping rule name for a forbidden env key, or '' if allowed."""
     clean = str(key or "").strip()
     if not clean or not _ENV_KEY_RE.fullmatch(clean):
-        return True
+        return "INVALID_ENV_KEY"
     upper = clean.upper()
     if upper in SAFE_EOS_INTERNAL_ENV_KEYS:
-        return False
+        return ""
     if upper in cns_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
-        return True
-    return any(upper.endswith(sfx) for sfx in _FORBIDDEN_ENV_SUFFIXES)
+        return "FORBIDDEN_CREDENTIAL_ENVS"
+    for sfx in _FORBIDDEN_ENV_SUFFIXES:
+        if upper.endswith(sfx):
+            return f"_FORBIDDEN_ENV_SUFFIXES:{sfx}"
+    return ""
+
+
+def _emit_stripped_allow_env_warning(
+    stripped: Sequence[dict[str, str]],
+    *,
+    context: str,
+) -> None:
+    """Log and warn with structured metadata when allow_env keys are scrubbed."""
+    if not stripped:
+        return
+    summary = ", ".join(f"{item['key']} ({item['rule']})" for item in stripped)
+    diag_payload = {
+        "event": "allow_env_forbidden_keys_stripped",
+        "context": context,
+        "stripped": list(stripped),
+        "hint": (
+            "Secret scrubbing remains enforced; authenticate CLI runners via $HOME session state "
+            "or a local unauthenticated endpoint instead of passing credential env vars in allow_env."
+        ),
+    }
+    msg = (
+        f"[autopilot.runners] {context}: stripped forbidden allow_env key(s): {summary}; "
+        f"secret scrubbing remains enforced (details={json.dumps(diag_payload, sort_keys=True)})"
+    )
+    _LOGGER.warning(msg)
+    warnings.warn(msg, UserWarning, stacklevel=3)
+
+
+def is_forbidden_env_key(key: str) -> bool:
+    """Return True if environment variable ``key`` carries forbidden credentials or secrets."""
+    return bool(_classify_forbidden_env_key(key))
 
 
 def scrub_forbidden_env(env: Mapping[str, str]) -> dict[str, str]:
@@ -201,6 +265,7 @@ def build_runner_env(
     repo_root: Path | str | None = None,
     worktree_path: Path | str | None = None,
     run_token: str | None = None,
+    diagnostics: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """Build a strictly credential-scrubbed child environment for Autopilot runners.
 
@@ -214,7 +279,7 @@ def build_runner_env(
     safe_tmp = str(src.get("TMPDIR") or tempfile.gettempdir())
     safe_home = str(src.get("HOME") or str(Path.home()))
     env: dict[str, str] = {
-        "PATH": str(src.get("PATH") or _MINIMAL_SAFE_PATH),
+        "PATH": str(src.get("PATH") or _build_minimal_safe_path(safe_home)),
         "HOME": safe_home,
         "TMPDIR": safe_tmp,
         "TMP": safe_tmp,
@@ -234,12 +299,26 @@ def build_runner_env(
     if worktree_path is not None:
         env["CNS_WORKTREE_PATH"] = str(Path(worktree_path).expanduser().resolve())
 
+    stripped_allow_env: list[dict[str, str]] = []
     for raw_key in allow_env or ():
         key = str(raw_key or "").strip()
-        if not key or is_forbidden_env_key(key):
+        if not key:
+            continue
+        reason = _classify_forbidden_env_key(key)
+        if reason:
+            safe_key = cns_autopilot_kernel.scrub_secrets(key).replace("\x00", "")
+            diag_entry = {
+                "code": "allow_env_forbidden_key_stripped",
+                "key": safe_key,
+                "rule": reason,
+            }
+            stripped_allow_env.append(diag_entry)
+            if diagnostics is not None:
+                diagnostics.append(dict(diag_entry))
             continue
         if key in src:
             env[key] = str(src[key])
+    _emit_stripped_allow_env_warning(stripped_allow_env, context="build_runner_env")
 
     if extra_env:
         for raw_key, raw_val in extra_env.items():
@@ -309,7 +388,7 @@ def builtin_runners() -> dict[str, RunnerSpec]:
         ),
         "claude-code": RunnerSpec(
             name="claude-code",
-            command=("claude", "--print"),
+            command=("claude", "--print", "--permission-mode", "acceptEdits"),
             prompt_mode="stdin",
             timeout_seconds=600.0,
             source="builtin",
@@ -317,7 +396,7 @@ def builtin_runners() -> dict[str, RunnerSpec]:
         ),
         "codex": RunnerSpec(
             name="codex",
-            command=("codex", "exec"),
+            command=("codex", "exec", "-s", "workspace-write"),
             prompt_mode="stdin",
             timeout_seconds=600.0,
             source="builtin",
@@ -369,11 +448,25 @@ def _parse_runner_entry(name: str, raw: Mapping[str, Any], *, source: str) -> Ru
     raw_allow_env = raw.get("allow_env") or []
     if not isinstance(raw_allow_env, (list, tuple)):
         raise AutopilotRunnerValidationError(f"Runner {clean_name!r} allow_env must be a list of strings")
-    allow_env = tuple(
-        str(k).strip()
-        for k in raw_allow_env
-        if str(k or "").strip() and not is_forbidden_env_key(str(k).strip())
-    )
+    kept_allow_env: list[str] = []
+    stripped_allow_env: list[dict[str, str]] = []
+    for raw_k in raw_allow_env:
+        key = str(raw_k or "").strip()
+        if not key:
+            continue
+        reason = _classify_forbidden_env_key(key)
+        if reason:
+            stripped_allow_env.append(
+                {
+                    "code": "allow_env_forbidden_key_stripped",
+                    "key": cns_autopilot_kernel.scrub_secrets(key).replace("\x00", ""),
+                    "rule": reason,
+                }
+            )
+            continue
+        kept_allow_env.append(key)
+    _emit_stripped_allow_env_warning(stripped_allow_env, context=f"runner:{clean_name}")
+    allow_env = tuple(kept_allow_env)
 
     desc = cns_autopilot_kernel.scrub_secrets(str(raw.get("description") or "")).strip()[:240]
     return RunnerSpec(
@@ -553,6 +646,39 @@ def list_runners(repo_root: Path | str | None = None) -> list[dict[str, Any]]:
     return [registry[k].to_dict() for k in sorted(registry)]
 
 
+def _missing_runner_binary_message(exe: str, search_path: str) -> str:
+    """Build a structured, secret-safe spawn diagnostic for a missing runner binary."""
+    exe_name = Path(exe).name.lower()
+    safe_path = cns_autopilot_kernel.scrub_secrets(search_path or "<unset>")
+    diag: dict[str, Any] = {
+        "event": "runner_binary_not_found",
+        "executable": exe,
+        "searched_path": safe_path,
+    }
+    if exe_name == "agy":
+        diag["runner"] = "antigravity"
+        diag["hint"] = (
+            "Antigravity CLI binary 'agy' is absent on PATH (e.g. ~/.local/bin, /opt/homebrew/bin, /usr/local/bin). "
+            "Desktop Antigravity bundles (agy-node/agentapi) do not provide an 'agy' CLI executable; "
+            "install 'agy' on PATH, configure a custom-local runner, or select another runner "
+            "(claude-code, codex, opencode, mock, dry-run)."
+        )
+        return (
+            f"Autopilot runner 'antigravity' failed to spawn: binary {exe!r} not found on PATH "
+            f"(searched PATH={safe_path!r}). {diag['hint']} "
+            f"(details={json.dumps(diag, sort_keys=True)})"
+        )
+    diag["hint"] = (
+        f"Install {exe!r} on PATH (e.g. ~/.local/bin, /opt/homebrew/bin, /usr/local/bin) "
+        "or configure a working runner command in ~/.cns/autopilot_profiles/ or .cns-local/autopilot_runners.json."
+    )
+    return (
+        f"Autopilot runner failed to spawn: binary {exe!r} not found on PATH "
+        f"(searched PATH={safe_path!r}). {diag['hint']} "
+        f"(details={json.dumps(diag, sort_keys=True)})"
+    )
+
+
 def launch_runner(
     argv: Sequence[str],
     *,
@@ -574,20 +700,34 @@ def launch_runner(
     )
     if not str(safe_env.get("CNS_RUN_TOKEN") or "").strip():
         safe_env["CNS_RUN_TOKEN"] = uuid.uuid4().hex
-    return subprocess.Popen(
-        list(clean_argv),
-        cwd=str(work_dir),
-        env=safe_env,
-        stdin=subprocess.PIPE if stdin_pipe else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        shell=False,
-        start_new_session=True,
-    )
+    exe = clean_argv[0]
+    has_path = "PATH" in safe_env
+    search_path = str(safe_env.get("PATH") or "")
+    resolved = shutil.which(exe, path=search_path) if has_path else shutil.which(exe)
+    if resolved is None:
+        msg = _missing_runner_binary_message(exe, search_path if has_path else "<default>")
+        _LOGGER.warning(msg)
+        raise AutopilotRunnerNotFoundError(errno.ENOENT, msg, exe)
+    try:
+        return subprocess.Popen(
+            list(clean_argv),
+            cwd=str(work_dir),
+            env=safe_env,
+            stdin=subprocess.PIPE if stdin_pipe else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            shell=False,
+            start_new_session=True,
+        )
+    except FileNotFoundError as exc:
+        msg = _missing_runner_binary_message(exe, search_path if has_path else "<default>")
+        _LOGGER.warning(msg)
+        raise AutopilotRunnerNotFoundError(errno.ENOENT, msg, exe) from exc
 
 
 __all__ = [
     "AutopilotRunnerError",
+    "AutopilotRunnerNotFoundError",
     "AutopilotRunnerValidationError",
     "BUILTIN_RUNNER_NAMES",
     "FORBIDDEN_HUMAN_ONLY_FLAGS",

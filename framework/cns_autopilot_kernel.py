@@ -272,6 +272,7 @@ _FORBIDDEN_SPI_ARGV_TOKENS: frozenset[str] = frozenset(
         "--no-verify",
         "--force",
         "--dangerously-skip-permissions",
+        "--dangerously-bypass-approvals-and-sandbox",
     }
 )
 
@@ -301,6 +302,7 @@ FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = frozenset(
     {
         "--no-verify",
         "--dangerously-skip-permissions",
+        "--dangerously-bypass-approvals-and-sandbox",
         "--accept-remote-card",
         "--opt-out-sandbox",
         "--allow-unsandboxed",

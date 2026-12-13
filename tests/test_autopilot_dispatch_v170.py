@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import signal
 import stat
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -722,3 +724,139 @@ def test_combined_halt_poll_normalizes_mid_poll_kill_switch_race(
     assert item["watchdog"]["halt_reason"] == "kill_switch_active"
 
 
+def test_builtin_runner_noninteractive_flags_and_bypass_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".cns"))
+
+    reg = runners.load_runner_registry()
+    assert reg["codex"].command == ("codex", "exec", "-s", "workspace-write")
+    assert reg["codex"].prompt_mode == "stdin"
+    assert reg["claude-code"].command == ("claude", "--print", "--permission-mode", "acceptEdits")
+    assert reg["claude-code"].prompt_mode == "stdin"
+
+    assert runners.validate_runner_argv(reg["codex"].command) == ("codex", "exec", "-s", "workspace-write")
+    assert runners.validate_runner_argv(reg["claude-code"].command) == (
+        "claude",
+        "--print",
+        "--permission-mode",
+        "acceptEdits",
+    )
+
+    assert "--dangerously-bypass-approvals-and-sandbox" in cns_autopilot_kernel.FORBIDDEN_HUMAN_ONLY_FLAGS
+    assert "--dangerously-bypass-approvals-and-sandbox" in runners.FORBIDDEN_HUMAN_ONLY_FLAGS
+    for bad_argv in (
+        ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox"],
+        ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox=true"],
+    ):
+        with pytest.raises(runners.AutopilotRunnerValidationError):
+            runners.validate_runner_argv(bad_argv)
+
+
+def test_minimal_safe_path_user_local_bin_and_agy_spawn_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert str(Path.home() / ".local" / "bin") in runners._MINIMAL_SAFE_PATH.split(os.pathsep)
+    for sys_dir in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"):
+        assert sys_dir in runners._MINIMAL_SAFE_PATH.split(os.pathsep)
+
+    fake_home = tmp_path / "user_home"
+    user_bin = fake_home / ".local" / "bin"
+    user_bin.mkdir(parents=True)
+    cli_path = user_bin / "cns-user-probe"
+    cli_path.write_text(f"#!{sys.executable}\nprint('user-bin-ok')\n", encoding="utf-8")
+    os.chmod(cli_path, 0o755)
+
+    fallback_env = runners.build_runner_env(base_env={"HOME": str(fake_home)})
+    assert fallback_env["PATH"].split(os.pathsep)[0] == str(user_bin)
+    proc = runners.launch_runner(["cns-user-probe"], cwd=tmp_path, env=fallback_env)
+    out, _ = proc.communicate(timeout=5)
+    assert proc.returncode == 0
+    assert out.decode("utf-8").strip() == "user-bin-ok"
+
+    # Missing antigravity `agy` binary emits structured spawn diagnostics without masking FileNotFoundError
+    empty_bin = tmp_path / "empty_bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+    with caplog.at_level(logging.WARNING, logger="modules.autopilot.runners"):
+        with pytest.raises(runners.AutopilotRunnerNotFoundError) as exc_info:
+            runners.launch_runner(["agy", "run"], cwd=tmp_path, env={"PATH": str(empty_bin)})
+    exc = exc_info.value
+    assert isinstance(exc, FileNotFoundError)
+    assert isinstance(exc, runners.AutopilotRunnerError)
+    msg = str(exc)
+    assert "antigravity" in msg
+    assert "agy" in msg
+    assert str(empty_bin) in msg
+    assert "runner_binary_not_found" in msg
+    assert "runner_binary_not_found" in caplog.text
+
+
+def test_build_runner_env_allow_env_forbidden_diagnostics_preserves_scrubbing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    diagnostics: list[dict[str, Any]] = []
+    base = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "SAFE_VAR": "keep-value",
+        "OPENAI_API_KEY": "sk-proj-secretkey1234567890",
+        "GH_TOKEN": "ghp_secret12345678901234567890",
+        "MY_CUSTOM_SECRET": "top-secret-val",
+        "MY_CUSTOM_TOKEN": "tok-secret-val",
+    }
+    with caplog.at_level(logging.WARNING, logger="modules.autopilot.runners"):
+        with pytest.warns(UserWarning) as caught:
+            env = runners.build_runner_env(
+                allow_env=["SAFE_VAR", "OPENAI_API_KEY", "MY_CUSTOM_SECRET", "MY_CUSTOM_TOKEN"],
+                base_env=base,
+                repo_root=tmp_path,
+                diagnostics=diagnostics,
+            )
+
+    assert env["SAFE_VAR"] == "keep-value"
+    for secret_key in ("OPENAI_API_KEY", "GH_TOKEN", "MY_CUSTOM_SECRET", "MY_CUSTOM_TOKEN"):
+        assert secret_key not in env
+
+    assert [d["key"] for d in diagnostics] == ["OPENAI_API_KEY", "MY_CUSTOM_SECRET", "MY_CUSTOM_TOKEN"]
+    assert diagnostics[0]["rule"] == "FORBIDDEN_CREDENTIAL_ENVS"
+    assert diagnostics[1]["rule"] == "_FORBIDDEN_ENV_SUFFIXES:_SECRET"
+    assert diagnostics[2]["rule"] == "_FORBIDDEN_ENV_SUFFIXES:_TOKEN"
+    warn_text = "\n".join(str(w.message) for w in caught)
+    assert "allow_env_forbidden_keys_stripped" in warn_text
+    assert "OPENAI_API_KEY" in warn_text
+    assert "MY_CUSTOM_SECRET" in warn_text
+    assert "MY_CUSTOM_TOKEN" in warn_text
+    assert "sk-proj-secretkey1234567890" not in warn_text
+    assert "top-secret-val" not in warn_text
+    assert "tok-secret-val" not in warn_text
+    assert "allow_env_forbidden_keys_stripped" in caplog.text
+
+    # Custom runner config parsing also emits warning and scrubs forbidden allow_env keys
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_cns"))
+    repo = tmp_path / "repo"
+    cns_local = repo / ".cns-local"
+    cns_local.mkdir(parents=True)
+    cfg = cns_local / "autopilot_runners.json"
+    cfg.write_text(
+        json.dumps(
+            {
+                "runners": {
+                    "custom-local": {
+                        "command": [sys.executable, "-c", "print('ok')"],
+                        "allow_env": ["SAFE_VAR", "CUSTOM_API_KEY"],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.chmod(cfg, 0o600)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        spec = runners.resolve_runner("custom-local", repo_root=repo)
+    assert spec.allow_env == ("SAFE_VAR",)
+    assert any("CUSTOM_API_KEY" in str(w.message) and "_FORBIDDEN_ENV_SUFFIXES:_API_KEY" in str(w.message) for w in rec)
