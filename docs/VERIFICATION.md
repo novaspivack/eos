@@ -1,5 +1,64 @@
 # Verification
 
+This document records the authoritative SwarmCNS verification inventory (TLA+ concurrency models, Lean 4 finite decision matrices, static AST ratchets, and seeded chaos/stress suites) alongside per-release verification receipts. See the [Formal Verification Handbook](handbooks/FORMAL_VERIFICATION_HANDBOOK.md) for how to apply this 4-layer pyramid in your own epics.
+
+## Formal Proof & Benchmark Inventory
+
+Run the full verification suite locally with:
+
+```sh
+python3 scripts/check_cns_invariants.py
+python3 scripts/export_cns_tables_to_lean.py --check
+python3 scripts/run_tlc.py --jar /path/to/tla2tools.jar --workers auto
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
+python3 -m pytest -q tests/test_formal_tla.py tests/test_formal_lean.py tests/test_chaos_and_sim.py
+```
+
+### 1. TLA+ / TLC Concurrency Models (`formal/tla/`, `scripts/run_tlc.py`)
+
+Ten bounded TLC models (`20` Fixed + Buggy configs; `2,992,338` Fixed states / `2,994,940` total states) verify lock ordering, atomic claims, pause/resume causal dominance, invite revocation, CSRF isolation, worktree rewind epochs, kill-switch/self-heal loops, stale-lock recovery, policy-epoch blocking, and remote Git CAS leases:
+
+| Model | Fixed Result | Negative Counterexample (`*_Buggy.cfg`) |
+| :--- | :--- | :--- |
+| [`CnsClaimReorder.tla`](../formal/tla/CnsClaimReorder.tla) | `11,448` states PASS (`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`) | Catches `NoNestedLockDeadlock` in `22` states |
+| [`CnsControlSync.tla`](../formal/tla/CnsControlSync.tla) | `2,922,408` states PASS (`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`) | Catches `PauseBeatsConcurrentResume` in `1,824` states |
+| [`CnsCommunityApplicationFlow.tla`](../formal/tla/CnsCommunityApplicationFlow.tla) | `401` states PASS | Catches `RevokedNeverReplaysInvite` in `192` states |
+| [`CnsPortfolioCsrfIsolation.tla`](../formal/tla/CnsPortfolioCsrfIsolation.tla) | `270` states PASS | Catches `NoCrossRepoCsrfMutation` in `39` states |
+| [`CnsRemoteCasLease.tla`](../formal/tla/CnsRemoteCasLease.tla) | `4,568` states PASS | Violates `InvSingleActiveFencedWriter` in `24` states |
+| [`CnsWorktreeRewind.tla`](../formal/tla/CnsWorktreeRewind.tla), [`CnsAutopilotKillSwitch.tla`](../formal/tla/CnsAutopilotKillSwitch.tla), [`CnsStaleLockRace.tla`](../formal/tla/CnsStaleLockRace.tla), [`CnsAutopilotSelfHealLoop.tla`](../formal/tla/CnsAutopilotSelfHealLoop.tla), [`CnsPolicyEpochDecisionBlock.tla`](../formal/tla/CnsPolicyEpochDecisionBlock.tla) | All `5` Fixed configs PASS | Every `_Buggy.cfg` violates its targeted race invariant |
+
+### 2. Lean 4 Finite Decision Matrices (`formal/lean/CnsFormal/`, `scripts/export_cns_tables_to_lean.py`)
+
+Live Python security, governance, and authorization tables auto-export into **63 Lean 4 modules with `550` public theorems** (`462` `decide`, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib) and are checked for zero drift on every PR:
+
+| Domain | Modules |
+| :--- | :--- |
+| **Governance, Authority & Trust (`13`)** | `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), `McpHttpAuthGateMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `CommunityMembershipMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean`, `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean` |
+| **Privacy, Export & Guardrails (`12`)** | `PublicExportFilterMatrix.lean` (`288` states proving `repo_private_streams_always_stripped`), `PortfolioHttpGateMatrix.lean`, `CardPrivacyGateMatrix.lean`, `VisibilityExceptionGateMatrix.lean` (`384` states), `ReplayExportFilterMatrix.lean`, `RecallPrivacyBridgeMatrix.lean`, `RecallEmbeddingSsrfMatrix.lean`, `WebhookSsrfMatrix.lean`, `DestructiveGuardGateMatrix.lean`, `DirtyDiffGateMatrix.lean`, `InitSafetyGateMatrix.lean`, `LeanProofAuditMatrix.lean` |
+| **Card Lifecycle, Leases & Git/CI Gates (`18`)** | `SkepticDoneGateMatrix.lean`, `ForkedSessionGateMatrix.lean`, `RetryLoopStallGateMatrix.lean`, `BacklogPromotionGateMatrix.lean`, `CrossModelAuditGateMatrix.lean`, `PrProofGateMatrix.lean`, `WorktreeReleaseGateMatrix.lean`, `RewindGateMatrix.lean`, `StaleLockRemediationGateMatrix.lean`, `ReleaseGateDriftMatrix.lean`, `CardArchiveTrashGateMatrix.lean`, `HumanWaitGateMatrix.lean`, `CrossRepoLinkGateMatrix.lean`, `KnowledgeCurationGateMatrix.lean`, `RemoteCasLeaseGateMatrix.lean` (`256` states), `ForkContributorClaimGateMatrix.lean` (`128` states), `PlanAndQaGateMatrix.lean` (`256` states), `AutoPrGateMatrix.lean` |
+| **Autopilot, Reflexes, Intake, Routing & Skills (`20`)** | `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `ExternalSkillAdmissionGateMatrix.lean` (`192` states), `ModelRoutingBudgetGateMatrix.lean` (`256` states), `CapabilityPreflightGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `OutboundReplyGateMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `TrackerImportGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `OtlpReceiverGateMatrix.lean` |
+
+### 3. Static AST & Hygiene CI Ratchets (`scripts/check_cns_invariants.py`)
+
+Sub-second Python stdlib checks enforce:
+
+- **Dependency & module boundaries:** Stdlib + `PyYAML` purity in `framework/` and `scripts/`, zero `framework/ -> modules/` or cross-module imports, and closed `importlib` / `spec_from_file_location` allowlists.
+- **API, lock & HTTP security:** Bans on `eval`/`exec`/`pickle`/`marshal`/unsafe `yaml.load`/`shell=True`, zero nested `epic_lock` + `board_lock`, zero silent `except Exception: pass` on guard paths, and mandatory `_check_host` / `_check_csrf` / `ctx.writable` on every HTTP `POST` route.
+- **Network, privacy & constitutional walls:** Zero-network offline core modules, SSRF-safe openers and loopback-only OTLP/embedding/HTTP-MCP gates, `Layer 0.5` and `HUMAN_ONLY_ESCAPE_TOOLS` immutability, `PRIV-05`/`PRIV-06` and `ops` PII checks, zero tracked `.cns-local/` secrets, and canonical secret/path pattern scanning.
+- **Supply chain, UI & formal sync:** 40-char SHA pinning (`check_ci_supply_chain_ratchet`), self-referenced action tags, always-on context-budget ceilings, zero-CDN/XSS asset hygiene, dynamic 14-language Dashboard UI localization parity, front-door `docs/i18n/` SHA-256 sync, and TLA+ `Models:` / Lean 4 `--check` parity.
+
+### 4. Seeded Chaos Fuzzing, Eval Gates & Stress Simulators
+
+| Suite | Coverage |
+| :--- | :--- |
+| [`tests/test_chaos_and_sim.py`](../tests/test_chaos_and_sim.py) | `256`-op deterministic backend trace fuzzer, `120`-payload Node UI XSS/reducer chaos, and multi-process simulator smoke |
+| [`examples/collision-lab/metaswarm_sim.py`](../examples/collision-lab/metaswarm_sim.py) | `6`-process OS collision simulator (`623` concurrent ops, `0` violations) and `50`-epic / `1,500`-card `--scale-bench` |
+| [`tests/test_v191_eval_regression_gate.py`](../tests/test_v191_eval_regression_gate.py), [`tests/test_v191_hardening_chaos.py`](../tests/test_v191_hardening_chaos.py), [`tests/test_v191_stress_sim_and_wheel_e2e.py`](../tests/test_v191_stress_sim_and_wheel_e2e.py) | Quantitative Eval Regression Gate, Hostile Seeded Chaos Fuzz, 12-agent worktree stress lab, `12`-scenario `$0` Sim-Lab, and isolated-venv wheel Stranger E2E |
+| [`tests/test_v194_formal_and_chaos.py`](../tests/test_v194_formal_and_chaos.py), [`tests/test_v194_router_skills_formal_chaos.py`](../tests/test_v194_router_skills_formal_chaos.py), [`tests/test_v193_privacy_chaos.py`](../tests/test_v193_privacy_chaos.py), [`tests/test_v18_chaos_fuzz.py`](../tests/test_v18_chaos_fuzz.py), [`tests/test_v170_formal_and_chaos.py`](../tests/test_v170_formal_and_chaos.py), [`tests/test_v160_formal_and_chaos.py`](../tests/test_v160_formal_and_chaos.py), [`tests/test_top_finops_chaos.py`](../tests/test_top_finops_chaos.py), [`tests/test_worktree_rewind_chaos.py`](../tests/test_worktree_rewind_chaos.py), [`tests/test_v140_chaos_fuzz.py`](../tests/test_v140_chaos_fuzz.py), [`tests/test_v130_formal_and_chaos.py`](../tests/test_v130_formal_and_chaos.py), [`tests/test_v120_formal_and_fuzz.py`](../tests/test_v120_formal_and_fuzz.py) | Release-wave seeded chaos fuzzers covering model routing, external skills, privacy postures/TOCTOU exceptions, intake/email bridges, Autopilot/kill-switch/self-heal, Recall/OTLP/triggers, worktree/rewind, Top/FinOps, PR proofs/replay/init, tracker/fork/retry loops, and webhook SSRF/HMAC (`1,670+` trials) |
+
+---
+
 ## v2.0.1 verification (Community Security & GitHub Issue #7 Fixes, Unified Strict Receipt Integrity, Honest FinOps Pricing, Alternating Loop & Monotonic Inbox Watchdog, Structured `StaleClaimEpochError` & 4-Signal Reclaim Liveness, Opt-In Claim Hook, Neural Splat Brand Refresh & 26 Refreshed Screenshots)
 
 Verified 2026-12-13 on macOS (Python 3.9/3.10 / pytest, PyYAML, Node.js syntax check, Playwright Chromium `@2x` visual refresh + direct inspection via `read_file`, and cold cross-model `@verifier-v201` audits — *Full Gate 5 Local Verification PASS; Gate 6 push, tag `v2.0.1`, PyPI & MCP Registry publish held pending explicit Project Owner Go*):

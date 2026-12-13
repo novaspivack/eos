@@ -248,7 +248,7 @@ Never transcribe a policy table into Lean by hand. Instead, follow a four-step p
 
 #### Current Verification Scale (`63` Lean 4 Modules / `550` Public Theorems)
 
-SwarmCNS currently verifies **`550` public machine-checked theorems** (`462` `decide` uses, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`63` Lean 4 modules** in `formal/lean/CnsFormal/`, including `RemoteCasLeaseGateMatrix.lean` (`cns_remote_leases.evaluate_remote_cas_lease_gate`, `256` states, `8` public theorems), `ForkContributorClaimGateMatrix.lean` (`github_bridge.evaluate_fork_contributor_claim_gate`, `128` states, `9` public theorems), `PlanAndQaGateMatrix.lean` (`cns_plan_gate.evaluate_plan_and_qa_gate`, `256` states, `9` public theorems), `ModelRoutingBudgetGateMatrix.lean` (`cns_llm_router.evaluate_model_routing_budget_gate`, `256` states), `ExternalSkillAdmissionGateMatrix.lean` (`cns_skills.evaluate_external_skill_admission_gate`, `192` states), `VisibilityExceptionGateMatrix.lean` (`cns_privacy.evaluate_visibility_exception_gate`, `384` states, `8` public theorems), `PublicExportFilterMatrix.lean` (`288` states, `9` public theorems proving `repo_private_streams_always_stripped`), `DestructiveGuardGateMatrix.lean` (`cns_guard.evaluate_destructive_guard_gate`, `48` states), `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), and `15` governance, autonomy, and add-on policy matrices (see [Verification Record](../VERIFICATION.md)). The nine foundational modules below illustrate the auto-export pattern:
+SwarmCNS currently verifies **`550` public machine-checked theorems** (`462` `decide` uses, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`63` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 63-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The nine foundational modules below illustrate the auto-export pattern:
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |
@@ -289,7 +289,7 @@ Unit tests rarely hit the exact 2-microsecond interleaving where Thread A reads 
 
 #### Current SwarmCNS TLA+ Coverage (`10` Models / `20` Configs — `2,992,338` Fixed / `2,994,940` Total States)
 
-Alongside the four foundational models below, SwarmCNS verifies `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla`, and `CnsRemoteCasLease.tla` (`4,568` Fixed states PASS; `_Buggy` violates `InvSingleActiveFencedWriter` in `24` states) (`20/20` Fixed+Buggy configs PASS; see [Verification Record](../VERIFICATION.md)):
+Alongside the four foundational models below, SwarmCNS verifies `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla`, and `CnsRemoteCasLease.tla` (`20/20` Fixed+Buggy configs PASS; see the full TLA+ inventory in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)):
 
 | Model | `Models:` Source Files | `*_Fixed.cfg` Result | `*_Buggy.cfg` Counterexample |
 | :--- | :--- | :--- | :--- |
