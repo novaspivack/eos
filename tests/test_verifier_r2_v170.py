@@ -326,6 +326,7 @@ def test_r2_p1_1_concurrent_dispatch_invocations_do_not_clobber_presence(tmp_pat
                     profile_name="engineer",
                     runner_name="overlap-runner",
                     master_policy=mp,
+                    allow_shared_epic=True,
                 )
             )
         except BaseException as exc:  # noqa: BLE001
