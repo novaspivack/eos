@@ -3,9 +3,9 @@
 Configuration-only **Agent Plugins v1.0.0** package for **[SwarmCNS](https://github.com/swarmcns/swarmcns)** — compatible with **Nous Research Hermes Agent** and any Agent Plugins v1.0.0 harness.
 
 Provides:
-- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `cns` CLI (`cns mcp serve --profile cos` — 68 Chief of Staff tools; `core` 20 tools, `readonly` 33 tools, `owner_readonly` 33 tools, `inbox_only` 2 intake tools, and `full` 70 tools are also supported).
+- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `cns` CLI (`cns mcp serve --profile cos` — 69 Chief of Staff tools; `core` 20 tools, `readonly` 34 tools, `owner_readonly` 34 tools, `inbox_only` 2 intake tools, and `full` 71 tools are also supported).
 - **Workflow Skill (`skills/cns-workflow/SKILL.md`):** On-demand execution protocol for SwarmCNS state rehydration, atomic work-card claims, `cns verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
-- **16-Command `/cns` Skill Pack (`17` skills via `skills/cns*/SKILL.md`):** Portable skills for `/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-ship`, `/cns-rewind`, `/cns-top`, `/cns-plan`, `/cns-crucible`, `/cns-panel`, `/cns-flow`, `/cns-design`, `/cns-audit`, `/cns-harden`, and `/cns-govern` (plus `cns-workflow`).
+- **17-Command `/cns` Skill Pack (`18` skills via `skills/cns*/SKILL.md`):** Portable skills for `/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-ship`, `/cns-rewind`, `/cns-top`, `/cns-plan`, `/cns-crucible`, `/cns-panel`, `/cns-flow`, `/cns-design`, `/cns-audit`, `/cns-harden`, `/cns-govern`, and `/cns-autopilot` (plus `cns-workflow`).
 
 ## Prerequisites
 
@@ -27,15 +27,15 @@ cns --version
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
 | **`core`** *(cns-mcp default)* | 20 | Compact default coding & swarm surface (`10` read, `2` intake, `6` CoS write, `2` claim/release) |
-| **`readonly`** | 33 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
-| **`owner_readonly`** | 33 | Owner read-only surface (same 33 read-only inspection tools without mutations) |
+| **`readonly`** | 34 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
+| **`owner_readonly`** | 34 | Owner read-only surface (same 34 read-only inspection tools without mutations) |
 | **`inbox_only`** | 2 | Blind intake drop & creator-scoped reply closure (`cns_intake_add`, `cns_intake_resolve`; zero read or execution access) |
-| **`cos`** *(default)* | 68 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, archive/trash, email CoS, and verification |
-| **`full`** | 70 | Full local operator surface (human-only constitutional security escapes remain excluded) |
+| **`cos`** *(default)* | 69 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, archive/trash, email CoS, and verification |
+| **`full`** | 71 | Full local operator surface (human-only constitutional security escapes remain excluded) |
 
 ## Disclosure (Hermes Catalog Rule 13)
 
-- **Configuration-only package:** Contains `plugin.json`, `mcp.json`, `README.md`, `skills/cns-workflow/SKILL.md`, `skills/cns-govern/SKILL.md`, and the 16 `/cns*` skill directories (`17` skills total under `skills/cns*/SKILL.md`) — zero bundled Python runtime code, zero pip dependencies installed by the plugin, zero background daemons, and zero self-updaters.
+- **Configuration-only package:** Contains `plugin.json`, `mcp.json`, `README.md`, `skills/cns-workflow/SKILL.md`, `skills/cns-govern/SKILL.md`, and the 17 `/cns*` skill directories (`18` skills total under `skills/cns*/SKILL.md`) — zero bundled Python runtime code, zero pip dependencies installed by the plugin, zero background daemons, and zero self-updaters.
 - **Local executable invocation:** When enabled, the host harness starts the user's locally installed `cns` binary over stdio (`cns mcp serve --profile cos`) to read and manage SwarmCNS Markdown state (`_cns/` / `_eos/`, `.cns-board/`, `.cns-local/`) inside local Git repositories.
 - **Zero network / zero telemetry / zero credential harvesting:** SwarmCNS performs zero outbound network requests, sends zero telemetry, and requires no API keys or OAuth credentials. All human-only security escapes remain blocked from MCP.
 

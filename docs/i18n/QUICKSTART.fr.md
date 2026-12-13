@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 97a61ac79a3246e292f6d3819da4735176adc9f949f865e098b4b1a286118add -->
+<!-- cns-i18n-source-sha256: c7341726d61fe6bdc83a06d9394b8366b2682178f028ed783a155fb740d45453 -->
 
 # Démarrage rapide SwarmCNS™ (2 minutes — `v2.1.0`)
 
@@ -26,7 +26,7 @@
 2. [Option B : Configuration manuelle et options d'installation](#2-option-b--configuration-manuelle-et-options-dinstallation)
 3. [Workflow essentiel du jour 1](#3-workflow-essentiel-du-jour-1)
 4. [Essayer la démonstration incluse et les mises à niveau sûres](#4-essayer-la-démonstration-incluse-et-les-mises-à-niveau-sûres)
-5. [Guides de démarrage rapide (les 7 workflows majeurs)](#5-guides-de-démarrage-rapide-les-7-workflows-majeurs)
+5. [Guides de démarrage rapide (les 8 workflows majeurs)](#5-guides-de-démarrage-rapide-les-8-workflows-majeurs)
 6. [Aide-mémoire CLI](#6-aide-mémoire-cli)
 
 ---
@@ -69,7 +69,7 @@ Chaque installation copie le **runtime complet de SwarmCNS** (`cns/`), les règl
 | Modules métier (`--with-module <name>`) | Modules optionnels cumulables : `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Workflows spécialisés de pilotage automatique avec budget plafonné, recherche, synchro GitHub Issues/PR, lots actifs Jira/Linear/Trello/Notion/CRM/Sentry/CI, preuves, releases ou ops |
 | CLI globale de confiance (`scripts/install_global.py`) | `~/.cns/trusted/` en lecture seule + lanceur `~/.cns/bin/cns` | Mode Portfolio multi-dépôts et vérification zéro-confiance des dépôts externes |
 | Paquet CLI PyPI (`pip install swarmcns`) | Commandes autonomes `cns` et `cns-mcp` (utilisant par défaut le profil compact `core` à 20 outils ; passez `--profile cos` ou `full`) sur le `PATH` avec isolation d'import zéro-confiance | CLI instantanée, serveur MCP (`uvx` / `cns-mcp`), `$0` `cns sim-lab` et clients Hermes / Registre MCP |
-| Pack de plugin IDE (`scripts/install_plugin.py`) | Plugin Antigravity (`~/.gemini/config/plugins/cns/`) ou extraits Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp (`--target all --upgrade` actualise les IDE installés) | MCP en 1 commande (`cos` `68` outils / `core` `20` outils), `16` commandes slash natives `/cns*` (ajout de `/cns-panel`, `/cns-flow`, `/cns-govern`) + `17` skills et règle pointeur légère |
+| Pack de plugin IDE (`scripts/install_plugin.py`) | Plugin Antigravity (`~/.gemini/config/plugins/cns/`) ou extraits Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp (`--target all --upgrade` actualise les IDE installés) | MCP en 1 commande (`cos` `69` outils / `core` `20` outils), `17` commandes slash natives `/cns*` (ajout de `/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-govern`) + `18` skills et règle pointeur légère |
 
 ```sh
 # Prise en main en 10 secondes via uvx (prévisualisez d'abord l'X-Ray en lecture seule avec --dry-run)
@@ -180,9 +180,20 @@ L'outil de mise à niveau vérifie `cns/CNS_MANIFEST.json` par rapport aux modif
 
 ---
 
-## 5. Guides de démarrage rapide (les 7 workflows majeurs)
+## 5. Guides de démarrage rapide (les 8 workflows majeurs)
 
 Choisissez le guide prêt à copier qui correspond à votre façon de travailler aujourd'hui. Chaque workflow s'exécute hors ligne sur du Markdown et du YAML versionnés sous Git en n'utilisant que Python 3.10+ stdlib et `PyYAML`.
+
+### Choisissez votre niveau d'autonomie (Niveaux 0–5)
+
+| Niveau | Mode | Commande principale / Point d'entrée | Garde-fous de sécurité |
+| :--- | :--- | :--- | :--- |
+| **0** | **Mémoire Git en solo** | `cns new` -> `claim` -> `verify` -> `release` (`/cns-card`) | Zéro cérémonie, `flock` POSIX, reçus de vérification SHA-256 |
+| **1** | **Boucle guidée carte suivante** | `/cns-next` | Contrôles de précédence, verrou `owns_paths`, `verify` strict |
+| **2** | **Essaims, équipes, panels et workflows** | `/swarm` + `/cns-flow`, `/cns-panel`, `cns teams enable` | Verrous disjoints `owns_paths`, personas `can_edit_code: false`, boucliers `awaiting: human` |
+| **3** | **Canari Autopilot** | `/cns-autopilot dry-run <epic>` -> `/cns-autopilot start <epic> --once` | Worktree Git isolé, verrou Canari vague 1, profil `basic`, coupe-circuit `<= 5s` |
+| **4** | **Autopilot multi-vagues borné** | `/cns-autopilot start <epic> --profile engineer --max-waves 2 --budget-cap-usd 5` | Plafonds Green/Amber/Orange/Red, auto-réparation monotone `3A`, `@verifier` inter-modèles |
+| **5** | **Autopilot continu par réflexes** | `cns reflex eval` + `cns service install` + `/cns-govern` | Constitution `Layer 0.5`, Studio de politiques à 3 choix, blocage `DEC-*`, rollback causal |
 
 ### Guide 1 — Développement solo (1 dépôt, zéro cérémonie)
 
@@ -301,11 +312,11 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | Profil MCP | Nombre d'outils | Capacités et frontières de sécurité |
 | :--- | :--- | :--- |
 | **`core`** *(par défaut sur cns-mcp)* | `20` outils | Profil `cns-mcp` compact par défaut (`10` lecture + `2` saisie [`cns_intake_add`, `cns_intake_resolve`] + `6` écriture CoS + `2` claim/release) ; passez `--profile cos` ou `--profile full` pour l'ensemble complet d'outils. |
-| **`readonly`** | `33` outils | Statut, file prête, lecture de cartes, mémoire GraphRAG `O(N)` (`cns_recall_related`), hygiène du backlog et aperçus en lot (`cns_backlog_hygiene`, `cns_bulk_preview`), inspection des personas/équipes/workflows (`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), statut du routeur de modèles et du catalogue de skills (`cns_models_status`, `cns_skills_catalog_search`), statut inter-dépôts (`cns_cross_repo_status`), vérification `L0..L4` (`cns_mandate_check_change`), statut lecture seule pilote automatique/réflexes/skills, porte de preuve PR (`cns_check_pr_proof`), inspection des worktrees liés, classement FinOps, diffs de worktrees sales, recherche, instantané du tableau, contrôles de confiance/usage, ticks de règles/sentinelles/orchestrateur, statut des webhooks, `cns_ops_due` expurgé des PII et `8` ressources `cns://` filtrées par confidentialité. |
-| **`owner_readonly`** | `33` outils | Les mêmes `33` outils en lecture seule plus l'accès en lecture aux flux privés autorisé par le propriétaire pour les assistants personnels distants via HTTP MCP loopback (`cns mcp serve --transport http`). |
+| **`readonly`** | `34` outils | Statut, file prête, lecture de cartes, mémoire GraphRAG `O(N)` (`cns_recall_related`, `cns_autopilot_report`), hygiène du backlog et aperçus en lot (`cns_backlog_hygiene`, `cns_bulk_preview`), inspection des personas/équipes/workflows (`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), statut du routeur de modèles et du catalogue de skills (`cns_models_status`, `cns_skills_catalog_search`), statut inter-dépôts (`cns_cross_repo_status`), vérification `L0..L4` (`cns_mandate_check_change`), statut lecture seule pilote automatique/réflexes/skills, porte de preuve PR (`cns_check_pr_proof`), inspection des worktrees liés, classement FinOps, diffs de worktrees sales, recherche, instantané du tableau, contrôles de confiance/usage, ticks de règles/sentinelles/orchestrateur, statut des webhooks, `cns_ops_due` expurgé des PII et `8` ressources `cns://` filtrées par confidentialité. |
+| **`owner_readonly`** | `34` outils | Les mêmes `34` outils en lecture seule plus l'accès en lecture aux flux privés autorisé par le propriétaire pour les assistants personnels distants via HTTP MCP loopback (`cns mcp serve --transport http`). |
 | **`inbox_only`** | `2` outils | Saisie aveugle (`cns_intake_add`) et clôture limitée au créateur (`cns_intake_resolve`, `inbox_intake`) pour Cloudflare Email Worker, le back-office privé `support@swarmcns.ai`, Google Workspace Gemini et les bots sociaux/Slack/Discord ; refuse tout `read`, `cos_write`, `execution_claim` et `resources/list`. |
-| **`cos`** *(préréglage plugin)* | `68` outils | Ajoute la saisie et clôture en quarantaine (`cns_intake_add`, `cns_intake_resolve`), les propositions de skills externes en quarantaine (`cns_skills_propose_external`), cartes/bugs/commentaires, promotion atomique (`cns_promote_card`), GC de worktrees (`cns_worktree_gc`), retour arrière avec archivage avant réinitialisation (`cns_rewind_card`), kill-switch global `<= 5s` (`cns_kill_switch_trigger`), propositions de politique, résolution `DEC-*`, `wait-human`, archivage/corbeille réversibles, brouillons de réponse `$0`, Owner Email-to-CoS, directives Owner Inbox, publications sur le tableau, Pause/Reprise, sentinelles, arbitrage de conflits, Skeptic QA et points de contrôle. |
-| **`full`** | `70` outils | Ajoute `cns_claim` et `cns_release` ; métadonnées typées `effect_class` et `outcome_state` (protocole `2025-06-18`) avec toutes les portes de sécurité, constitutionnelles et de quota appliquées et `HUMAN_ONLY_ESCAPE_TOOLS` refusés sur les `6` profils. |
+| **`cos`** *(préréglage plugin)* | `69` outils | Ajoute la saisie et clôture en quarantaine (`cns_intake_add`, `cns_intake_resolve`), les propositions de skills externes en quarantaine (`cns_skills_propose_external`), cartes/bugs/commentaires, promotion atomique (`cns_promote_card`), GC de worktrees (`cns_worktree_gc`), retour arrière avec archivage avant réinitialisation (`cns_rewind_card`), kill-switch global `<= 5s` (`cns_kill_switch_trigger`), propositions de politique, résolution `DEC-*`, `wait-human`, archivage/corbeille réversibles, brouillons de réponse `$0`, Owner Email-to-CoS, directives Owner Inbox, publications sur le tableau, Pause/Reprise, sentinelles, arbitrage de conflits, Skeptic QA et points de contrôle. |
+| **`full`** | `71` outils | Ajoute `cns_claim` et `cns_release` ; métadonnées typées `effect_class` et `outcome_state` (protocole `2025-06-18`) avec toutes les portes de sécurité, constitutionnelles et de quota appliquées et `HUMAN_ONLY_ESCAPE_TOOLS` refusés sur les `6` profils. |
 
 - **Comportement par défaut Zero-Tax sans Autopilot + Gouvernance optionnelle :** SwarmCNS n'ajoute aucune surcharge de gouvernance ni alerte `DOC-19` tant que vous n'activez pas `/cns-govern` ou `cns/mandates.yaml` (protégé par la Constitution IA par défaut `Layer 0.5` immuable pour les agents, 9 modèles de mandat, 8 curseurs monotones et Causal Decision Rollback). Voir le [Manuel du Cycle de Vie Autonome du Projet](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
@@ -342,6 +353,25 @@ python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
 python3 scripts/check_cns_invariants.py
 python3 scripts/export_cns_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
+```
+
+### Guide 8 — Essai sûr d'Autopilot (`/cns-autopilot`, synthèses d'état et Test Lab `$0`)
+
+Essayez les **Niveaux 3–5** d'abord en sécurité à `$0`, consultez les synthèses d'état avec `cns autopilot report` ou lancez `/cns-autopilot` avec confirmation préalable obligatoire ([Manuel Autopilot & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [Manuel Cycle de Vie Autonome](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)) :
+
+```sh
+# 1. Tester toutes les suites déterministes Autopilot, Breaker, Panel, Team et Workflow à $0
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+
+# 2. Prévisualiser l'éligibilité, les bornes de capacité et la synthèse Autopilot dans votre dépôt ($0)
+python3 framework/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 framework/epic.py autopilot report --since 24h --history 10 --json
+
+# 3. Activer l'orchestration en 4 couches au besoin (13 personas, 5 équipes, panels, workflows)
+python3 framework/epic.py personas catalog
+python3 framework/epic.py teams list
+python3 framework/epic.py panel formats --json
+python3 framework/epic.py workflow list
 ```
 
 **Étapes suivantes :** Parcourez la [FAQ](../../docs/FAQ.md) (`106` Q&R), explorez les [46 manuels opérationnels](../../docs/handbooks/README.md) (dont [Bots externes et flux automatisés](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md), [Workflows, équipes, personas et panels dialectiques](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [Portes de qualité, baux distants et mode fork contributeur](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [Découverte de percée et panels dialectiques](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Routage des modèles et clés API](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Services d'arrière-plan et démarrage automatique (`cns service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Cycle de Vie Autonome du Projet](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plan de Contrôle Communauté et Support](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Usine de Connaissance Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triage de boîte de réception et pont e-mail double](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Profilage de chemins chauds et accélération](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Méthodologie de conception rigoureuse (`/cns-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE et opérations d'incidents](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Pilote automatique, réflexes et ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers et Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Paquets de preuve PR et confiance](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Vérification inter-modèles et Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees et `cns rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Salle de contrôle terminal et FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Passerelle trackers et CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM et opérations commerciales](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) et [Flotte de bots autonomes et ops d'entreprise](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou consultez les [Permissions terminal des agents](../../docs/AGENT_PERMISSIONS.md), le [Modèle de sécurité](../../SECURITY.md) (support privé : `support@swarmcns.ai`) et le [Guide d'architecture](../../docs/ARCHITECTURE.md).
@@ -545,6 +575,7 @@ python3 cns/epic.py orchestrator skeptic --solo --json
 
 # Modules optionnels (si activés via --with-module), webhooks signés, plugins IDE et decks de présentation UI
 python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot report --since 24h --history 10 --json
 python3 cns/epic.py autopilot budget --json
 python3 cns/epic.py reflex eval --dry-run --json
 python3 cns/epic.py skills list --json

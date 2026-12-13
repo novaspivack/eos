@@ -249,6 +249,7 @@ SwarmCNS treats humans as first-class participants rather than afterthoughts:
   - `awaiting_kind: manual_action`
   - a default `question:` prompt summarizing the required human decision
 - **Autopilot shield:** Cards marked with `awaiting:` are mechanically shielded from autonomous claim/execution by Autopilot and stream triage; only a human CLI or Dashboard `resume-human` / approval action clears the wait.
+- **Zero-Tax Dashboard Orchestration Inspector:** When personas, named teams, dialectical panels, or `loop_contract` workflows are opted in, the SwarmCNS Dashboard surfaces a read-only **Modules → Orchestration** view (and card pills for `persona`, `team`, and `loop_contract`) — staying strictly hidden and Zero-Tax silent when unused.
 
 #### Custom Repo-Local Teams (`cns/templates/teams/<slug>.yaml`)
 

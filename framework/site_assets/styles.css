@@ -7256,8 +7256,79 @@ dialog.rewind-dialog {
 [dir="rtl"] .ap-card,
 [dir="rtl"] .ap-list-row,
 [dir="rtl"] .ap-table th,
-[dir="rtl"] .ap-table td {
+[dir="rtl"] .ap-table td,
+[dir="rtl"] .ap-stop-banner {
   text-align: right;
+}
+
+.ap-stop-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-inline: 14px;
+  padding-block: 12px;
+  margin-block-end: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-inline-start: 4px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--bg-surface));
+}
+
+.ap-stop-banner.is-paused {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-inline-start-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 7%, var(--bg-surface));
+}
+
+.ap-stop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 780px) {
+  .ap-stop-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ap-status-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-block-start: 8px;
+}
+
+.ap-cadence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ap-cadence-select {
+  padding-inline: 10px;
+  padding-block: 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.orch-badge-containment {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface));
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.orch-badge-human {
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-surface));
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  font-weight: 600;
 }
 
 /* v1.8.0 Inbox Quarantine, 1-Click Triage Drawer, Ready Score & Merge Confidence */

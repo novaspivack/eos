@@ -288,7 +288,7 @@ SwarmCNS separates untrusted raw skill observations from promoted, SHA-256-pinne
 1. **Stage 1 — Quarantined Observations (`cns skills observe`):** Stored in `.cns-local/skill_observations.json` (`0o600`), tagged with origin `trust_tier`, and fenced in `<untrusted_skill_observation>` blocks when read over MCP or Dashboard.
 2. **Stage 2 — Layer-1 Immutability & Trap Scanning:** `scan_skill_content()` blocks any content or `target_paths` (including directory globs like `framework/**`, `scripts/**`, `formal/**`) attempting to alter Layer-1 safety files, `master_policy.yaml`, `protected_paths`, or smuggle BiDi/ANSI traps.
 3. **Stage 3 — Evidence-Backed Admission (`cns skills admit`):** `evaluate_admitted_skill_gate()` (`AdmittedSkillPromotionGateMatrix.lean`) requires a passing `epic.py verify` receipt, positive `cns_bakeoff` improvement (`--bakeoff-delta > 0`), clean trust scan, SHA-256 content pinning in `.cns-local/admitted_skills.json`, and explicit `--human-approved` for non-local sharing.
-4. **Opt-In External Skill Catalogs (`skills.trusted_catalogs`, off by default):** When configured by a human at `L0` using immutable 40-char Git commit SHAs, `cns skills catalog list|search` and `cns skills propose` fetch bundles via SSRF-guarded Git Trees (`api.github.com`, Markdown-only by default, `64 KiB` / `1024 B` caps, Unicode Variation-Selector trap defense, and mandatory OSI license gate overriding repo-root `LICENSE`) into quarantined `EXTPROP-*` proposals. Admission (`cns skills admit-external` or **Audit → Governance** UI) requires human approval + TOCTOU SHA-256 verification (`ExternalSkillAdmissionGateMatrix.lean`), and `verify_admitted_skills()` re-verifies catalog allowlists and hashes on every load. All 17 bundled SwarmCNS skills include Agent Skills `spec/` frontmatter with `license: Apache-2.0`.
+4. **Opt-In External Skill Catalogs (`skills.trusted_catalogs`, off by default):** When configured by a human at `L0` using immutable 40-char Git commit SHAs, `cns skills catalog list|search` and `cns skills propose` fetch bundles via SSRF-guarded Git Trees (`api.github.com`, Markdown-only by default, `64 KiB` / `1024 B` caps, Unicode Variation-Selector trap defense, and mandatory OSI license gate overriding repo-root `LICENSE`) into quarantined `EXTPROP-*` proposals. Admission (`cns skills admit-external` or **Audit → Governance** UI) requires human approval + TOCTOU SHA-256 verification (`ExternalSkillAdmissionGateMatrix.lean`), and `verify_admitted_skills()` re-verifies catalog allowlists and hashes on every load. All 18 bundled SwarmCNS skills include Agent Skills `spec/` frontmatter with `license: Apache-2.0`.
 5. **Optional Model Router Integration (`cns models`):** Both `autopilot_reflex` and `headless_worker` route optional LLM calls through `framework/cns_llm_router.py` (`$0` local default, `0o600` `.cns-local/models.json`, hard USD caps; see [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)).
 
 ### Out-of-Process Stdio JSON-RPC Middleware SPI
@@ -323,10 +323,29 @@ Alongside MCP (`cns mcp serve`), SwarmCNS ships a pure-stdlib JSON-RPC 2.0 **Age
 
 *(Safety reminder: `validate_runner_argv` inspects every executable basename — including full paths such as `/usr/bin/git` or `/bin/rm` — and blocks `git push`, `git branch -D`, `git reset --hard`, `--no-verify`, `rm -rf`, and human-only flags while stripping `FORBIDDEN_CREDENTIAL_ENVS` from child environments.)*
 
+### Periodic Status Reports, 4-Tier Escalation Matrix & `/cns-autopilot`
+
+SwarmCNS records durable `$0` status digests into `.cns-local/autopilot_status_log.jsonl` (`0o600`, FIFO-bounded) and `.cns-local/AUTOPILOT_STATUS.md` (plus optional `PRIV-06`-filtered `_cns/generated/AUTOPILOT_STATUS.md` when `render_tracked_status_md: true`). Configure cadence monotonically under `autopilot.reporting` (`on_blocker_or_question`, `on_goal_complete`, `on_task_complete`, `schedule: off|hourly|daily|custom_minutes`).
+
+| Tier | Trigger Condition | Escalation Action |
+| :--- | :--- | :--- |
+| **Tier 0** | Healthy wave / task completion (`green` band) | Appends `$0` status log entry + updates `AUTOPILOT_STATUS.md` |
+| **Tier 1** | Budget `amber` downshift (`60–80%`) or `3A` self-heal retry | Downshifts concurrency to `1`, records retry signature & progress |
+| **Tier 2** | Breaker trip (`orange`/`red` budget, consecutive failure fuse, `3A` churn) | Halts dispatch, emits 4-part Stop-and-Ask summary (`why_stopped`, `what_succeeded`, `question_for_human`, `resume_command`) |
+| **Tier 3** | Kill-switch active, `DEC-*` block, `wait-human`, or governance freeze | Pauses / freezes execution immediately until explicit human resume |
+
+```sh
+# Query durable status digest & 4-part Stop-and-Ask summary ($0, read-only)
+python3 cns/epic.py autopilot report --since 24h --history 10 --json
+
+# Or use the /cns-autopilot slash command in Antigravity, Claude Code, Cursor, or OpenCode
+# Sub-actions: status | report | dry-run <epic> | start <epic> (Pre-Flight Confirm) | stop (<=5s)
+```
+
 ### Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees
 
-- **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the SwarmCNS Dashboard (`GET /api/autopilot/status`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the color-coded Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
-- **MCP Tools (`70` total across `6` profiles `33/33/2/20/68/70`):** `cns_autopilot_status`, `cns_reflex_status`, `cns_models_status`, `cns_skills_status`, `cns_skills_catalog_search` (`read` tier), `cns_skills_propose_external`, and `cns_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
+- **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the SwarmCNS Dashboard (`GET /api/autopilot/status`, `GET /api/autopilot/report`, `GET /api/autopilot/dry-run`, `POST /api/autopilot/reporting-cadence`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the Status Digest panel, 4-part Stop-and-Ask handoff banner, unified `frozen`/`canary`/`cooloff` badges, Reporting Cadence selector, `$0` Dry-Run Preview, Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
+- **MCP Tools (`71` total across `6` profiles `34/34/2/20/69/71`):** `cns_autopilot_status`, `cns_autopilot_report`, `cns_reflex_status`, `cns_models_status`, `cns_skills_status`, `cns_skills_catalog_search` (`read` tier), `cns_skills_propose_external`, and `cns_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
 - **Doctor (`DOC-17`):** Audits `.cns-local/` permissions (`0o600`, symlink-free), active kill-switch status, `verify_admitted_skills` SHA-256 integrity, reflex hop/state health, and orphaned `managed_by_autopilot` PIDs in `presence.json`.
 - **Formal Verification & `$0` Sim-Lab:** All 5 security decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency and kill-switch termination are modeled in `formal/tla/CnsAutopilotKillSwitch.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
 
