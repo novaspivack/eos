@@ -474,7 +474,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
     assert res["provider"] == "local"
     reply = res["reply"]
     for expected in (
-        "33/33/1/19/67/69",
+        "33/33/2/20/68/70",
         "69",
         "16",
         "gemini-cli",

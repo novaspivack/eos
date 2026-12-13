@@ -580,7 +580,7 @@
       }
     })(),
     registrationBannerDismissed: (() => {
-      if (RUNTIME && RUNTIME.registration_banner_dismissed) return true;
+      if (typeof RUNTIME !== "undefined" && RUNTIME && RUNTIME.registration_banner_dismissed) return true;
       try {
         return localStorage.getItem("cns-registration-banner-dismissed") === "1";
       } catch (e) {
@@ -1496,7 +1496,9 @@
     const titleEl = document.createElement("strong");
     titleEl.textContent = t("registration.banner_title");
     left.appendChild(titleEl);
-    left.appendChild(document.createTextNode(" — "));
+    const sepSpan = document.createElement("span");
+    sepSpan.textContent = " — ";
+    left.appendChild(sepSpan);
     const bodySpan = document.createElement("span");
     bodySpan.textContent = t("registration.banner_body");
     left.appendChild(bodySpan);

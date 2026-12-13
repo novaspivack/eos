@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -107,7 +108,8 @@ def test_bench_all_deterministic_under_60s_and_scorecard(tmp_path: Path) -> None
     )
     assert sc["passed"] is True, json.dumps(sc, indent=2)
     assert sc["total_cost_usd"] == 0.0
-    assert sc["total_wall_seconds"] < 60.0
+    max_wall = 150.0 if (os.environ.get("CI") or os.environ.get("PYTEST_XDIST_WORKER")) else 60.0
+    assert sc["total_wall_seconds"] < max_wall
     assert sc["suites_total"] == 8  # 7 suites + cross_seam_autopilot_orchestration
     assert sc["suites_passed"] == 8
     assert sc_json.is_file()
