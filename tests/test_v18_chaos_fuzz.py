@@ -124,12 +124,13 @@ def test_lean_41_modules_and_5_new_matrices_plus_20_state_mcp_live_parity() -> N
         assert re.search(rf"^import\s+CnsFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
         assert (LEAN_DIR / "CnsFormal" / f"{mod}.lean").is_file()
 
-    # 0. McpProfileMatrix (20 states)
+    # 0. McpProfileMatrix (30 states)
     mcp_txt = (LEAN_DIR / "CnsFormal" / "McpProfileMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "human_only_escape_always_denied",
         "readonly_only_allows_read",
         "inbox_only_blind_write_only",
+        "core_allows_non_escape_tiers_only",
         "cos_allows_read_and_cos_write_but_denies_claim",
         "full_allows_non_escape_tiers_only",
         "only_human_only_escape_returns_deny_human_only",
@@ -141,7 +142,7 @@ def test_lean_41_modules_and_5_new_matrices_plus_20_state_mcp_live_parity() -> N
         mcp_txt,
         flags=re.MULTILINE,
     )
-    assert len(mcp_arms) == 25
+    assert len(mcp_arms) == 30
     mcp_map = {(p, t): d for p, t, d in mcp_arms}
     for prof in cns_mcp.VALID_MCP_PROFILES:
         for tier in cns_mcp.VALID_MCP_TOOL_TIERS:

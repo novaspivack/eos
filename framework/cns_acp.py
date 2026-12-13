@@ -74,7 +74,8 @@ ACP_MODE_RANKS: dict[str, int] = {
     "readonly": 0,
     "owner_readonly": 1,
     "cos": 2,
-    "full": 3,
+    "core": 3,
+    "full": 4,
 }
 
 VALID_ACP_STOP_REASONS: tuple[str, ...] = (
@@ -150,6 +151,8 @@ def _clamp_session_mode(server_mode: str, requested_mode: str) -> str:
         return "inbox_only"
     if requested_mode == "inbox_only":
         return "inbox_only"
+    if server_mode == "core" and requested_mode not in ("inbox_only", "readonly", "owner_readonly", "core"):
+        return "core"
     if ACP_MODE_RANKS[requested_mode] <= ACP_MODE_RANKS[server_mode]:
         return requested_mode
     return server_mode
@@ -170,7 +173,7 @@ def _compute_effective_exclude_private(
     """
     combined_req = bool(server_exclude_private) or bool(requested_exclude_private)
     verdict = cns_mcp.evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(mode in ("owner_readonly", "cos", "full")),
+        profile_allows_private_opt_in=(mode in ("owner_readonly", "core", "cos", "full")),
         is_multi_user=bool(is_multi_user),
         is_private_stream=bool(is_private_stream),
         exclude_private_requested=combined_req,

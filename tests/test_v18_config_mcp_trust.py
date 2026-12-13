@@ -263,7 +263,7 @@ def test_load_and_validate_release_playbook_config_clamping(
 
 
 def test_mcp_tool_gate_20_state_matrix_exhaustive() -> None:
-    assert cns_mcp.VALID_MCP_PROFILES == ("readonly", "owner_readonly", "inbox_only", "cos", "full")
+    assert cns_mcp.VALID_MCP_PROFILES == ("readonly", "owner_readonly", "inbox_only", "core", "cos", "full")
     assert cns_mcp.VALID_MCP_TOOL_TIERS == (
         "read",
         "inbox_intake",
@@ -288,6 +288,11 @@ def test_mcp_tool_gate_20_state_matrix_exhaustive() -> None:
         ("inbox_only", "cos_write"): "deny_profile",
         ("inbox_only", "execution_claim"): "deny_profile",
         ("inbox_only", "human_only_escape"): "deny_human_only",
+        ("core", "read"): "allow",
+        ("core", "inbox_intake"): "allow",
+        ("core", "cos_write"): "allow",
+        ("core", "execution_claim"): "allow",
+        ("core", "human_only_escape"): "deny_human_only",
         ("cos", "read"): "allow",
         ("cos", "inbox_intake"): "allow",
         ("cos", "cos_write"): "allow",
@@ -299,7 +304,7 @@ def test_mcp_tool_gate_20_state_matrix_exhaustive() -> None:
         ("full", "execution_claim"): "allow",
         ("full", "human_only_escape"): "deny_human_only",
     }
-    assert len(expected_matrix) == 25
+    assert len(expected_matrix) == 30
     for (profile, tier), decision in expected_matrix.items():
         assert cns_mcp.evaluate_mcp_tool_gate(profile, tier) == decision
 
