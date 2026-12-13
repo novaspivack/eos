@@ -188,6 +188,7 @@ _CYCLE_FAIL_TOKENS: frozenset[str] = frozenset(
         "timed_out",
         "timeout",
         "crashed",
+        "held",
     }
 )
 
@@ -199,6 +200,7 @@ _CYCLE_REWIND_TOKENS: frozenset[str] = frozenset(
         "rollback",
         "rolled_back",
         "rewind_requested",
+        "rewound_todo",
     }
 )
 
@@ -944,7 +946,17 @@ def collect_dispatch_cycle_history(
             )
             j_phase = str(entry.get("phase") or "").strip().upper()
             updated_at = entry.get("updated_at") or created_at
-            if j_phase in ("FAILED", "ABORTED", "TIMED_OUT", "CRASHED", "ERROR") or int(entry.get("retries_used") or 0) > 0:
+            is_fail_phase = j_phase in (
+                "HELD",
+                "REWOUND_TODO",
+                "FAILED",
+                "ABORTED",
+                "TIMED_OUT",
+                "CRASHED",
+                "ERROR",
+            )
+            is_rewind_phase = j_phase in ("REWOUND_TODO", "ROLLED_BACK")
+            if is_fail_phase or int(entry.get("retries_used") or 0) > 0:
                 events.append(
                     {
                         "card_id": cid,
@@ -954,7 +966,7 @@ def collect_dispatch_cycle_history(
                         "timestamp": updated_at,
                     }
                 )
-            elif j_phase == "ROLLED_BACK":
+            if is_rewind_phase:
                 events.append(
                     {
                         "card_id": cid,
