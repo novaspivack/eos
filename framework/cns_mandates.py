@@ -368,6 +368,15 @@ TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+PERSONA_AUTHORIZED_NON_CODE_DELIVERABLE_PATHS: tuple[str, ...] = (
+    "docs/**",
+    "README.md",
+    "QUICKSTART.md",
+    "CHANGELOG.md",
+    "specs/**/evidence/**",
+    "specs/**/reports/**",
+)
+
 _TIER_SHORT_TO_AMENDMENT_LAYER: dict[str, str] = {
     "L0": "L0_immutable_constitution_goal",
     "L1": "L1_code_and_tests",
@@ -442,14 +451,42 @@ def is_constitutional_human_only_wall(action: str) -> bool:
     return False
 
 
+def _glob_match_segments(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
+    memo: dict[tuple[int, int], bool] = {}
+
+    def _dp(i: int, j: int) -> bool:
+        key = (i, j)
+        if key in memo:
+            return memo[key]
+        if j == len(pat_parts):
+            res = i == len(path_parts)
+        elif pat_parts[j] == "**":
+            res = _dp(i, j + 1) or (i < len(path_parts) and _dp(i + 1, j))
+        elif i < len(path_parts) and fnmatch.fnmatchcase(path_parts[i], pat_parts[j]):
+            res = _dp(i + 1, j + 1)
+        else:
+            res = False
+        memo[key] = res
+        return res
+
+    return _dp(0, 0)
+
+
 def _match_path_pattern(norm_path: str, pattern: str) -> bool:
     pat = _normalize_rel_path(pattern)
-    if not pat or not norm_path:
+    norm = _normalize_rel_path(norm_path)
+    if not pat or not norm:
         return False
-    p_low = norm_path.lower()
+    p_low = norm.lower()
     pat_low = pat.lower()
     if p_low == pat_low:
         return True
+    pat_parts = tuple(seg for seg in pat_low.split("/") if seg)
+    if "**" in pat_parts:
+        p_parts = tuple(seg for seg in p_low.split("/") if seg)
+        if not p_parts or not pat_parts:
+            return False
+        return _glob_match_segments(p_parts, pat_parts)
     if pat_low.startswith("**/"):
         sub = pat_low[3:]
         if p_low == sub or p_low.endswith("/" + sub):
@@ -525,6 +562,8 @@ def classify_artifact_path(
     base = norm.split("/")[-1].lower()
     if base in ("cns_ai_constitution.yaml", "cns_ai_constitution.md", "constitution.yaml", "constitution.md", "master_policy.yaml"):
         return "L0"
+    if base == "mandates.yaml":
+        return "L4"
     # Check L2 specific proposal/template overrides before L4 `.cns-local/**` / `.eos-local/**` catch-all
     if (
         _match_path_pattern(norm, ".cns-local/policy_proposals.json")
@@ -540,6 +579,35 @@ def classify_artifact_path(
             if _match_path_pattern(norm, pat):
                 return tier
     return "L1"
+
+
+def is_persona_non_code_deliverable_path(
+    rel_path: str,
+    *,
+    repo_root: Path | str | None = None,
+) -> bool:
+    """Return True iff ``rel_path`` is a bounded non-code deliverable eligible for L1/L2 persona authorization.
+
+    Keeps ``_cns/**``, ``_eos/**``, ``mandates.yaml``, ``constitution.yaml``, and
+    ``specs/**`` epic specs (including ``0*.md``) strictly outside L1/L2 bypasses,
+    allowing only ``docs/**``, ``README.md``, ``QUICKSTART.md``, ``CHANGELOG.md``,
+    ``specs/**/evidence/**``, and ``specs/**/reports/**``.
+    """
+    norm = _normalize_rel_path(rel_path)
+    if not norm or norm.startswith("/") or ".." in Path(norm).parts:
+        return False
+    if is_constitutional_immutable_path(norm, repo_root=repo_root):
+        return False
+    if classify_artifact_path(norm, repo_root=repo_root) in ("L0", "L4"):
+        return False
+    parts = tuple(seg for seg in norm.lower().split("/") if seg)
+    if not parts or any(seg in ("_cns", "_eos", ".cns-local", ".eos-local") for seg in parts):
+        return False
+    if parts[0] == "specs" and not any(
+        _match_path_pattern(norm, pat) for pat in ("specs/**/evidence/**", "specs/**/reports/**")
+    ):
+        return False
+    return any(_match_path_pattern(norm, pat) for pat in PERSONA_AUTHORIZED_NON_CODE_DELIVERABLE_PATHS)
 
 
 # ---------------------------------------------------------------------------
@@ -4216,6 +4284,7 @@ def check_change_against_envelope(
     is_self_promotion: bool = False,
     toctou_signed: bool = False,
     is_shadow: bool = False,
+    authorized_non_code_paths: list[str] | tuple[str, ...] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Check proposed file changes against the ``L0..L4`` Self-Improvement Envelope & Lean 4 gate."""
     root = _resolve_primary_root(repo_root)
@@ -4233,12 +4302,28 @@ def check_change_against_envelope(
         except Exception:
             pass
 
+    auth_set = {
+        _normalize_rel_path(str(ap))
+        for ap in (authorized_non_code_paths or ())
+        if _normalize_rel_path(str(ap))
+    }
+    authorized_applied: list[str] = []
     path_classifications: dict[str, str] = {}
     strictest_layer = req_layer
     for p in paths or ():
+        norm_p = _normalize_rel_path(str(p))
         tier_code = classify_artifact_path(str(p), repo_root=root)
         path_classifications[str(p)] = tier_code
-        mapped_layer = _TIER_SHORT_TO_AMENDMENT_LAYER.get(tier_code, "L0_immutable_constitution_goal")
+        if (
+            tier_code == "L3"
+            and norm_p in auth_set
+            and is_persona_non_code_deliverable_path(norm_p, repo_root=root)
+        ):
+            mapped_layer = "L1_code_and_tests"
+            if norm_p not in authorized_applied:
+                authorized_applied.append(norm_p)
+        else:
+            mapped_layer = _TIER_SHORT_TO_AMENDMENT_LAYER.get(tier_code, "L0_immutable_constitution_goal")
         if _LAYER_PROTECTION_RANK[mapped_layer] > _LAYER_PROTECTION_RANK[strictest_layer]:
             strictest_layer = mapped_layer
         # Any constitutional immutable path non-L4 cannot be mutated by agents
@@ -4262,6 +4347,7 @@ def check_change_against_envelope(
         "requested_target_layer": req_layer,
         "effective_target_layer": strictest_layer,
         "path_classifications": path_classifications,
+        "authorized_non_code_paths": authorized_applied,
     }
 
 
@@ -4755,6 +4841,7 @@ __all__ = [
     "MAX_RULE_CLAUSES",
     "MandateConflictError",
     "MandateError",
+    "PERSONA_AUTHORIZED_NON_CODE_DELIVERABLE_PATHS",
     "TIER_LOCKED_PATHS",
     "activate_policy",
     "append_flight_recorder",
@@ -4784,6 +4871,7 @@ __all__ = [
     "is_constitutional_human_only_wall",
     "is_constitutional_immutable_path",
     "is_governance_configured",
+    "is_persona_non_code_deliverable_path",
     "lint_policy",
     "list_decisions",
     "list_policy_proposals",
