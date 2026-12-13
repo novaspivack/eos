@@ -1,0 +1,25 @@
+EOS Verification Receipt (v2.1.0)
+Card: S2-02
+Epic: EPIC_045_AP2
+Agent: ap2-s202
+Git HEAD: 4b63e3ea8a796241f71f2a73f3df7f5c4b23c089
+Owned Files SHA-256: sha256:fc8e3e4f93b9254ab277eb44822c79972d35ec80ee2242f780d8787f4c4ef2e8
+Writer Tool: antigravity
+Command: /usr/bin/python3 -W ignore::UserWarning -m pytest -q tests/test_ap2_escalation_breakers.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T20:29:51Z
+Finished (UTC): 2026-12-13T20:30:58Z
+Duration (s): 67.192
+Receipt Schema: v2
+Claim Epoch: 0
+Command Argv JSON: ["/usr/bin/python3", "-W", "ignore::UserWarning", "-m", "pytest", "-q", "tests/test_ap2_escalation_breakers.py"]
+Parsed Test Summary: 8 passed
+Holdout Gate: NONE
+
+--- STDOUT ---
+........                                                                 [100%]
+8 passed in 62.75s (0:01:02)
+
+--- STDERR ---
+
