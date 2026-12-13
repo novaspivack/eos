@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 70ff76c2fc11abb1cc892cb4f7058ab455ccc6a087a3807dfceb18b55e99b746 -->
+<!-- cns-i18n-source-sha256: d94b75ca086ec4601c890112e23b099fb15ded072058abf4c4c47122f90aea1a -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™: Fair Source, Git 네이티브 멀티 에이전트 OS
 
@@ -10,6 +10,8 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
 [![GitHub stars](https://img.shields.io/github/stars/swarmcns/swarmcns?style=flat)](https://github.com/swarmcns/swarmcns/stargazers)
 [![Verified by SwarmCNS](https://github.com/swarmcns/swarmcns/actions/workflows/cns-pr-proof.yml/badge.svg)](https://github.com/swarmcns/swarmcns)
+[![Follow @swarmcns on X](https://img.shields.io/badge/X-@swarmcns-000000?logo=x&logoColor=white)](https://x.com/swarmcns)
+[![Follow @novaspivack on X](https://img.shields.io/badge/X-@novaspivack-000000?logo=x&logoColor=white)](https://x.com/novaspivack)
 
 > **SwarmCNS는 에이전틱 신경계(Agentic Nervous System)입니다.**
 > **AI 에이전트와 스웜을 위한 획기적인 크로스 플랫폼 협업 레이어입니다.**

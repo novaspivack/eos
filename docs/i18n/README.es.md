@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 70ff76c2fc11abb1cc892cb4f7058ab455ccc6a087a3807dfceb18b55e99b746 -->
+<!-- cns-i18n-source-sha256: d94b75ca086ec4601c890112e23b099fb15ded072058abf4c4c47122f90aea1a -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™: OS multiagente Fair Source y nativo en Git
 
@@ -10,6 +10,8 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
 [![GitHub stars](https://img.shields.io/github/stars/swarmcns/swarmcns?style=flat)](https://github.com/swarmcns/swarmcns/stargazers)
 [![Verified by SwarmCNS](https://github.com/swarmcns/swarmcns/actions/workflows/cns-pr-proof.yml/badge.svg)](https://github.com/swarmcns/swarmcns)
+[![Follow @swarmcns on X](https://img.shields.io/badge/X-@swarmcns-000000?logo=x&logoColor=white)](https://x.com/swarmcns)
+[![Follow @novaspivack on X](https://img.shields.io/badge/X-@novaspivack-000000?logo=x&logoColor=white)](https://x.com/novaspivack)
 
 > **SwarmCNS es el sistema nervioso agéntico.**
 > **Una innovadora capa de coordinación multiplataforma para agentes de IA y enjambres.**
@@ -29,6 +31,8 @@ SwarmCNS es el plano de control 100 % gratuito y nativo en Git que conecta los a
 **Compatible con:** Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI (incl. Google Workspace Gemini) · Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · y cualquier cliente MCP o ACP o framework de agentes (LangGraph, CrewAI, PydanticAI, SDKs de OpenAI y Anthropic). Consulta [Clientes MCP y orquestadores compatibles](#clientes-mcp-y-orquestadores-compatibles).
 
 **Cómo se compara SwarmCNS:** A diferencia de las fábricas de software alojadas o los harnesses de un solo proveedor, SwarmCNS nunca sustituye a tus agentes de programación ni obliga a llevar tu estado a una base de datos en la nube — lee la **[Matriz Comparativa de SwarmCNS (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)** lado a lado.
+
+**Síguenos en X:** **[@swarmcns](https://x.com/swarmcns)** — cuenta oficial en X · **[@novaspivack](https://x.com/novaspivack)** — creador de SwarmCNS
 
 **Dale estrella y sigue el proyecto:** Si SwarmCNS ayuda a tu flujo de trabajo, **[⭐ dale una estrella a este repositorio](https://github.com/swarmcns/swarmcns)**, activa **Watch → Custom → Releases** (o el [feed Atom de Releases](https://github.com/swarmcns/swarmcns/releases.atom)) y únete a [Discussions](https://github.com/swarmcns/swarmcns/discussions).
 

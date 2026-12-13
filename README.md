@@ -8,6 +8,8 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
 [![GitHub stars](https://img.shields.io/github/stars/swarmcns/swarmcns?style=flat)](https://github.com/swarmcns/swarmcns/stargazers)
 [![Verified by SwarmCNS](https://github.com/swarmcns/swarmcns/actions/workflows/cns-pr-proof.yml/badge.svg)](https://github.com/swarmcns/swarmcns)
+[![Follow @swarmcns on X](https://img.shields.io/badge/X-@swarmcns-000000?logo=x&logoColor=white)](https://x.com/swarmcns)
+[![Follow @novaspivack on X](https://img.shields.io/badge/X-@novaspivack-000000?logo=x&logoColor=white)](https://x.com/novaspivack)
 
 > **SwarmCNS (CNS) is the Central Nervous System for AI agent swarms.**
 > **Think of a CNS like a CMS, but for AI agents — your shared coordination layer, memory, and safety reflexes in plain Git.**
@@ -27,6 +29,8 @@ Say *"card this in your CNS"* or *"add this to your CNS"* in any coding agent �
 **Works with:** Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI (incl. Google Workspace Gemini) · Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · and any MCP or ACP client or agent framework (LangGraph, CrewAI, PydanticAI, OpenAI / Anthropic Agent SDKs). See [Supported MCP Clients](#supported-mcp-clients--orchestrators).
 
 **How SwarmCNS compares:** Unlike hosted software factories or single-vendor harnesses, SwarmCNS never replaces your coding agents or forces your state into a cloud database — read the side-by-side **[SwarmCNS Comparison Matrix (`docs/COMPARISON_MATRIX.md`)](docs/COMPARISON_MATRIX.md)**.
+
+**Follow us on X:** **[@swarmcns](https://x.com/swarmcns)** — official X account · **[@novaspivack](https://x.com/novaspivack)** — creator of SwarmCNS
 
 **Star, register & follow:** If SwarmCNS helps your workflow, **[⭐ star this repo](https://github.com/swarmcns/swarmcns)**, **[register & join the mailing list](https://updates.swarmcns.ai)** for release alerts and announcements (or subscribe to the [Announcements Atom feed](https://updates.swarmcns.ai/feed.atom) / [Releases Atom feed](https://github.com/swarmcns/swarmcns/releases.atom)), and join [Discussions](https://github.com/swarmcns/swarmcns/discussions).
 
