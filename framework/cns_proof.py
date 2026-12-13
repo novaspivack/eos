@@ -3971,6 +3971,76 @@ def _is_ordinary_user_doc_path(rel_path: str) -> bool:
     return norm in ("readme.md", "quickstart.md") or norm.startswith("docs/")
 
 
+def _collect_persona_authorized_non_code_diff_paths(
+    eff_root: Path,
+    *,
+    resolved_diff: Sequence[str],
+    linked: Sequence[tuple[Any, Any]],
+    cfg: dict[str, Any],
+    epic_mod: Any,
+    eff_actor_rank: int,
+    case_insensitive: bool,
+) -> set[str]:
+    """Return L3-classified diff paths authorized by a linked card's explicit owns_paths + non-code persona."""
+    if not linked or eff_actor_rank < 1 or not resolved_diff:
+        return set()
+    l3_candidates = [
+        p
+        for p in resolved_diff
+        if cns_mandates.classify_artifact_path(p, repo_root=eff_root) == "L3"
+        and cns_mandates.is_persona_non_code_deliverable_path(p, repo_root=eff_root)
+    ]
+    if not l3_candidates:
+        return set()
+
+    authorized: set[str] = set()
+    for _ep, card in linked:
+        if card.status == "dropped":
+            continue
+        card_owns = cns_board.normalize_owned_paths(card.lst("owns_paths"))
+        if not card_owns:
+            continue
+        card_persona_val = card.opt("persona")
+        card_workers: list[str] = []
+        for cand_agent in (
+            card.opt("completed_by"),
+            card.opt("agent"),
+            *epic_mod.agent_ids_in_history(card),
+        ):
+            clean_w = str(cand_agent or "").strip()
+            if clean_w and clean_w not in card_workers:
+                card_workers.append(clean_w)
+        workers_to_check = list(card_workers) if card_workers else ([""] if card_persona_val else [])
+        if not workers_to_check:
+            continue
+        for p in l3_candidates:
+            if p in authorized:
+                continue
+            if not _matches_any_pattern(p, card_owns, case_insensitive=case_insensitive):
+                continue
+            all_workers_ok = True
+            for w_agent in workers_to_check:
+                p_chk = cns_security.check_persona_claim_permission(
+                    w_agent,
+                    [p],
+                    cfg,
+                    card_persona=card_persona_val,
+                    repo_root=eff_root,
+                )
+                p_obj = p_chk.get("persona")
+                if (
+                    not p_chk.get("allowed")
+                    or p_obj is None
+                    or bool(p_obj.get("can_edit_code", True))
+                    or not bool(p_obj.get("allowed_write_paths"))
+                ):
+                    all_workers_ok = False
+                    break
+            if all_workers_ok:
+                authorized.add(p)
+    return authorized
+
+
 def _load_repo_config_with_fallback(repo_root: Path) -> dict[str, Any]:
     """Load repository ``cns_repo_config.yaml`` checking ``eos/``, ``framework/``, then repo root."""
     cfg = cns_config.load_repo_config(repo_root=repo_root)
@@ -4550,6 +4620,16 @@ def run_pr_proof_check(
         and str(eff_gov.get("self_improvement_tier") or "L1").strip().upper() != "L0"
     )
 
+    persona_authorized_non_code_diff_paths = _collect_persona_authorized_non_code_diff_paths(
+        eff_root,
+        resolved_diff=resolved_diff,
+        linked=linked,
+        cfg=cfg,
+        epic_mod=epic_mod,
+        eff_actor_rank=eff_actor_rank,
+        case_insensitive=case_insensitive,
+    )
+
     constitutional_violations: list[str] = []
     tier_locked_violations: list[dict[str, Any]] = []
     for p in resolved_diff:
@@ -4567,7 +4647,16 @@ def run_pr_proof_check(
             and _is_ordinary_user_doc_path(p)
             and (is_unconfigured_zero_tax or is_unlinked_docs_opt_out_eligible)
         )
-        if not is_linked_meta and not is_ordinary_doc_exempt and path_rank > eff_actor_rank:
+        is_persona_doc_deliverable = (
+            path_tier == "L3"
+            and p in persona_authorized_non_code_diff_paths
+        )
+        if (
+            not is_linked_meta
+            and not is_ordinary_doc_exempt
+            and not is_persona_doc_deliverable
+            and path_rank > eff_actor_rank
+        ):
             tier_locked_violations.append({
                 "path": p,
                 "path_tier": path_tier,

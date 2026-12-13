@@ -8307,11 +8307,26 @@ def claim_card(
                         )
                         if runtime_expansion or auto_disp or is_autonomous_actor:
                             env_paths = effective_owns if (auto_disp or is_autonomous_actor) else added_runtime_owns
+                            active_persona = persona_chk.get("persona")
+                            authorized_non_code: list[str] = []
+                            if (
+                                active_persona is not None
+                                and not bool(active_persona.get("can_edit_code", True))
+                                and bool(active_persona.get("allowed_write_paths"))
+                            ):
+                                import cns_mandates  # noqa: PLC0415
+
+                                authorized_non_code = [
+                                    p for p in env_paths
+                                    if p in card_yaml_owns
+                                    and cns_mandates.is_persona_non_code_deliverable_path(p, repo_root=board_root)
+                                ]
                             env_chk = _eos_mandates.check_change_against_envelope(
                                 board_root,
                                 paths=env_paths,
                                 actor_tier="L1",
                                 target_layer="L1",
+                                authorized_non_code_paths=authorized_non_code,
                             )
                             if not env_chk.get("allowed", False):
                                 raise cns_security.PersonaPermissionError(
