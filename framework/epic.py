@@ -14536,6 +14536,12 @@ def wait_card(
             return ("ready", c, [])
         return ("waiting", c, unmet)
 
+    # Stat BEFORE reading state/events/control so a concurrent release between
+    # initial evaluation and entering the poll loop can never cause a lost wakeup.
+    last_events_sig = _eos_board._file_stat_sig(events_path)
+    last_ctrl_sig = _eos_board._file_stat_sig(ctrl_path)
+    last_card_sig = _eos_board._file_stat_sig(card_path)
+    last_work_sig = _dir_sig(target_epic.work)
     state, card_obj, unmet_deps = _eval_state()
     if state == "missing":
         raise CnsError(f"no card {card_id} at {target_epic.display(card_path)}")
@@ -14570,18 +14576,44 @@ def wait_card(
         )
 
     assert card_obj is not None
+    dep_paths = [target_epic.work / f"{d}.md" for d in card_obj.deps]
+    last_dep_sigs = tuple(_eos_board._file_stat_sig(dp) for dp in dep_paths)
+    # Re-check after capturing dep_paths stat sigs (stat-before-read for in-place dep edits too).
+    if dep_paths:
+        state, card_obj, unmet_deps = _eval_state()
+        if state == "ready" and card_obj is not None:
+            return (
+                0,
+                {
+                    "status": "CARD_READY",
+                    "event": "CARD_READY",
+                    "exit_code": 0,
+                    "epic": target_epic.name,
+                    "card_id": card_id,
+                    "card_status": card_obj.status,
+                    "claim_epoch": card_claim_epoch(card_obj),
+                    "unmet_deps": [],
+                },
+            )
+        if state == "closed" and card_obj is not None:
+            return (
+                2,
+                {
+                    "status": "CARD_CLOSED",
+                    "event": "CARD_CLOSED",
+                    "exit_code": 2,
+                    "epic": target_epic.name,
+                    "card_id": card_id,
+                    "card_status": card_obj.status,
+                    "claim_epoch": card_claim_epoch(card_obj),
+                },
+            )
     baseline_events = _eos_board.read_board_events(
         board_root, epic=target_epic.name, card_id=card_id, limit=50
     )
     baseline_seq = max((int(e.get("seq") or 0) for e in baseline_events), default=0)
     ctrl = _eos_board._load_control_readonly(ctrl_path)
     was_paused = bool(ctrl.get("paused"))
-    last_events_sig = _eos_board._file_stat_sig(events_path)
-    last_ctrl_sig = _eos_board._file_stat_sig(ctrl_path)
-    last_card_sig = _eos_board._file_stat_sig(card_path)
-    last_work_sig = _dir_sig(target_epic.work)
-    dep_paths = [target_epic.work / f"{d}.md" for d in card_obj.deps]
-    last_dep_sigs = tuple(_eos_board._file_stat_sig(dp) for dp in dep_paths)
 
     deadline = time.monotonic() + eff_timeout
     while True:
