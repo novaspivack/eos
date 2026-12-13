@@ -462,6 +462,85 @@ def _resolve_target_epics(repo_root: Path, epic_arg: Path | str | None) -> list[
     return [epic_mod.load_epic(epic_arg)]
 
 
+def _is_card_cyclic_deadlocked(
+    repo_root: Path,
+    ep: epic_mod.Epic,
+    card: epic_mod.Card,
+) -> bool:
+    """Return True when ``ep/card`` has tripped the offline cyclic dispatch deadlock detector."""
+    card_uid = f"{ep.name}/{card.id}"
+    hist = cns_control_loops.collect_dispatch_cycle_history(
+        repo_root,
+        card_id=card.id,
+        epic_id=ep.name,
+        card_uid=card_uid,
+    )
+    return bool(
+        cns_control_loops.detect_cyclic_dispatch_deadlock(
+            hist,
+            card_id=card.id,
+            epic_id=ep.name,
+            card_uid=card_uid,
+        ).get("cyclic_loop_detected")
+    )
+
+
+def _claim_card_with_skipped_precedence(
+    primary_root: Path,
+    ep: epic_mod.Epic,
+    card: epic_mod.Card,
+    *,
+    worker_agent: str,
+    worker_session_id: str,
+    note: str,
+    has_git: bool,
+    skipped_uids: set[str],
+    repo_config: dict[str, Any],
+) -> None:
+    """Claim ``card``, bypassing queue precedence only when the blocking top card is deadlocked or claim-failed."""
+    claim_kwargs: dict[str, Any] = {
+        "agent": worker_agent,
+        "session_id": worker_session_id,
+        "note": note,
+        "worktree": "auto" if has_git else None,
+        "owns_paths": card.lst("owns_paths") or None,
+        "owner_pid": os.getpid(),
+        "autonomous": True,
+    }
+    try:
+        epic_mod.claim_card(ep, card.id, **claim_kwargs)
+    except epic_mod.QueuePrecedenceError as q_exc:
+        if getattr(q_exc, "reason_code", "") != "higher_priority_ready":
+            raise
+        top_cid = str(getattr(q_exc, "top_card_id", "") or "").strip()
+        if not top_cid:
+            raise
+        top_uid = f"{ep.name}/{top_cid}"
+        top_skipped = top_uid in skipped_uids
+        if not top_skipped:
+            try:
+                all_cards, _ = epic_mod.load_cards(ep)
+                top_card = all_cards.get(top_cid)
+                if top_card is not None and _is_card_cyclic_deadlocked(primary_root, ep, top_card):
+                    top_skipped = True
+            except Exception:  # noqa: BLE001
+                top_skipped = False
+        if not top_skipped:
+            raise
+        try:
+            eff_inbox = epic_mod.load_effective_owner_inbox(ep, repo_root=primary_root, cfg=repo_config)
+            if any(epic_mod._inbox_entry_blocks_claim(e, card.id) for e in eff_inbox):
+                raise
+        except Exception:
+            raise q_exc
+        epic_mod.claim_card(
+            ep,
+            card.id,
+            ack_precedence=f"Autopilot skipped {top_cid} (cyclic deadlock or claim error)",
+            **claim_kwargs,
+        )
+
+
 def _select_ready_candidates(
     epics: Sequence[epic_mod.Epic],
     *,
@@ -512,6 +591,9 @@ def _select_ready_candidates(
                 repo_root=repo_root,
             )
             if exclude_private and is_priv_card:
+                continue
+            # Filter deadlocked cards per-candidate unless --card explicitly targets one.
+            if not card_filter and _is_card_cyclic_deadlocked(repo_root, ep, card):
                 continue
 
             owns = card.lst("owns_paths")
@@ -2930,6 +3012,7 @@ def dispatch_epic(
     first_route: dict[str, Any] = {}
     eff_first_profile = profile
 
+    deadlocked_candidate_found = False
     if has_candidate:
         first_ep, first_card, _first_priv = candidates[0]
         q_clear, q_details = cns_autopilot_kernel.check_card_inbox_quarantine(
@@ -2985,6 +3068,31 @@ def dispatch_epic(
                         break
                 if not q_clear:
                     break
+            if q_clear and not card_id:
+                for q_ep in epics:
+                    try:
+                        q_cards, _ = epic_mod.load_cards(q_ep)
+                    except Exception:
+                        continue
+                    for q_card in epic_mod.ready_cards(q_cards, repo_root=primary_root):
+                        if epic_mod.is_card_claimed(q_card) or bool(q_card.opt("awaiting")):
+                            continue
+                        try:
+                            if cns_mandates.resolve_blocking_decisions(
+                                primary_root,
+                                q_ep.root,
+                                q_card,
+                                all_cards=q_cards,
+                            ):
+                                continue
+                        except Exception:
+                            continue
+                        if _is_card_cyclic_deadlocked(primary_root, q_ep, q_card):
+                            deadlocked_candidate_found = True
+                            has_candidate = True
+                            break
+                    if deadlocked_candidate_found:
+                        break
         cap_ok, cap_reason = cns_autopilot_kernel.check_capability(
             profile,
             required_cap,
@@ -3015,8 +3123,8 @@ def dispatch_epic(
             str(sw.get("epic") or "").casefold() == te_cf and bool(sw.get("post_verify"))
             for sw in (topo_info.get("active_swarms") or ())
         ) or cns_control_loops._check_epic_post_verify_on_disk(primary_root, target_epic_for_gate)
-    cyclic_loop_detected = False
-    if target_cid_for_gate:
+    cyclic_loop_detected = bool(deadlocked_candidate_found)
+    if target_cid_for_gate and not cyclic_loop_detected:
         cycle_hist = cns_control_loops.collect_dispatch_cycle_history(
             primary_root,
             card_id=target_cid_for_gate,
@@ -3123,6 +3231,7 @@ def dispatch_epic(
         "wave_number": int(wave_number),
         "candidate_cards": [f"{ep.name}/{c.id}" for ep, c, _ in candidates],
         "dispatched": [],
+        "claim_errors": [],
     }
 
     if not gate_allowed:
@@ -3304,6 +3413,8 @@ def dispatch_epic(
     except Exception:  # noqa: BLE001
         pass
 
+    claim_errors: list[dict[str, Any]] = []
+    skipped_claim_uids: set[str] = set()
     claimed_jobs: list[dict[str, Any]] = []
     for idx, (ep, card, is_priv, cand_persona, cand_profile, cand_route) in enumerate(eligible_candidates):
         if idx >= len(reserved_slots):
@@ -3319,18 +3430,73 @@ def dispatch_epic(
         used_agent_names.add(worker_agent)
         next_epoch = epic_mod.card_claim_epoch(card) + 1
         worker_session_id = f"autopilot-{os.getpid()}-{ep.name}-{card.id}-e{next_epoch}-{secrets.token_hex(3)}"
+        card_uid = f"{ep.name}/{card.id}"
+
+        # Phase 1: Claim card & spawn worktree; distinguish benign claim races from real errors.
         try:
-            epic_mod.claim_card(
+            _claim_card_with_skipped_precedence(
+                primary_root,
                 ep,
-                card.id,
-                agent=worker_agent,
-                session_id=worker_session_id,
+                card,
+                worker_agent=worker_agent,
+                worker_session_id=worker_session_id,
                 note=f"Autopilot dispatch ({cand_profile.name}/{runner_spec.name})",
-                worktree="auto" if has_git else None,
-                owns_paths=card.lst("owns_paths") or None,
-                owner_pid=os.getpid(),
-                autonomous=True,
+                has_git=has_git,
+                skipped_uids=skipped_claim_uids,
+                repo_config=eff_rc,
             )
+        except (
+            epic_mod.CardClaimedError,
+            epic_mod.StaleClaimEpochError,
+            epic_mod.QueuePrecedenceError,
+            epic_mod.ForkedSessionError,
+        ):
+            cns_autopilot_kernel.reconcile_budget_reservation(
+                primary_root,
+                res_id,
+                actual_cost_usd=0.0,
+                wall_seconds=0.0,
+                runner=runner_spec.name,
+                card_uid=card_uid,
+                actor=worker_agent,
+                session_id=worker_session_id,
+                attempt_outcome="released_claim_race",
+                record_usage=False,
+            )
+            continue
+        except Exception as exc:  # noqa: BLE001
+            skipped_claim_uids.add(card_uid)
+            claim_errors.append(
+                {
+                    "card_uid": card_uid,
+                    "card_id": card.id,
+                    "epic_id": ep.name,
+                    "stage": "claim_card",
+                    "error_type": type(exc).__name__,
+                    "error": cns_autopilot_kernel.scrub_secrets(str(exc))[:240],
+                    "compensated": False,
+                }
+            )
+            cns_autopilot_kernel.reconcile_budget_reservation(
+                primary_root,
+                res_id,
+                actual_cost_usd=0.0,
+                wall_seconds=0.0,
+                runner=runner_spec.name,
+                card_uid=card_uid,
+                actor=worker_agent,
+                session_id=worker_session_id,
+                attempt_outcome="claim_error",
+                record_usage=False,
+            )
+            continue
+
+        # Phase 2: Post-claim metadata reload & journal entry; compensate claim/worktree on any failure.
+        claimed_card = None
+        claim_epoch = next_epoch
+        actual_claim_sid = worker_session_id
+        wt_path = primary_root
+        try:
             refreshed_cards, _ = epic_mod.load_cards(ep)
             claimed_card = refreshed_cards[card.id]
             claim_epoch = epic_mod.card_claim_epoch(claimed_card)
@@ -3344,7 +3510,7 @@ def dispatch_epic(
             j_entry = cns_autopilot_kernel.create_journal_entry(
                 primary_root,
                 run_token=run_token,
-                card_uid=f"{ep.name}/{card.id}",
+                card_uid=card_uid,
                 epic_id=ep.name,
                 epic_root=str(ep.root),
                 card_id=card.id,
@@ -3357,17 +3523,83 @@ def dispatch_epic(
                 mandate_epoch=initial_mandate_epoch,
                 owner_pid=os.getpid(),
             )
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            skipped_claim_uids.add(card_uid)
+            comp_wt = wt_path
+            comp_epoch = claim_epoch
+            comp_sid = actual_claim_sid
+            if claimed_card is None:
+                try:
+                    c_path = epic_mod._confined_card_path(ep, card.id, require_on_disk=True)
+                    if c_path is not None:
+                        c_parsed = epic_mod.parse_card(c_path)
+                        if not c_parsed.error:
+                            comp_epoch = epic_mod.card_claim_epoch(c_parsed)
+                            comp_sid = str(
+                                c_parsed.opt("claimed_session_id")
+                                or c_parsed.opt("session_id")
+                                or worker_session_id
+                            ).strip()
+                            raw_wt = c_parsed.opt("worktree")
+                            if raw_wt:
+                                comp_wt = epic_mod.card_worktree_path(ep, raw_wt)
+                except Exception:  # noqa: BLE001
+                    pass
+            rewind_ok = False
+            release_ok = False
+            comp_err = ""
+            try:
+                rewind_res = archive_and_rewind_failed_run(
+                    primary_root,
+                    comp_wt,
+                    ep.name,
+                    card.id,
+                    comp_epoch,
+                    reason=f"post_claim_error:{type(exc).__name__}",
+                    failure_category="stalled_dirty",
+                )
+                rewind_ok = bool(rewind_res.get("ok"))
+            except Exception as rw_exc:  # noqa: BLE001
+                comp_err = f"rewind:{type(rw_exc).__name__}:{rw_exc}"
+            try:
+                epic_mod.release_card(
+                    ep,
+                    card.id,
+                    status="todo",
+                    agent=worker_agent,
+                    session_id=comp_sid,
+                    clear_worktree=True,
+                    force=True,
+                    expected_claim_epoch=comp_epoch if claimed_card is not None else None,
+                    note=f"Autopilot post-claim rollback ({type(exc).__name__})",
+                )
+                release_ok = True
+            except Exception as rel_exc:  # noqa: BLE001
+                rel_msg = f"release:{type(rel_exc).__name__}:{rel_exc}"
+                comp_err = f"{comp_err}; {rel_msg}".strip("; ")
+            claim_errors.append(
+                {
+                    "card_uid": card_uid,
+                    "card_id": card.id,
+                    "epic_id": ep.name,
+                    "stage": "post_claim_journal",
+                    "error_type": type(exc).__name__,
+                    "error": cns_autopilot_kernel.scrub_secrets(str(exc))[:240],
+                    "compensated": bool(release_ok),
+                    "rewound": bool(rewind_ok),
+                    **({"compensation_error": cns_autopilot_kernel.scrub_secrets(comp_err)[:240]} if comp_err else {}),
+                }
+            )
             cns_autopilot_kernel.reconcile_budget_reservation(
                 primary_root,
                 res_id,
                 actual_cost_usd=0.0,
                 wall_seconds=0.0,
                 runner=runner_spec.name,
-                card_uid=f"{ep.name}/{card.id}",
+                card_uid=card_uid,
                 actor=worker_agent,
                 session_id=worker_session_id,
-                attempt_outcome="released_claim_race",
+                attempt_outcome="post_claim_error",
                 record_usage=False,
             )
             continue
@@ -3502,9 +3734,53 @@ def dispatch_epic(
             for fut in futs:
                 results.append(fut.result())
 
+    base_summary["claim_errors"] = claim_errors
     base_summary["dispatched"] = results
     base_summary["ok"] = bool(results) and all(bool(r.get("ok")) for r in results)
     return base_summary
+
+
+def _classify_wave_tier3_halt(primary_root: Path, wave_res: Mapping[str, Any]) -> str | None:
+    """Return a Tier 3 halt reason when a wave must abort all remaining waves; else None."""
+    if cns_mandates.is_autopilot_frozen(primary_root):
+        return "autopilot_frozen"
+    if is_kill_switch_active(primary_root):
+        return "kill_switch_active"
+    if is_board_paused(primary_root):
+        return "board_paused"
+    if bool(wave_res.get("autopilot_frozen")):
+        return "autopilot_frozen"
+    if bool(wave_res.get("rollback_fence_active")):
+        return "rollback_fence_active"
+    wave_budget = wave_res.get("budget")
+    if isinstance(wave_budget, Mapping):
+        if bool(wave_budget.get("kill_switch_active")):
+            return "kill_switch_active"
+        if bool(wave_budget.get("hard_cap_breached")):
+            return "hard_cap_breached"
+        band = str(wave_budget.get("spend_band") or "").strip().lower()
+        if band in ("red", "orange"):
+            return f"budget_{band}"
+    for res in wave_res.get("dispatched") or ():
+        if not isinstance(res, Mapping) or bool(res.get("ok")):
+            continue
+        reason = str(res.get("reason") or "").strip()
+        if (
+            reason
+            in (
+                "kill_switch_active",
+                "board_paused",
+                "autopilot_frozen",
+                "mandate_epoch_changed",
+                "mandate_epoch_error",
+                "external_halt",
+                "rollback_fence_active",
+            )
+            or reason.startswith("budget_")
+            or reason.startswith("protected_or_holdout_path_modified:")
+        ):
+            return reason
+    return None
 
 
 def dispatch_multi_wave(
@@ -3564,8 +3840,16 @@ def dispatch_multi_wave(
 
     waves: list[dict[str, Any]] = []
     total_dispatched = 0
+    tier3_halt_reason: str | None = None
     for idx in range(eff_waves):
-        if cns_mandates.is_autopilot_frozen(primary_root) or is_kill_switch_active(primary_root) or is_board_paused(primary_root):
+        if cns_mandates.is_autopilot_frozen(primary_root):
+            tier3_halt_reason = "autopilot_frozen"
+            break
+        if is_kill_switch_active(primary_root):
+            tier3_halt_reason = "kill_switch_active"
+            break
+        if is_board_paused(primary_root):
+            tier3_halt_reason = "board_paused"
             break
         wave_num = int(wave_start) + idx
         wave_res = dispatch_epic(
@@ -3582,7 +3866,9 @@ def dispatch_multi_wave(
         total_dispatched += len(dispatched_cards)
         if not dispatched_cards:
             break
-        if not wave_res.get("ok"):
+        # Isolate Tier 2 card-scoped failures so healthy waves continue unless a Tier 3 halt fires.
+        tier3_halt_reason = _classify_wave_tier3_halt(primary_root, wave_res)
+        if tier3_halt_reason is not None:
             break
 
     return {
@@ -3594,6 +3880,7 @@ def dispatch_multi_wave(
         "requested_max_waves": requested_waves,
         "effective_max_waves": eff_waves,
         "cap_reasons": cap_reasons,
+        "tier3_halt_reason": tier3_halt_reason,
         "gate_reason": waves[-1]["result"].get("gate_reason") if waves else "no_waves_executed",
         "waves_executed": len(waves),
         "total_dispatched": total_dispatched,
