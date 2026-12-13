@@ -4886,6 +4886,169 @@ def check_v194_governance_and_prefix_ratchets(
                         )
 
 
+def check_v210_routing_gc_extension_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """v2.1 AST ratchets: offline routing/GC/extension core, zero GC deletions, and non-bypassable extension security walls."""
+    strictly_offline = (
+        "framework/cns_routing.py",
+        "framework/cns_gc.py",
+        "framework/cns_extensions.py",
+    )
+    for offline_rel in strictly_offline:
+        if offline_rel in _V190_SANCTIONED_NETWORK_FILES or offline_rel in _V190_HOSTNAME_ONLY_SOCKET_FILES:
+            errors.append(
+                f"v2.1 offline-isolation violation: {offline_rel} must NEVER appear in network allowlists"
+            )
+        p = repo_root / offline_rel
+        if not p.is_file():
+            continue
+        tree = _parsed_ast(p, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if _is_v190_banned_network_import(alias.name, None, allow_socket=False):
+                        errors.append(
+                            f"v2.1 offline-isolation violation: {offline_rel}:{node.lineno} imports {alias.name!r}"
+                        )
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                imp_names = [a.name for a in node.names]
+                if _is_v190_banned_network_import(node.module, imp_names, allow_socket=False):
+                    errors.append(
+                        f"v2.1 offline-isolation violation: {offline_rel}:{node.lineno} imports {node.module!r}"
+                    )
+
+    # 2. framework/cns_gc.py must NEVER import shutil or call file-deletion primitives
+    gc_path = repo_root / "framework" / "cns_gc.py"
+    if gc_path.is_file():
+        gc_rel = _rel(gc_path, repo_root)
+        gc_tree = _parsed_ast(gc_path, ast_cache)
+        banned_delete_names = {"unlink", "rmdir", "remove", "rmtree"}
+        git_rm_re = re.compile(r"\bgit\s+rm\b", re.IGNORECASE)
+        for node in ast.walk(gc_tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.split(".", 1)[0] == "shutil":
+                        errors.append(f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} imports shutil")
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                if node.module.split(".", 1)[0] == "shutil":
+                    errors.append(f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} from-imports shutil")
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Attribute) and node.func.attr in banned_delete_names:
+                    errors.append(
+                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} calls .{node.func.attr}()"
+                    )
+                elif isinstance(node.func, ast.Name) and node.func.id in banned_delete_names:
+                    errors.append(
+                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} calls {node.func.id}()"
+                    )
+            elif isinstance(node, (ast.List, ast.Tuple)):
+                str_elts = [
+                    e.value.strip()
+                    for e in node.elts
+                    if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                ]
+                if "git" in str_elts and "rm" in str_elts:
+                    errors.append(
+                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} references git rm argv"
+                    )
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if git_rm_re.search(node.value):
+                    errors.append(
+                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} references 'git rm'"
+                    )
+
+    # 3. framework/cns_extensions.py must enforce HUMAN_ONLY_ESCAPE_TOOLS and non-bypassable Layer-1 gates
+    ext_path = repo_root / "framework" / "cns_extensions.py"
+    mcp_path = repo_root / "framework" / "cns_mcp.py"
+    if ext_path.is_file():
+        ext_rel = _rel(ext_path, repo_root)
+        ext_tree = _parsed_ast(ext_path, ast_cache)
+
+        ext_tiers = _extract_top_level_str_set(ext_tree, "VALID_EXTENSION_MCP_TIERS") or set()
+        if "human_only_escape" in ext_tiers:
+            errors.append(
+                f"v2.1 extension security violation: VALID_EXTENSION_MCP_TIERS in {ext_rel} must NEVER include 'human_only_escape'"
+            )
+
+        ext_escape_fallback = _extract_top_level_str_set(ext_tree, "_FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS") or set()
+        if not ext_escape_fallback:
+            errors.append(
+                f"v2.1 extension security violation: missing _FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS in {ext_rel}"
+            )
+        elif mcp_path.is_file():
+            mcp_tree = _parsed_ast(mcp_path, ast_cache)
+            mcp_escape = _extract_top_level_str_set(mcp_tree, "HUMAN_ONLY_ESCAPE_TOOLS") or set()
+            norm_fallback = {re.sub(r"[\s-]+", "_", s.strip().lower()) for s in ext_escape_fallback}
+            norm_mcp = {re.sub(r"[\s-]+", "_", s.strip().lower()) for s in mcp_escape}
+            missing_esc = sorted(norm_mcp - norm_fallback)
+            if missing_esc:
+                errors.append(
+                    f"v2.1 extension security violation: _FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS in {ext_rel} omits {missing_esc}"
+                )
+
+        fn_defs = {
+            n.name: n
+            for n in ext_tree.body
+            if isinstance(n, ast.FunctionDef)
+        }
+        for req_fn in (
+            "_human_only_escape_set",
+            "_is_human_only_escape_name",
+            "evaluate_extension_trust",
+            "_normalize_mcp_tool_candidate",
+            "run_intake_route_hooks",
+            "run_governance_check_hooks",
+        ):
+            if req_fn not in fn_defs:
+                errors.append(f"v2.1 extension security violation: missing {req_fn}() in {ext_rel}")
+
+        if "_human_only_escape_set" in fn_defs:
+            src_names = {
+                s.value
+                for s in ast.walk(fn_defs["_human_only_escape_set"])
+                if isinstance(s, ast.Constant) and isinstance(s.value, str)
+            }
+            if "HUMAN_ONLY_ESCAPE_TOOLS" not in src_names:
+                errors.append(
+                    f"v2.1 extension security violation: _human_only_escape_set() in {ext_rel} must query HUMAN_ONLY_ESCAPE_TOOLS"
+                )
+
+        if "_normalize_mcp_tool_candidate" in fn_defs:
+            norm_fn = fn_defs["_normalize_mcp_tool_candidate"]
+            calls = {_ast_call_target_name(n.func) for n in ast.walk(norm_fn) if isinstance(n, ast.Call)}
+            strs = {s.value for s in ast.walk(norm_fn) if isinstance(s, ast.Constant) and isinstance(s.value, str)}
+            if "_is_human_only_escape_name" not in calls or "rejected_human_only_escape" not in strs:
+                errors.append(
+                    f"v2.1 extension security violation: _normalize_mcp_tool_candidate() in {ext_rel} must reject HUMAN_ONLY_ESCAPE_TOOLS"
+                )
+
+        if "evaluate_extension_trust" in fn_defs:
+            trust_fn = fn_defs["evaluate_extension_trust"]
+            attrs_and_calls = {
+                n.attr for n in ast.walk(trust_fn) if isinstance(n, ast.Attribute)
+            }
+            if "verify_repo_security" not in attrs_and_calls or "is_sandbox_required_for_actor" not in attrs_and_calls:
+                errors.append(
+                    f"v2.1 extension security violation: evaluate_extension_trust() in {ext_rel} must enforce verify_repo_security & sandbox gates"
+                )
+
+        for hook_fn_name in ("run_intake_route_hooks", "run_governance_check_hooks"):
+            if hook_fn_name in fn_defs:
+                strs = {
+                    s.value
+                    for s in ast.walk(fn_defs[hook_fn_name])
+                    if isinstance(s, ast.Constant) and isinstance(s.value, str)
+                }
+                if "rejected_security_override" not in strs:
+                    errors.append(
+                        f"v2.1 extension security violation: {hook_fn_name}() in {ext_rel} must enforce rejected_security_override"
+                    )
+
+
 def check_v1100_release_doc_and_formal_guards(
     errors: list[str],
     *,
@@ -5171,6 +5334,7 @@ def main() -> int:
     check_v191_s3_defect_class_ratchets(errors, ast_cache=ast_cache)
     check_v193_privacy_post_guards(errors, ast_cache=ast_cache)
     check_v194_governance_and_prefix_ratchets(errors, ast_cache=ast_cache)
+    check_v210_routing_gc_extension_ratchets(errors, ast_cache=ast_cache)
     check_v1100_release_doc_and_formal_guards(errors)
     check_cns_brand_token_ratchet(errors)
     check_legacy_eos_doc_stragglers(errors)

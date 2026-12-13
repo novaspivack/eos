@@ -164,8 +164,46 @@ python3 cns/epic.py intake triage INB-20261209-001 --action promote --to-epic sp
 # 3. Or route into a non-epic stream (preserves trust_tier: untrusted_external)
 python3 cns/epic.py intake triage INB-20261209-001 --action route --to-stream ideas --json
 
-# 4. Or drop with rationale (recorded in ## History and negative memory for eos recall)
+# 4. Or drop with rationale (recorded in ## History and negative memory for cns recall)
 python3 cns/epic.py intake triage INB-20261209-001 --action drop --reason "Duplicate of S1-04" --json
+```
+
+### Step 6: Configure Declarative Multi-Address & Multi-Stream Routing (`cns_routing.yaml`)
+
+When external messages arrive at role-based addresses (`support@example.com`, `inquiries@example.com`, `ideas@example.com`, `notes@example.com`) or named MCP routes, configure declarative routing rules in `cns/cns_routing.yaml` (or gitignored `.cns-local/cns_routing.yaml`):
+
+```yaml
+version: 1
+default_stream: inbox
+routes:
+  - id: support
+    target_stream: support
+    target_stream_kind: non_code_stream
+    addresses: ["support@example.com"]
+    allow_public_senders: true
+    priority: 10
+  - id: ideas
+    target_stream: ideas
+    target_stream_kind: non_code_stream
+    addresses: ["ideas@example.com"]
+    priority: 20
+classifier:
+  mode: reflex
+  confidence_threshold: 0.70
+  allow_llm_router: false
+```
+
+Inspect active routes, dry-run simulate classification, or render a turnkey multi-address Cloudflare Email Worker (`worker.js` + `wrangler.toml`):
+
+```sh
+# 1. List configured multi-address and MCP intake routes
+python3 cns/epic.py intake routes --json
+
+# 2. Dry-run simulate an inbound email address and subject through Reflex + Routing Gate
+python3 cns/epic.py intake routes --test-address "ideas@example.com" --test-title "Feature idea: dark mode" --json
+
+# 3. Render a multi-address Cloudflare Email Routing Worker + wrangler.toml
+python3 cns/epic.py intake render-worker --domain example.com --repo-slug myrepo --out-dir /path/to/worker-out
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -206,15 +244,24 @@ Active agent streams learn about new Inbox drops promptly at `$0` LLM token cost
 1. **Instant Push-on-Intake (`.cns-board/`):** Every `cns intake add`, `cns intake sync-email`, or MCP `cns_intake_add` call posts a strictly **metadata-only** fenced `<untrusted_intake_notice>` onto `.cns-board/messages.jsonl` (`card_id`, `source_channel`, sanitized `<= 120` char title, optional `suggested_stream` — **zero raw body text**), coalesced per 10-second window so active IDE hooks (`PreInvocation`) surface it on the next turn.
 2. **`$0` 60s `--watch-inbox` Fallback:** Pure-stdlib `os.stat()` polling checks the Inbox `_cns/work/` directory every `60s` (`--inbox-poll-seconds 60`, floor `>= 5s`, zero subprocesses inside the poll loop) and exits with code **`13`** (`NEW_INBOX_DROP`) when out-of-band `INB-*.md` drops appear (compared to exit code **`12`** for unread board messages).
 
+### Declarative Multi-Stream Routing, `$0` Reflex & Opt-In LLM Router (`framework/cns_routing.py`)
+
+`framework/cns_routing.py` resolves inbound items across shared `cns/cns_routing.yaml`, gitignored `.cns-local/cns_routing.yaml`, and `.cns-local/inbox_bridge.yaml` without ever executing untrusted content:
+
+- **96-State Formally Verified Routing Gate (`IntakeRoutingGateMatrix.lean`):** Every route resolution passes through `evaluate_intake_routing_gate(target_stream_kind, trust_tier, has_human_promotion, confidence_meets_threshold, explicit_route_matched)`. External and untrusted drops **never** enter `executable_code` without `has_human_promotion = true` (`quarantine_executable_unpromoted`), and low-confidence drops without an explicit route match always fail closed to quarantine (`quarantine_low_confidence`).
+- **`$0` Deterministic Reflex + Opt-In LLM Router:** Mode defaults to `$0` `reflex` (keyword, sender-pattern, header, and ReDoS-checked regex scoring against non-code candidate streams). Enabling `classifier.allow_llm_router: true` (mode `llm_router` or `reflex_then_llm`) calls `cns_llm_router` strictly under `surface="inbox_triage"` and `is_quarantined=True` so untrusted intake never escalates model tiers or bypasses budget caps.
+- **Turnkey Multi-Address Cloudflare Worker (`cns intake render-worker`):** Generates a multi-route `worker.js` and `wrangler.toml` enforcing per-route sender allowlists/blocklists, `<= 32 KiB` HTML-stripped payloads, and HMAC-SHA256 signatures across Gmail forwarding or private GitHub `repository_dispatch`.
+
 ### MCP Profile Matrix & `$0` Reflex Triage Boundaries
 
 | MCP Profile | Allowed Tools | Capabilities |
 | :--- | :---: | :--- |
-| `readonly` | `25` | Read-only inspection; zero mutations |
-| `owner_readonly` | `25` | Owner read-only inspection (including `cns://` private-stream reads over authenticated loopback HTTP MCP); zero mutations |
+| `readonly` | `33` | Read-only inspection; zero mutations |
+| `owner_readonly` | `33` | Owner read-only inspection (including `cns://` private-stream reads over authenticated loopback HTTP MCP); zero mutations |
 | `inbox_only` | `1` | Blind write-only `cns_intake_add` (`inbox_intake` tier); denies `read`, `cos_write`, `execution_claim`, `human_only_escape` |
-| `cos` | `58` | Chief of Staff triage, intake, carding, board steering, verification |
-| `full` | `60` | Full local operator surface (`HUMAN_ONLY_ESCAPE_TOOLS` denied across all 5 profiles) |
+| `core` *(default)* | `19` | Compact high-signal coding/swarm surface (`10` read + `1` intake + `6` CoS write + `2` claim/release) |
+| `cos` | `67` | Chief of Staff triage, intake, carding, board steering, verification |
+| `full` | `69` | Full local operator surface (`HUMAN_ONLY_ESCAPE_TOOLS` denied across all 6 profiles) |
 
 **`$0` Reflex Triage:** When new drops arrive, SwarmCNS's `$0` Reactive Reflex Tree defaults strictly to **suggest-only** (`suggested_stream:` tag + `ready --score` + `cns recall` deduplication hint). Optional `auto_route_allowlisted_intel: true` routing is restricted exclusively to sender-allowlisted, non-code `auto_dispatch: false` ledger streams (`Competitors` / `Watchlist`).
 

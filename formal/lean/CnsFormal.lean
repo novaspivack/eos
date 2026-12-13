@@ -61,3 +61,4 @@ import CnsFormal.ExternalSkillAdmissionGateMatrix
 import CnsFormal.RemoteCasLeaseGateMatrix
 import CnsFormal.ForkContributorClaimGateMatrix
 import CnsFormal.PlanAndQaGateMatrix
+import CnsFormal.IntakeRoutingGateMatrix

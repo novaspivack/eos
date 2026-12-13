@@ -46,7 +46,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "63 Lean 4 modules with `550` public theorems",
+        "64 Lean 4 modules with `559` public theorems",
+        "IntakeRoutingGateMatrix.lean",
+        "framework/cns_routing.py",
+        "framework/cns_gc.py",
+        "framework/cns_extensions.py",
+        "cns gc --shipped",
+        "CORE_PROFILE_TOOLS",
         "RemoteCasLeaseGateMatrix.lean",
         "ForkContributorClaimGateMatrix.lean",
         "PlanAndQaGateMatrix.lean",
@@ -179,7 +185,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "examples/integrations/devin-cns-integration.md",
         "examples/integrations/superplane-verified-by-cns.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-20",
+        "DOC-01`..`DOC-21",
         "cns_get_card_dirty_diff",
         "cns_promote_card",
         "cns_check_pr_proof",
@@ -268,10 +274,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "cns://finops",
         "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-20",
-        "`33` readonly / `33` owner_readonly / `1` inbox_only / `67` cos / `69` full",
-        "63 Lean 4",
-        "550",
+        "DOC-01`..`DOC-21",
+        "`33` readonly / `33` owner_readonly / `1` inbox_only / `19` core / `67` cos / `69` full",
+        "64 Lean 4",
+        "559",
         "10 TLA+",
         "16` `--client` presets",
         "8` `cns://` resources",
@@ -501,3 +507,31 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         assert "CNS_ASSISTANT_KNOWLEDGE.md" in r_v110["reply"]
         for tok in expected_tokens:
             assert tok.lower() in r_v110["reply"].lower(), f"Missing {tok!r} for {prompt!r}: {r_v110['reply']}"
+
+    # 14. Multi-stream routing, cns gc --shipped / DOC-21, compact core MCP profile & cns_extensions SPI
+    res_route = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How do multi-stream routing, cns_routing.yaml, cns intake routes, and render-worker work?",
+        writable=False,
+    )
+    for tok in ("cns_routing.py", "cns_routing.yaml", "cns intake routes", "cns intake render-worker", "IntakeRoutingGateMatrix.lean"):
+        assert tok.lower() in res_route["reply"].lower(), f"Missing {tok!r}: {res_route['reply']}"
+
+    res_gc = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How do cns gc --shipped, DOC-21, and cns doctor --fix work?",
+        writable=False,
+    )
+    for tok in ("cns_gc.py", "DOC-21", "cns gc --shipped", "never deletes files", "cns doctor --fix"):
+        assert tok.lower() in res_gc["reply"].lower(), f"Missing {tok!r}: {res_gc['reply']}"
+
+    res_core_ext = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
+        writable=False,
+    )
+    for tok in ("CORE_PROFILE_TOOLS", "19", "33/33/1/19/67/69", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+        assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
