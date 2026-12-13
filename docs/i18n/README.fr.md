@@ -9,6 +9,8 @@
 [![Release](https://img.shields.io/github/v/release/swarmcns/swarmcns)](https://github.com/swarmcns/swarmcns/releases/latest)
 [![License: Fair Source (FSL-1.1-Apache-2.0)](https://img.shields.io/badge/License-FSL--1.1--Apache--2.0-blue.svg)](../../LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
+[![Follow @swarmcns on X](https://img.shields.io/badge/X-@swarmcns-000000?logo=x&logoColor=white)](https://x.com/swarmcns)
+[![Follow @novaspivack on X](https://img.shields.io/badge/X-@novaspivack-000000?logo=x&logoColor=white)](https://x.com/novaspivack)
 
 > **SwarmCNS est le système nerveux agentique.**
 > **Une couche de coordination multiplateforme révolutionnaire pour les agents IA et les essaims.**
@@ -38,6 +40,8 @@ Les usines logicielles hébergées exécutent des agents sur des serveurs distan
 Consultez la comparaison détaillée face aux usines logicielles hébergées/auto-hébergées, harnais d'agents et frameworks multi-agents (et comment SwarmCNS s'y associe) : **[Matrice Comparative SwarmCNS (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**.
 
 ### Mettez une étoile au dépôt, suivez les sorties
+
+**Suivez-nous sur X :** **[@swarmcns](https://x.com/swarmcns)** — compte officiel sur X · **[@novaspivack](https://x.com/novaspivack)** — créateur de SwarmCNS
 
 Si SwarmCNS facilite votre workflow multi-agents, laissez une **Étoile**, activez **Watch → Custom → Releases** (ou abonnez-vous au [flux Atom des releases](https://github.com/swarmcns/swarmcns/releases.atom)) et échangez dans **[GitHub Discussions](https://github.com/swarmcns/swarmcns/discussions)**.
 

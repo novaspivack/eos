@@ -18,8 +18,8 @@ mcp_servers:
       - cos
 profiles:
   core:
-    tools: 19
-    description: "Compact default cns-mcp profile (10 read, 1 intake, 6 CoS write, 2 claim/release)."
+    tools: 20
+    description: "Compact default cns-mcp profile (10 read, 2 intake, 6 CoS write, 2 claim/release)."
   readonly:
     tools: 33
     description: "Read-only portfolio, epic, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection."
@@ -27,11 +27,11 @@ profiles:
     tools: 33
     description: "Owner read-only surface (same 33 read-only inspection tools without mutations)."
   inbox_only:
-    tools: 1
-    description: "Blind write-only intake drop profile (cns_intake_add only; zero read or execution access)."
+    tools: 2
+    description: "Blind intake drop and creator-scoped resolve profile (cns_intake_add + cns_intake_resolve; zero read or execution access)."
   cos:
-    tools: 67
+    tools: 68
     description: "Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification."
   full:
-    tools: 69
+    tools: 70
     description: "Full local operator surface; human-only constitutional security escapes excluded."

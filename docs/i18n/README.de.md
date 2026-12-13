@@ -9,6 +9,8 @@
 [![Release](https://img.shields.io/github/v/release/swarmcns/swarmcns)](https://github.com/swarmcns/swarmcns/releases/latest)
 [![License: Fair Source (FSL-1.1-Apache-2.0)](https://img.shields.io/badge/License-FSL--1.1--Apache--2.0-blue.svg)](../../LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
+[![Follow @swarmcns on X](https://img.shields.io/badge/X-@swarmcns-000000?logo=x&logoColor=white)](https://x.com/swarmcns)
+[![Follow @novaspivack on X](https://img.shields.io/badge/X-@novaspivack-000000?logo=x&logoColor=white)](https://x.com/novaspivack)
 
 > **SwarmCNS ist das agentische Nervensystem.**
 > **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
@@ -38,6 +40,8 @@ Gehostete Software-Fabriken führen Agenten auf fremden Servern aus, Agent-Harne
 Den vollständigen Vergleich mit gehosteten/selbstgehosteten Software-Fabriken, Agent-Harnesses und Multi-Agenten-Frameworks (plus gemeinsame Nutzung) findest du in der **[SwarmCNS Vergleichsmatrix (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**.
 
 ### Repository mit Stern markieren & Releases verfolgen
+
+**Folge uns auf X:** **[@swarmcns](https://x.com/swarmcns)** — offizieller X-Account · **[@novaspivack](https://x.com/novaspivack)** — Erfinder von SwarmCNS
 
 Wenn SwarmCNS deinem Multi-Agenten-Workflow hilft, hinterlasse einen **Stern**, aktiviere **Watch → Custom → Releases** (oder abonniere den [Releases-Atom-Feed](https://github.com/swarmcns/swarmcns/releases.atom)) und tausch dich in den **[GitHub Discussions](https://github.com/swarmcns/swarmcns/discussions)** aus.
 

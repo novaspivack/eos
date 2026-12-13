@@ -32,6 +32,8 @@ SwarmCNS は、すでにお使いのコーディングエージェント（チ�
 
 **SwarmCNS の比較：** ホスト型ソフトウェアファクトリーや単一ベンダーのハーネスとは異なり、SwarmCNS はお使いのコーディングエージェントを置き換えたりクラウドデータベースに状態を強制移行させたりしません — 並列比較は **[SwarmCNS 比較マトリクス（`docs/COMPARISON_MATRIX.md`）](../../docs/COMPARISON_MATRIX.md)** をご覧ください。
 
+**X でフォロー:** **[@swarmcns](https://x.com/swarmcns)** — 公式 X アカウント · **[@novaspivack](https://x.com/novaspivack)** — SwarmCNS 開発者
+
 **スター＆フォロー：** SwarmCNS がワークフローの助けになったら、ぜひ **[⭐ リポジトリにスターを付け](https://github.com/swarmcns/swarmcns)**、**Watch → Custom → Releases**（または [Releases Atom フィード](https://github.com/swarmcns/swarmcns/releases.atom)）を購読し、[Discussions](https://github.com/swarmcns/swarmcns/discussions) にご参加ください。
 
 *他言語版：🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)* *（さらに **SwarmCNS ダッシュボード UI** はアラビア語・ヘブライ語 RTL を含む **14 言語**に対応しています）*

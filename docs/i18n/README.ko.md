@@ -32,6 +32,8 @@ SwarmCNS는 채팅, IDE, 머신을 넘나들며 이미 비용을 지불하고 �
 
 **SwarmCNS 비교:** 호스트형 소프트웨어 팩토리나 단일 벤더 하네스와 달리 SwarmCNS는 기존 코딩 에이전트를 대체하거나 상태를 클라우드 데이터베이스에 가두지 않습니다 — 나란히 비교한 **[SwarmCNS 비교 매트릭스(`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**를 읽어보세요.
 
+**X에서 팔로우하기:** **[@swarmcns](https://x.com/swarmcns)** — 공식 X 계정 · **[@novaspivack](https://x.com/novaspivack)** — SwarmCNS 창시자
+
 **스타 및 팔로우:** SwarmCNS가 워크플로에 도움이 되었다면 **[⭐ 이 저장소에 스타를 눌러 주시고](https://github.com/swarmcns/swarmcns)**, **Watch → Custom → Releases**(또는 [Releases Atom 피드](https://github.com/swarmcns/swarmcns/releases.atom))를 구독하며 [Discussions](https://github.com/swarmcns/swarmcns/discussions)에 참여해 주세요.
 
 *지원 언어: 🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 [日本語](README.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)* *(**SwarmCNS 대시보드 UI**는 아랍어·히브리어 RTL을 포함한 **14개 언어**를 지원합니다)*

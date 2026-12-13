@@ -32,6 +32,8 @@ SwarmCNS 是一个 100% 免费、Git 原生的控制平面，在纯 Git 文件�
 
 **SwarmCNS 与同类方案的对比：** 不同于托管式软件工厂或单一厂商的 Harness，SwarmCNS 从不取代你现有的编程智能体，也不强迫你把状态迁入云数据库——请阅读并排对比 **[SwarmCNS 对比矩阵（`docs/COMPARISON_MATRIX.md`）](../../docs/COMPARISON_MATRIX.md)**。
 
+**在 X 上关注我们：** **[@swarmcns](https://x.com/swarmcns)** — 官方 X 账号 · **[@novaspivack](https://x.com/novaspivack)** — SwarmCNS 创建者
+
 **点亮 Star 并订阅动态：** 如果 SwarmCNS 对你的工作流有帮助，请 **[⭐ 为本仓库点亮 Star](https://github.com/swarmcns/swarmcns)**，关注 **Watch → Custom → Releases**（或订阅 [Releases Atom 订阅源](https://github.com/swarmcns/swarmcns/releases.atom)），并加入 [Discussions](https://github.com/swarmcns/swarmcns/discussions)。
 
 *其他语言版本：🇺🇸 [English](../../README.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](README.ja.md) · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)* *（交互式 **SwarmCNS 仪表盘界面**支持 **14 种语言**，含阿拉伯语与希伯来语 RTL）*
