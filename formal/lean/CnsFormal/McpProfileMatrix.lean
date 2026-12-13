@@ -9,6 +9,7 @@ inductive McpProfile where
   | readonly
   | owner_readonly
   | inbox_only
+  | core
   | cos
   | full
   deriving DecidableEq, Repr, BEq
@@ -28,7 +29,7 @@ inductive McpGateDecision where
   deriving DecidableEq, Repr, BEq
 
 /-- MCP tool gate decision table exported directly from
-    `cns_mcp.evaluate_mcp_tool_gate` (all 25 finite states). -/
+    `cns_mcp.evaluate_mcp_tool_gate` (all 30 finite states). -/
 def evaluateMcpToolGate : McpProfile → McpToolTier → McpGateDecision
   | McpProfile.readonly, McpToolTier.read => McpGateDecision.allow
   | McpProfile.readonly, McpToolTier.inbox_intake => McpGateDecision.deny_profile
@@ -45,6 +46,11 @@ def evaluateMcpToolGate : McpProfile → McpToolTier → McpGateDecision
   | McpProfile.inbox_only, McpToolTier.cos_write => McpGateDecision.deny_profile
   | McpProfile.inbox_only, McpToolTier.execution_claim => McpGateDecision.deny_profile
   | McpProfile.inbox_only, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
+  | McpProfile.core, McpToolTier.read => McpGateDecision.allow
+  | McpProfile.core, McpToolTier.inbox_intake => McpGateDecision.allow
+  | McpProfile.core, McpToolTier.cos_write => McpGateDecision.allow
+  | McpProfile.core, McpToolTier.execution_claim => McpGateDecision.allow
+  | McpProfile.core, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
   | McpProfile.cos, McpToolTier.read => McpGateDecision.allow
   | McpProfile.cos, McpToolTier.inbox_intake => McpGateDecision.allow
   | McpProfile.cos, McpToolTier.cos_write => McpGateDecision.allow
@@ -87,6 +93,13 @@ theorem inbox_only_blind_write_only (t : McpToolTier) :
     evaluateMcpToolGate McpProfile.inbox_only McpToolTier.cos_write = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.inbox_only McpToolTier.execution_claim = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.inbox_only McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
+  cases t <;> decide
+
+/-- The `core` profile allows `read`, `inbox_intake`, `cos_write`, and `execution_claim` (filtered in Python to `CORE_PROFILE_TOOLS`) and denies `human_only_escape`. -/
+theorem core_allows_non_escape_tiers_only (t : McpToolTier) :
+    (t ≠ McpToolTier.human_only_escape →
+      evaluateMcpToolGate McpProfile.core t = McpGateDecision.allow) ∧
+    evaluateMcpToolGate McpProfile.core McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
   cases t <;> decide
 
 /-- The `cos` profile allows `read`, `inbox_intake`, and `cos_write` while denying `execution_claim` and `human_only_escape`. -/

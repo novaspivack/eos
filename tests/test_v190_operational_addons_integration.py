@@ -492,6 +492,7 @@ def test_mcp_owner_readonly_counts_human_wait_tool_and_purge_lock(tmp_path: Path
         "readonly": 33,
         "owner_readonly": 33,
         "inbox_only": 1,
+        "core": len(cns_mcp.CORE_PROFILE_TOOLS),
         "cos": 67,
         "full": 69,
     }

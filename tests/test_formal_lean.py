@@ -384,6 +384,7 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
         "human_only_escape_always_denied",
         "readonly_only_allows_read",
         "inbox_only_blind_write_only",
+        "core_allows_non_escape_tiers_only",
         "cos_allows_read_and_cos_write_but_denies_claim",
         "full_allows_non_escape_tiers_only",
         "only_human_only_escape_returns_deny_human_only",
@@ -398,7 +399,7 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = len(cns_mcp.VALID_MCP_PROFILES) * len(cns_mcp.VALID_MCP_TOOL_TIERS)
-    assert len(arms) == expected_count == 25
+    assert len(arms) == expected_count == 30
 
     parsed = {(profile, tier): decision for profile, tier, decision in arms}
     for profile in cns_mcp.VALID_MCP_PROFILES:

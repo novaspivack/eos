@@ -132,14 +132,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def main_mcp(argv: Sequence[str] | None = None) -> int:
-    """Run the SwarmCNS stdio MCP server (defaults to ``--profile cos`` when omitted)."""
+    """Run the SwarmCNS stdio MCP server (defaults to ``--profile core`` when omitted)."""
     args = list(sys.argv[1:] if argv is None else argv)
     has_profile = any(
         tok == "--profile" or tok.startswith("--profile=") for tok in args
     )
     has_help = any(tok in ("-h", "--help") for tok in args)
     if not has_profile and not has_help:
-        args = ["--profile", "cos", *args]
+        args = ["--profile", "core", *args]
     return main(["mcp", "serve", *args])
 
 
