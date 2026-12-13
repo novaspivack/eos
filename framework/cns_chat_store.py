@@ -51,7 +51,10 @@ LOOPBACK_HOSTS = cns_llm_router.LOOPBACK_HOSTS
 
 PROVIDER_CATALOG: list[dict[str, Any]] = cns_llm_router.PROVIDER_CATALOG
 PROVIDER_MAP: dict[str, dict[str, Any]] = cns_llm_router.PROVIDER_MAP
-DEFAULT_SETTINGS: dict[str, Any] = dict(cns_llm_router.DEFAULT_SETTINGS)
+DEFAULT_SETTINGS: dict[str, Any] = {
+    **cns_llm_router.DEFAULT_SETTINGS,
+    "registration_banner_dismissed": False,
+}
 
 # Approximate token cost of the compact grounded EOS snapshot + system prompt per turn
 BASELINE_CONTEXT_TOKENS = 1800
@@ -224,6 +227,17 @@ def _sanitize_settings(raw: dict[str, Any]) -> dict[str, Any]:
     else:
         local_slash_fast_path = bool(raw_fast_path)
 
+    raw_reg_dismissed = raw.get(
+        "registration_banner_dismissed",
+        DEFAULT_SETTINGS["registration_banner_dismissed"],
+    )
+    if isinstance(raw_reg_dismissed, bool):
+        registration_banner_dismissed = raw_reg_dismissed
+    elif isinstance(raw_reg_dismissed, str):
+        registration_banner_dismissed = raw_reg_dismissed.strip().lower() in ("1", "true", "yes", "on")
+    else:
+        registration_banner_dismissed = bool(raw_reg_dismissed)
+
     return {
         "provider": provider,
         "model": model,
@@ -232,6 +246,7 @@ def _sanitize_settings(raw: dict[str, Any]) -> dict[str, Any]:
         "context_budget_tokens": budget,
         "auto_rollover_ratio": ratio,
         "local_slash_fast_path": local_slash_fast_path,
+        "registration_banner_dismissed": registration_banner_dismissed,
     }
 
 
@@ -301,19 +316,51 @@ def load_settings(repo_root: Path | str) -> dict[str, Any]:
 
 
 def save_settings(repo_root: Path | str, payload: dict[str, Any], *, scope: str = "global") -> dict[str, Any]:
-    """Validate and save settings to global ~/.eos/settings.json or per-repo .eos-chat/settings.json."""
-    clean = _sanitize_settings(payload)
+    """Validate and save settings to global ~/.cns/settings.json or per-repo .cns-chat/settings.json."""
     target_scope = str(scope or "global").strip().lower()
-    if target_scope == "repo":
-        with chat_lock(repo_root):
-            _write_secure_json(_repo_settings_path(repo_root), clean)
-    elif target_scope == "clear_repo":
+    raw_in = {k: v for k, v in (payload or {}).items() if k != "scope"}
+    if target_scope == "clear_repo":
+        _sanitize_settings(raw_in)
         with chat_lock(repo_root):
             rp = _repo_settings_path(repo_root)
             if rp.is_file():
                 atomic_write_text(rp, "{}\n", encoding="utf-8")
+        return load_settings(repo_root)
+
+    if target_scope == "repo":
+        with chat_lock(repo_root):
+            rp = _repo_settings_path(repo_root)
+            existing = _read_json_file(rp)
+            if "provider" in raw_in:
+                merged_in = dict(raw_in)
+                if (
+                    "registration_banner_dismissed" not in merged_in
+                    and "registration_banner_dismissed" in existing
+                ):
+                    merged_in["registration_banner_dismissed"] = existing["registration_banner_dismissed"]
+            else:
+                merged_in = {**existing, **raw_in}
+            clean = _sanitize_settings(merged_in)
+            if (
+                "registration_banner_dismissed" not in raw_in
+                and "registration_banner_dismissed" not in existing
+            ):
+                clean.pop("registration_banner_dismissed", None)
+            _write_secure_json(rp, clean)
     else:
-        _write_secure_json(_global_settings_path(), clean)
+        gp = _global_settings_path()
+        existing = _read_json_file(gp)
+        if "provider" in raw_in:
+            merged_in = dict(raw_in)
+            if (
+                "registration_banner_dismissed" not in merged_in
+                and "registration_banner_dismissed" in existing
+            ):
+                merged_in["registration_banner_dismissed"] = existing["registration_banner_dismissed"]
+        else:
+            merged_in = {**existing, **raw_in}
+        clean = _sanitize_settings(merged_in)
+        _write_secure_json(gp, clean)
     return load_settings(repo_root)
 
 

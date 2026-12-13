@@ -228,14 +228,14 @@ def test_acp_owner_readonly_and_inbox_only_modes_no_keyerror(tmp_path: Path) -> 
     s_clamp_inb = oro.handle_message({"jsonrpc": "2.0", "id": 4, "method": "session/new", "params": {"mode": "inbox_only"}})
     assert s_clamp_inb["result"]["mode"] == "inbox_only"
 
-    # inbox_only server boots cleanly, denies resources, allows cns_intake_add only
+    # inbox_only server boots cleanly, denies resources, allows cns_intake_add and creator-scoped cns_intake_resolve only
     inb = cns_acp.AcpServer(repo, mode="inbox_only")
     inb.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     s_inb = inb.handle_message({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"mode": "full"}})
     assert s_inb["result"]["mode"] == "inbox_only"
     sid = s_inb["result"]["sessionId"]
     tools = inb.handle_message({"jsonrpc": "2.0", "id": 3, "method": "eos/tools/list", "params": {"sessionId": sid}})
-    assert [t["name"] for t in tools["result"]["tools"]] == ["cns_intake_add"]
+    assert [t["name"] for t in tools["result"]["tools"]] == ["cns_intake_add", "cns_intake_resolve"]
     res_err = inb.handle_message({"jsonrpc": "2.0", "id": 4, "method": "eos/resources/read", "params": {"sessionId": sid, "uri": "cns://overview"}})
     assert res_err["error"]["code"] == cns_acp.ACP_ERROR_POLICY_REFUSAL
 

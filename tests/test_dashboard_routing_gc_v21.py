@@ -902,3 +902,147 @@ const walkAll = (node, out = []) => {
     )
     assert proc.returncode == 0, f"Node failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "NODE_ROUTING_GC_UI_OK" in proc.stdout
+
+
+def test_registration_banner_global_persistence_and_settings_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dismissing the registration banner persists globally across repos and upgrades without clobbering AI settings."""
+    import cns_chat_store
+
+    global_settings = tmp_path / "home_cns" / "settings.json"
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(global_settings))
+    monkeypatch.delenv("CNS_CHAT_PROVIDER", raising=False)
+
+    repo_a = _make_repo(tmp_path, name="repo_a", repo_id="reg-repo-a")
+    repo_b = _make_repo(tmp_path, name="repo_b", repo_id="reg-repo-b")
+
+    # Defaults to False before dismissal
+    init_cfg = cns_chat_store.load_settings(repo_a)
+    assert init_cfg["registration_banner_dismissed"] is False
+
+    # Configure an AI provider globally first
+    cns_chat_store.save_settings(
+        repo_a,
+        {
+            "provider": "openrouter",
+            "model": "anthropic/claude-sonnet-4",
+            "base_url": "https://openrouter.ai/api/v1",
+            "api_key_env": "OPENROUTER_API_KEY",
+        },
+        scope="global",
+    )
+
+    # Dismissing banner via partial global update preserves AI provider/model settings
+    after_dismiss = cns_chat_store.save_settings(
+        repo_a,
+        {"registration_banner_dismissed": True},
+        scope="global",
+    )
+    assert after_dismiss["registration_banner_dismissed"] is True
+    assert after_dismiss["provider"] == "openrouter"
+    assert after_dismiss["model"] == "anthropic/claude-sonnet-4"
+
+    # Survives across a completely different repo (and simulated upgrades where ~/.cns/settings.json stays intact)
+    assert cns_chat_store.load_settings(repo_b)["registration_banner_dismissed"] is True
+
+    # Updating AI provider later globally does NOT reset registration_banner_dismissed
+    after_provider_change = cns_chat_store.save_settings(repo_a, {"provider": "ollama"}, scope="global")
+    assert after_provider_change["provider"] == "ollama"
+    assert after_provider_change["registration_banner_dismissed"] is True
+
+    # Adding a per-repo AI override does NOT clobber global registration_banner_dismissed
+    after_repo_override = cns_chat_store.save_settings(
+        repo_a,
+        {"provider": "local"},
+        scope="repo",
+    )
+    assert after_repo_override["provider"] == "local"
+    assert after_repo_override["registration_banner_dismissed"] is True
+
+    # Dashboard HTTP API round-trip: POST /api/settings persists & render_html reflects it
+    cns_chat_store.save_settings(repo_a, {"registration_banner_dismissed": False}, scope="global")
+    srv = cns_site.create_live_server(repo_a, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    try:
+        st_get, body_get = _dispatch(srv, "GET", "/api/settings")
+        assert st_get == 200
+        assert body_get["registration_banner_dismissed"] is False
+
+        # Missing CSRF rejected
+        st_nocsrf, _ = _dispatch(
+            srv,
+            "POST",
+            "/api/settings",
+            body={"scope": "global", "registration_banner_dismissed": True},
+        )
+        assert st_nocsrf == 403
+
+        # Valid CSRF persists dismissal
+        st_post, body_post = _dispatch(
+            srv,
+            "POST",
+            "/api/settings",
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
+            body={"scope": "global", "registration_banner_dismissed": True},
+        )
+        assert st_post == 200
+        assert body_post["ok"] is True
+        assert body_post["settings"]["registration_banner_dismissed"] is True
+
+        # Live rendered HTML embeds registration_banner_dismissed=true and updates_portal_url
+        st_html, body_html = _dispatch(srv, "GET", "/")
+        assert st_html == 200
+        html_live = body_html["raw"]
+        assert '"registration_banner_dismissed": true' in html_live
+        assert '"updates_portal_url": "https://updates.swarmcns.ai"' in html_live
+        assert 'id="registrationBanner"' in html_live
+    finally:
+        srv.server_close()
+
+    # Read-only server blocks POST /api/settings (405)
+    srv_ro = cns_site.create_live_server(repo_a, host="127.0.0.1", port=0, writable=False, epic_mod=epic)
+    try:
+        st_ro, _ = _dispatch(
+            srv_ro,
+            "POST",
+            "/api/settings",
+            headers={"X-SwarmCNS-CSRF": srv_ro.cns_csrf_token},
+            body={"scope": "global", "registration_banner_dismissed": False},
+        )
+        assert st_ro == 405
+    finally:
+        srv_ro.server_close()
+
+
+def test_registration_banner_ui_14_locales_and_dismiss_behavior() -> None:
+    """Verify registration.* keys exist across all 14 locales and app.js wires banner + Settings card."""
+    i18n_dir = ROOT / "framework" / "site_assets" / "i18n"
+    locales = [e["code"] for e in json.loads((i18n_dir / "locales.json").read_text(encoding="utf-8"))]
+    expected_keys = {
+        "registration.banner_title",
+        "registration.banner_body",
+        "registration.banner_cta",
+        "registration.banner_dismiss",
+        "registration.banner_dismiss_aria",
+        "registration.settings_title",
+        "registration.settings_desc",
+        "registration.settings_register_btn",
+        "registration.settings_feed_btn",
+        "registration.settings_hide_banner_label",
+        "registration.settings_saved",
+    }
+    en_cat = json.loads((i18n_dir / "en.json").read_text(encoding="utf-8"))
+    for k in expected_keys:
+        assert k in en_cat and en_cat[k].strip(), f"Missing en key {k}"
+    for code in locales:
+        cat = json.loads((i18n_dir / f"{code}.json").read_text(encoding="utf-8"))
+        for k in expected_keys:
+            assert k in cat and isinstance(cat[k], str) and cat[k].strip(), f"Missing {code}:{k}"
+            if code != "en":
+                assert cat[k] != en_cat[k], f"Untranslated key {code}:{k}"
+
+    app_js = (ROOT / "framework" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    assert "registrationBannerDismissBtn" in app_js
+    assert "registrationUpdatesSettingsCard" in app_js
+    assert "settingsRegistrationBannerHideChk" in app_js
+    assert "https://updates.swarmcns.ai" in app_js
+    assert "/feed.atom" in app_js
+

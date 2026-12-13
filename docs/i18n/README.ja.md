@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 2e878f074d57ebdc3d250deb50065e05d094ed485d55daaeba646dbafe9a8684 -->
+<!-- cns-i18n-source-sha256: 70ff76c2fc11abb1cc892cb4f7058ab455ccc6a087a3807dfceb18b55e99b746 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source・Git ネイティブなマルチエージェント OS
 
@@ -16,7 +16,7 @@
 
 SwarmCNS は、すでにお使いのコーディングエージェント（チャット、IDE、マシンをまたいで）をプレーンな Git ファイルで接続する 100% 無料・Git ネイティブなコントロールプレーンです — クラウドサーバー不要、データベース不要、API キー不要で、孤立したツールを永続メモリ付き・衝突ゼロ・形式検証済みのエンジニアリングスウォームへと変えます。
 
-[クイックスタート](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [CLI チートシート](#cli-チートシート) · [FAQ（106問106答）](../../docs/FAQ.md) · [ハンドブック（46ガイド）](../../docs/handbooks/README.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [リリース](https://github.com/swarmcns/swarmcns/releases)
+[クイックスタート](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [CLI チートシート](#cli-チートシート) · [FAQ（106問106答）](../../docs/FAQ.md) · [ハンドブック（46ガイド）](../../docs/handbooks/README.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [リリース](https://github.com/swarmcns/swarmcns/releases) · [登録とメーリングリスト](https://updates.swarmcns.ai)
 
 ![SwarmCNS — The Agentic Nervous System for AI Coding Agents](../../docs/images/swarmcns-cover.png)
 
@@ -164,7 +164,7 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 > **デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。**
 
 - **マルチストリーム取り込みルーティング & Cloudflare Worker ジェネレーター：** `$0` Reflex ルール、オプトインのローカル LLM ルーター、および `cns intake render-worker` により、受信メール（`support@`、`inquiries@`、`ideas@`、`notes@`、`+cns-inbox-<stream>`）と MCP 取り込みを専用受信箱や非コードストリームへ振り分けます（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。`96` 状態で形式検証済みです（`IntakeRoutingGateMatrix.lean`）。
-- **非破壊的な出荷済みカード GC（`DOC-21`、`cns gc --shipped`） & `14` ロケール設定 UI：** ファイル削除ゼロのまま、未クローズの古い出荷済みエピック・リリースゲートカード・関連出荷済みカードを検出してクリーンに閉じ、全 `2,461` UI キー × `14` ロケール対応のルーティング & GC ダッシュボード設定を提供します（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
+- **非破壊的な出荷済みカード GC（`DOC-21`、`cns gc --shipped`） & `14` ロケール設定 UI：** ファイル削除ゼロのまま、未クローズの古い出荷済みエピック・リリースゲートカード・関連出荷済みカードを検出してクリーンに閉じ、全 `2,472` UI キー × `14` ロケール対応のルーティング & GC ダッシュボード設定を提供します（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 - **アップグレード堅牢化、コンパクト `core` MCP（`20` ツール）、`cns_intake_resolve`、拡張 SPI & Test Lab：** `install.py --upgrade` と `cns doctor --fix` が不要な旧 v1.x ファイルを自動削除し、管理対象ルールブロックを更新し（`DOC-02`）、FinOps 価格表を正規化します（`DOC-15`、`codex-auto-review` と `gpt-6.3-astra` を含む）。さらに `cns-mcp` は `20` ツールのコンパクトな `core` プロファイルをデフォルトとし（`--profile cos` `68` / `--profile full` `70`）、`cns_intake_resolve` と `cns intake resolve` により認証済み `inbox_only` ボットが自身が作成した返信済みカードを安全にクローズでき、`cns_extensions.py` がオーバーヘッドゼロの拡張 SPI を開放し、`examples/advanced-test-lab/` に `$0` 7+1 Test Lab と 20〜50 エージェントのカオス規模ハーネスを同梱しました（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 
 ### 最近のリリース（`v1.9.3`–`v2.0.1`）
@@ -648,7 +648,7 @@ SwarmCNS 組み込みの `$0` オフラインローカルモードを使うか�
 
 - **TLA+ 並行処理モデル：** 10 個の網羅的 TLC モデル（`2,992,338` 通過状態）により、デッドロックフリーのロッキング、アトミックなカードクレーム、一時停止／再開の因果的優位性、招待取り消し、クロスリポジトリ CSRF 分離、worktree リワインドエポック、キルスイッチと自己修復ループ、古いロック回復、ポリシーエポックブロック、およびリモート CAS リースが証明されています。各通過スペックは、不変条件が実際の並行レースを捕捉することを確認する意図的に壊された反例と対になっています。
 - **Lean 4 決定マトリクス証明：** 稼働中の Python セキュリティ・ガバナンス・認可テーブルが **64 個の Lean 4 モジュール（`559` の公開定理**、`471` `decide`、`164` 非公開、`723` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）へ自動エクスポートされ、PR ごとに乖離を検査します。
-- **静的 AST & セキュリティラチェット：** サブ秒の標準ライブラリ検査により、依存関係ゼロ純粋性、モジュール分離、安全なシリアライズ、HTTP Host/CSRF/SSRF ガード、プライバシーとシークレット漏洩保護、憲法不変性、CI サプライチェーン固定、および 14 言語 UI（`2,461` キー × `14` ロケール）と形式モデルの同期を強制します。
+- **静的 AST & セキュリティラチェット：** サブ秒の標準ライブラリ検査により、依存関係ゼロ純粋性、モジュール分離、安全なシリアライズ、HTTP Host/CSRF/SSRF ガード、プライバシーとシークレット漏洩保護、憲法不変性、CI サプライチェーン固定、および 14 言語 UI（`2,472` キー × `14` ロケール）と形式モデルの同期を強制します。
 - **シード済みカオスファジング、Eval ゲート & ライブ競合 E2E：** 決定論的トレース＆UI レデューサファザー、定量的評価回帰ゲート、ライブ 6 プロセス OS 衝突シミュレーター（`623` 並列操作・違反ゼロ）、12 エージェント worktree 負荷ラボ、8 スイート `$0` Advanced Test Lab、および 20〜50 エージェント POSIX `flock` + `--chaos` 規模ベンチマークが実ディスクとブラウザ挙動をエンドツーエンドで検証します。
 
 ### Test Lab & スウォーム規模ベンチマーク

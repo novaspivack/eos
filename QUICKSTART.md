@@ -11,6 +11,8 @@
 **Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **SwarmCNS (CNS)** (`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`) connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of SwarmCNS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#210--2026-12-13) for `v2.1.0` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
+>
+> **Stay updated (opt-in, zero telemetry):** [Register your install & join the mailing list](https://updates.swarmcns.ai) (or subscribe to the [Announcements Atom feed](https://updates.swarmcns.ai/feed.atom)). You can also access registration anytime in the Dashboard under **Settings → General**.
 
 ## Table of Contents
 

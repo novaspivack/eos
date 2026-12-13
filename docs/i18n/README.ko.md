@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 2e878f074d57ebdc3d250deb50065e05d094ed485d55daaeba646dbafe9a8684 -->
+<!-- cns-i18n-source-sha256: 70ff76c2fc11abb1cc892cb4f7058ab455ccc6a087a3807dfceb18b55e99b746 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™: Fair Source, Git 네이티브 멀티 에이전트 OS
 
@@ -16,7 +16,7 @@
 
 SwarmCNS는 채팅, IDE, 머신을 넘나들며 이미 비용을 지불하고 있는 코딩 에이전트들을 순수 Git 파일로 연결하는 100% 무료 Git 네이티브 제어 평면입니다 — 클라우드 서버, 데이터베이스, API 키 없이 고립된 도구들을 영속 메모리와 충돌 방지, 정형 검증을 갖춘 엔지니어링 스웜으로 전환합니다.
 
-[빠른 시작](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [CLI 치트 시트](#cli-치트-시트) · [FAQ (106문 106답)](../../docs/FAQ.md) · [핸드북 (46개 가이드)](../../docs/handbooks/README.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [릴리스](https://github.com/swarmcns/swarmcns/releases)
+[빠른 시작](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [CLI 치트 시트](#cli-치트-시트) · [FAQ (106문 106답)](../../docs/FAQ.md) · [핸드북 (46개 가이드)](../../docs/handbooks/README.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [릴리스](https://github.com/swarmcns/swarmcns/releases) · [등록 및 메일링 리스트](https://updates.swarmcns.ai)
 
 ![SwarmCNS — The Agentic Nervous System for AI Coding Agents](../../docs/images/swarmcns-cover.png)
 
@@ -164,7 +164,7 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 > **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.**
 
 - **다중 스트림 인테이크 라우팅 및 Cloudflare Worker 생성기:** `$0` Reflex 규칙, 선택적 로컬 LLM 라우터, 그리고 `cns intake render-worker`를 통해 수신 이메일(`support@`, `inquiries@`, `ideas@`, `notes@`, `+cns-inbox-<stream>`)과 MCP 인입 항목을 전용 수신함이나 비코드 스트림으로 라우팅하며([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)), `96`개 상태에 걸쳐 정형 검증되었습니다(`IntakeRoutingGateMatrix.lean`).
-- **비파괴적 출하 완료 카드 GC(`DOC-21`, `cns gc --shipped`) 및 `14`개 로케일 설정 UI:** 파일 삭제 없이 오래된 미종료 출하 완료 에픽, 릴리스 게이트 카드 및 연결된 출하 완료 카드를 탐지해 깔끔하게 종료하며, `2,461`개 UI 키 × `14`개 로케일 전반의 라우팅 및 GC 대시보드 제어를 제공합니다([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
+- **비파괴적 출하 완료 카드 GC(`DOC-21`, `cns gc --shipped`) 및 `14`개 로케일 설정 UI:** 파일 삭제 없이 오래된 미종료 출하 완료 에픽, 릴리스 게이트 카드 및 연결된 출하 완료 카드를 탐지해 깔끔하게 종료하며, `2,472`개 UI 키 × `14`개 로케일 전반의 라우팅 및 GC 대시보드 제어를 제공합니다([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
 - **업그레이드 강화, 경량 `core` MCP(`20`개 도구), `cns_intake_resolve`, 확장 SPI 및 테스트 랩:** `install.py --upgrade`와 `cns doctor --fix`가 구형 v1.x 레거시 파일을 자동 정리하고 관리형 규칙 블록을 새로 고치며(`DOC-02`), FinOps 가격표를 정규화합니다(`DOC-15`, `codex-auto-review` 및 `gpt-6.3-astra` 포함). 또한 `cns-mcp`는 기본값으로 `20`개 도구의 경량 `core` 프로필을 사용하고(`--profile cos` `68` / `--profile full` `70`), `cns_intake_resolve`와 `cns intake resolve`로 인증된 `inbox_only` 봇이 자신이 만든 회신 완료 항목을 안전하게 종료할 수 있으며, `cns_extensions.py`가 제로 오버헤드 확장 SPI를 열고, `examples/advanced-test-lab/`가 `$0` 7+1 테스트 랩과 20–50 에이전트 카오스 규모 하네스를 제공합니다([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
 
 ### 최근 릴리스 (`v1.9.3`–`v2.0.1`)
@@ -648,7 +648,7 @@ SwarmCNS의 내장 `$0` 오프라인 로컬 모드를 사용하거나, 원시 AP
 
 - **TLA+ 동시성 모델:** 10개의 철저한 TLC 모델(`2,992,338`개 통과 상태)이 교착 상태 없는 잠금, 원자적 카드 할당, 일시정지/재개 인과적 지배성, 초대 철회, 교차 저장소 CSRF 격리, 워크트리 되감기 에포크, 킬 스위치 및 자가 치유 루프, 오래된 잠금 복구, 정책 에포크 차단 및 원격 CAS 리스를 증명합니다. 각 통과 스펙은 불변식이 실제 동시성 경합을 잡아냄을 확인하는 의도적으로 손상된 반례와 쌍을 이룹니다.
 - **Lean 4 결정 행렬 증명:** 라이브 Python 보안·거버넌스·권한 부여 테이블이 **64개 Lean 4 모듈 / `559`개 공개 정리**(`471` `decide`, `164`개 비공개, `723`개 전체 정리, `0 sorry`, `0 axiom`, Mathlib 없음)로 자동 내보내기되어 매 PR마다 불일치 여부를 검사합니다.
-- **정적 AST 및 보안 래칫:** 1초 미만의 표준 라이브러리 검사가 무의존성 순수성, 모듈 격리, 안전한 직렬화, HTTP Host/CSRF/SSRF 가드, 프라이버시 및 시크릿 유출 보호, 헌법 불변성, CI 공급망 고정, 그리고 14개 언어 UI(`2,461`개 키 × `14`개 로케일) 및 정형 모델 동기화를 강제합니다.
+- **정적 AST 및 보안 래칫:** 1초 미만의 표준 라이브러리 검사가 무의존성 순수성, 모듈 격리, 안전한 직렬화, HTTP Host/CSRF/SSRF 가드, 프라이버시 및 시크릿 유출 보호, 헌법 불변성, CI 공급망 고정, 그리고 14개 언어 UI(`2,472`개 키 × `14`개 로케일) 및 정형 모델 동기화를 강제합니다.
 - **시드 카오스 퍼징, Eval 게이트 및 실시간 경합 E2E:** 결정론적 트레이스 및 UI 리듀서 퍼저, 정량적 평가 회귀 게이트, 실시간 6-프로세스 OS 충돌 시뮬레이터(`623`회 동시 연산, 위반 `0`건), 12-에이전트 워크트리 스트레스 랩, 8-스위트 `$0` 고급 테스트 랩, 그리고 20–50 에이전트 POSIX `flock` + `--chaos` 규모 벤치마크가 실제 디스크와 브라우저 동작을 종단 간 검증합니다.
 
 ### 테스트 랩 및 스웜 규모 벤치마크

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 2e878f074d57ebdc3d250deb50065e05d094ed485d55daaeba646dbafe9a8684 -->
+<!-- cns-i18n-source-sha256: 70ff76c2fc11abb1cc892cb4f7058ab455ccc6a087a3807dfceb18b55e99b746 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 
 # SwarmCNS™ : OS multi-agents Fair Source et natif Git

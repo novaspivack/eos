@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 2e878f074d57ebdc3d250deb50065e05d094ed485d55daaeba646dbafe9a8684 -->
+<!-- cns-i18n-source-sha256: 70ff76c2fc11abb1cc892cb4f7058ab455ccc6a087a3807dfceb18b55e99b746 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source、Git 原生的多智能体操作系统
 
@@ -16,7 +16,7 @@
 
 SwarmCNS 是一个 100% 免费、Git 原生的控制平面，在纯 Git 文件中连接你已在付费使用的跨对话、跨 IDE、跨机器编程智能体——将孤立的工具转化为具备持久记忆、防碰撞、并经形式化验证的工程集群，零云服务器、零数据库、零 API 密钥。
 
-[快速开始](QUICKSTART.zh-CN.md) · [平台架构图谱](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [对比矩阵](../../docs/COMPARISON_MATRIX.md) · [CLI 速查表](#cli-速查表) · [常见问题（106 问）](../../docs/FAQ.md) · [操作手册（46 篇指南）](../../docs/handbooks/README.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [版本发布](https://github.com/swarmcns/swarmcns/releases)
+[快速开始](QUICKSTART.zh-CN.md) · [平台架构图谱](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [对比矩阵](../../docs/COMPARISON_MATRIX.md) · [CLI 速查表](#cli-速查表) · [常见问题（106 问）](../../docs/FAQ.md) · [操作手册（46 篇指南）](../../docs/handbooks/README.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [版本发布](https://github.com/swarmcns/swarmcns/releases) · [登记与邮件列表](https://updates.swarmcns.ai)
 
 ![SwarmCNS — The Agentic Nervous System for AI Coding Agents](../../docs/images/swarmcns-cover.png)
 
@@ -164,7 +164,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 > **默认采用轻量核心——所有专家人格、团队、可组合工作流、辩证小组、门控与模型路由均为 100% 按需启用（opt-in）。**
 
 - **多流接入路由与 Cloudflare Worker 生成器：** 通过 `$0` Reflex 规则、可选本地 LLM 路由器及 `cns intake render-worker`，将入站邮件（`support@`、`inquiries@`、`ideas@`、`notes@`、`+cns-inbox-<stream>`）与 MCP 接入投放路由至专属收件箱或非代码流（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)），并已跨 `96` 个状态完成形式化验证（`IntakeRoutingGateMatrix.lean`）。
-- **已交付卡片非破坏性清理（`DOC-21`、`cns gc --shipped`）与 `14` 语言设置界面：** 零删档检测并干净关闭遗留未关闭的已交付 Epic、发布门控卡片与关联已交付卡片，同时在 `2,461` UI 词条 × `14` 种语言中提供路由与 GC 仪表盘控制项（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
+- **已交付卡片非破坏性清理（`DOC-21`、`cns gc --shipped`）与 `14` 语言设置界面：** 零删档检测并干净关闭遗留未关闭的已交付 Epic、发布门控卡片与关联已交付卡片，同时在 `2,472` UI 词条 × `14` 种语言中提供路由与 GC 仪表盘控制项（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 - **升级加固、精简 `core` MCP（`20` 个工具）、`cns_intake_resolve`、扩展 SPI 与测试实验室：** `install.py --upgrade` 与 `cns doctor --fix` 自动清理过时的 v1.x 遗留文件、刷新受管规则块（`DOC-02`）并规范化 FinOps 定价（`DOC-15`，含 `codex-auto-review` 与 `gpt-6.3-astra`）；`cns-mcp` 默认采用精简的 `20` 工具 `core` 配置（`--profile cos` `68` / `--profile full` `70`）；`cns_intake_resolve` 与 `cns intake resolve` 支持任意已认证 `inbox_only` Bot 附带备注与回复链接关闭自己创建的条目；`cns_extensions.py` 开放零开销扩展 SPI；`examples/advanced-test-lab/` 提供 `$0` 的 7+1 测试实验室与 20–50 智能体混沌规模压测套件（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 
 ### 近期版本（`v1.9.3`–`v2.0.1`）
@@ -648,7 +648,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 - **TLA+ 并发模型：** 十个穷尽式 TLC 模型（`2,992,338` 个通过状态）证明了无死锁加锁、原子卡片认领、暂停/恢复因果支配、邀请吊销、跨仓库 CSRF 隔离、工作树回溯纪元、急停与自愈循环、陈旧锁恢复、策略纪元阻塞以及远程 CAS 租约。每个通过的规约均配有一个故意构造的失效反例，确证不变量能够捕获真实并发竞态。
 - **Lean 4 决策矩阵证明：** 实时 Python 安全、治理与授权表自动导出为 **64 个 Lean 4 模块，包含 `559` 条公开定理**（`471` `decide`、`164` 条私有定理、`723` 条总定理、`0 sorry`、`0 axiom`、零 Mathlib 依赖），并在每次 PR 时检测漂移。
-- **静态 AST 与安全棘轮：** 亚秒级标准库检查强制执行零依赖纯度、模块隔离、安全序列化、HTTP Host/CSRF/SSRF 守卫、隐私与密钥泄漏防护、宪法不可变性、CI 供应链钉扎，以及 14 种语言 UI（`2,461` 词条 × `14` 种语言）与形式化模型同步。
+- **静态 AST 与安全棘轮：** 亚秒级标准库检查强制执行零依赖纯度、模块隔离、安全序列化、HTTP Host/CSRF/SSRF 守卫、隐私与密钥泄漏防护、宪法不可变性、CI 供应链钉扎，以及 14 种语言 UI（`2,472` 词条 × `14` 种语言）与形式化模型同步。
 - **种子混沌模糊测试、Eval 门控与实时竞态端到端测试：** 确定性轨迹与 UI Reducer 模糊测试器、定量评估回归门控、实时 6 进程操作系统碰撞模拟器（`623` 次并发操作零违规）、12 智能体工作树压测实验室、8 套件 `$0` 高级测试实验室以及 20–50 智能体 POSIX `flock` + `--chaos` 规模基准测试，端到端验证真实磁盘与浏览器行为。
 
 ### 测试实验室与集群规模基准测试

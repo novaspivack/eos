@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 024759aa97414daf683c30249fd75e251a80cf46a8d62c362fbf456e3c7fd7b7 -->
+<!-- cns-i18n-source-sha256: 7461b78e38564bbaf9cd417e46ba63270b652a94df6ca2476bd7f93cc34a887a -->
 # SwarmCNS™ 快速开始（2 分钟上手 — `v2.1.0`）
 
 > [!TIP]
@@ -13,6 +13,8 @@
 **在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**SwarmCNS（CNS）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。**默认采用轻量核心——所有专家人格（Personas）、团队、可组合工作流、辩证小组（Panels）、门控与模型路由均为 100% 按需启用（opt-in）。** 本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 SwarmCNS 七大工作流之一的工程师（`v2.1.0` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#210--2026-12-13)）。
 
 > **前置条件：** 你的项目必须是一个运行在 macOS 或 Linux 上、配备 **Python 3.10+** 与 `PyYAML` 的 **Git 仓库**（`git init`）。
+>
+> **获取更新（自愿、零遥测）：** [登记您的安装并加入邮件列表](https://updates.swarmcns.ai)（或订阅[公告 Atom 订阅源](https://updates.swarmcns.ai/feed.atom)）。您也可以随时在控制台的 **设置 → 常规** 中登记。
 
 ## 目录
 

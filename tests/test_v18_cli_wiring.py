@@ -1078,4 +1078,4 @@ def test_cli_mcp_accepts_inbox_only_and_gemini_cli(tmp_path: Path) -> None:
     responses = [json.loads(ln) for ln in r_srv.stdout.splitlines() if ln.strip()]
     assert len(responses) == 2
     tools = responses[1]["result"]["tools"]
-    assert [t["name"] for t in tools] == ["cns_intake_add"]
+    assert [t["name"] for t in tools] == ["cns_intake_add", "cns_intake_resolve"]

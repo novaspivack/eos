@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 024759aa97414daf683c30249fd75e251a80cf46a8d62c362fbf456e3c7fd7b7 -->
+<!-- cns-i18n-source-sha256: 7461b78e38564bbaf9cd417e46ba63270b652a94df6ca2476bd7f93cc34a887a -->
 
 # Inicio rápido de SwarmCNS™ (2 minutos — `v2.1.0`)
 
@@ -17,6 +17,8 @@
 > La versión en [inglés (`QUICKSTART.md`)](../../QUICKSTART.md) es la fuente canónica de verdad; se agradecen las mejoras mediante PR de hablantes nativos.
 
 > **Requisito previo:** Tu proyecto debe ser un **repositorio Git** (`git init`) ejecutando **Python 3.10+** con `PyYAML` en macOS o Linux.
+>
+> **Mantente al día (opcional, cero telemetría):** [Registra tu instalación y únete a la lista de correo](https://updates.swarmcns.ai) (o suscríbete al [feed Atom de anuncios](https://updates.swarmcns.ai/feed.atom)). También puedes registrarte en cualquier momento desde **Configuración → General** en el Panel.
 
 ## Tabla de contenidos
 

@@ -1331,6 +1331,14 @@ def render_site_html(
         eff_pending_decisions = int(meta.get("pending_human_decisions", gov_flags["pending_human_decisions"]) or 0)
     except (TypeError, ValueError):
         eff_pending_decisions = 0
+    eff_reg_banner_dismissed = False
+    if is_live and meta.get("repo_root"):
+        try:
+            eff_reg_banner_dismissed = bool(
+                cns_chat_store.load_settings(meta["repo_root"]).get("registration_banner_dismissed", False)
+            )
+        except Exception:
+            eff_reg_banner_dismissed = False
     runtime_cfg = {
         "live_api": live_api_url,
         "writable": is_write,
@@ -1437,6 +1445,8 @@ def render_site_html(
         "gc_shipped_apply_api": f"{prefix}/gc/shipped" if is_write else None,
         "extension_tabs": _collect_extension_tabs_for_repo(meta.get("repo_root") or None) if is_live else [],
         "i18n_api": f"{prefix}/i18n" if is_live else None,
+        "registration_banner_dismissed": eff_reg_banner_dismissed,
+        "updates_portal_url": "https://updates.swarmcns.ai",
     }
 
     locales_meta = _load_i18n_locales_meta()

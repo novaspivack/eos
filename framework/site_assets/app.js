@@ -579,6 +579,14 @@
         return false;
       }
     })(),
+    registrationBannerDismissed: (() => {
+      if (RUNTIME && RUNTIME.registration_banner_dismissed) return true;
+      try {
+        return localStorage.getItem("cns-registration-banner-dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    })(),
     upstreamUpdateResult: null,
     upstreamUpdateLoading: false,
     dismissedDiskUpgradeSig: "",
@@ -1406,6 +1414,119 @@
       localStorage.setItem("eos-check-updates-opt-in", state.upstreamUpdateOptIn ? "1" : "0");
     } catch (e) {}
     return state.upstreamUpdateOptIn;
+  }
+
+  function getUpdatesPortalBaseUrl() {
+    const raw = String((RUNTIME && RUNTIME.updates_portal_url) || "https://updates.swarmcns.ai").trim();
+    const cleaned = safeUrl(raw, "local_self");
+    return (cleaned && cleaned.startsWith("https://")) ? cleaned.replace(/\/+$/, "") : "https://updates.swarmcns.ai";
+  }
+
+  function getUpdatesPortalUrl(source) {
+    const base = getUpdatesPortalBaseUrl();
+    const params = [];
+    if (source) params.push(`source=${encodeURIComponent(String(source))}`);
+    const ver = String((RUNTIME && RUNTIME.cns_version) || INITIAL_EOS_VERSION || "").trim();
+    if (ver) params.push(`v=${encodeURIComponent(ver)}`);
+    return params.length ? `${base}/?${params.join("&")}` : `${base}/`;
+  }
+
+  function isRegistrationBannerDismissed() {
+    if (state.registrationBannerDismissed) return true;
+    if (RUNTIME && RUNTIME.registration_banner_dismissed) return true;
+    try {
+      if (localStorage.getItem("cns-registration-banner-dismissed") === "1") return true;
+    } catch (e) {}
+    return false;
+  }
+
+  async function setRegistrationBannerDismissed(dismissed, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const flag = Boolean(dismissed);
+    state.registrationBannerDismissed = flag;
+    if (RUNTIME) RUNTIME.registration_banner_dismissed = flag;
+    if (state.chatSettings && typeof state.chatSettings === "object") {
+      state.chatSettings.registration_banner_dismissed = flag;
+    }
+    try {
+      if (flag) {
+        localStorage.setItem("cns-registration-banner-dismissed", "1");
+      } else {
+        localStorage.removeItem("cns-registration-banner-dismissed");
+      }
+    } catch (e) {}
+    renderRegistrationBanner();
+    if (o.persist === false) return { ok: true, local_only: true };
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.settings_api) {
+      return { ok: true, local_only: true };
+    }
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.settings_api, {
+        scope: "global",
+        registration_banner_dismissed: flag,
+      });
+      if (res && res.ok && data && data.settings) {
+        state.chatSettings = data.settings;
+        return { ok: true, persisted: true };
+      }
+      return { ok: false, local_only: true };
+    } catch (_err) {
+      return { ok: false, local_only: true };
+    }
+  }
+
+  function renderRegistrationBanner() {
+    if (!_HAS_DOCUMENT) return;
+    const banner = document.getElementById("registrationBanner");
+    if (!banner) return;
+    const shouldHide =
+      !RUNTIME ||
+      !RUNTIME.live_api ||
+      Boolean(state.isPopout) ||
+      isRegistrationBannerDismissed();
+    if (shouldHide) {
+      banner.hidden = true;
+      while (banner.firstChild) banner.removeChild(banner.firstChild);
+      return;
+    }
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+    banner.setAttribute("aria-label", t("registration.banner_title"));
+
+    const left = document.createElement("div");
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = t("registration.banner_title");
+    left.appendChild(titleEl);
+    left.appendChild(document.createTextNode(" — "));
+    const bodySpan = document.createElement("span");
+    bodySpan.textContent = t("registration.banner_body");
+    left.appendChild(bodySpan);
+
+    const actions = document.createElement("div");
+    actions.className = "banner-actions";
+
+    const ctaLink = document.createElement("a");
+    ctaLink.id = "registrationBannerCtaLink";
+    ctaLink.className = "btn btn-primary btn-sm";
+    ctaLink.href = getUpdatesPortalUrl("dashboard_banner");
+    ctaLink.target = "_blank";
+    ctaLink.rel = "noopener noreferrer";
+    ctaLink.textContent = t("registration.banner_cta");
+    actions.appendChild(ctaLink);
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.id = "registrationBannerDismissBtn";
+    dismissBtn.className = "btn btn-sm btn-quiet";
+    dismissBtn.setAttribute("aria-label", t("registration.banner_dismiss_aria"));
+    dismissBtn.textContent = t("registration.banner_dismiss");
+    dismissBtn.addEventListener("click", () => {
+      void setRegistrationBannerDismissed(true);
+    });
+    actions.appendChild(dismissBtn);
+
+    banner.appendChild(left);
+    banner.appendChild(actions);
+    banner.hidden = false;
   }
 
   async function checkUpstreamUpdates(opts) {
@@ -5918,6 +6039,7 @@
     syncBoardTab();
     syncFinopsTab();
     renderReadonlyModeBanner();
+    renderRegistrationBanner();
     if (typeof syncAutopilotControlPill === "function") syncAutopilotControlPill();
     if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
   }
@@ -20972,6 +21094,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           const res = await fetch(RUNTIME.settings_api, { cache: "no-store" });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           state.chatSettings = await res.json();
+          if (state.chatSettings && typeof state.chatSettings.registration_banner_dismissed === "boolean") {
+            if (state.chatSettings.registration_banner_dismissed) {
+              state.registrationBannerDismissed = true;
+              if (RUNTIME) RUNTIME.registration_banner_dismissed = true;
+              renderRegistrationBanner();
+            }
+          }
         } catch (err) {
           settingsFetchFailed = true;
           if (!options.preserveOpen) {
@@ -21249,6 +21378,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             }</span>
           </div>
         </div>
+        <div id="registrationUpdatesSettingsCard" class="panel" style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div>
+              <strong style="font-size:13.5px">📬 ${esc(t("registration.settings_title"))}</strong>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("registration.settings_desc"))}</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <a id="settingsRegistrationPortalLink" class="btn btn-primary btn-sm" href="${esc(getUpdatesPortalUrl("dashboard_settings"))}" target="_blank" rel="noopener noreferrer">${esc(t("registration.settings_register_btn"))}</a>
+              <a id="settingsRegistrationFeedLink" class="btn btn-sm" href="${esc(`${getUpdatesPortalBaseUrl()}/feed.atom`)}" target="_blank" rel="noopener noreferrer">${esc(t("registration.settings_feed_btn"))}</a>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <label class="checkbox-label">
+              <input type="checkbox" id="settingsRegistrationBannerHideChk" ${isRegistrationBannerDismissed() ? "checked" : ""}>
+              <span>${esc(t("registration.settings_hide_banner_label"))}</span>
+            </label>
+            <span id="settingsRegistrationStatus" style="font-size:12px;color:var(--text-secondary)"></span>
+          </div>
+        </div>
         <div id="settingsShippedGcMount"></div>
       </div>
 
@@ -21393,6 +21541,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (settingsCheckUpdatesBtn) {
       settingsCheckUpdatesBtn.addEventListener("click", () => {
         void runSettingsUpdateCheck(true);
+      });
+    }
+    const settingsRegHideChk = document.getElementById("settingsRegistrationBannerHideChk");
+    const settingsRegStatus = document.getElementById("settingsRegistrationStatus");
+    if (settingsRegHideChk) {
+      settingsRegHideChk.addEventListener("change", async () => {
+        const nextHidden = Boolean(settingsRegHideChk.checked);
+        await setRegistrationBannerDismissed(nextHidden);
+        if (settingsRegStatus) {
+          settingsRegStatus.textContent = t("registration.settings_saved");
+        }
       });
     }
 
@@ -26002,6 +26161,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       formatGanttAxisLabel,
       handleServerVersionPayload,
       renderUpstreamReleaseBanner,
+      renderRegistrationBanner,
+      isRegistrationBannerDismissed,
+      setRegistrationBannerDismissed,
+      getUpdatesPortalUrl,
       isUpstreamUpdateOptIn,
       setUpstreamUpdateOptIn,
       checkUpstreamUpdates,

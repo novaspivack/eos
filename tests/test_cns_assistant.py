@@ -79,7 +79,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,461",
+        "2,472",
         "epic.py find",
         "GET /api/doctor/notice",
         "repo_scan_scope",
