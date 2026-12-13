@@ -8,16 +8,11 @@
 
 #### Stream (no stream)
 
-- [BUG-001-02](../work/BUG-001-02.md) — Remediate post-upgrade hygiene warnings (finops_unpriced_models & stale_repo_rules) in upgrade, doctor --fix, and FinOps pricing
+- [S3-01](../work/S3-01.md) — Full Gates 1-5B verification, Cold Cross-Model @verifier PASS (0 P0/P1/P2) & v2.1.0 release readiness
 
 ## In progress
 
-- [S1-01](../work/S1-01.md) — Design & implement declarative multi-address and multi-stream MCP/Email intake routing rules
-- [S1-03](../work/S1-03.md) — Build Shipped-Card Closeout & Garbage Collection (DOC-21, cns gc --shipped, and Release/Rule guard)
-- [S1-04](../work/S1-04.md) — Define and implement clean Core Extension Hook Boundary (cns_extensions SPI)
-- [S4-02-01](../work/S4-02-01.md) — Declutter dense README.md walls (Formal Verification & Multi-Agent Provenance) into crisp human-readable prose
-- [S4-03-01](../work/S4-03-01.md) — Add compact default MCP profile (<=20 non-overlapping tools) to improve directory coherence score and reduce agent context load
-- [BUG-001-01](../work/BUG-001-01.md) — Auto-prune deprecated v1.x EOS framework files during install.py --upgrade and cns doctor --fix
+_None._
 
 ## Blocked
 
@@ -29,7 +24,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-4 cards: S1-01 (in_progress) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo)
+1 cards: S3-01 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -39,30 +34,7 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Design & implement declarative multi-address and multi-stre…"]:::in_progress
-    S1_02["S1-02 · Add opt-in local AI and Reflex routing agent for single cat…"]:::todo
-    S1_03["S1-03 · Build Shipped-Card Closeout & Garbage Collection (DOC-21, c…"]:::in_progress
-    S1_04["S1-04 · Define and implement clean Core Extension Hook Boundary (cn…"]:::in_progress
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Wire Multi-Stream Routing & Shipped-Card GC into Dashboard…"]:::todo
-  end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Full Gates 1-5B verification, Cold Cross-Model @verifier PA…"]:::todo
   end
-  subgraph stage_S4 [S4]
-    S4_02_01["S4-02-01 · Declutter dense README.md walls (Formal Verification & Mult…"]:::in_progress
-    S4_03_01["S4-03-01 · Add compact default MCP profile (<=20 non-overlapping tools…"]:::in_progress
-  end
-  subgraph stage_BUG [BUG]
-    BUG_001_01["BUG-001-01 · Auto-prune deprecated v1.x EOS framework files during insta…"]:::in_progress
-    BUG_001_02["BUG-001-02 · Remediate post-upgrade hygiene warnings (finops_unpriced_mo…"]:::todo
-  end
-  S1_01 --> S1_02
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-  S1_04 --> S2_01
-  S2_01 --> S3_01
 ```

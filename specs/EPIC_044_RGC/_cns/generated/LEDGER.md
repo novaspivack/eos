@@ -8,12 +8,12 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 4 |
-| S2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
 | S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| S4 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| BUG | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **6** | **0** | **0** | **0** | **0** | **0** | **10** |
+| S4 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| BUG | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **1** | **0** | **0** | **9** | **0** | **0** | **0** | **10** |
 
 ## Spec coverage
 
@@ -25,16 +25,16 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Design & implement declarative multi-address and multi-stream MCP/Email intake routing rules | in_progress | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Add opt-in local AI and Reflex routing agent for single catch-all inbox classification + Cloudflare Worker generator | todo | — | — | — | — | S1-01 |
-| [S1-03](../work/S1-03.md) | Build Shipped-Card Closeout & Garbage Collection (DOC-21, cns gc --shipped, and Release/Rule guard) | in_progress | — | — | — | — | — |
-| [S1-04](../work/S1-04.md) | Define and implement clean Core Extension Hook Boundary (cns_extensions SPI) | in_progress | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Design & implement declarative multi-address and multi-stream MCP/Email intake routing rules | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Add opt-in local AI and Reflex routing agent for single catch-all inbox classification + Cloudflare Worker generator | done | — | — | — | — | S1-01 |
+| [S1-03](../work/S1-03.md) | Build Shipped-Card Closeout & Garbage Collection (DOC-21, cns gc --shipped, and Release/Rule guard) | done | — | — | — | — | — |
+| [S1-04](../work/S1-04.md) | Define and implement clean Core Extension Hook Boundary (cns_extensions SPI) | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Wire Multi-Stream Routing & Shipped-Card GC into Dashboard Settings UI (14 locales + RTL), Assistant Knowledge & Docs | todo | — | — | — | — | S1-01, S1-02, S1-03, S1-04 |
+| [S2-01](../work/S2-01.md) | Wire Multi-Stream Routing & Shipped-Card GC into Dashboard Settings UI (14 locales + RTL), Assistant Knowledge & Docs | done | — | — | — | — | S1-01, S1-02, S1-03, S1-04 |
 
 ### S3
 
@@ -46,12 +46,12 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-02-01](../work/S4-02-01.md) | Declutter dense README.md walls (Formal Verification & Multi-Agent Provenance) into crisp human-readable prose | in_progress | — | — | — | — | — |
-| [S4-03-01](../work/S4-03-01.md) | Add compact default MCP profile (<=20 non-overlapping tools) to improve directory coherence score and reduce agent context load | in_progress | — | — | — | — | — |
+| [S4-02-01](../work/S4-02-01.md) | Declutter dense README.md walls (Formal Verification & Multi-Agent Provenance) into crisp human-readable prose | done | — | — | — | — | — |
+| [S4-03-01](../work/S4-03-01.md) | Add compact default MCP profile (<=20 non-overlapping tools) to improve directory coherence score and reduce agent context load | done | — | — | — | — | — |
 
 ### BUG
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [BUG-001-01](../work/BUG-001-01.md) | Auto-prune deprecated v1.x EOS framework files during install.py --upgrade and cns doctor --fix | in_progress | — | — | — | — | — |
-| [BUG-001-02](../work/BUG-001-02.md) | Remediate post-upgrade hygiene warnings (finops_unpriced_models & stale_repo_rules) in upgrade, doctor --fix, and FinOps pricing | todo | — | — | — | — | — |
+| [BUG-001-01](../work/BUG-001-01.md) | Auto-prune deprecated v1.x EOS framework files during install.py --upgrade and cns doctor --fix | done | — | — | — | — | — |
+| [BUG-001-02](../work/BUG-001-02.md) | Remediate post-upgrade hygiene warnings (finops_unpriced_models & stale_repo_rules) in upgrade, doctor --fix, and FinOps pricing | done | — | — | — | — | — |
