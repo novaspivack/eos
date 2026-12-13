@@ -8,29 +8,29 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| S4 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **8** | **0** | **0** | **0** | **0** | **0** | **0** | **8** |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| S4 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **8** | **0** | **0** | **0** | **8** |
 
 ## By stream
 
 | Stream | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| audit-planes | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| empirical-trials | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| lab-build | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| triage-and-verify | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **8** | **0** | **0** | **0** | **0** | **0** | **0** | **8** |
+| audit-planes | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| empirical-trials | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| lab-build | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| triage-and-verify | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **8** | **0** | **0** | **0** | **8** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 038_000_APL_MASTER_ORCHESTRATION | 038_000_APL_MASTER_ORCHESTRATION: 0 of 8 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S2-04, S3-01, S4-01 |
-| 038_001_APL_AUTOPILOT_AND_ORCHESTRATION_TEST_LAB | 038_001_APL_AUTOPILOT_AND_ORCHESTRATION_TEST_LAB: 0 of 4 done | — | — | S1-01, S1-02, S2-01, S4-01 |
-| 038_002_APL_BREAKERS_REPORTING_COORDINATION_AND_UX_AUDIT | 038_002_APL_BREAKERS_REPORTING_COORDINATION_AND_UX_AUDIT: 0 of 4 done | — | — | S2-02, S2-03, S2-04, S3-01 |
+| 038_000_APL_MASTER_ORCHESTRATION | 038_000_APL_MASTER_ORCHESTRATION: 8 of 8 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S2-04, S3-01, S4-01 |
+| 038_001_APL_AUTOPILOT_AND_ORCHESTRATION_TEST_LAB | 038_001_APL_AUTOPILOT_AND_ORCHESTRATION_TEST_LAB: 4 of 4 done | — | — | S1-01, S1-02, S2-01, S4-01 |
+| 038_002_APL_BREAKERS_REPORTING_COORDINATION_AND_UX_AUDIT | 038_002_APL_BREAKERS_REPORTING_COORDINATION_AND_UX_AUDIT: 4 of 4 done | — | — | S2-02, S2-03, S2-04, S3-01 |
 
 ## Cards
 
@@ -38,26 +38,26 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Build single-repo examples/advanced-test-lab/ generator and 7 modular test suites | todo | — | — | lab-build | G1-LAB-READY | — |
-| [S1-02](../work/S1-02.md) | Build $0 deterministic harness, capped live LLM runner, README, and pytest suite | todo | — | — | lab-build | G1-LAB-READY | S1-01 |
+| [S1-01](../work/S1-01.md) | Build single-repo examples/advanced-test-lab/ generator and 7 modular test suites | done | — | — | lab-build | G1-LAB-READY | — |
+| [S1-02](../work/S1-02.md) | Build $0 deterministic harness, capped live LLM runner, README, and pytest suite | done | — | — | lab-build | G1-LAB-READY | S1-01 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Execute deterministic and constrained live Autopilot/Orchestration trials across all 7 suites | todo | — | — | empirical-trials | G2-EVIDENCE-COMPLETE | S1-02 |
-| [S2-02](../work/S2-02.md) | Audit circuit breakers, stuck-loop guards, periodic status reports, and Stop-and-Ask UX | todo | — | — | audit-planes | G2-EVIDENCE-COMPLETE | S1-02 |
-| [S2-03](../work/S2-03.md) | Audit multi-user, multi-chat concurrent Autopilot, and Antigravity /swarm vs cross-IDE orchestration | todo | — | — | audit-planes | G2-EVIDENCE-COMPLETE | S1-02 |
-| [S2-04](../work/S2-04.md) | Audit discoverability, /eos-autopilot slash command UX, READMEs, handbooks, and Dashboard | todo | — | — | audit-planes | G2-EVIDENCE-COMPLETE | S1-02 |
+| [S2-01](../work/S2-01.md) | Execute deterministic and constrained live Autopilot/Orchestration trials across all 7 suites | done | — | — | empirical-trials | G2-EVIDENCE-COMPLETE | S1-02 |
+| [S2-02](../work/S2-02.md) | Audit circuit breakers, stuck-loop guards, periodic status reports, and Stop-and-Ask UX | done | — | — | audit-planes | G2-EVIDENCE-COMPLETE | S1-02 |
+| [S2-03](../work/S2-03.md) | Audit multi-user, multi-chat concurrent Autopilot, and Antigravity /swarm vs cross-IDE orchestration | done | — | — | audit-planes | G2-EVIDENCE-COMPLETE | S1-02 |
+| [S2-04](../work/S2-04.md) | Audit discoverability, /eos-autopilot slash command UX, READMEs, handbooks, and Dashboard | done | — | — | audit-planes | G2-EVIDENCE-COMPLETE | S1-02 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Synthesize findings, triage Patch vs Follow-On Epic, and card all approved improvements | todo | — | — | triage-and-verify | G3-TRIAGE-CARDED | S2-01, S2-02, S2-03, S2-04 |
+| [S3-01](../work/S3-01.md) | Synthesize findings, triage Patch vs Follow-On Epic, and card all approved improvements | done | — | — | triage-and-verify | G3-TRIAGE-CARDED | S2-01, S2-02, S2-03, S2-04 |
 
 ### S4
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-01](../work/S4-01.md) | Sync shippable lab docs/handbooks, verify install exclusion, and run Cold @verifier gate | todo | — | — | triage-and-verify | G4-EPIC-VERIFIED | S3-01 |
+| [S4-01](../work/S4-01.md) | Sync shippable lab docs/handbooks, verify install exclusion, and run Cold @verifier gate | done | — | — | triage-and-verify | G4-EPIC-VERIFIED | S3-01 |

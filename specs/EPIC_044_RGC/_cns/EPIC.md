@@ -1,7 +1,7 @@
 ---
 id: EPIC_044_RGC
 title: "Configurable Multi-Stream MCP/Email Routing, Shipped-Card GC (DOC-21) & Core Extension Hook Boundary"
-status: active
+status: complete
 scope: "Ship three foundational SwarmCNS v2.1.0 Core capabilities: (1) Configurable multi-address & multi-stream MCP and Email intake routing (multiple specialized inboxes + direct non-code stream routing for support, inquiries, ideas, notes, custom streams + opt-in local AI/Reflex routing agent with confidence threshold and quarantine fallback + Cloudflare Worker generator + 14-locale Dashboard Settings UI + Lean 4 safety matrix); (2) Mechanical Shipped-Card Closeout & Garbage Collection (DOC-21 doctor check, cns gc --shipped --dry-run/--apply, Release Playbook & CNS_AGENT_RULES zero-unclosed-shipped-cards gate); (3) Clean Core Extension Hook Boundary (cns_extensions entry points / hook SPI) so private commercial layers plug cleanly into CLI, MCP, Dashboard, and intake pipelines via pip install swarmcns with zero forking."
 supersedes: []
 superseded_by: []

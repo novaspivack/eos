@@ -1,7 +1,7 @@
 ---
 id: EPIC_038_APL
 title: "Autopilot, Panels, Teams & Workflows Live Test Lab, Circuit-Breaker Audit & UX Discovery"
-status: active
+status: complete
 scope: "Build a single-repo shippable Autopilot/Panels/Teams/Workflows Test Lab (examples/advanced-test-lab/), run constrained deterministic and live trials across autonomy levels and research/engineering/panel/workflow/team suites, audit circuit breakers, periodic status reporting, multi-user/multi-chat/Swarm coordination, and discoverability (/eos-autopilot), and card prioritized patch vs follow-on improvements."
 supersedes: []
 superseded_by: []

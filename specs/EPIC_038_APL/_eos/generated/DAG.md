@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream lab-build
-
-- [S1-01](../work/S1-01.md) — Build single-repo examples/advanced-test-lab/ generator and 7 modular test suites · gate G1-LAB-READY
+_None._
 
 ## In progress
 
@@ -22,64 +18,24 @@ _None._
 
 ### G1-LAB-READY
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S1-01 (todo) → S1-02 (todo)
+All 2 cards on this gate are done or dropped.
 
 ### G2-EVIDENCE-COMPLETE
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 2.
-
-Longest open chain (3 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo)
+All 4 cards on this gate are done or dropped.
 
 ### G3-TRIAGE-CARDED
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 6.
-
-Longest open chain (4 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo)
+All 1 cards on this gate are done or dropped.
 
 ### G4-EPIC-VERIFIED
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 7.
-
-Longest open chain (5 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S4-01 (todo)
+All 1 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S4-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Build single-repo examples/advanced-test-lab/ generator and…"]:::todo
-    S1_02["S1-02 · Build $0 deterministic harness, capped live LLM runner, REA…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Execute deterministic and constrained live Autopilot/Orches…"]:::todo
-    S2_02["S2-02 · Audit circuit breakers, stuck-loop guards, periodic status…"]:::todo
-    S2_03["S2-03 · Audit multi-user, multi-chat concurrent Autopilot, and Anti…"]:::todo
-    S2_04["S2-04 · Audit discoverability, /eos-autopilot slash command UX, REA…"]:::todo
-  end
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Synthesize findings, triage Patch vs Follow-On Epic, and ca…"]:::todo
-  end
-  subgraph stage_S4 [S4]
-    S4_01["S4-01 · Sync shippable lab docs/handbooks, verify install exclusion…"]:::todo
-  end
-  S1_01 --> S1_02
-  S1_02 --> S2_01
-  S1_02 --> S2_02
-  S1_02 --> S2_03
-  S1_02 --> S2_04
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S2_03 --> S3_01
-  S2_04 --> S3_01
-  S3_01 --> S4_01
-```
+_No open cards._

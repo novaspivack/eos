@@ -10,10 +10,10 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
-| S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
 | S4 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
 | BUG | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| **Total** | **1** | **0** | **0** | **9** | **0** | **0** | **0** | **10** |
+| **Total** | **0** | **0** | **0** | **10** | **0** | **0** | **0** | **10** |
 
 ## Spec coverage
 
@@ -40,7 +40,7 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Full Gates 1-5B verification, Cold Cross-Model @verifier PASS (0 P0/P1/P2) & v2.1.0 release readiness | todo | — | — | — | — | S2-01 |
+| [S3-01](../work/S3-01.md) | Full Gates 1-5B verification, Cold Cross-Model @verifier PASS (0 P0/P1/P2) & v2.1.0 release readiness | done | — | — | — | — | S2-01 |
 
 ### S4
 
