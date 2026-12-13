@@ -218,6 +218,7 @@ def test_cap_warnings_bounds_noise_and_preserves_distinct_codes() -> None:
 
 def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
+    # Version-bump and arbitrary non-snapshot suffixes must NOT silently fall back to gpt-6 / codex-auto
     est6 = cns_finops.estimate_event_cost(
         repo,
         model="gpt-6.2-preview",
@@ -225,9 +226,21 @@ def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -
         input_tokens=1_000_000,
         output_tokens=100_000,
     )
-    assert est6["cost_source"] == "estimated_fallback"
-    assert est6["matched_model"] == "gpt-6"
-    assert est6["cost_usd"] > 0.0
+    assert est6["cost_source"] == "unattributed"
+    assert est6["unpriced"] is True
+    assert est6["matched_model"] == ""
+    assert est6["cost_usd"] is None
+
+    est_snap = cns_finops.estimate_event_cost(
+        repo,
+        model="gpt-6-2026-01-15",
+        tool="codex",
+        input_tokens=1_000_000,
+        output_tokens=100_000,
+    )
+    assert est_snap["cost_source"] == "prefix_fallback"
+    assert est_snap["matched_model"] == "gpt-6"
+    assert est_snap["cost_usd"] > 0.0
 
     est_rev = cns_finops.estimate_event_cost(
         repo,
@@ -236,11 +249,11 @@ def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -
         input_tokens=1_000_000,
         output_tokens=100_000,
     )
-    assert est_rev["cost_source"] == "estimated_fallback"
-    assert est_rev["matched_model"] == "codex-auto"
-    assert est_rev["cost_usd"] > 0.0
+    assert est_rev["cost_source"] == "unattributed"
+    assert est_rev["unpriced"] is True
+    assert est_rev["cost_usd"] is None
 
-    # Unknown model on codex still stays honestly unattributed
+    # Unknown model on codex still stays honestly unattributed/unpriced
     est_unk = cns_finops.estimate_event_cost(
         repo,
         model="totally-unknown-codex-model",
@@ -248,7 +261,8 @@ def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -
         input_tokens=10_000,
     )
     assert est_unk["cost_source"] == "unattributed"
-    assert est_unk["cost_usd"] == 0.0
+    assert est_unk["unpriced"] is True
+    assert est_unk["cost_usd"] is None
 
 
 def test_historical_log_ingest_without_now_epoch_keeps_ledger_events(tmp_path: Path) -> None:

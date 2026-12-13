@@ -4149,7 +4149,9 @@ def ingest_local_sessions(
                             if pw not in seen_pricing_warnings:
                                 seen_pricing_warnings.add(pw)
                                 pricing_warnings.append(pw)
-                        ev_cost = float(est["cost_usd"])
+                        ev_cost_raw = est.get("cost_usd")
+                        ev_cost = float(ev_cost_raw) if ev_cost_raw is not None else None
+                        ev_unpriced = bool(est.get("unpriced")) or (ev_cost is None)
                         ev_tokens = cns_finops._nonneg_int(ev.get("tokens"))
                         ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
                         if not dry_run:
@@ -4159,6 +4161,7 @@ def ingest_local_sessions(
                                     "card_uid": "",
                                     "tokens": ev_tokens,
                                     "cost_usd": ev_cost,
+                                    "unpriced": ev_unpriced,
                                     "actor": "",
                                     "now_epoch": float(ev_ts),
                                     "tool": "opencode",
@@ -4182,7 +4185,10 @@ def ingest_local_sessions(
                         ingested_events += 1
                         tool_stats["ingested_events"] += 1
                         tool_stats["tokens"] += ev_tokens
-                        tool_stats["cost_usd"] = round(tool_stats["cost_usd"] + ev_cost, 6)
+                        tool_stats["cost_usd"] = round(tool_stats["cost_usd"] + (ev_cost or 0.0), 6)
+                        if ev_unpriced and ev_tokens > 0:
+                            tool_stats["unpriced_events"] = int(tool_stats.get("unpriced_events") or 0) + 1
+                            tool_stats["unpriced_tokens"] = int(tool_stats.get("unpriced_tokens") or 0) + ev_tokens
                 by_tool[tool_name] = tool_stats
                 continue
 
@@ -4353,7 +4359,9 @@ def ingest_local_sessions(
                             seen_pricing_warnings.add(pw)
                             pricing_warnings.append(pw)
 
-                    ev_cost = float(est["cost_usd"])
+                    ev_cost_raw = est.get("cost_usd")
+                    ev_cost = float(ev_cost_raw) if ev_cost_raw is not None else None
+                    ev_unpriced = bool(est.get("unpriced")) or (ev_cost is None)
                     ev_tokens = cns_finops._nonneg_int(ev.get("tokens"))
                     ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
 
@@ -4364,6 +4372,7 @@ def ingest_local_sessions(
                                 "card_uid": card_uid,
                                 "tokens": ev_tokens,
                                 "cost_usd": ev_cost,
+                                "unpriced": ev_unpriced,
                                 "actor": actor,
                                 "now_epoch": float(ev_ts),
                                 "tool": tool_name,
@@ -4390,7 +4399,10 @@ def ingest_local_sessions(
                     ingested_events += 1
                     tool_stats["ingested_events"] += 1
                     tool_stats["tokens"] += ev_tokens
-                    tool_stats["cost_usd"] = round(tool_stats["cost_usd"] + ev_cost, 6)
+                    tool_stats["cost_usd"] = round(tool_stats["cost_usd"] + (ev_cost or 0.0), 6)
+                    if ev_unpriced and ev_tokens > 0:
+                        tool_stats["unpriced_events"] = int(tool_stats.get("unpriced_events") or 0) + 1
+                        tool_stats["unpriced_tokens"] = int(tool_stats.get("unpriced_tokens") or 0) + ev_tokens
 
                 if not dry_run:
                     trimmed_hashes = new_hashes[-DEFAULT_MAX_CURSOR_HASHES:]
@@ -4493,8 +4505,9 @@ def record_explicit_usage(
 
     pricing_warnings: list[str] = []
     billing_mode = "explicit"
+    eff_unpriced = False
     if cost_usd is not None:
-        eff_cost = cns_device._validate_nonneg_float_arg(cost_usd, "cost_usd")
+        eff_cost: float | None = cns_device._validate_nonneg_float_arg(cost_usd, "cost_usd")
         eff_cost_source = "explicit"
         if cost_source is not None and str(cost_source).strip():
             eff_cost_source = str(cost_source).strip().lower()
@@ -4503,6 +4516,8 @@ def record_explicit_usage(
                     f"Invalid cost_source {eff_cost_source!r} (expected one of "
                     f"{', '.join(cns_finops.VALID_COST_SOURCES)})"
                 )
+        if eff_cost_source == "unattributed" and eff_cost == 0.0 and clean_acus == 0.0:
+            eff_unpriced = True
     else:
         est = cns_finops.estimate_event_cost(
             root,
@@ -4515,7 +4530,8 @@ def record_explicit_usage(
             acus=clean_acus,
             now_epoch=now_epoch,
         )
-        eff_cost = float(est["cost_usd"])
+        eff_cost = float(est["cost_usd"]) if est.get("cost_usd") is not None else None
+        eff_unpriced = bool(est.get("unpriced")) or (eff_cost is None)
         eff_cost_source = str(est["cost_source"])
         pricing_warnings = list(est.get("pricing_warnings") or [])
         billing_mode = str(est.get("billing_mode") or "api")
@@ -4542,6 +4558,7 @@ def record_explicit_usage(
         claim_epoch=claim_epoch,
         attempt_outcome=attempt_outcome,
         source_fingerprint=source_fingerprint,
+        unpriced=eff_unpriced,
     )
     if clean_acus > 0.0:
         _attach_acus_to_ledger_event(root, event, clean_acus)
@@ -4552,6 +4569,7 @@ def record_explicit_usage(
         "cost_source": eff_cost_source,
         "billing_mode": billing_mode,
         "pricing_warnings": pricing_warnings,
+        "unpriced": eff_unpriced,
     }
 
 

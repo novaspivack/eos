@@ -65,6 +65,7 @@ VALID_COST_SOURCES: tuple[str, ...] = (
     "explicit",
     "user_pricing_table",
     "estimated_fallback",
+    "prefix_fallback",
     "unattributed",
 )
 
@@ -176,7 +177,25 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_read_per_1m": 0.25,
             "billing_mode": "api",
         },
+        "gpt-5.3": {
+            "input_per_1m": 1.75,
+            "output_per_1m": 14.0,
+            "cache_read_per_1m": 0.175,
+            "billing_mode": "api",
+        },
+        "gpt-5.3-codex": {
+            "input_per_1m": 1.75,
+            "output_per_1m": 14.0,
+            "cache_read_per_1m": 0.175,
+            "billing_mode": "api",
+        },
         "gpt-5.2": {
+            "input_per_1m": 1.75,
+            "output_per_1m": 14.0,
+            "cache_read_per_1m": 0.175,
+            "billing_mode": "api",
+        },
+        "gpt-5.2-codex": {
             "input_per_1m": 1.75,
             "output_per_1m": 14.0,
             "cache_read_per_1m": 0.175,
@@ -773,7 +792,23 @@ def check_pricing_staleness(
     }
 
 
-_EFFORT_SUFFIX_RE = re.compile(r"[-_](?:xhigh|x-high|high|medium|low|minimal|max|none|thinking)$")
+_EFFORT_SUFFIX_RE = re.compile(r"[-_](?:xhigh|x-high|high|medium|low|minimal|max|none)$")
+_SNAPSHOT_SUFFIX_RE = re.compile(
+    r"^(?:-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{4}-\d{2}|\d{4}|latest)(?:-(?:latest|preview|exp|beta))?|[@:][A-Za-z0-9._-]+)$"
+)
+_VARIANT_TIER_TOKENS: frozenset[str] = frozenset({
+    "mini",
+    "nano",
+    "pro",
+    "flash",
+    "lite",
+    "haiku",
+    "sonnet",
+    "opus",
+    "codex",
+    "turbo",
+    "thinking",
+})
 
 
 def _strip_effort_suffixes(name: str) -> str:
@@ -796,8 +831,6 @@ def _pricing_name_candidates(raw_model: str) -> list[str]:
     if "/" in clean:
         base_names.append(clean.split("/", 1)[-1])
     bare_slug = clean.rsplit("/", 1)[-1]
-    if ":" in bare_slug:
-        bare_slug = bare_slug.split(":", 1)[0]
     base_names.append(bare_slug)
     out: list[str] = []
     for nm in base_names:
@@ -812,12 +845,30 @@ def _pricing_name_candidates(raw_model: str) -> list[str]:
     return out
 
 
-def _match_pricing_model(
+def _is_allowed_snapshot_prefix_match(cand_name: str, key: str) -> bool:
+    """True only when ``cand_name`` extends ``key`` with a dated snapshot, ``-latest``, ``@tag``, or ``:tag``.
+
+    Rejects version bumps (``gpt-5`` vs ``gpt-5.3``) and distinct model tiers/variants
+    (``gpt-6`` vs ``gpt-6-mini`` or ``gpt-6-codex``).
+    """
+    if not key or not cand_name.startswith(key) or len(cand_name) <= len(key):
+        return False
+    suffix = cand_name[len(key):]
+    if suffix[0] == ".":
+        return False
+    suffix_tokens = {tok for tok in re.split(r"[-._:@/]+", suffix.lower()) if tok}
+    if suffix_tokens & _VARIANT_TIER_TOKENS:
+        return False
+    return bool(_SNAPSHOT_SUFFIX_RE.match(suffix))
+
+
+def _match_pricing_model_detail(
     models: dict[str, dict[str, Any]],
     *,
     model: str = "",
     tool: str = "",
-) -> tuple[str, dict[str, Any] | None]:
+) -> tuple[str, dict[str, Any] | None, str]:
+    """Return ``(matched_key, entry, match_type)`` where ``match_type`` is ``exact``, ``prefix_fallback``, or ``unpriced``."""
     clean_model = str(model or "").strip().lower()
     clean_tool = str(tool or "").strip().lower()
     if clean_model:
@@ -826,21 +877,36 @@ def _match_pricing_model(
         # (e.g. "anthropic/claude-sonnet-4-5", "gemini-4-neon-high" -> "gemini-4-neon").
         for cand_name in candidates_names:
             if cand_name in models:
-                return cand_name, models[cand_name]
-        # Longest prefix match (e.g. "claude-sonnet-4-5-20250929" -> "claude-sonnet-4-5")
+                return cand_name, models[cand_name], "exact"
+        # Bounded snapshot-only prefix fallback (never across '.' version bumps or variant/tier suffixes).
         candidates = sorted(
-            {k for k in models for cand_name in candidates_names if cand_name.startswith(k)},
+            {
+                k
+                for k in models
+                for cand_name in candidates_names
+                if _is_allowed_snapshot_prefix_match(cand_name, k)
+            },
             key=len,
             reverse=True,
         )
         if candidates:
-            return candidates[0], models[candidates[0]]
+            return candidates[0], models[candidates[0]], "prefix_fallback"
     if clean_tool in models:
-        return clean_tool, models[clean_tool]
+        return clean_tool, models[clean_tool], "exact"
     if "ollama" in clean_model or clean_tool == "ollama":
         if "ollama" in models:
-            return "ollama", models["ollama"]
-    return "", None
+            return "ollama", models["ollama"], "exact"
+    return "", None, "unpriced"
+
+
+def _match_pricing_model(
+    models: dict[str, dict[str, Any]],
+    *,
+    model: str = "",
+    tool: str = "",
+) -> tuple[str, dict[str, Any] | None]:
+    matched_key, entry, _match_type = _match_pricing_model_detail(models, model=model, tool=tool)
+    return matched_key, entry
 
 
 def _validate_nonneg_finite_acus(acus: Any) -> float:
@@ -877,7 +943,9 @@ def estimate_event_cost(
     models = table.get("models") if isinstance(table.get("models"), dict) else {}
 
     if eff_acus > 0.0 and (clean_tool == "devin" or not str(model or "").strip()):
-        matched_acu_key, matched_acu_entry = _match_pricing_model(models, model=model, tool=tool)
+        matched_acu_key, matched_acu_entry, acu_match_type = _match_pricing_model_detail(
+            models, model=model, tool=tool
+        )
         if matched_acu_entry is not None and "acu_usd" in matched_acu_entry:
             acu_rate = _nonneg_float(matched_acu_entry.get("acu_usd"))
             acu_origin = str(matched_acu_entry.get("_origin") or "default_fallback")
@@ -887,19 +955,30 @@ def estimate_event_cost(
             acu_rate = _nonneg_float(raw_rate)
             acu_origin = str(table.get("devin_acu_origin") or "default_fallback")
             acu_billing = "api"
+            acu_match_type = "exact"
         cost_usd = 0.0 if acu_billing in ("subscription", "local") else round(eff_acus * acu_rate, 6)
         uses_fb = acu_origin == "default_fallback" or staleness["is_stale"]
         if acu_origin == "default_fallback" and not staleness["uses_fallback"]:
             warnings.append("Using DEFAULT_PRICING_FALLBACK devin_acu_usd rate (cost_source='estimated_fallback').")
+        if acu_match_type == "prefix_fallback":
+            eff_source = "prefix_fallback"
+            warnings.append(
+                f"Prefix-fallback pricing: requested model {model!r} matched snapshot prefix {matched_acu_key!r} "
+                f"(cost_source='prefix_fallback')."
+            )
+        else:
+            eff_source = "estimated_fallback" if uses_fb else "user_pricing_table"
         return {
             "cost_usd": cost_usd,
-            "cost_source": "estimated_fallback" if uses_fb else "user_pricing_table",
+            "unpriced": False,
+            "cost_source": eff_source,
             "billing_mode": acu_billing,
             "matched_model": matched_acu_key or "devin-acu",
+            "match_type": acu_match_type,
             "pricing_warnings": list(dict.fromkeys(warnings)),
         }
 
-    matched_key, entry = _match_pricing_model(models, model=model, tool=tool)
+    matched_key, entry, match_type = _match_pricing_model_detail(models, model=model, tool=tool)
     if (
         entry is not None
         and matched_key == "devin"
@@ -909,6 +988,8 @@ def estimate_event_cost(
         and _nonneg_float(entry.get("output_per_1m")) == 0.0
     ):
         entry = None
+        matched_key = ""
+        match_type = "unpriced"
     if entry is None:
         if eff_acus > 0.0:
             raw_rate = table.get("default_acu_usd") if "default_acu_usd" in table else table.get("devin_acu_usd")
@@ -917,19 +998,23 @@ def estimate_event_cost(
             uses_fb = acu_origin == "default_fallback" or staleness["is_stale"]
             return {
                 "cost_usd": round(eff_acus * acu_rate, 6),
+                "unpriced": False,
                 "cost_source": "estimated_fallback" if uses_fb else "user_pricing_table",
                 "billing_mode": "api",
                 "matched_model": "devin-acu",
+                "match_type": "exact",
                 "pricing_warnings": list(dict.fromkeys(warnings)),
             }
         warnings.append(
-            f"No pricing rate found for model={model!r} tool={tool!r}; tagged cost_source='unattributed'."
+            f"No pricing rate found for model={model!r} tool={tool!r}; marked unpriced (cost_usd=None, cost_source='unattributed')."
         )
         return {
-            "cost_usd": 0.0,
+            "cost_usd": None,
+            "unpriced": True,
             "cost_source": "unattributed",
             "billing_mode": "unknown",
             "matched_model": "",
+            "match_type": "unpriced",
             "pricing_warnings": list(dict.fromkeys(warnings)),
         }
 
@@ -968,16 +1053,24 @@ def estimate_event_cost(
         warnings.append(
             f"Model {matched_key!r} fell back to DEFAULT_PRICING_FALLBACK rates (cost_source='estimated_fallback')."
         )
-    if uses_fallback_entry or staleness["is_stale"]:
+    if match_type == "prefix_fallback":
+        cost_source = "prefix_fallback"
+        warnings.append(
+            f"Prefix-fallback pricing: requested model {model!r} matched snapshot prefix {matched_key!r} "
+            f"(cost_source='prefix_fallback')."
+        )
+    elif uses_fallback_entry or staleness["is_stale"]:
         cost_source = "estimated_fallback"
     else:
         cost_source = "user_pricing_table"
 
     return {
         "cost_usd": cost_usd,
+        "unpriced": False,
         "cost_source": cost_source,
         "billing_mode": billing_mode,
         "matched_model": matched_key,
+        "match_type": match_type,
         "pricing_warnings": list(dict.fromkeys(warnings)),
     }
 
@@ -995,6 +1088,8 @@ def _empty_rollup() -> dict[str, Any]:
             "total_wall_seconds": 0.0,
             "total_acus": 0.0,
             "total_events": 0,
+            "unpriced_events": 0,
+            "unpriced_tokens": 0,
         },
     }
 
@@ -1149,6 +1244,8 @@ def archive_pruned_events(
                     "acus": 0.0,
                     "event_count": 0,
                     "claim_count": 0,
+                    "unpriced_events": 0,
+                    "unpriced_tokens": 0,
                     "first_ts_epoch": None,
                     "last_ts_epoch": None,
                 }
@@ -1158,6 +1255,7 @@ def archive_pruned_events(
             ev_in = _nonneg_int(ev.get("input_tokens"))
             ev_out = _nonneg_int(ev.get("output_tokens"))
             ev_cache = _nonneg_int(ev.get("cache_read_tokens"))
+            ev_eff_tok = ev_tok if ev_tok > 0 else (ev_in + ev_out + ev_cache)
             ev_cost = _nonneg_float(ev.get("cost_usd"))
             ev_wall = _nonneg_float(ev.get("wall_seconds"))
             ev_acus = _nonneg_float(ev.get("acus"))
@@ -1175,6 +1273,9 @@ def archive_pruned_events(
             bucket["wall_seconds"] = round(_nonneg_float(bucket.get("wall_seconds")) + ev_wall, 6)
             bucket["acus"] = round(_nonneg_float(bucket.get("acus")) + ev_acus, 6)
             bucket["event_count"] = _nonneg_int(bucket.get("event_count")) + 1
+            if _event_is_unpriced(ev) and ev_eff_tok > 0:
+                bucket["unpriced_events"] = _nonneg_int(bucket.get("unpriced_events")) + 1
+                bucket["unpriced_tokens"] = _nonneg_int(bucket.get("unpriced_tokens")) + ev_eff_tok
             if str(meta["kind"]).lower() == "claim":
                 bucket["claim_count"] = _nonneg_int(bucket.get("claim_count")) + 1
             if ev_ts is not None:
@@ -1189,6 +1290,8 @@ def archive_pruned_events(
             total_wall = round(sum(_nonneg_float(b.get("wall_seconds")) for b in buckets.values()), 6)
             total_acus = round(sum(_nonneg_float(b.get("acus")) for b in buckets.values()), 6)
             total_events = sum(_nonneg_int(b.get("event_count")) for b in buckets.values())
+            total_unpriced_events = sum(_nonneg_int(b.get("unpriced_events")) for b in buckets.values())
+            total_unpriced_tokens = sum(_nonneg_int(b.get("unpriced_tokens")) for b in buckets.values())
             rollup_out = {
                 "version": 1,
                 "updated_at": _utc_iso(),
@@ -1201,6 +1304,8 @@ def archive_pruned_events(
                     "total_wall_seconds": total_wall,
                     "total_acus": total_acus,
                     "total_events": total_events,
+                    "unpriced_events": total_unpriced_events,
+                    "unpriced_tokens": total_unpriced_tokens,
                 },
             }
             _write_json_0600(finops_rollup_path(repo_root), rollup_out)
@@ -1468,6 +1573,18 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
         out_tok = _nonneg_int(bucket.get("output_tokens"))
         cache_tok = _nonneg_int(bucket.get("cache_read_tokens"))
         eff_tok = tokens if tokens > 0 else (in_tok + out_tok + cache_tok)
+        b_cs = str(bucket.get("cost_source") or "explicit").strip().lower() or "explicit"
+        b_cost_raw = bucket.get("cost_usd")
+        b_cost = _nonneg_float(b_cost_raw)
+        b_acus = _nonneg_float(bucket.get("acus"))
+        b_unpriced_events = _nonneg_int(bucket.get("unpriced_events"))
+        b_unpriced_tokens = _nonneg_int(bucket.get("unpriced_tokens"))
+        b_unpriced = bool(bucket.get("unpriced") is True) or b_unpriced_events > 0 or (
+            b_cs == "unattributed" and b_cost <= 0.0 and b_acus <= 0.0
+        ) or (b_cost_raw is None and b_acus <= 0.0)
+        if b_unpriced and eff_tok > 0 and b_unpriced_events == 0:
+            b_unpriced_events = ev_count
+            b_unpriced_tokens = eff_tok
         records.append({
             "card_uid": str(bucket.get("card_uid") or "").strip(),
             "tool": str(bucket.get("tool") or "").strip(),
@@ -1475,16 +1592,19 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             "model_family": str(bucket.get("model_family") or "").strip(),
             "runner": str(bucket.get("runner") or "").strip(),
             "stage": str(bucket.get("stage") or "").strip(),
-            "cost_source": str(bucket.get("cost_source") or "explicit").strip().lower() or "explicit",
+            "cost_source": b_cs,
             "attempt_outcome": str(bucket.get("attempt_outcome") or "active").strip().lower() or "active",
             "actor": str(bucket.get("actor") or "").strip(),
             "session_id": str(bucket.get("session_id") or "").strip(),
             "claim_epoch": _nonneg_int(bucket.get("claim_epoch")),
             "kind": str(bucket.get("kind") or "claim").strip().lower() or "claim",
             "tokens": eff_tok,
-            "cost_usd": _nonneg_float(bucket.get("cost_usd")),
+            "cost_usd": None if b_unpriced else b_cost,
+            "unpriced": b_unpriced,
+            "unpriced_events": b_unpriced_events,
+            "unpriced_tokens": b_unpriced_tokens,
             "wall_seconds": _nonneg_float(bucket.get("wall_seconds")),
-            "acus": _nonneg_float(bucket.get("acus")),
+            "acus": b_acus,
             "event_count": ev_count,
             "claim_count": _nonneg_int(bucket.get("claim_count")),
             "ts_epoch": bucket.get("last_ts_epoch") if bucket.get("last_ts_epoch") is not None else 0.0,
@@ -1508,6 +1628,11 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
         ts_ep = ev.get("ts_epoch")
         if isinstance(ts_ep, bool) or not isinstance(ts_ep, (int, float)) or not math.isfinite(float(ts_ep)):
             ts_ep = _parse_iso_epoch(ev.get("ts")) or 0.0
+        ev_cs = str(ev.get("cost_source") or "explicit").strip().lower() or "explicit"
+        ev_cost_raw = ev.get("cost_usd")
+        ev_cost = _nonneg_float(ev_cost_raw)
+        ev_acus = _nonneg_float(ev.get("acus"))
+        ev_unpriced = _event_is_unpriced({**ev, "cost_source": ev_cs, "tokens": eff_tok})
         records.append({
             "card_uid": str(ev.get("card_uid") or "").strip(),
             "tool": str(ev.get("tool") or "").strip(),
@@ -1515,16 +1640,19 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             "model_family": str(ev.get("model_family") or "").strip(),
             "runner": str(ev.get("runner") or "").strip(),
             "stage": str(ev.get("stage") or "").strip(),
-            "cost_source": str(ev.get("cost_source") or "explicit").strip().lower() or "explicit",
+            "cost_source": ev_cs,
             "attempt_outcome": str(ev.get("attempt_outcome") or "active").strip().lower() or "active",
             "actor": str(ev.get("actor") or "").strip(),
             "session_id": str(ev.get("session_id") or "").strip(),
             "claim_epoch": _nonneg_int(ev.get("claim_epoch")),
             "kind": kind,
             "tokens": eff_tok,
-            "cost_usd": _nonneg_float(ev.get("cost_usd")),
+            "cost_usd": None if ev_unpriced else ev_cost,
+            "unpriced": ev_unpriced,
+            "unpriced_events": 1 if (ev_unpriced and eff_tok > 0) else 0,
+            "unpriced_tokens": eff_tok if (ev_unpriced and eff_tok > 0) else 0,
             "wall_seconds": _nonneg_float(ev.get("wall_seconds")),
-            "acus": _nonneg_float(ev.get("acus")),
+            "acus": ev_acus,
             "event_count": 1,
             "claim_count": 1 if kind == "claim" else 0,
             "ts_epoch": float(ts_ep),
@@ -1554,13 +1682,62 @@ def _resolve_event_group(rec: dict[str, Any], card: dict[str, Any] | None) -> tu
     return (tool, model, family)
 
 
+def _event_is_unpriced(rec: dict[str, Any]) -> bool:
+    """True when an event has no valid priced cost rate (explicitly unpriced or unattributed zero-cost)."""
+    if rec.get("unpriced") is True:
+        return True
+    cs = str(rec.get("cost_source") or "").strip().lower()
+    raw_cost = rec.get("cost_usd")
+    has_pos_cost = _nonneg_float(raw_cost) > 0.0
+    has_pos_acus = _nonneg_float(rec.get("acus")) > 0.0
+    if raw_cost is None and not has_pos_acus:
+        return True
+    if cs == "unattributed" and not has_pos_cost and not has_pos_acus:
+        return True
+    return False
+
+
 def _event_has_cost_telemetry(rec: dict[str, Any]) -> bool:
-    """True when an event carries any token, USD, or ACU telemetry (zero-telemetry markers do not)."""
+    """True when an event carries priced token, USD, or ACU telemetry (unpriced/zero-telemetry events return False)."""
+    if _event_is_unpriced(rec):
+        return False
     return bool(
         _nonneg_int(rec.get("tokens")) > 0
         or _nonneg_float(rec.get("cost_usd")) > 0.0
         or _nonneg_float(rec.get("acus")) > 0.0
     )
+
+
+def summarize_unpriced_and_prefix_models(repo_root: Path | str) -> dict[str, Any]:
+    """Summarize unpriced token events and prefix-fallback events across rollup and live ledger."""
+    root = Path(repo_root).expanduser().resolve()
+    records, _, _ = _combine_rollup_and_ledger_records(root)
+    unpriced_models: set[str] = set()
+    prefix_fallback_models: set[str] = set()
+    unpriced_events = 0
+    unpriced_tokens = 0
+    prefix_fallback_events = 0
+
+    for rec in records:
+        ev_tok = _nonneg_int(rec.get("tokens"))
+        ev_cnt = max(1, _nonneg_int(rec.get("event_count")))
+        cs = str(rec.get("cost_source") or "").strip().lower()
+        model_label = str(rec.get("model") or "").strip() or str(rec.get("tool") or "").strip() or "unknown"
+        if _event_is_unpriced(rec) and ev_tok > 0:
+            unpriced_events += _nonneg_int(rec.get("unpriced_events")) or ev_cnt
+            unpriced_tokens += _nonneg_int(rec.get("unpriced_tokens")) or ev_tok
+            unpriced_models.add(model_label)
+        if cs == "prefix_fallback":
+            prefix_fallback_events += ev_cnt
+            prefix_fallback_models.add(model_label)
+
+    return {
+        "unpriced_models": sorted(unpriced_models),
+        "prefix_fallback_models": sorted(prefix_fallback_models),
+        "unpriced_events": unpriced_events,
+        "unpriced_tokens": unpriced_tokens,
+        "prefix_fallback_events": prefix_fallback_events,
+    }
 
 
 def _resolve_event_stage(rec: dict[str, Any], card: dict[str, Any] | None, raw_uid: str) -> str:
@@ -1649,6 +1826,11 @@ def compute_finops_leaderboard(
                 "metered_source_counts": collections.Counter(),
                 "metered_events": 0,
                 "unmetered_events": 0,
+                "unpriced_events": 0,
+                "unpriced_tokens": 0,
+                "prefix_fallback_events": 0,
+                "unpriced_models": set(),
+                "prefix_fallback_models": set(),
                 "metered_cards": set(),
                 "explicit_usd": 0.0,
                 "estimated_usd": 0.0,
@@ -1667,6 +1849,10 @@ def compute_finops_leaderboard(
                 "rework_cost_usd": 0.0,
                 "unattributed_cost_usd": 0.0,
                 "total_tokens": 0,
+                "metered_events": 0,
+                "unmetered_events": 0,
+                "unpriced_events": 0,
+                "unpriced_tokens": 0,
                 "verify_attempted_cards": set(),
                 "first_pass_cards": set(),
                 "cycle_times": [],
@@ -1686,6 +1872,11 @@ def compute_finops_leaderboard(
     summary_metered_cards: set[str] = set()
     summary_metered_events = 0
     summary_unmetered_events = 0
+    summary_unpriced_events = 0
+    summary_unpriced_tokens = 0
+    summary_prefix_fallback_events = 0
+    summary_unpriced_models: set[str] = set()
+    summary_prefix_fallback_models: set[str] = set()
 
     for rec in resolved_records:
         card = rec["_card"]
@@ -1722,7 +1913,7 @@ def compute_finops_leaderboard(
         stg = _get_stage(st_name)
 
         ev_tok = rec["tokens"]
-        ev_cost = rec["cost_usd"]
+        ev_cost = _nonneg_float(rec.get("cost_usd"))
         ev_wall = rec["wall_seconds"]
         ev_acus = _nonneg_float(rec.get("acus"))
         grp["total_tokens"] += ev_tok
@@ -1738,16 +1929,38 @@ def compute_finops_leaderboard(
             summary_stalls += rec["event_count"]
 
         grp["cost_source_counts"][cs] += rec["event_count"]
+        ev_is_unpriced = _event_is_unpriced(rec)
+        model_label = str(rec.get("model") or "").strip() or gk[1]
         if _event_has_cost_telemetry(rec):
             grp["metered_events"] += rec["event_count"]
             grp["metered_source_counts"][cs] += rec["event_count"]
+            stg["metered_events"] += rec["event_count"]
             summary_metered_events += rec["event_count"]
             if card_key:
                 grp["metered_cards"].add(card_key)
                 summary_metered_cards.add(card_key)
         else:
             grp["unmetered_events"] += rec["event_count"]
+            stg["unmetered_events"] += rec["event_count"]
             summary_unmetered_events += rec["event_count"]
+            if ev_is_unpriced and ev_tok > 0:
+                up_ev = _nonneg_int(rec.get("unpriced_events")) or rec["event_count"]
+                up_tok = _nonneg_int(rec.get("unpriced_tokens")) or ev_tok
+                grp["unpriced_events"] += up_ev
+                grp["unpriced_tokens"] += up_tok
+                stg["unpriced_events"] += up_ev
+                stg["unpriced_tokens"] += up_tok
+                summary_unpriced_events += up_ev
+                summary_unpriced_tokens += up_tok
+                if model_label and model_label != "unknown":
+                    grp["unpriced_models"].add(model_label)
+                    summary_unpriced_models.add(model_label)
+        if cs == "prefix_fallback":
+            grp["prefix_fallback_events"] += rec["event_count"]
+            summary_prefix_fallback_events += rec["event_count"]
+            if model_label and model_label != "unknown":
+                grp["prefix_fallback_models"].add(model_label)
+                summary_prefix_fallback_models.add(model_label)
         if cost_source_known:
             grp["explicit_usd"] += ev_cost
         else:
@@ -1779,7 +1992,7 @@ def compute_finops_leaderboard(
             grp["unattributed_cost_usd"] += ev_cost
             stg["unattributed_cost_usd"] += ev_cost
             summary_unattributed_cost += ev_cost
-            if cs == "estimated_fallback":
+            if cs in ("estimated_fallback", "prefix_fallback"):
                 grp["estimated_cost_usd"] += ev_cost
                 summary_estimated_cost += ev_cost
 
@@ -1853,7 +2066,6 @@ def compute_finops_leaderboard(
         v_cost = round(grp["verified_cost_usd"], 6)
         r_cost = round(grp["rework_cost_usd"], 6)
         u_cost = round(grp["unattributed_cost_usd"], 6)
-        cost_per_card = round(v_cost / v_cards, 6) if v_cards > 0 else None
 
         v_att = len(grp["verify_attempted_cards"])
         fp_rate = round(len(grp["first_pass_cards"]) / v_att, 4) if v_att > 0 else None
@@ -1866,6 +2078,7 @@ def compute_finops_leaderboard(
         counts = dict(grp["cost_source_counts"])
         metered_counts = dict(grp["metered_source_counts"])
         row_has_telemetry = grp["metered_events"] > 0
+        cost_per_card = round(v_cost / v_cards, 6) if (v_cards > 0 and row_has_telemetry) else None
         if counts and not row_has_telemetry:
             primary_source = "unmetered"
         else:
@@ -1888,10 +2101,10 @@ def compute_finops_leaderboard(
             "model_family": grp["model_family"],
             "verified_cards": v_cards,
             "cost_per_verified_card_usd": cost_per_card,
-            "verified_cost_usd": v_cost,
-            "rework_cost_usd": r_cost,
-            "unattributed_cost_usd": u_cost,
-            "estimated_cost_usd": round(grp["estimated_cost_usd"], 6),
+            "verified_cost_usd": v_cost if row_has_telemetry else None,
+            "rework_cost_usd": r_cost if row_has_telemetry else None,
+            "unattributed_cost_usd": u_cost if row_has_telemetry else None,
+            "estimated_cost_usd": round(grp["estimated_cost_usd"], 6) if row_has_telemetry else None,
             "total_tokens": grp["total_tokens"],
             "total_acus": round(grp["total_acus"], 6),
             "first_pass_verify_rate": fp_rate,
@@ -1900,6 +2113,9 @@ def compute_finops_leaderboard(
             "has_cost_telemetry": row_has_telemetry,
             "unmetered_cards": len(grp["cards_touched"] - grp["metered_cards"]),
             "unmetered_events": grp["unmetered_events"],
+            "unpriced_events": grp["unpriced_events"],
+            "unpriced_tokens": grp["unpriced_tokens"],
+            "prefix_fallback_events": grp["prefix_fallback_events"],
             "cost_source_summary": {
                 "primary": primary_source,
                 "counts": counts,
@@ -1923,13 +2139,18 @@ def compute_finops_leaderboard(
     for st_key in sorted(stages.keys()):
         st = stages[st_key]
         v_att = len(st["verify_attempted_cards"])
+        st_has_tel = st["metered_events"] > 0
+        st_hide_zero = (not st_has_tel) and (st["verified_cards"] > 0 or st["unmetered_events"] > 0)
         by_stage.append({
             "stage": st["stage"],
             "verified_cards": st["verified_cards"],
-            "verified_cost_usd": round(st["verified_cost_usd"], 6),
-            "rework_cost_usd": round(st["rework_cost_usd"], 6),
-            "unattributed_cost_usd": round(st["unattributed_cost_usd"], 6),
+            "verified_cost_usd": None if st_hide_zero else round(st["verified_cost_usd"], 6),
+            "rework_cost_usd": None if st_hide_zero else round(st["rework_cost_usd"], 6),
+            "unattributed_cost_usd": None if st_hide_zero else round(st["unattributed_cost_usd"], 6),
             "total_tokens": st["total_tokens"],
+            "has_cost_telemetry": st_has_tel,
+            "unpriced_events": st["unpriced_events"],
+            "unpriced_tokens": st["unpriced_tokens"],
             "first_pass_verify_rate": round(len(st["first_pass_cards"]) / v_att, 4) if v_att > 0 else None,
             "median_cycle_seconds": round(float(statistics.median(st["cycle_times"])), 3)
             if st["cycle_times"]
@@ -1939,13 +2160,29 @@ def compute_finops_leaderboard(
     total_verified_cards = sum(r["verified_cards"] for r in rows)
     sum_att = len(summary_verify_attempted)
     sum_claim_denom = summary_claims if summary_claims > 0 else len(summary_cards_touched)
+    summary_has_telemetry = summary_metered_events > 0
+    summary_hide_zero = (not summary_has_telemetry) and (
+        total_verified_cards > 0 or summary_unmetered_events > 0 or summary_unpriced_events > 0
+    )
+    if summary_unpriced_models:
+        pricing_warnings.append(
+            f"Unpriced model(s) with no matching pricing rate ({summary_unpriced_events} event(s), "
+            f"{summary_unpriced_tokens} tokens): {', '.join(sorted(summary_unpriced_models))}."
+        )
+    if summary_prefix_fallback_models:
+        pricing_warnings.append(
+            f"Prefix-fallback pricing applied for snapshot model(s) ({summary_prefix_fallback_events} event(s)): "
+            f"{', '.join(sorted(summary_prefix_fallback_models))}."
+        )
     summary = {
         "total_verified_cards": total_verified_cards,
-        "verified_cost_usd": round(summary_verified_cost, 6),
-        "rework_cost_usd": round(summary_rework_cost, 6),
-        "unattributed_cost_usd": round(summary_unattributed_cost, 6),
-        "estimated_cost_usd": round(summary_estimated_cost, 6),
-        "total_cost_usd": round(summary_verified_cost + summary_rework_cost + summary_unattributed_cost, 6),
+        "verified_cost_usd": None if summary_hide_zero else round(summary_verified_cost, 6),
+        "rework_cost_usd": None if summary_hide_zero else round(summary_rework_cost, 6),
+        "unattributed_cost_usd": None if summary_hide_zero else round(summary_unattributed_cost, 6),
+        "estimated_cost_usd": None if summary_hide_zero else round(summary_estimated_cost, 6),
+        "total_cost_usd": None
+        if summary_hide_zero
+        else round(summary_verified_cost + summary_rework_cost + summary_unattributed_cost, 6),
         "total_tokens": summary_total_tokens,
         "total_acus": round(summary_total_acus, 6),
         "first_pass_verify_rate": round(len(summary_first_pass) / sum_att, 4) if sum_att > 0 else None,
@@ -1957,9 +2194,14 @@ def compute_finops_leaderboard(
         "redacted_private_events": redacted_private_events,
         "archived_events_count": archived_count,
         "live_events_count": live_count,
-        "has_cost_telemetry": summary_metered_events > 0,
+        "has_cost_telemetry": summary_has_telemetry,
         "unmetered_cards": len(summary_cards_touched - summary_metered_cards),
         "unmetered_events": summary_unmetered_events,
+        "unpriced_events": summary_unpriced_events,
+        "unpriced_tokens": summary_unpriced_tokens,
+        "unpriced_models": sorted(summary_unpriced_models),
+        "prefix_fallback_events": summary_prefix_fallback_events,
+        "prefix_fallback_models": sorted(summary_prefix_fallback_models),
     }
 
     return {
@@ -2024,6 +2266,184 @@ def _sanitize_share_text(
     return clean.replace("|", "/") if escape_pipes else clean
 
 
+def format_usd_or_unmetered(
+    value: float | int | None,
+    *,
+    has_telemetry: bool = True,
+    decimals: int = 4,
+    unmetered_label: str = "No telemetry",
+) -> str:
+    """Format a USD figure or return ``unmetered_label`` (never ``$0.000``) when telemetry is absent."""
+    if not has_telemetry or value is None or isinstance(value, bool):
+        return unmetered_label
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return unmetered_label
+    if not math.isfinite(num):
+        return unmetered_label
+    if decimals < 0:
+        return f"${num:g}"
+    return f"${num:.{decimals}f}"
+
+
+def _row_has_cost_telemetry(row: dict[str, Any]) -> bool:
+    if row.get("has_cost_telemetry") is False:
+        return False
+    if row.get("has_cost_telemetry") is True:
+        return True
+    return row.get("verified_cost_usd") is not None or row.get("cost_per_verified_card_usd") is not None
+
+
+def format_leaderboard_text(leaderboard: dict[str, Any]) -> str:
+    """Render honest CLI text for ``cns usage leaderboard`` without masking unmetered rows as ``$0``."""
+    data = leaderboard if isinstance(leaderboard, dict) else {}
+    rows = [r for r in (data.get("rows") or []) if isinstance(r, dict)]
+    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+    lines = [f"SwarmCNS FinOps Leaderboard ({len(rows)} group(s))"]
+    if summary.get("has_cost_telemetry") is False and (
+        _nonneg_int(summary.get("total_verified_cards")) > 0 or rows
+    ):
+        lines.append("  cost_telemetry: No telemetry (costs hidden instead of $0)")
+    up_events = _nonneg_int(summary.get("unpriced_events"))
+    up_tokens = _nonneg_int(summary.get("unpriced_tokens"))
+    if up_events > 0:
+        up_models = summary.get("unpriced_models") or []
+        models_note = f" models={', '.join(str(m) for m in up_models)}" if up_models else ""
+        lines.append(f"  unpriced_usage: events={up_events} tokens={up_tokens}{models_note}")
+    pf_events = _nonneg_int(summary.get("prefix_fallback_events"))
+    if pf_events > 0:
+        pf_models = summary.get("prefix_fallback_models") or []
+        pf_note = f" models={', '.join(str(m) for m in pf_models)}" if pf_models else ""
+        lines.append(f"  prefix_fallback: events={pf_events}{pf_note}")
+    for row in rows:
+        row_tel = _row_has_cost_telemetry(row)
+        fp_rate = row.get("first_pass_verify_rate")
+        fp_str = f"{float(fp_rate):.1%}" if isinstance(fp_rate, (int, float)) else "n/a"
+        cpc_str = format_usd_or_unmetered(
+            row.get("cost_per_verified_card_usd"),
+            has_telemetry=row_tel,
+            decimals=4,
+            unmetered_label="No telemetry",
+        )
+        v_cost_str = format_usd_or_unmetered(
+            row.get("verified_cost_usd"),
+            has_telemetry=row_tel,
+            decimals=4,
+            unmetered_label="No telemetry",
+        )
+        r_cost_str = format_usd_or_unmetered(
+            row.get("rework_cost_usd"),
+            has_telemetry=row_tel,
+            decimals=4,
+            unmetered_label="No telemetry",
+        )
+        u_cost_str = format_usd_or_unmetered(
+            row.get("unattributed_cost_usd"),
+            has_telemetry=row_tel,
+            decimals=4,
+            unmetered_label="No telemetry",
+        )
+        cs_sum = row.get("cost_source_summary") if isinstance(row.get("cost_source_summary"), dict) else {}
+        src_label = "No telemetry" if not row_tel else str(cs_sum.get("primary") or "unattributed")
+        extra_unpriced = ""
+        if _nonneg_int(row.get("unpriced_events")) > 0:
+            extra_unpriced = f" unpriced_tokens={_nonneg_int(row.get('unpriced_tokens'))}"
+        lines.append(
+            f"  {row.get('model_family', '?')}/{row.get('tool', '?')} ({row.get('model', '?')}) "
+            f"verified_cards={row.get('verified_cards', 0)} "
+            f"cost_per_card={cpc_str} "
+            f"verified_cost={v_cost_str} "
+            f"rework_cost={r_cost_str} "
+            f"unattributed_cost={u_cost_str} "
+            f"tokens={row.get('total_tokens', 0)} first_pass={fp_str} source={src_label}{extra_unpriced}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def format_usage_show_text(
+    repo_root: Path | str,
+    summary: dict[str, Any],
+    quotas: dict[str, Any],
+    *,
+    ledger_path: str = "",
+    card_budget_eval: dict[str, Any] | None = None,
+) -> str:
+    """Render honest CLI text for ``cns usage show`` without masking unmetered/unpriced usage as ``$0``."""
+    has_tel = summary.get("has_cost_telemetry_24h")
+    events_24h = _nonneg_int(summary.get("events_24h"))
+    if has_tel is False and events_24h > 0:
+        cost_24_str = "No telemetry"
+    elif has_tel is False and events_24h == 0:
+        cost_24_str = "No telemetry"
+    else:
+        cost_24_str = format_usd_or_unmetered(
+            summary.get("cost_usd_24h"),
+            has_telemetry=True,
+            decimals=-1,
+            unmetered_label="No telemetry",
+        )
+    max_daily_cost = quotas.get("max_daily_cost_usd")
+    cap_daily_cost = f"${max_daily_cost}" if max_daily_cost is not None else "unlimited"
+    lines = [
+        f"SwarmCNS Rolling 24h Usage ({repo_root})",
+        f"  claims_24h:   {summary.get('claims_24h', 0)} (cap={quotas.get('max_cards_per_day') or 'unlimited'})",
+        f"  tokens_24h:   {summary.get('tokens_24h', 0)} (cap={quotas.get('max_daily_tokens') or 'unlimited'})",
+        f"  cost_usd_24h: {cost_24_str} (cap={cap_daily_cost})",
+        f"  events_24h:   {events_24h} (ledger={ledger_path})",
+    ]
+    up_events = _nonneg_int(summary.get("unpriced_events_24h"))
+    up_tokens = _nonneg_int(summary.get("unpriced_tokens_24h"))
+    if up_events > 0:
+        up_models = summary.get("unpriced_models_24h") or []
+        models_note = f" models={', '.join(str(m) for m in up_models)}" if up_models else ""
+        lines.append(f"  unpriced_24h: events={up_events} tokens={up_tokens}{models_note}")
+    if card_budget_eval is not None:
+        cu = card_budget_eval["usage"]
+        cl = card_budget_eval["limits"]
+        cap_cost_str = f"${cl['max_cost_usd']:g}" if cl.get("max_cost_usd") is not None else "unlimited"
+        cap_wall_str = f"{cl['max_wall_minutes']:g}m" if cl.get("max_wall_minutes") is not None else "unlimited"
+        lines.extend([
+            f"Card Budget ({card_budget_eval['card_uid']} — status={card_budget_eval['status']}):",
+            f"  tokens:       {cu['tokens']} (cap={cl.get('max_tokens') or 'unlimited'})",
+            f"  cost_usd:     ${cu['cost_usd']:g} (cap={cap_cost_str})",
+            f"  wall_minutes: {cu['wall_minutes']:g}m (cap={cap_wall_str})",
+            f"  on_exceed:    {card_budget_eval['effective_on_exceed']}",
+        ])
+    return "\n".join(lines) + "\n"
+
+
+def format_usage_record_text(
+    event: dict[str, Any],
+    summary: dict[str, Any],
+    *,
+    cost_source: str = "",
+    pricing_warnings: list[str] | None = None,
+) -> str:
+    """Render honest CLI text for ``cns usage record`` when an event or 24h rollup is unpriced."""
+    ev_unpriced = _event_is_unpriced(event)
+    ev_cost_str = (
+        "unpriced (No telemetry)"
+        if ev_unpriced
+        else format_usd_or_unmetered(event.get("cost_usd"), has_telemetry=True, decimals=-1)
+    )
+    sum_tel = summary.get("has_cost_telemetry_24h") is not False
+    sum_cost_str = format_usd_or_unmetered(
+        summary.get("cost_usd_24h"),
+        has_telemetry=sum_tel,
+        decimals=-1,
+        unmetered_label="No telemetry",
+    )
+    src_note = f" cost_source={cost_source}" if cost_source else ""
+    out = (
+        f"recorded usage: tokens={_nonneg_int(event.get('tokens'))} cost_usd={ev_cost_str}{src_note} "
+        f"(24h totals: tokens={_nonneg_int(summary.get('tokens_24h'))}, cost={sum_cost_str})"
+    )
+    if pricing_warnings:
+        out += "\n" + "\n".join(f"WARN: {w}" for w in pricing_warnings)
+    return out + "\n"
+
+
 def format_share_card(
     leaderboard: dict[str, Any],
     repo_root: Path | str | None = None,
@@ -2062,12 +2482,16 @@ def format_share_card(
     rows = [r for r in (data.get("rows") or []) if isinstance(r, dict)]
 
     lines = [
-        "### EOS Empirical FinOps Leaderboard",
+        "### SwarmCNS Empirical FinOps Leaderboard",
         f"- **Repository:** {repo_label} · **Sample:** n={total_n} verified cards · **Pricing:** `{pricing_badge}`",
     ]
     if total_n < DEFAULT_MIN_SAMPLE_CARDS:
         lines.append(
             f"- **Sample Advisory:** Low sample size (`n={total_n}`; recommend `n>={DEFAULT_MIN_SAMPLE_CARDS}` verified cards)."
+        )
+    if summary.get("has_cost_telemetry") is False and (total_n > 0 or rows):
+        lines.append(
+            "- **Cost Telemetry:** No telemetry (unmetered/unpriced events; costs hidden instead of $0)."
         )
     lines.extend([
         "",
@@ -2076,17 +2500,32 @@ def format_share_card(
     ])
 
     if not rows:
-        lines.append("| *(no verified usage events yet)* | 0 | n/a | $0.00 | $0.00 | n/a | 0% | n/a | unattributed |")
+        lines.append("| *(no verified usage events yet)* | 0 | — | — | — | n/a | 0% | n/a | No telemetry |")
     else:
         for row in rows:
             tool = _sanitize_share_text(str(row.get("tool") or "unknown"), private_terms=private_terms)
             model = _sanitize_share_text(str(row.get("model") or "unknown"), private_terms=private_terms)
             label = f"{tool} / {model}" if model != tool else tool
             v_cards = _nonneg_int(row.get("verified_cards"))
-            cpc = row.get("cost_per_verified_card_usd")
-            cpc_str = f"${float(cpc):.3f}" if isinstance(cpc, (int, float)) else "n/a"
-            v_cost_str = f"${_nonneg_float(row.get('verified_cost_usd')):.3f}"
-            r_cost_str = f"${_nonneg_float(row.get('rework_cost_usd')):.3f}"
+            row_has_tel = _row_has_cost_telemetry(row)
+            cpc_str = format_usd_or_unmetered(
+                row.get("cost_per_verified_card_usd"),
+                has_telemetry=row_has_tel,
+                decimals=3,
+                unmetered_label="—",
+            )
+            v_cost_str = format_usd_or_unmetered(
+                row.get("verified_cost_usd"),
+                has_telemetry=row_has_tel,
+                decimals=3,
+                unmetered_label="—",
+            )
+            r_cost_str = format_usd_or_unmetered(
+                row.get("rework_cost_usd"),
+                has_telemetry=row_has_tel,
+                decimals=3,
+                unmetered_label="—",
+            )
             fp = row.get("first_pass_verify_rate")
             fp_str = f"{float(fp) * 100:.0f}%" if isinstance(fp, (int, float)) else "n/a"
             rl = _nonneg_float(row.get("retry_loop_rate"))
@@ -2094,7 +2533,10 @@ def format_share_card(
             cyc = row.get("median_cycle_seconds")
             cyc_str = f"{float(cyc):.1f}s" if isinstance(cyc, (int, float)) else "n/a"
             cs_sum = row.get("cost_source_summary") if isinstance(row.get("cost_source_summary"), dict) else {}
-            cs_primary = _sanitize_share_text(str(cs_sum.get("primary") or "unattributed"), private_terms=private_terms)
+            raw_primary = "No telemetry" if not row_has_tel else str(cs_sum.get("primary") or "unattributed")
+            if raw_primary == "unmetered":
+                raw_primary = "No telemetry"
+            cs_primary = _sanitize_share_text(raw_primary, private_terms=private_terms)
             lines.append(
                 f"| {label} | {v_cards} | {cpc_str} | {v_cost_str} | {r_cost_str} | {fp_str} | {rl_str} | {cyc_str} | {cs_primary} |"
             )
@@ -2104,6 +2546,12 @@ def format_share_card(
     if unattr_usd > 0.0 or est_usd > 0.0:
         lines.append(
             f"\n*Unattributed / In-Progress Spend:* ${unattr_usd:.3f} · *Estimated-Rate Spend:* ${est_usd:.3f}"
+        )
+    up_events = _nonneg_int(summary.get("unpriced_events"))
+    up_tokens = _nonneg_int(summary.get("unpriced_tokens"))
+    if up_events > 0:
+        lines.append(
+            f"\n*Unpriced Telemetry:* {up_events} event(s) ({up_tokens} tokens with no matching rate; excluded from USD totals)"
         )
 
     rendered = "\n".join(lines) + "\n"
@@ -2183,7 +2631,11 @@ __all__ = [
     "estimate_event_cost",
     "evaluate_finops_attribution_gate",
     "finops_rollup_path",
+    "format_leaderboard_text",
     "format_share_card",
+    "format_usage_record_text",
+    "format_usage_show_text",
+    "format_usd_or_unmetered",
     "global_pricing_path",
     "has_archived_fingerprint",
     "load_archived_fingerprints",
@@ -2192,4 +2644,5 @@ __all__ = [
     "local_pricing_path",
     "record_explicit_usage",
     "resolve_model_family",
+    "summarize_unpriced_and_prefix_models",
 ]

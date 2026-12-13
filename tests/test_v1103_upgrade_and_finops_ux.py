@@ -269,7 +269,7 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
     (cx_dir / "dash_cx.jsonl").write_text(
         "\n".join(
             [
-                json.dumps({"type": "session_meta", "timestamp": "2026-12-11T12:00:00Z", "payload": {"id": "dash-1", "cwd": str(repo.resolve()), "model": "gpt-6.2-preview"}}),
+                json.dumps({"type": "session_meta", "timestamp": "2026-12-11T12:00:00Z", "payload": {"id": "dash-1", "cwd": str(repo.resolve()), "model": "gpt-5.3"}}),
                 json.dumps({"type": "event_msg", "timestamp": "2026-12-11T12:00:05Z", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 4000, "output_tokens": 400}}}}),
             ]
         )

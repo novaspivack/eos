@@ -101,13 +101,13 @@ SAFE_ENV_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 SAFE_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
-_REASONING_MODEL_RE = re.compile(r"^(?:o[134](?:$|[-._])|gpt-5(?:$|[-._]))")
+_REASONING_MODEL_RE = re.compile(r"^(?:o[134](?:$|[-._])|gpt-[56](?:$|[-._]))")
 _GEMINI_THINKING_MODEL_RE = re.compile(r"(?:gemini-2\.5|gemini-3|thinking)")
 _FRONTIER_MODEL_RE = re.compile(
-    r"(?:opus|gpt-5|o1\b|o3\b|o4\b|gemini-2\.5-pro|gemini-3-pro|mistral-large|grok-3(?!-mini)|grok-4)"
+    r"(?:^|[-._/:])(?:opus|gpt-5(?:\.\d+)?|gpt-6(?:\.\d+)?|o1|o3|o4|gemini-2\.5-pro|gemini-3(?:\.\d+)?-pro|mistral-large|grok-3|grok-4)(?:$|[-._/:])"
 )
 _LOW_COST_MODEL_RE = re.compile(
-    r"(?:mini|flash|haiku|nano|small|deepseek|groq|llama|qwen|8b|7b|14b)"
+    r"(?:(?:^|[-._/:])(?:mini|flash|haiku|nano|small|lite)(?:$|[-._/:])|(?:^|[-._/:])(?:deepseek|groq|llama|qwen)|(?:^|[-._/:])(?:8b|7b|14b)(?:$|[-._/:]))"
 )
 
 _BLOCKED_HOSTNAMES: frozenset[str] = frozenset(
@@ -571,10 +571,12 @@ def infer_cost_tier(
     if prov in ("ollama", "lmstudio"):
         return "zero"
     low_m = str(model or "").strip().lower()
-    if low_m and _FRONTIER_MODEL_RE.search(low_m):
-        return "frontier"
+    # Evaluate explicit low-cost tier markers (e.g., -mini, -nano, -flash, -haiku, -lite)
+    # before frontier family tokens so gpt-5-mini / gpt-6-mini / o4-mini stay in "low".
     if low_m and _LOW_COST_MODEL_RE.search(low_m):
         return "low"
+    if low_m and _FRONTIER_MODEL_RE.search(low_m):
+        return "frontier"
     spec = PROVIDER_MAP.get(prov)
     if spec and spec.get("cost_tier") in COST_TIER_RANK:
         return str(spec["cost_tier"])

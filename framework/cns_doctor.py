@@ -1652,6 +1652,50 @@ def _scan_finops_hygiene_doc15(
             }
         )
 
+    rollup_p = cns_finops.finops_rollup_path(root)
+    ledger_p = cns_finops.cns_device.usage_ledger_path(root)
+    if rollup_p.is_file() or ledger_p.is_file():
+        try:
+            model_audit = cns_finops.summarize_unpriced_and_prefix_models(root)
+        except (ValueError, OSError):
+            model_audit = {}
+        up_models = model_audit.get("unpriced_models") or []
+        pf_models = model_audit.get("prefix_fallback_models") or []
+        if up_models or pf_models:
+            parts: list[str] = []
+            if up_models:
+                parts.append(
+                    f"unpriced model(s) [{', '.join(up_models)}] "
+                    f"({int(model_audit.get('unpriced_events') or 0)} event(s), "
+                    f"{int(model_audit.get('unpriced_tokens') or 0)} tokens)"
+                )
+            if pf_models:
+                parts.append(
+                    f"prefix-fallback model(s) [{', '.join(pf_models)}] "
+                    f"({int(model_audit.get('prefix_fallback_events') or 0)} event(s))"
+                )
+            active_rel = (
+                ".cns-local/usage_ledger.json"
+                if ledger_p.is_file() and ".cns-local" in ledger_p.parts
+                else (".cns-local/finops_rollup.json" if ".cns-local" in rollup_p.parts else ".cns-local/pricing.json")
+            )
+            findings.append(
+                {
+                    "code": "DOC-15",
+                    "category": "finops_unpriced_models",
+                    "severity": "warning",
+                    "path": active_rel,
+                    "summary": (
+                        "FinOps telemetry includes " + " and ".join(parts) + "."
+                    ),
+                    "recommendation": (
+                        "Add explicit rates (or `billing_mode: \"subscription\"` / `\"local\"`) for these "
+                        "models in `.cns-local/pricing.json` or `~/.cns/pricing.json`."
+                    ),
+                    "details": model_audit,
+                }
+            )
+
     return findings, applied, pricing_status
 
 

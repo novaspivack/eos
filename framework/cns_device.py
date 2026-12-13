@@ -79,6 +79,7 @@ VALID_COST_SOURCES: tuple[str, ...] = (
     "explicit",
     "user_pricing_table",
     "estimated_fallback",
+    "prefix_fallback",
     "unattributed",
 )
 VALID_ATTEMPT_OUTCOMES: tuple[str, ...] = (
@@ -1019,7 +1020,7 @@ def _build_usage_event(
     kind: str = "claim",
     card_uid: str = "",
     tokens: int = 0,
-    cost_usd: float = 0.0,
+    cost_usd: float | None = 0.0,
     actor: str = "",
     now_epoch: float | None = None,
     tool: str = "",
@@ -1037,11 +1038,17 @@ def _build_usage_event(
     attempt_outcome: str = "active",
     source_fingerprint: str = "",
     acus: float = 0.0,
+    unpriced: bool = False,
 ) -> dict[str, Any]:
     if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
         raise ValueError("tokens must be a non-negative integer.")
-    if isinstance(cost_usd, bool) or not isinstance(cost_usd, (int, float)) or not math.isfinite(float(cost_usd)) or float(cost_usd) < 0.0:
-        raise ValueError("cost_usd must be a non-negative finite number.")
+    if cost_usd is not None and (
+        isinstance(cost_usd, bool)
+        or not isinstance(cost_usd, (int, float))
+        or not math.isfinite(float(cost_usd))
+        or float(cost_usd) < 0.0
+    ):
+        raise ValueError("cost_usd must be a non-negative finite number or None.")
 
     clean_wall_seconds = _validate_nonneg_float_arg(wall_seconds, "wall_seconds")
     clean_acus = _validate_nonneg_float_arg(acus, "acus")
@@ -1081,7 +1088,7 @@ def _build_usage_event(
         "input_tokens": clean_input_tokens,
         "output_tokens": clean_output_tokens,
         "cache_read_tokens": clean_cache_read_tokens,
-        "cost_usd": float(cost_usd),
+        "cost_usd": float(cost_usd) if cost_usd is not None else None,
         "cost_source": clean_cost_source,
         "actor": str(actor or "").strip(),
         "tool": str(tool or "").strip(),
@@ -1097,6 +1104,8 @@ def _build_usage_event(
         "ts": ts_iso,
         "ts_epoch": ref_epoch,
     }
+    if unpriced or cost_usd is None:
+        ev["unpriced"] = True
     if clean_acus > 0.0:
         ev["acus"] = round(clean_acus, 6)
     return ev
@@ -1108,7 +1117,7 @@ def record_usage_event(
     kind: str = "claim",
     card_uid: str = "",
     tokens: int = 0,
-    cost_usd: float = 0.0,
+    cost_usd: float | None = 0.0,
     actor: str = "",
     now_epoch: float | None = None,
     tool: str = "",
@@ -1126,6 +1135,7 @@ def record_usage_event(
     attempt_outcome: str = "active",
     source_fingerprint: str = "",
     acus: float = 0.0,
+    unpriced: bool = False,
 ) -> dict[str, Any]:
     """Append a usage event to ``.eos-local/usage_ledger.json`` (0600) and archive/prune events > 7 days old."""
     event = _build_usage_event(
@@ -1150,6 +1160,7 @@ def record_usage_event(
         attempt_outcome=attempt_outcome,
         source_fingerprint=source_fingerprint,
         acus=acus,
+        unpriced=unpriced,
     )
     clean_fingerprint = str(event.get("source_fingerprint") or "").strip()
     ref_epoch = float(event["ts_epoch"])
@@ -1282,6 +1293,10 @@ def summarize_rolling_24h_usage(
     tokens_24h = 0
     cost_usd_24h = 0.0
     events_24h = 0
+    priced_events_24h = 0
+    unpriced_events_24h = 0
+    unpriced_tokens_24h = 0
+    unpriced_models_24h: set[str] = set()
 
     for ev in ledger.get("events") or []:
         ev_ts = _event_epoch(ev)
@@ -1292,17 +1307,48 @@ def summarize_rolling_24h_usage(
         if ev_kind == "claim":
             claims_24h += 1
         raw_tok = ev.get("tokens")
-        if not isinstance(raw_tok, bool) and isinstance(raw_tok, int) and raw_tok > 0:
-            tokens_24h += raw_tok
+        ev_tok = raw_tok if (not isinstance(raw_tok, bool) and isinstance(raw_tok, int) and raw_tok > 0) else 0
+        if ev_tok > 0:
+            tokens_24h += ev_tok
         raw_cost = ev.get("cost_usd")
-        if not isinstance(raw_cost, bool) and isinstance(raw_cost, (int, float)) and math.isfinite(float(raw_cost)) and float(raw_cost) > 0.0:
+        has_pos_cost = (
+            not isinstance(raw_cost, bool)
+            and isinstance(raw_cost, (int, float))
+            and math.isfinite(float(raw_cost))
+            and float(raw_cost) > 0.0
+        )
+        if has_pos_cost:
             cost_usd_24h += float(raw_cost)
+        raw_acus = ev.get("acus")
+        has_pos_acus = (
+            not isinstance(raw_acus, bool)
+            and isinstance(raw_acus, (int, float))
+            and math.isfinite(float(raw_acus))
+            and float(raw_acus) > 0.0
+        )
+        ev_cs = str(ev.get("cost_source") or "").strip().lower()
+        ev_unpriced = bool(ev.get("unpriced") is True) or (raw_cost is None and not has_pos_acus) or (
+            ev_cs == "unattributed" and not has_pos_cost and not has_pos_acus
+        )
+        if ev_unpriced:
+            if ev_tok > 0:
+                unpriced_events_24h += 1
+                unpriced_tokens_24h += ev_tok
+                ev_model = str(ev.get("model") or "").strip()
+                if ev_model:
+                    unpriced_models_24h.add(ev_model)
+        elif ev_tok > 0 or has_pos_cost or has_pos_acus:
+            priced_events_24h += 1
 
     return {
         "claims_24h": claims_24h,
         "tokens_24h": tokens_24h,
         "cost_usd_24h": round(cost_usd_24h, 6),
         "events_24h": events_24h,
+        "has_cost_telemetry_24h": priced_events_24h > 0,
+        "unpriced_events_24h": unpriced_events_24h,
+        "unpriced_tokens_24h": unpriced_tokens_24h,
+        "unpriced_models_24h": sorted(unpriced_models_24h),
     }
 
 

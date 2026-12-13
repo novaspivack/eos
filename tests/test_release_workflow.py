@@ -712,7 +712,8 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
 
     rel_src = RELEASE_WF.read_text(encoding="utf-8")
     assert "discussion_token" in rel_src
-    assert "post_discussion_announcement(repo, tag, comment_body, discussion_token)" in rel_src
+    assert "post_discussion_announcement(" in rel_src
+    assert "fallback_token=token" in rel_src
 
     ns = _load_release_module()
     post_discussion_announcement = ns["post_discussion_announcement"]
@@ -971,6 +972,158 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
     assert post_discussion_announcement("swarmcns/swarmcns", "v1.9.4", comment_body, "tok", request_fn=fake_req_403_body) is None
     err_out = capsys.readouterr().err
     assert "Non-fatal:" in err_out
+
+
+def test_discussion_comment_pat_forbidden_falls_back_to_gh_token_and_remains_nonfatal(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ns = _load_release_module()
+    post_discussion_announcement = ns["post_discussion_announcement"]
+    build_discussion_comment = ns["build_discussion_comment"]
+
+    comment_body = build_discussion_comment(
+        tag="v2.0.1",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v2.0.1",
+        heading_text="2.0.1 — 2026-12-13",
+        section_body="- FinOps pricing honesty and release fallback.",
+    )
+
+    # 1. GH_DISCUSSION_TOKEN (pat-tok) fails FORBIDDEN "Resource not accessible by personal access token"
+    #    on addDiscussionComment -> falls back to GH_TOKEN (gh-tok) and succeeds!
+    calls: list[tuple[str, str]] = []
+
+    def fake_req_pat_fallback(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        op = "addDiscussionComment" if "addDiscussionComment" in query else ("updateDiscussion" if "updateDiscussion" in query else "fetch")
+        calls.append((op, token))
+        if op == "addDiscussionComment":
+            if token == "pat-tok":
+                return {
+                    "errors": [
+                        {
+                            "type": "FORBIDDEN",
+                            "path": ["addDiscussionComment"],
+                            "message": "Resource not accessible by personal access token",
+                        }
+                    ]
+                }
+            return {"data": {"addDiscussionComment": {"comment": {"id": "C_201", "url": "https://example/c201"}}}}
+        if op == "updateDiscussion":
+            return {
+                "errors": [
+                    {
+                        "type": "FORBIDDEN",
+                        "path": ["updateDiscussion"],
+                        "message": "Resource not accessible by personal access token",
+                    }
+                ]
+            }
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "SwarmCNS v1.0.0 – v2.0.0 is live!",
+                        "body": "Intro",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                    }
+                }
+            }
+        }
+
+    res = post_discussion_announcement(
+        "swarmcns/swarmcns",
+        "v2.0.1",
+        comment_body,
+        "pat-tok",
+        fallback_token="gh-tok",
+        request_fn=fake_req_pat_fallback,
+    )
+    assert res == {"id": "C_201", "url": "https://example/c201"}
+    assert calls == [
+        ("fetch", "pat-tok"),
+        ("addDiscussionComment", "pat-tok"),
+        ("addDiscussionComment", "gh-tok"),
+        ("updateDiscussion", "pat-tok"),
+    ]
+    err_1 = capsys.readouterr().err
+    assert "::warning::" in err_1
+    assert "retrying with GH_TOKEN" in err_1
+
+    # 2. Both tokens hit permission error on addDiscussionComment -> non-fatal ::warning::, returns None (does not fail release.yml!)
+    def fake_req_both_forbidden(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        if "addDiscussionComment" in query or "updateDiscussion" in query:
+            return {
+                "errors": [
+                    {
+                        "type": "FORBIDDEN",
+                        "message": "Resource not accessible by personal access token",
+                    }
+                ]
+            }
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "SwarmCNS v1.0.0 – v2.0.0 is live!",
+                        "body": "Intro",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                    }
+                }
+            }
+        }
+
+    res_none = post_discussion_announcement(
+        "swarmcns/swarmcns",
+        "v2.0.1",
+        comment_body,
+        "pat-tok",
+        fallback_token="gh-tok",
+        request_fn=fake_req_both_forbidden,
+    )
+    assert res_none is None
+    err_2 = capsys.readouterr().err
+    assert "::warning::Non-fatal:" in err_2
+
+    # 3. Non-permission error (e.g., INTERNAL) on addDiscussionComment still raises
+    def fake_req_internal_comment_err(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        if "addDiscussionComment" in query:
+            return {"errors": [{"type": "INTERNAL", "message": "Unexpected server error"}]}
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "SwarmCNS v1.0.0 – v2.0.1 is live!",
+                        "body": None,
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                    }
+                }
+            }
+        }
+
+    with pytest.raises(RuntimeError, match="INTERNAL"):
+        post_discussion_announcement(
+            "swarmcns/swarmcns",
+            "v2.0.1",
+            comment_body,
+            "pat-tok",
+            fallback_token="gh-tok",
+            request_fn=fake_req_internal_comment_err,
+        )
 
 
 

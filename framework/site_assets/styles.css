@@ -22,6 +22,8 @@
   --border-dark: #25334d;
   --border-strong-light: #cbd5e1;
   --border-strong-dark: #36496b;
+  --brand-mark-rim-light: rgba(15, 27, 45, 0.10);
+  --brand-mark-rim-dark: rgba(255, 255, 255, 0.14);
 
   --accent-light: #2563eb;
   --accent-dark: #60a5fa;
@@ -67,6 +69,7 @@
   --text-muted: var(--text-muted-light);
   --border: var(--border-light);
   --border-strong: var(--border-strong-light);
+  --brand-mark-rim: var(--brand-mark-rim-light);
   --accent: var(--accent-light);
   --accent-soft: var(--accent-soft-light);
   --ok: var(--ok-light);
@@ -101,6 +104,7 @@
     --text-muted: var(--text-muted-dark);
     --border: var(--border-dark);
     --border-strong: var(--border-strong-dark);
+    --brand-mark-rim: var(--brand-mark-rim-dark);
     --accent: var(--accent-dark);
     --accent-soft: var(--accent-soft-dark);
     --ok: var(--ok-dark);
@@ -128,6 +132,7 @@
     --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
     --border: light-dark(var(--border-light), var(--border-dark));
     --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+    --brand-mark-rim: light-dark(var(--brand-mark-rim-light), var(--brand-mark-rim-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
     --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
     --ok: light-dark(var(--ok-light), var(--ok-dark));
@@ -275,7 +280,8 @@ button, input, select {
   height: 32px;
   border-radius: 7px;
   background: #0F1B2D;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--brand-mark-rim, rgba(255, 255, 255, 0.14));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(15, 23, 42, 0.16);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -550,7 +556,7 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 14px;
   border-top: 1px solid var(--border);
   padding-top: 6px;
 }
@@ -559,6 +565,7 @@ button, input, select {
   flex: 1 1 auto;
   min-width: 0;
   gap: 4px;
+  padding-inline-end: 16px;
 }
 
 @media (max-width: 720px) {
@@ -4753,6 +4760,20 @@ dialog.embed-dialog {
   color: var(--danger);
   font-weight: 700;
   font-family: var(--font-mono);
+}
+
+@media (max-width: 1320px) {
+  .tabs-bar {
+    gap: 12px;
+  }
+  .tabs {
+    padding-inline-end: 18px;
+  }
+  .tab-btn {
+    padding: 9px 11px;
+    font-size: 13px;
+    gap: 5px;
+  }
 }
 
 @media (max-width: 1240px) {

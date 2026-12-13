@@ -536,6 +536,7 @@ jobs:
                   for tok in (
                       "FORBIDDEN",
                       "RESOURCE NOT ACCESSIBLE BY INTEGRATION",
+                      "RESOURCE NOT ACCESSIBLE BY PERSONAL ACCESS TOKEN",
                       "INSUFFICIENT_SCOPES",
                       "DOES NOT HAVE PERMISSION",
                       "PERMISSION",
@@ -550,6 +551,7 @@ jobs:
               comment_body: str,
               token: str,
               *,
+              fallback_token: str | None = None,
               discussion_number: int = DISCUSSION_NUMBER,
               request_fn: Callable[..., dict[str, Any]] = _api_json,
           ) -> dict[str, Any] | None:
@@ -576,18 +578,41 @@ jobs:
                 }
               }
               """
+              active_token = token
+              alt_token = (fallback_token or "").strip()
               discussion_id: str | None = None
               discussion_title = ""
               discussion_body: str | None = None
               all_comments: list[dict[str, Any]] = []
               after: str | None = None
               while True:
-                  data = _graphql(
-                      fetch_query,
-                      {"owner": owner, "name": name, "number": discussion_number, "after": after},
-                      token,
-                      request_fn=request_fn,
-                  )
+                  try:
+                      data = _graphql(
+                          fetch_query,
+                          {"owner": owner, "name": name, "number": discussion_number, "after": after},
+                          active_token,
+                          request_fn=request_fn,
+                      )
+                  except Exception as exc:  # noqa: BLE001
+                      if not _is_discussion_permission_error(exc):
+                          raise
+                      if alt_token and alt_token != active_token:
+                          print(
+                              f"::warning::Discussion #{discussion_number} fetch failed with GH_DISCUSSION_TOKEN permission error ({exc}); retrying with GH_TOKEN.",
+                              file=sys.stderr,
+                          )
+                          active_token = alt_token
+                          discussion_id = None
+                          discussion_title = ""
+                          discussion_body = None
+                          all_comments = []
+                          after = None
+                          continue
+                      print(
+                          f"::warning::Non-fatal: Discussion #{discussion_number} fetch failed with permission error ({exc}). Skipping announcement.",
+                          file=sys.stderr,
+                      )
+                      return None
                   disc = ((data.get("repository") or {}).get("discussion"))
                   if not isinstance(disc, dict) or not disc.get("id"):
                       raise RuntimeError(
@@ -624,13 +649,42 @@ jobs:
                     }
                   }
                   """
-                  mut_data = _graphql(
-                      add_mutation,
-                      {"discussionId": discussion_id, "body": comment_body},
-                      token,
-                      request_fn=request_fn,
-                  )
-                  comment_obj = ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+                  try:
+                      mut_data = _graphql(
+                          add_mutation,
+                          {"discussionId": discussion_id, "body": comment_body},
+                          active_token,
+                          request_fn=request_fn,
+                      )
+                      comment_obj = ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+                  except Exception as exc:  # noqa: BLE001
+                      if not _is_discussion_permission_error(exc):
+                          raise
+                      if alt_token and alt_token != active_token:
+                          print(
+                              f"::warning::Discussion #{discussion_number} addDiscussionComment failed with GH_DISCUSSION_TOKEN permission error ({exc}); retrying with GH_TOKEN.",
+                              file=sys.stderr,
+                          )
+                          try:
+                              mut_data = _graphql(
+                                  add_mutation,
+                                  {"discussionId": discussion_id, "body": comment_body},
+                                  alt_token,
+                                  request_fn=request_fn,
+                              )
+                              comment_obj = ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+                          except Exception as fallback_exc:  # noqa: BLE001
+                              if not _is_discussion_permission_error(fallback_exc):
+                                  raise
+                              print(
+                                  f"::warning::Non-fatal: Discussion #{discussion_number} addDiscussionComment failed on both GH_DISCUSSION_TOKEN and GH_TOKEN ({fallback_exc}).",
+                                  file=sys.stderr,
+                              )
+                      else:
+                          print(
+                              f"::warning::Non-fatal: Discussion #{discussion_number} addDiscussionComment failed with permission error ({exc}).",
+                              file=sys.stderr,
+                          )
 
               updated_title = bump_discussion_title(discussion_title, tag)
               title_changed = bool(discussion_title and updated_title != discussion_title)
@@ -739,7 +793,9 @@ jobs:
                   heading_text=heading_text,
                   section_body=section_body,
               )
-              comment_obj = post_discussion_announcement(repo, tag, comment_body, discussion_token)
+              comment_obj = post_discussion_announcement(
+                  repo, tag, comment_body, discussion_token, fallback_token=token
+              )
               if comment_obj is not None:
                   print(
                       f"Posted Discussion #{DISCUSSION_NUMBER} comment: {comment_obj.get('url', '')}"
