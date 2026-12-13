@@ -13,6 +13,7 @@
 - [S1-03](../work/S1-03.md) — Build Shipped-Card Closeout & Garbage Collection (DOC-21, cns gc --shipped, and Release/Rule guard)
 - [S1-04](../work/S1-04.md) — Define and implement clean Core Extension Hook Boundary (cns_extensions SPI)
 - [S4-02-01](../work/S4-02-01.md) — Declutter dense README.md walls (Formal Verification & Multi-Agent Provenance) into crisp human-readable prose
+- [S4-03-01](../work/S4-03-01.md) — Add compact default MCP profile (<=20 non-overlapping tools) to improve directory coherence score and reduce agent context load
 
 ## In progress
 
@@ -52,6 +53,7 @@ graph TD
   end
   subgraph stage_S4 [S4]
     S4_02_01["S4-02-01 · Declutter dense README.md walls (Formal Verification & Mult…"]:::todo
+    S4_03_01["S4-03-01 · Add compact default MCP profile (<=20 non-overlapping tools…"]:::todo
   end
   subgraph stage_BUG [BUG]
     BUG_001_01["BUG-001-01 · Auto-prune deprecated v1.x EOS framework files during insta…"]:::todo
