@@ -174,6 +174,30 @@ def _load_eos_llm_router() -> Any | None:
         return None
 
 
+def _load_cns_routing() -> Any | None:
+    try:
+        import cns_routing as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_cns_gc() -> Any | None:
+    try:
+        import cns_gc as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_cns_extensions() -> Any | None:
+    try:
+        import cns_extensions as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
 def _compute_governance_runtime_flags(
     repo_root: Path | str | None,
     *,
@@ -1408,6 +1432,10 @@ def render_site_html(
         "cards_trash_api": f"{prefix}/cards/trash" if is_write else None,
         "cards_restore_api": f"{prefix}/cards/restore" if is_write else None,
         "cards_purge_api": f"{prefix}/cards/purge" if is_write else None,
+        "intake_routes_api": f"{prefix}/intake/routes" if is_live else None,
+        "gc_shipped_api": f"{prefix}/gc/shipped" if is_live else None,
+        "gc_shipped_apply_api": f"{prefix}/gc/shipped" if is_write else None,
+        "extension_tabs": _collect_extension_tabs_for_repo(meta.get("repo_root") or None) if is_live else [],
         "i18n_api": f"{prefix}/i18n" if is_live else None,
     }
 
@@ -3401,7 +3429,241 @@ def _collect_models_config_payload(ctx: _RepoContext, *, surface: str | None = N
     return out
 
 
-def _enrich_settings_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def _json_safe_value(val: Any) -> Any:
+    if val is None or isinstance(val, (bool, int, float, str)):
+        return val
+    if isinstance(val, Path):
+        return str(val)
+    if isinstance(val, Mapping):
+        return {str(k): _json_safe_value(v) for k, v in val.items() if not callable(v)}
+    if isinstance(val, (list, tuple)):
+        return [_json_safe_value(v) for v in val if not callable(v)]
+    return str(val)
+
+
+def _sanitize_extension_tabs(raw_tabs: list[dict[str, Any]] | tuple[dict[str, Any], ...] | None) -> list[dict[str, Any]]:
+    tabs_out: list[dict[str, Any]] = []
+    for item in raw_tabs or ():
+        if not isinstance(item, Mapping):
+            continue
+        cleaned = _json_safe_value(dict(item))
+        if isinstance(cleaned, dict) and cleaned.get("id") and cleaned.get("label"):
+            tabs_out.append(cleaned)
+    return tabs_out
+
+
+def _collect_extension_tabs_for_repo(repo_root: Path | str | None) -> list[dict[str, Any]]:
+    ext_mod = _load_cns_extensions()
+    if ext_mod is None or not ext_mod.has_installed_extensions():
+        return []
+    try:
+        raw_tabs = ext_mod.collect_dashboard_tabs(repo_root=repo_root)
+    except Exception:  # noqa: BLE001
+        return []
+    return _sanitize_extension_tabs(raw_tabs)
+
+
+def _is_private_routing_source(src_str: str, repo_root: Path) -> bool:
+    clean = str(src_str or "").strip()
+    if not clean or clean == "builtin_defaults":
+        return False
+    try:
+        rel = Path(clean).resolve().relative_to(repo_root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return True
+    parts = Path(rel).parts
+    if any(part in (".cns-local", ".eos-local") for part in parts):
+        return True
+    if parts and parts[-1] == "inbox_bridge.yaml":
+        return True
+    return False
+
+
+def _rel_routing_source(src_str: str, repo_root: Path) -> str:
+    clean = str(src_str or "").strip()
+    if not clean:
+        return ""
+    try:
+        return Path(clean).resolve().relative_to(repo_root.resolve()).as_posix()
+    except (OSError, ValueError):
+        if clean.endswith("inbox_bridge.yaml"):
+            return "~/.cns/inbox_bridge.yaml"
+        return Path(clean).name
+
+
+def _collect_intake_routes_payload(ctx: "_RepoContext") -> tuple[int, dict[str, Any]]:
+    routing_mod = _load_cns_routing()
+    if routing_mod is None:
+        return 503, {"ok": False, "error": "routing_module_unavailable"}
+    intake_err_cls = getattr(cns_intake, "IntakeConfigError", ()) if cns_intake is not None else ()
+    try:
+        cfg = routing_mod.load_routing_config(ctx.repo_root, require_0600_bridge=False)
+    except (routing_mod.RoutingError, ValueError, OSError) as exc:
+        msg = cns_secret_patterns.redact_secrets(str(exc))
+        if cns_rewind is not None:
+            msg = cns_rewind.strip_host_paths(msg)
+        return 400, {"ok": False, "error": "invalid_routing_config", "message": msg}
+    except Exception as exc:  # noqa: BLE001
+        if intake_err_cls and isinstance(exc, intake_err_cls):
+            msg = cns_secret_patterns.redact_secrets(str(exc))
+            if cns_rewind is not None:
+                msg = cns_rewind.strip_host_paths(msg)
+            return 400, {"ok": False, "error": "invalid_routing_config", "message": msg}
+        raise
+
+    private_stream_ids: set[str] = set()
+    try:
+        all_streams = cns_config.load_all_stream_settings(
+            repo_root=ctx.repo_root,
+            base_config_path=ctx.config_path,
+            extra_config_path=ctx.extra_streams_path,
+        )
+        for sid, sdata in (all_streams or {}).items():
+            if isinstance(sdata, Mapping) and (
+                bool(sdata.get("private")) or str(sdata.get("source_scope") or "").strip() == "local_private"
+            ):
+                private_stream_ids.add(str(sid).strip().lower())
+    except Exception:  # noqa: BLE001
+        private_stream_ids = set()
+
+    excl_priv = bool(ctx.exclude_private)
+    sources_out: list[str] = []
+    for raw_src in cfg.get("sources") or ():
+        src_str = str(raw_src or "")
+        if excl_priv and _is_private_routing_source(src_str, ctx.repo_root):
+            continue
+        rel_src = _rel_routing_source(src_str, ctx.repo_root)
+        if rel_src and rel_src not in sources_out:
+            sources_out.append(rel_src)
+
+    routes_out: list[dict[str, Any]] = []
+    for r in cfg.get("routes") or ():
+        if not isinstance(r, Mapping):
+            continue
+        src_str = str(r.get("source") or "")
+        is_priv_src = _is_private_routing_source(src_str, ctx.repo_root)
+        target_stream = str(r.get("target_stream") or "")
+        is_priv_stream = target_stream.strip().lower() in private_stream_ids
+        is_priv_route = bool(is_priv_src or is_priv_stream)
+        if excl_priv and is_priv_route:
+            continue
+        desc = cns_secret_patterns.redact_secrets(str(r.get("description") or ""))
+        if cns_rewind is not None and desc:
+            desc = cns_rewind.strip_host_paths(desc)
+        routes_out.append(
+            {
+                "id": str(r.get("id") or ""),
+                "target_stream": target_stream,
+                "target_stream_kind": str(r.get("target_stream_kind") or "unknown"),
+                "addresses": [str(a) for a in (r.get("addresses") or ())],
+                "aliases": [str(a) for a in (r.get("aliases") or ())],
+                "mcp_routes": [str(m) for m in (r.get("mcp_routes") or ())],
+                "mcp_token_count": len(r.get("mcp_tokens") or ()),
+                "catch_all": bool(r.get("catch_all", False)),
+                "allow_public_senders": bool(r.get("allow_public_senders", False)),
+                "priority": int(r.get("priority", 100)),
+                "tags": [str(t) for t in (r.get("tags") or ())],
+                "description": desc,
+                "private": is_priv_route,
+            }
+        )
+
+    cls_cfg = cfg.get("classifier") if isinstance(cfg.get("classifier"), Mapping) else {}
+    cf_cfg = cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), Mapping) else {}
+    raw_llm_profile = str(cls_cfg.get("llm_profile") or "").strip() or None
+    payload: dict[str, Any] = {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "exclude_private": excl_priv,
+        "default_stream": str(cfg.get("default_stream") or "inbox"),
+        "sources": sources_out,
+        "routes": routes_out,
+        "mcp_binding_count": 0 if excl_priv else len(cfg.get("mcp_bindings") or {}),
+        "classifier": {
+            "mode": str(cls_cfg.get("mode") or "reflex"),
+            "confidence_threshold": float(cls_cfg.get("confidence_threshold", 0.70)),
+            "allow_llm_router": bool(cls_cfg.get("allow_llm_router", False)),
+            "llm_profile": None if excl_priv else raw_llm_profile,
+            "use_default_rules": bool(cls_cfg.get("use_default_rules", True)),
+            "reflex_rule_count": len(cls_cfg.get("reflex_rules") or ()),
+        },
+        "quarantine_fallback": {
+            "default_stream": str(cfg.get("default_stream") or "inbox"),
+            "unmatched_target": "inbox",
+            "low_confidence_target": "inbox",
+            "executable_requires_human_promotion": True,
+        },
+        "cloudflare": {
+            "worker_name": str(cf_cfg.get("worker_name") or "cns-email-to-inbox-bridge"),
+            "delivery_mode": str(cf_cfg.get("delivery_mode") or "github_dispatch"),
+            "support_mode": str(cf_cfg.get("support_mode") or "support_public_quarantined"),
+        },
+    }
+    return 200, payload
+
+
+def _sanitize_gc_report(
+    report: Mapping[str, Any],
+    *,
+    repo_id: str,
+    exclude_private: bool,
+) -> dict[str, Any]:
+    sanitized_items: list[dict[str, Any]] = []
+    for raw_it in report.get("items") or ():
+        if not isinstance(raw_it, Mapping):
+            continue
+        is_priv = bool(raw_it.get("is_private", False))
+        if exclude_private and is_priv:
+            continue
+        reason = cns_secret_patterns.redact_secrets(str(raw_it.get("reason") or ""))
+        if cns_rewind is not None and reason:
+            reason = cns_rewind.strip_host_paths(reason)
+        sanitized_items.append(
+            {
+                "kind": str(raw_it.get("kind") or ""),
+                "epic_id": str(raw_it.get("epic_id") or ""),
+                "epic_rel": str(raw_it.get("epic_rel") or ""),
+                "card_id": raw_it.get("card_id"),
+                "card_rel": raw_it.get("card_rel"),
+                "current_status": str(raw_it.get("current_status") or ""),
+                "target_status": str(raw_it.get("target_status") or ""),
+                "matched_ref": str(raw_it.get("matched_ref") or ""),
+                "reason": reason,
+                "is_private": is_priv,
+            }
+        )
+    raw_counts = dict(report.get("counts") or {})
+    out: dict[str, Any] = {
+        "ok": bool(report.get("ok", True)),
+        "clean": bool(report.get("clean", len(sanitized_items) == 0)),
+        "repo_id": repo_id,
+        "exclude_private": bool(exclude_private),
+        "epics_scanned": int(report.get("epics_scanned", 0)),
+        "cards_scanned": int(report.get("cards_scanned", 0)),
+        "git_tags_count": int(report.get("git_tags_count", 0)),
+        "counts": {
+            "completed_epics_still_active": int(raw_counts.get("completed_epics_still_active", 0)),
+            "release_gate_cards_open": int(raw_counts.get("release_gate_cards_open", 0)),
+            "linked_shipped_cards_open": int(raw_counts.get("linked_shipped_cards_open", 0)),
+            "total": int(raw_counts.get("total", len(sanitized_items))),
+        },
+        "items": sanitized_items,
+        "deleted_files": [],
+    }
+    if "mode" in report:
+        out["mode"] = str(report.get("mode") or "dry_run")
+    if "initial_drift_count" in report:
+        out["initial_drift_count"] = int(report.get("initial_drift_count") or 0)
+    if "applied_count" in report:
+        out["applied_count"] = int(report.get("applied_count") or 0)
+    if "applied" in report:
+        out["applied"] = _json_safe_value(list(report.get("applied") or ()))
+    if "checkpointed_epics" in report:
+        out["checkpointed_epics"] = _json_safe_value(list(report.get("checkpointed_epics") or ()))
+    return out
+
+
+def _enrich_settings_payload(payload: dict[str, Any], *, repo_root: Path | str | None = None) -> dict[str, Any]:
     """Attach boolean-only ``env_presence`` flags for known provider env vars without exposing secrets."""
     out = dict(payload or {})
     env_names: set[str] = set()
@@ -3417,6 +3679,7 @@ def _enrich_settings_payload(payload: dict[str, Any]) -> dict[str, Any]:
         name: bool(os.environ.get(name, "").strip())
         for name in sorted(env_names)
     }
+    out["extension_tabs"] = _collect_extension_tabs_for_repo(repo_root)
     return out
 
 
@@ -6949,6 +7212,11 @@ def create_live_server(
                     "cns_version": boot_eos_version,
                     "server_version_status": svs,
                 }
+                ext_tabs = _collect_extension_tabs_for_repo(ctx.repo_root)
+                if ext_tabs:
+                    snap_meta = dict(snap_payload.get("meta") or {})
+                    snap_meta["extension_tabs"] = ext_tabs
+                    snap_payload["meta"] = snap_meta
                 live_bytes = json.dumps(snap_payload, ensure_ascii=False).encode("utf-8")
                 self._send(
                     200,
@@ -7348,7 +7616,11 @@ def create_live_server(
                 self._send_json(200, {"query": q, "hits": hits}, head_only=head_only)
                 return
             if route_path == "/api/settings":
-                self._send_json(200, _enrich_settings_payload(cns_chat_store.load_settings(ctx.repo_root)), head_only=head_only)
+                self._send_json(
+                    200,
+                    _enrich_settings_payload(cns_chat_store.load_settings(ctx.repo_root), repo_root=ctx.repo_root),
+                    head_only=head_only,
+                )
                 return
             if route_path == "/api/models/config":
                 req_repo = (qs.get("repo") or [""])[0].strip()
@@ -7838,7 +8110,184 @@ def create_live_server(
                     return
                 self._send_json(200, _collect_cards_lifecycle_payload(ctx), head_only=head_only)
                 return
+            if route_path == "/api/intake/routes":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                st_code, payload = _collect_intake_routes_payload(target_ctx)
+                self._send_json(st_code, payload, head_only=head_only)
+                return
+            if route_path == "/api/gc/shipped":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                gc_mod = _load_cns_gc()
+                if gc_mod is None:
+                    self._send_json(503, {"error": "gc_module_unavailable"}, head_only=head_only)
+                    return
+                report = gc_mod.scan_shipped_drift(
+                    target_ctx.repo_root,
+                    include_private=not target_ctx.exclude_private,
+                    epic_mod=epic_mod,
+                )
+                self._send_json(
+                    200,
+                    _sanitize_gc_report(
+                        report,
+                        repo_id=target_ctx.repo_id,
+                        exclude_private=target_ctx.exclude_private,
+                    ),
+                    head_only=head_only,
+                )
+                return
+            if route_path.startswith("/api/ext/"):
+                if self._try_dispatch_extension_route(ctx, "GET", route_path, qs=qs, head_only=head_only):
+                    return
             self._send_json(404, {"error": "not_found"}, head_only=head_only)
+
+        def _invoke_extension_handler(
+            self,
+            ctx: _RepoContext,
+            route_spec: Mapping[str, Any],
+            *,
+            method: str,
+            route_path: str,
+            qs: dict[str, list[str]] | None = None,
+            body: dict[str, Any] | None = None,
+        ) -> tuple[int, dict[str, Any]]:
+            handler = route_spec.get("handler")
+            if not callable(handler):
+                return 404, {"ok": False, "error": "extension_handler_missing"}
+            context_obj: dict[str, Any] = {
+                "repo_root": str(ctx.repo_root),
+                "repo_id": ctx.repo_id,
+                "exclude_private": bool(ctx.exclude_private),
+                "writable": bool(ctx.writable),
+                "method": method,
+                "path": route_path,
+                "query": {k: list(v) for k, v in (qs or {}).items()},
+                "body": dict(body) if isinstance(body, dict) else {},
+            }
+            try:
+                sig = inspect.signature(handler)
+                params = list(sig.parameters.values())
+                has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
+                pos_params = [
+                    p
+                    for p in params
+                    if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                ]
+                has_var_pos = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+                if has_var_kw:
+                    raw_res = handler(**context_obj)
+                elif not pos_params and not has_var_pos:
+                    kw_subset = {
+                        p.name: context_obj[p.name]
+                        for p in params
+                        if p.kind == inspect.Parameter.KEYWORD_ONLY and p.name in context_obj
+                    }
+                    raw_res = handler(**kw_subset)
+                elif len(pos_params) == 1:
+                    p0 = pos_params[0]
+                    if p0.name in context_obj and p0.name not in ("context", "ctx", "req", "request", "payload"):
+                        raw_res = handler(context_obj[p0.name])
+                    else:
+                        raw_res = handler(context_obj)
+                else:
+                    kw_args = {p.name: context_obj[p.name] for p in pos_params if p.name in context_obj}
+                    raw_res = handler(**kw_args) if len(kw_args) == len(pos_params) else handler(context_obj)
+            except Exception as exc:  # noqa: BLE001
+                err_msg = cns_secret_patterns.redact_secrets(str(exc))
+                if cns_rewind is not None:
+                    err_msg = cns_rewind.strip_host_paths(err_msg)
+                return 500, {"ok": False, "error": "extension_handler_error", "message": err_msg}
+
+            status_code = 200
+            payload_obj: Any = raw_res
+            if (
+                isinstance(raw_res, tuple)
+                and len(raw_res) == 2
+                and isinstance(raw_res[0], int)
+                and 200 <= raw_res[0] <= 599
+            ):
+                status_code = int(raw_res[0])
+                payload_obj = raw_res[1]
+            if isinstance(payload_obj, Mapping):
+                out = _json_safe_value(dict(payload_obj))
+                out.setdefault("extension", str(route_spec.get("extension") or ""))
+                return status_code, out
+            return status_code, {
+                "ok": True,
+                "extension": str(route_spec.get("extension") or ""),
+                "result": _json_safe_value(payload_obj),
+            }
+
+        def _try_dispatch_extension_route(
+            self,
+            ctx: _RepoContext,
+            method: str,
+            route_path: str,
+            *,
+            qs: dict[str, list[str]] | None = None,
+            head_only: bool = False,
+        ) -> bool:
+            ext_mod = _load_cns_extensions()
+            if ext_mod is None or not ext_mod.has_installed_extensions():
+                return False
+            try:
+                routes = ext_mod.collect_dashboard_routes(repo_root=ctx.repo_root)
+            except Exception as exc:  # noqa: BLE001
+                err_msg = cns_secret_patterns.redact_secrets(str(exc))
+                self._send_json(500, {"ok": False, "error": "extension_discovery_error", "message": err_msg}, head_only=head_only)
+                return True
+            matched = next(
+                (r for r in routes if r.get("method") == method and r.get("path") == route_path),
+                None,
+            )
+            if matched is None:
+                return False
+            if method == "POST":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "execute extension action")
+                    return True
+                if not self._check_csrf(ctx):
+                    return True
+                try:
+                    raw_len = int(self.headers.get("Content-Length") or "0")
+                except ValueError:
+                    raw_len = -1
+                if raw_len == 0:
+                    body: dict[str, Any] | None = {}
+                else:
+                    body = self._read_json_body()
+                    if body is None:
+                        return True
+                st_code, out_payload = self._invoke_extension_handler(
+                    ctx, matched, method="POST", route_path=route_path, qs=qs, body=body
+                )
+                self._send_json(st_code, out_payload, head_only=head_only)
+                return True
+            st_code, out_payload = self._invoke_extension_handler(
+                ctx, matched, method=method, route_path=route_path, qs=qs, body=None
+            )
+            self._send_json(st_code, out_payload, head_only=head_only)
+            return True
+
+        def _handle_post_fallback(self, ctx: _RepoContext, route_path: str, qs: dict[str, list[str]] | None = None) -> None:
+            if route_path.startswith("/api/ext/"):
+                if self._try_dispatch_extension_route(ctx, "POST", route_path, qs=qs, head_only=False):
+                    return
+            self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})
 
         def do_GET(self) -> None:
             self._dispatch(head_only=False)
@@ -8289,7 +8738,7 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_settings", "message": str(exc)})
                     return
-                self._send_json(200, {"ok": True, "settings": _enrich_settings_payload(updated)})
+                self._send_json(200, {"ok": True, "settings": _enrich_settings_payload(updated, repo_root=ctx.repo_root)})
                 return
 
             if route_path == "/api/models/config":
@@ -11136,7 +11585,39 @@ def create_live_server(
                 )
                 return
 
-            self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})
+            if route_path == "/api/gc/shipped":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "close shipped SwarmCNS items")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                gc_mod = _load_cns_gc()
+                if gc_mod is None:
+                    self._send_json(503, {"error": "gc_module_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                apply_flag = bool(body.get("apply", False))
+                report = gc_mod.run_shipped_gc(
+                    ctx.repo_root,
+                    apply=apply_flag,
+                    include_private=not ctx.exclude_private,
+                    epic_mod=epic_mod,
+                )
+                if apply_flag and report.get("applied"):
+                    ctx.invalidate_cache()
+                fresh_snap = ctx.get_snapshot(force=bool(apply_flag and report.get("applied")), lite=True)
+                out = _sanitize_gc_report(
+                    report,
+                    repo_id=ctx.repo_id,
+                    exclude_private=ctx.exclude_private,
+                )
+                out["snapshot"] = fresh_snap
+                self._send_json(200, out)
+                return
+
+            self._handle_post_fallback(ctx, route_path, qs=urllib.parse.parse_qs(parsed.query))
 
         def do_PUT(self) -> None:
             if not self._check_host():

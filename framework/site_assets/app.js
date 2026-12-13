@@ -391,6 +391,11 @@
     chatSettings: null,
     privacyPosture: null,
     privacyPostureError: "",
+    intakeRoutesData: null,
+    intakeRoutesError: "",
+    shippedGcData: null,
+    shippedGcError: "",
+    shippedGcApplying: false,
     chatFabHidden: (() => {
       try {
         return localStorage.getItem("cns_chat_fab_hidden") === "1";
@@ -5396,7 +5401,7 @@
             } else {
               state.streamsSettingsData = resolveStreamsSettingsFallbackFromSnapshot();
             }
-            const streamsHost = document.getElementById("settingsStreamsPanel");
+            const streamsHost = document.getElementById("settingsStreamsListMount") || document.getElementById("settingsStreamsPanel");
             if (streamsHost) renderStreamsSettingsSection(streamsHost);
           }
           const createdTitle = (data && data.stream && data.stream.title) || titleVal;
@@ -19661,6 +19666,429 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     hostEl.appendChild(wrap);
   }
 
+  function copySettingsCliText(cmdText) {
+    const val = String(cmdText || "");
+    if (!val) return;
+    if (typeof navigator !== "undefined" && navigator && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(val).then(
+        () => showToast(t("toast.copied_value", { value: val }), "ok"),
+        () => showToast(t("embed.toast_clipboard_unavailable"), "warn")
+      );
+      return;
+    }
+    showToast(t("embed.toast_clipboard_unavailable"), "warn");
+  }
+
+  async function fetchIntakeRoutes(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const url = RUNTIME && RUNTIME.intake_routes_api;
+    if (!url) {
+      state.intakeRoutesData = null;
+      state.intakeRoutesError = "";
+      return null;
+    }
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      state.intakeRoutesData = await res.json();
+      state.intakeRoutesError = "";
+      return state.intakeRoutesData;
+    } catch (_err) {
+      state.intakeRoutesError = t("settings.endpoint_unreachable");
+      if (!options.silent) {
+        showToast(t("settings.server_unreachable"), "warn");
+      }
+      return state.intakeRoutesData;
+    }
+  }
+
+  function getIntakeClassifierModeLabel(mode) {
+    const clean = String(mode || "reflex").trim().toLowerCase();
+    if (clean === "off") return t("settings.intake_routing_mode_off");
+    if (clean === "llm_router") return t("settings.intake_routing_mode_llm_router");
+    if (clean === "reflex_then_llm") return t("settings.intake_routing_mode_reflex_then_llm");
+    return t("settings.intake_routing_mode_reflex");
+  }
+
+  function getIntakeStreamKindLabel(kind) {
+    const clean = String(kind || "unknown").trim().toLowerCase();
+    if (clean === "non_code_stream") return t("settings.intake_routing_kind_non_code");
+    if (clean === "executable_code") return t("settings.intake_routing_kind_executable");
+    if (clean === "triage_inbox") return t("settings.intake_routing_kind_triage");
+    return t("settings.intake_routing_kind_unknown");
+  }
+
+  function renderIntakeRoutingSettingsSection(hostEl) {
+    if (!hostEl) return;
+    clearDomNode(hostEl);
+
+    const wrap = makePrivacyEl("div", "panel intake-routing-card");
+    wrap.id = "intakeRoutingSettingsCard";
+
+    const head = makePrivacyEl("div", "streams-settings-head");
+    const titleWrap = makePrivacyEl("div", "streams-settings-title-wrap");
+    titleWrap.appendChild(makePrivacyEl("strong", "streams-settings-heading", t("settings.intake_routing_title")));
+    titleWrap.appendChild(makePrivacyEl("div", "streams-settings-sub", t("settings.intake_routing_subtitle")));
+    head.appendChild(titleWrap);
+
+    if (RUNTIME && RUNTIME.intake_routes_api) {
+      const refBtn = makePrivacyEl("button", "btn btn-sm", t("settings.intake_routing_refresh_btn"));
+      refBtn.type = "button";
+      refBtn.id = "intakeRoutingRefreshBtn";
+      refBtn.addEventListener("click", async () => {
+        refBtn.disabled = true;
+        await fetchIntakeRoutes({ silent: false });
+        renderIntakeRoutingSettingsSection(hostEl);
+      });
+      head.appendChild(refBtn);
+    }
+    wrap.appendChild(head);
+
+    const quarantineBanner = makePrivacyEl("div", "privacy-readonly-hint", t("settings.intake_routing_quarantine_note"));
+    quarantineBanner.id = "intakeRoutingQuarantineNote";
+    wrap.appendChild(quarantineBanner);
+
+    const data = state.intakeRoutesData;
+    if (!RUNTIME || !RUNTIME.intake_routes_api) {
+      wrap.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.intake_routing_live_required")));
+    } else if (state.intakeRoutesError && !data) {
+      const errBanner = makePrivacyEl("div", "privacy-status-msg is-error", state.intakeRoutesError);
+      wrap.appendChild(errBanner);
+    } else if (data && typeof data === "object") {
+      if (data.exclude_private) {
+        wrap.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.intake_routing_excluded_note")));
+      }
+      const cls = data.classifier && typeof data.classifier === "object" ? data.classifier : {};
+      const metaRow = makePrivacyEl("div", "intake-routing-meta-row");
+      const chips = makePrivacyEl("div", "intake-routing-chips");
+      chips.appendChild(
+        makePrivacyEl(
+          "span",
+          "pill",
+          `${t("settings.intake_routing_mode_label")}: ${getIntakeClassifierModeLabel(cls.mode)}`
+        )
+      );
+      const thrVal = typeof cls.confidence_threshold === "number" ? cls.confidence_threshold.toFixed(2) : "0.70";
+      const thrPill = makePrivacyEl("span", "pill", `${t("settings.intake_routing_threshold_label")}: `);
+      thrPill.appendChild(setPrivacyLtrAttrs(makePrivacyEl("span", "ltr-iso", thrVal)));
+      chips.appendChild(thrPill);
+      chips.appendChild(
+        makePrivacyEl(
+          "span",
+          "pill",
+          t("settings.intake_routing_rules_count", { count: formatLocalizedNumber(Number(cls.reflex_rule_count || 0)) })
+        )
+      );
+      chips.appendChild(
+        makePrivacyEl(
+          "span",
+          cls.allow_llm_router ? "pill pill-held" : "pill pill-ready",
+          cls.allow_llm_router ? t("settings.intake_routing_llm_enabled") : t("settings.intake_routing_llm_disabled")
+        )
+      );
+      metaRow.appendChild(chips);
+      wrap.appendChild(metaRow);
+
+      const routes = Array.isArray(data.routes) ? data.routes : [];
+      if (!routes.length) {
+        const empty = makePrivacyEl("div", "empty-state", t("settings.intake_routing_empty"));
+        empty.id = "intakeRoutingEmpty";
+        wrap.appendChild(empty);
+      } else {
+        const listEl = makePrivacyEl("div", "intake-routing-list");
+        listEl.id = "intakeRoutingList";
+        routes.forEach((rt) => {
+          const row = makePrivacyEl("div", "intake-route-row");
+          row.dataset.intakeRouteId = String(rt.id || "");
+          const rowHead = makePrivacyEl("div", "stream-settings-row-head");
+
+          const ident = makePrivacyEl("div", "stream-settings-ident");
+          const idCode = setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(rt.id || "")));
+          const arrowEl = setPrivacyLtrAttrs(makePrivacyEl("span", "ltr-iso", " → "));
+          const tgtCode = setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(rt.target_stream || "")));
+          ident.appendChild(idCode);
+          ident.appendChild(arrowEl);
+          ident.appendChild(tgtCode);
+          rowHead.appendChild(ident);
+
+          const badges = makePrivacyEl("div", "stream-settings-badges");
+          badges.appendChild(makePrivacyEl("span", "pill", getIntakeStreamKindLabel(rt.target_stream_kind)));
+          badges.appendChild(
+            makePrivacyEl(
+              "span",
+              "pill",
+              t("settings.intake_routing_priority", { priority: formatLocalizedNumber(Number(rt.priority ?? 100)) })
+            )
+          );
+          if (rt.catch_all) {
+            badges.appendChild(makePrivacyEl("span", "pill pill-held", t("settings.intake_routing_catch_all")));
+          }
+          rowHead.appendChild(badges);
+          row.appendChild(rowHead);
+
+          const addrs = []
+            .concat(Array.isArray(rt.addresses) ? rt.addresses : [])
+            .concat(Array.isArray(rt.aliases) ? rt.aliases : []);
+          if (addrs.length) {
+            const addrLine = makePrivacyEl("div", "stream-more-meta");
+            addrLine.appendChild(makePrivacyEl("strong", "", `${t("settings.intake_routing_addresses_label")}: `));
+            addrs.forEach((addr, idx) => {
+              if (idx > 0) addrLine.appendChild(makePrivacyEl("span", "", ", "));
+              addrLine.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(addr))));
+            });
+            row.appendChild(addrLine);
+          }
+
+          const mcpRoutes = Array.isArray(rt.mcp_routes) ? rt.mcp_routes : [];
+          if (mcpRoutes.length) {
+            const mcpLine = makePrivacyEl("div", "stream-more-meta");
+            mcpLine.appendChild(makePrivacyEl("strong", "", `${t("settings.intake_routing_mcp_routes_label")}: `));
+            mcpRoutes.forEach((mr, idx) => {
+              if (idx > 0) mcpLine.appendChild(makePrivacyEl("span", "", ", "));
+              mcpLine.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(mr))));
+            });
+            row.appendChild(mcpLine);
+          }
+
+          if (rt.description) {
+            row.appendChild(makePrivacyEl("div", "shipped-gc-reason", String(rt.description)));
+          }
+          listEl.appendChild(row);
+        });
+        wrap.appendChild(listEl);
+      }
+
+      const sources = Array.isArray(data.sources) ? data.sources : [];
+      if (sources.length) {
+        const srcLine = makePrivacyEl("div", "stream-more-meta");
+        srcLine.appendChild(makePrivacyEl("strong", "", `${t("settings.intake_routing_sources_label")}: `));
+        sources.forEach((src, idx) => {
+          if (idx > 0) srcLine.appendChild(makePrivacyEl("span", "", ", "));
+          srcLine.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(src))));
+        });
+        wrap.appendChild(srcLine);
+      }
+    }
+
+    const cliBox = makePrivacyEl("div", "intake-route-cli-box");
+    cliBox.appendChild(makePrivacyEl("strong", "stream-settings-ctl-label", t("settings.intake_routing_cli_heading")));
+    ["cns intake routes", "cns intake render-worker"].forEach((cmd) => {
+      const cliLine = makePrivacyEl("div", "intake-route-cli-line");
+      cliLine.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", cmd)));
+      const copyBtn = makePrivacyEl("button", "btn btn-sm btn-quiet", t("settings.intake_routing_copy_cmd"));
+      copyBtn.type = "button";
+      copyBtn.dataset.copyIntakeCmd = cmd;
+      copyBtn.addEventListener("click", () => copySettingsCliText(cmd));
+      cliLine.appendChild(copyBtn);
+      cliBox.appendChild(cliLine);
+    });
+    wrap.appendChild(cliBox);
+
+    hostEl.appendChild(wrap);
+  }
+
+  async function fetchShippedGc(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const url = RUNTIME && RUNTIME.gc_shipped_api;
+    if (!url) {
+      state.shippedGcData = null;
+      state.shippedGcError = "";
+      return null;
+    }
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      state.shippedGcData = await res.json();
+      state.shippedGcError = "";
+      return state.shippedGcData;
+    } catch (_err) {
+      state.shippedGcError = t("settings.endpoint_unreachable");
+      if (!options.silent) {
+        showToast(t("settings.server_unreachable"), "warn");
+      }
+      return state.shippedGcData;
+    }
+  }
+
+  async function applyShippedGcRequest(statusEl, applyBtn, hostEl) {
+    const endpoint = RUNTIME && RUNTIME.gc_shipped_apply_api;
+    if (!RUNTIME || !RUNTIME.writable || !endpoint || RUNTIME.untrusted_forced_readonly) {
+      showToast(t("settings.gc_shipped_readonly_hint"), "warn");
+      return null;
+    }
+    state.shippedGcApplying = true;
+    if (applyBtn) applyBtn.disabled = true;
+    if (statusEl) setPrivacyStatusMsg(statusEl, t("settings.gc_shipped_applying"), "");
+    try {
+      const { res, data } = await apiPostJson(endpoint, { apply: true });
+      if (!res || !res.ok || !data || data.ok === false) {
+        const msg = (data && (data.message || data.error)) || t("settings.gc_shipped_apply_failed");
+        if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
+        showToast(msg, "error");
+        return null;
+      }
+      state.shippedGcData = data;
+      state.shippedGcError = "";
+      if (data.snapshot) {
+        SNAP = data.snapshot;
+        rebuildSnapIndex(SNAP);
+        syncQueueRevsFromSnapshot(SNAP);
+        updateHeader();
+        renderActiveTab();
+      }
+      const appliedCount = Number(data.applied_count || (Array.isArray(data.applied) ? data.applied.length : 0) || 0);
+      showToast(t("settings.gc_shipped_applied_toast", { count: formatLocalizedNumber(appliedCount) }), "ok");
+      if (hostEl) {
+        renderShippedGcSettingsSection(hostEl);
+      }
+      return data;
+    } catch (_err) {
+      const msg = t("settings.gc_shipped_apply_failed");
+      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
+      showToast(msg, "error");
+      return null;
+    } finally {
+      state.shippedGcApplying = false;
+    }
+  }
+
+  function getShippedGcKindLabel(kind) {
+    const clean = String(kind || "").trim().toLowerCase();
+    if (clean === "completed_epic_active") return t("settings.gc_shipped_kind_completed_epic");
+    if (clean === "release_gate_card_open") return t("settings.gc_shipped_kind_release_gate");
+    return t("settings.gc_shipped_kind_linked_card");
+  }
+
+  function renderShippedGcSettingsSection(hostEl) {
+    if (!hostEl) return;
+    clearDomNode(hostEl);
+
+    const wrap = makePrivacyEl("div", "panel shipped-gc-card");
+    wrap.id = "shippedGcSettingsCard";
+
+    const data = state.shippedGcData;
+    const counts = (data && data.counts) || {};
+    const items = Array.isArray(data && data.items) ? data.items : [];
+    const totalDrift = Number(counts.total != null ? counts.total : items.length);
+    const hasLiveApi = Boolean(RUNTIME && RUNTIME.gc_shipped_api);
+    const canApply = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.gc_shipped_apply_api && !RUNTIME.untrusted_forced_readonly);
+
+    const head = makePrivacyEl("div", "streams-settings-head");
+    const titleWrap = makePrivacyEl("div", "streams-settings-title-wrap");
+    titleWrap.appendChild(makePrivacyEl("strong", "streams-settings-heading", `🧹 ${t("settings.gc_shipped_title")}`));
+    titleWrap.appendChild(makePrivacyEl("div", "streams-settings-sub", t("settings.gc_shipped_subtitle")));
+    head.appendChild(titleWrap);
+
+    const badgeRow = makePrivacyEl("div", "shipped-gc-badges");
+    const badgeEl = !hasLiveApi
+      ? makePrivacyEl("span", "pill", t("settings.gc_shipped_offline_badge"))
+      : totalDrift === 0
+      ? makePrivacyEl("span", "pill pill-ready", t("settings.gc_shipped_clean_badge"))
+      : makePrivacyEl(
+          "span",
+          "pill pill-held",
+          t("settings.gc_shipped_drift_badge", { count: formatLocalizedNumber(totalDrift) })
+        );
+    badgeEl.id = "shippedGcCountBadge";
+    badgeRow.appendChild(badgeEl);
+    head.appendChild(badgeRow);
+    wrap.appendChild(head);
+
+    const statusEl = makePrivacyEl("div", "privacy-status-msg");
+    statusEl.id = "shippedGcStatusMsg";
+    statusEl.hidden = true;
+    wrap.appendChild(statusEl);
+
+    if (!hasLiveApi) {
+      wrap.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.gc_shipped_live_required")));
+    } else if (state.shippedGcError && !data) {
+      setPrivacyStatusMsg(statusEl, state.shippedGcError, "error");
+    } else if (data && typeof data === "object") {
+      if (!canApply) {
+        wrap.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.gc_shipped_readonly_hint")));
+      }
+      const scannedEl = makePrivacyEl(
+        "div",
+        "stream-more-meta",
+        t("settings.gc_shipped_scanned_summary", {
+          epics: formatLocalizedNumber(Number(data.epics_scanned || 0)),
+          cards: formatLocalizedNumber(Number(data.cards_scanned || 0)),
+          tags: formatLocalizedNumber(Number(data.git_tags_count || 0)),
+        })
+      );
+      wrap.appendChild(scannedEl);
+
+      if (!items.length) {
+        const cleanEl = makePrivacyEl("div", "privacy-status-msg is-ok", t("settings.gc_shipped_clean_msg"));
+        cleanEl.id = "shippedGcCleanMsg";
+        wrap.appendChild(cleanEl);
+      } else {
+        const listEl = makePrivacyEl("div", "shipped-gc-list");
+        listEl.id = "shippedGcPreviewList";
+        items.slice(0, 25).forEach((it) => {
+          const row = makePrivacyEl("div", "shipped-gc-item-row");
+          const rowHead = makePrivacyEl("div", "shipped-gc-item-head");
+          const targetLabel = it.card_id ? `${it.epic_id}/${it.card_id}` : String(it.epic_id || "");
+          rowHead.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", targetLabel)));
+
+          const rowBadges = makePrivacyEl("div", "shipped-gc-badges");
+          rowBadges.appendChild(makePrivacyEl("span", "pill", getShippedGcKindLabel(it.kind)));
+          const transEl = setPrivacyLtrAttrs(
+            makePrivacyEl("code", "privacy-ltr-code", `${it.current_status || "?"} -> ${it.target_status || "done"}`)
+          );
+          rowBadges.appendChild(transEl);
+          rowHead.appendChild(rowBadges);
+          row.appendChild(rowHead);
+
+          if (it.reason) {
+            row.appendChild(makePrivacyEl("div", "shipped-gc-reason", String(it.reason)));
+          }
+          listEl.appendChild(row);
+        });
+        wrap.appendChild(listEl);
+      }
+
+      const actionsRow = makePrivacyEl("div", "shipped-gc-actions-row");
+      const refreshBtn = makePrivacyEl("button", "btn btn-sm", t("settings.gc_shipped_refresh_btn"));
+      refreshBtn.type = "button";
+      refreshBtn.id = "shippedGcRefreshBtn";
+      refreshBtn.addEventListener("click", async () => {
+        refreshBtn.disabled = true;
+        await fetchShippedGc({ silent: false });
+        renderShippedGcSettingsSection(hostEl);
+      });
+      actionsRow.appendChild(refreshBtn);
+
+      if (canApply) {
+        const applyBtn = makePrivacyEl("button", "btn btn-sm btn-primary", t("settings.gc_shipped_apply_btn"));
+        applyBtn.type = "button";
+        applyBtn.id = "shippedGcApplyBtn";
+        applyBtn.disabled = state.shippedGcApplying || items.length === 0;
+        applyBtn.addEventListener("click", () => {
+          void applyShippedGcRequest(statusEl, applyBtn, hostEl);
+        });
+        actionsRow.appendChild(applyBtn);
+      }
+      wrap.appendChild(actionsRow);
+    }
+
+    const cliBox = makePrivacyEl("div", "shipped-gc-cli-box");
+    cliBox.appendChild(makePrivacyEl("strong", "stream-settings-ctl-label", t("settings.gc_shipped_cli_label")));
+    ["cns gc --shipped --dry-run", "cns gc --shipped --apply"].forEach((cmd) => {
+      const cliLine = makePrivacyEl("div", "intake-route-cli-line");
+      cliLine.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", cmd)));
+      const copyBtn = makePrivacyEl("button", "btn btn-sm btn-quiet", t("settings.intake_routing_copy_cmd"));
+      copyBtn.type = "button";
+      copyBtn.dataset.copyGcCmd = cmd;
+      copyBtn.addEventListener("click", () => copySettingsCliText(cmd));
+      cliLine.appendChild(copyBtn);
+      cliBox.appendChild(cliLine);
+    });
+    wrap.appendChild(cliBox);
+
+    hostEl.appendChild(wrap);
+  }
+
   const MODEL_TASK_SURFACES = [
     "dashboard_chat",
     "email_cos",
@@ -20574,6 +21002,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       state.modelsConfigData = resolveModelsFallbackFromSettings();
       state.modelsConfigDraft = buildModelsDraftFromData(state.modelsConfigData);
     }
+    if (RUNTIME.intake_routes_api) {
+      if (!options.preserveOpen || !state.intakeRoutesData) {
+        await fetchIntakeRoutes({ silent: Boolean(options.preserveOpen) });
+      }
+    } else {
+      state.intakeRoutesData = null;
+    }
+    if (RUNTIME.gc_shipped_api) {
+      if (!options.preserveOpen || !state.shippedGcData) {
+        await fetchShippedGc({ silent: Boolean(options.preserveOpen) });
+      }
+    } else {
+      state.shippedGcData = null;
+    }
 
     state.activeInspectorUid = "__settings__";
     state.activeInspectorForm = null;
@@ -20807,10 +21249,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             }</span>
           </div>
         </div>
+        <div id="settingsShippedGcMount"></div>
       </div>
 
       <div id="settingsPrivacyPanel" class="settings-privacy-panel settings-tab-panel" ${activeTab === "privacy" ? "" : "hidden"}></div>
-      <div id="settingsStreamsPanel" class="settings-streams-panel settings-tab-panel" ${activeTab === "streams" ? "" : "hidden"}></div>
+      <div id="settingsStreamsPanel" class="settings-streams-panel settings-tab-panel" ${activeTab === "streams" ? "" : "hidden"}>
+        <div id="settingsStreamsListMount"></div>
+        <div id="settingsIntakeRoutingMount"></div>
+      </div>
       <div id="settingsModelsPanel" class="settings-models-panel settings-tab-panel" ${activeTab === "models" ? "" : "hidden"}>
         ${aiSectionHtml}
       </div>
@@ -20844,13 +21290,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     switchSettingsTab(activeTab);
 
     const langSel = document.getElementById("settingsLanguageSelect");
+    const shippedGcHost = document.getElementById("settingsShippedGcMount");
+    if (shippedGcHost) {
+      renderShippedGcSettingsSection(shippedGcHost);
+    }
     const privacyPanelHost = document.getElementById("settingsPrivacyPanel");
     if (privacyPanelHost) {
       renderPrivacySettingsSection(privacyPanelHost);
     }
-    const streamsPanelHost = document.getElementById("settingsStreamsPanel");
-    if (streamsPanelHost) {
-      renderStreamsSettingsSection(streamsPanelHost);
+    const streamsListHost = document.getElementById("settingsStreamsListMount") || document.getElementById("settingsStreamsPanel");
+    if (streamsListHost) {
+      renderStreamsSettingsSection(streamsListHost);
+    }
+    const intakeRoutingHost = document.getElementById("settingsIntakeRoutingMount");
+    if (intakeRoutingHost) {
+      renderIntakeRoutingSettingsSection(intakeRoutingHost);
     }
     const modelsAdvHost = document.getElementById("settingsModelsAdvancedPane");
     const modelsSimpleHost = document.getElementById("settingsModelsSimplePane");
@@ -25580,6 +26034,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderStreamsSettingsSection,
       saveStreamSettingsRequest,
       resolveStreamsSettingsFallbackFromSnapshot,
+      fetchIntakeRoutes,
+      renderIntakeRoutingSettingsSection,
+      fetchShippedGc,
+      applyShippedGcRequest,
+      renderShippedGcSettingsSection,
       markCardDoneRequest,
       cardLifecycleActionRequest,
       isValidCustomCardIdPrefix,

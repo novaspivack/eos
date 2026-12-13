@@ -8580,8 +8580,91 @@ dialog.rewind-dialog {
 [dir="rtl"] .stream-settings-ctl,
 [dir="rtl"] .stream-more-field,
 [dir="rtl"] .stream-more-meta,
-[dir="rtl"] .skeptic-blocked-panel {
+[dir="rtl"] .skeptic-blocked-panel,
+[dir="rtl"] .intake-routing-card,
+[dir="rtl"] .shipped-gc-card {
   text-align: right;
+}
+
+.intake-routing-card,
+.shipped-gc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin-block-start: 14px;
+}
+
+.intake-routing-meta-row,
+.intake-routing-cli-row,
+.shipped-gc-actions-row,
+.shipped-gc-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intake-routing-chips,
+.shipped-gc-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.intake-routing-list,
+.shipped-gc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.intake-route-row,
+.shipped-gc-item-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 9px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+
+.intake-route-cli-box,
+.shipped-gc-cli-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.intake-route-cli-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intake-route-target {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.shipped-gc-reason {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 720px) {
