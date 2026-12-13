@@ -52,7 +52,7 @@ def _init_repo(tmp_path: Path, name: str = "chaos_top_repo") -> tuple[Path, Path
     install_mod.install(repo, with_starter=True)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    return repo, repo / "specs" / "EPIC_000_EOS"
+    return repo, repo / "specs" / "EPIC_000_CNS"
 
 
 def _write_card(
@@ -465,7 +465,7 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=1500,
         cost_usd=0.15,
         tool="codex",
@@ -478,7 +478,7 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
     cns_device.record_usage_event(
         repo,
         kind="usage",
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=3000,
         cost_usd=0.30,
         tool="claude",
@@ -497,7 +497,7 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
             cns_device.record_usage_event(
                 repo,
                 kind="usage",
-                card_uid="EPIC_000_EOS/S1-02" if idx % 2 == 0 else "EPIC_000_EOS/S1-99",
+                card_uid="EPIC_000_CNS/S1-02" if idx % 2 == 0 else "EPIC_000_CNS/S1-99",
                 tokens=100 + idx,
                 cost_usd=0.01 * (idx + 1),
                 tool="codex" if idx % 2 == 0 else "claude",

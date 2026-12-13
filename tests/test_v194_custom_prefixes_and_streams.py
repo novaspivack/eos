@@ -68,11 +68,11 @@ def _init_repo(tmp_path: Path, name: str = "repo", *, posture: str = "private_ma
         ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": posture}
     cfg_p.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos")
+    _git(repo, "add", ".gitignore", "cns")
     _git(repo, "commit", "-m", "Initial EOS setup")
     return repo
 
@@ -131,7 +131,7 @@ def test_validate_custom_card_id_prefix_positive_and_negative() -> None:
 
 def test_prefix_partitioning_and_safe_existing_card_id(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "pfx_repo")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["card_id_prefixes"] = ["DOC"]
     cfg_data["streams"] = [
@@ -226,7 +226,7 @@ def test_prefix_partitioning_and_safe_existing_card_id(tmp_path: Path) -> None:
 
 def test_4_layer_stream_settings_and_save_routing(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "ss_repo")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["streams"] = [
         {
@@ -322,7 +322,7 @@ def test_4_layer_stream_settings_and_save_routing(tmp_path: Path) -> None:
 
 def test_privacy_pin_backward_compat_and_stream_settings_tamper_and_priv06(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "pin_repo", posture="public")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
 
     # Backward compatibility: without stream_settings, sha256 matches legacy computation
     sha_before = cns_privacy.compute_privacy_policy_sha256(repo)
@@ -412,7 +412,7 @@ def test_l0_local_streams_lockdown_and_anti_shadowing(tmp_path: Path) -> None:
         assert pol["blocked"] is True
 
     # Anti-shadowing: local stream shadowing 'epics' or shared stream ID fails closed
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["streams"] = [
         {"id": "epics", "kind": "epics_dir", "path": "specs/delivery", "private": False},
@@ -507,7 +507,7 @@ def test_streams_cache_and_replay_private_prefix_redaction(tmp_path: Path) -> No
 
 def test_mcp_hardening_and_custom_prefix_and_control(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "mcp_repo")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["streams"] = [
         {

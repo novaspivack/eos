@@ -71,7 +71,7 @@ def _many_epic_repo(tmp_path: Path, n_epics: int = SYNTHETIC_EPICS) -> Path:
     _git(repo, "config", "user.email", "dev@example.com")
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=True)
-    src = repo / "specs" / "EPIC_000_EOS"
+    src = repo / "specs" / "EPIC_000_CNS"
     for i in range(1, n_epics + 1):
         shutil.copytree(src, repo / "specs" / f"EPIC_{i:03d}_X{i % 10}{i // 10 % 10}")
     # Stale AGENTS.md makes the post-upgrade notice actionable (hygiene drift).

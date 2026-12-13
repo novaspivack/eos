@@ -91,7 +91,7 @@ def _init_git_repo(
     if remote_url:
         _git(repo, "remote", "add", "origin", remote_url)
     install_mod.install(repo, with_starter=True)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_doc = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_doc["repo_id"] = name
     if modules:
@@ -216,7 +216,7 @@ def test_streams_meta_posture_and_export_public_strips_repo_private_and_build_si
     team_ep = epic_mod.load_epic(team_stream_dir)
     epic_mod.new_card(team_ep, "S1-01", "Team Stream Secret Card", "S1")
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg["streams"] = [
         {"id": "specs", "title": "Specs", "path": "specs", "kind": "epics_dir", "visibility": "public"},

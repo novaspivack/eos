@@ -33,7 +33,7 @@ def _repo(tmp_path: Path, name: str, modules=()) -> Path:
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     _installer().install(repo, modules=modules)
-    _run(repo, "eos/epic.py", "init", "--epic", "specs/EPIC_001_THY", "--id", "EPIC_001_THY", "--title", "Theory test")
+    _run(repo, "cns/epic.py", "init", "--epic", "specs/EPIC_001_THY", "--id", "EPIC_001_THY", "--title", "Theory test")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"], cwd=repo, check=True)
     return repo
@@ -43,7 +43,7 @@ E = "specs/EPIC_001_THY"
 
 
 def _new(repo: Path, cid: str, stage: str, title: str, *extra: str) -> None:
-    _run(repo, "eos/epic.py", "new", cid, "--epic", E, "--title", title, "--stage", stage, *extra)
+    _run(repo, "cns/epic.py", "new", cid, "--epic", E, "--title", title, "--stage", stage, *extra)
 
 
 def _add_key(repo: Path, cid: str, line: str) -> None:
@@ -53,12 +53,12 @@ def _add_key(repo: Path, cid: str, line: str) -> None:
 
 
 def _validate(repo: Path) -> subprocess.CompletedProcess:
-    _run(repo, "eos/epic.py", "render", "--epic", E)
-    return _run(repo, "eos/epic.py", "validate", "--epic", E, ok=False)
+    _run(repo, "cns/epic.py", "render", "--epic", E)
+    return _run(repo, "cns/epic.py", "validate", "--epic", E, ok=False)
 
 
 def _rel(repo: Path, *args: str, ok: bool = True) -> subprocess.CompletedProcess:
-    return _run(repo, "eos/modules/theory/relations.py", *args, ok=ok)
+    return _run(repo, "cns/modules/theory/relations.py", *args, ok=ok)
 
 
 # ---------------------------------------------------------------------------
@@ -68,14 +68,14 @@ def _rel(repo: Path, *args: str, ok: bool = True) -> subprocess.CompletedProcess
 
 def test_code_only_install_has_no_theory_module_and_unchanged_instructions(tmp_path):
     repo = _repo(tmp_path, "code_only")
-    eos = repo / "eos"
-    assert not (eos / "modules").exists()
-    assert "modules" not in (eos / "cns_repo_config.yaml").read_text(encoding="utf-8")
+    cns_dir = repo / "cns"
+    assert not (cns_dir / "modules").exists()
+    assert "modules" not in (cns_dir / "cns_repo_config.yaml").read_text(encoding="utf-8")
     # Agent instructions are byte-identical to the shipped core files (no theory rules added).
-    assert (eos / "CNS_AGENT_RULES.md").read_bytes() == (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_bytes()
-    guide = (ROOT / "instructions" / "AGENTS.example.md").read_bytes().replace(b"framework/", b"eos/")
-    assert (repo / "AGENTS.eos.example.md").read_bytes() == guide
-    for text in (guide.decode(), (eos / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")):
+    assert (cns_dir / "CNS_AGENT_RULES.md").read_bytes() == (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_bytes()
+    guide = (ROOT / "instructions" / "AGENTS.example.md").read_bytes().replace(b"framework/", b"cns/")
+    assert (repo / "AGENTS.cns.example.md").read_bytes() == guide
+    for text in (guide.decode(), (cns_dir / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")):
         low = text.lower()
         for word in ("hypothes", "refut", "supersession", "derives_from", "contradicts"):
             assert word not in low, word
@@ -91,7 +91,7 @@ def test_code_only_install_has_no_theory_module_and_unchanged_instructions(tmp_p
 
 def test_enabling_an_uninstalled_module_is_a_clear_error(tmp_path):
     repo = _repo(tmp_path, "half")
-    cfg = repo / "eos" / "cns_repo_config.yaml"
+    cfg = repo / "cns" / "cns_repo_config.yaml"
     cfg.write_text(cfg.read_text(encoding="utf-8") + "modules: [theory]\n", encoding="utf-8")
     res = _validate(repo)
     assert res.returncode != 0
@@ -106,11 +106,11 @@ def test_enabling_an_uninstalled_module_is_a_clear_error(tmp_path):
 def test_with_module_installs_rules_tools_and_flag_together(tmp_path):
     inst = _installer()
     repo = _repo(tmp_path, "theory", modules=["theory"])
-    eos = repo / "eos"
+    cns_dir = repo / "cns"
     for f in ("THEORY_RULES.md", "relations.py", "hooks.py"):
-        assert (eos / "modules" / "theory" / f).read_bytes() == (ROOT / "modules" / "theory" / f).read_bytes()
-    assert "modules: [theory]" in (eos / "cns_repo_config.yaml").read_text(encoding="utf-8")
-    assert "eos/modules/theory/THEORY_RULES.md" in (repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+        assert (cns_dir / "modules" / "theory" / f).read_bytes() == (ROOT / "modules" / "theory" / f).read_bytes()
+    assert "modules: [theory]" in (cns_dir / "cns_repo_config.yaml").read_text(encoding="utf-8")
+    assert inst.MODULE_POINTERS["theory"] in (repo / "AGENTS.cns.example.md").read_text(encoding="utf-8")
 
     with pytest.raises(ValueError):
         inst.install(tmp_path / "bad", modules=["nope"])
@@ -119,15 +119,15 @@ def test_with_module_installs_rules_tools_and_flag_together(tmp_path):
     # Opt in later on an existing code-only install: --upgrade --with-module adds files and the flag,
     # keeps every other config line, and a plain --upgrade afterwards refreshes but adds nothing.
     code = _repo(tmp_path, "later")
-    cfg = code / "eos" / "cns_repo_config.yaml"
+    cfg = code / "cns" / "cns_repo_config.yaml"
     before = cfg.read_text(encoding="utf-8")
     inst.upgrade(code)
-    assert cfg.read_text(encoding="utf-8") == before and not (code / "eos" / "modules").exists()
+    assert cfg.read_text(encoding="utf-8") == before and not (code / "cns" / "modules").exists()
     res = inst.upgrade(code, modules=["theory"])
     assert "modules/theory/relations.py" in res["updated"]
     after = cfg.read_text(encoding="utf-8")
     assert after.replace("modules: [theory]\n", "") == before
-    stale = code / "eos" / "modules" / "theory" / "THEORY_RULES.md"
+    stale = code / "cns" / "modules" / "theory" / "THEORY_RULES.md"
     stale.write_text("old\n", encoding="utf-8")
     assert "modules/theory/THEORY_RULES.md" in inst.upgrade(code, force=True)["updated"]
     assert stale.read_bytes() == (ROOT / "modules" / "theory" / "THEORY_RULES.md").read_bytes()
@@ -218,15 +218,15 @@ def test_claims_relations_verdict_dominance_and_knowledge_graph(theory_repo):
     ev = theory_repo / E / "evidence"
     ev.mkdir()
     (ev / "r.md").write_text("# R\n\n## Old bound\n\nx<2\n\n## New bound\n\nx<1\n", encoding="utf-8")
-    sys.path.insert(0, str(theory_repo / "eos"))
+    sys.path.insert(0, str(theory_repo / "cns"))
     try:
-        spec = importlib.util.spec_from_file_location("as_thy", theory_repo / "eos" / "audit_state.py")
+        spec = importlib.util.spec_from_file_location("as_thy", theory_repo / "cns" / "audit_state.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         h_old = mod.section_hash(theory_repo / E, {"path": "evidence/r.md", "heading": "Old bound"})
         h_new = mod.section_hash(theory_repo / E, {"path": "evidence/r.md", "heading": "New bound"})
     finally:
-        sys.path.remove(str(theory_repo / "eos"))
+        sys.path.remove(str(theory_repo / "cns"))
 
     def claim(cid, verdict, h, heading, extra=""):
         return (f"- id: {cid}\n  title: {heading}\n  aliases: []\n  verdict: {verdict}\n  resolution: answered\n"
@@ -248,7 +248,7 @@ def test_claims_relations_verdict_dominance_and_knowledge_graph(theory_repo):
     out = json.loads(_rel(theory_repo, "--format", "json", "chain", "claim:B-NEW", "--epic", E).stdout)
     assert out["upstream"]["ends"] == ["card/EPIC_001_THY/S2-L1"]
 
-    _run(theory_repo, "eos/epic.py", "site", "build", "--out", ".eos-site")
+    _run(theory_repo, "cns/epic.py", "site", "build", "--out", ".eos-site")
     kg = json.loads((theory_repo / ".eos-site" / "snapshot.json").read_text(encoding="utf-8"))["knowledge"]
     rels = {(e["from"], e["rel"], e["to"]) for e in kg["edges"]}
     assert ("claim/EPIC_001_THY/B-NEW", "supersedes", "claim/EPIC_001_THY/B-OLD") in rels
@@ -277,14 +277,14 @@ def _claims_env(repo: Path, names: list[str]):
     ev = repo / E / "evidence"
     ev.mkdir(exist_ok=True)
     (ev / "v.md").write_text("# V\n\n" + "".join(f"## {n}\n\nabout {n}\n\n" for n in names), encoding="utf-8")
-    sys.path.insert(0, str(repo / "eos"))
+    sys.path.insert(0, str(repo / "cns"))
     try:
-        spec = importlib.util.spec_from_file_location("as_thy_v", repo / "eos" / "audit_state.py")
+        spec = importlib.util.spec_from_file_location("as_thy_v", repo / "cns" / "audit_state.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         h = {n: mod.section_hash(repo / E, {"path": "evidence/v.md", "heading": n}) for n in names}
     finally:
-        sys.path.remove(str(repo / "eos"))
+        sys.path.remove(str(repo / "cns"))
     reg = repo / E / "_cns" / "audit"
     reg.mkdir(parents=True, exist_ok=True)
 
@@ -635,24 +635,24 @@ def test_epics_that_disagree_about_supersession_are_flagged(tmp_path):
 def test_code_only_site_has_no_reasoning_section(tmp_path):
     repo = _repo(tmp_path, "code_only_site")
     _new(repo, "S2-A", "S2", "Plain card")
-    _run(repo, "eos/epic.py", "site", "build", "--out", ".eos-site")
+    _run(repo, "cns/epic.py", "site", "build", "--out", ".eos-site")
     snap = json.loads((repo / ".eos-site" / "snapshot.json").read_text(encoding="utf-8"))
     assert "reasoning" not in snap
     html = (repo / ".eos-site" / "index.html").read_text(encoding="utf-8")
     # The static page has no Reasoning tab; app.js injects it only when SNAP.reasoning exists.
     assert 'id="tab-reasoning"' not in html
-    app = (repo / "eos" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    app = (repo / "cns" / "site_assets" / "app.js").read_text(encoding="utf-8")
     assert "function syncReasoningTab" in app and "SNAP.reasoning" in app
 
 
 def test_theory_site_snapshot_has_reasoning_section(theory_repo):
     _new(theory_repo, "S2-CX2", "S2", "Counterexample")
     _add_key(theory_repo, "S2-CX2", "refutes: [S2-L1]")
-    _run(theory_repo, "eos/epic.py", "site", "build", "--out", ".eos-site")
+    _run(theory_repo, "cns/epic.py", "site", "build", "--out", ".eos-site")
     snap = json.loads((theory_repo / ".eos-site" / "snapshot.json").read_text(encoding="utf-8"))
     r = snap["reasoning"]
     assert isinstance(r["warnings"], list)
-    app = (theory_repo / "eos" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    app = (theory_repo / "cns" / "site_assets" / "app.js").read_text(encoding="utf-8")
     assert "Relation warnings" in app and "R.warnings" in app  # the tab shows warnings as well as errors
     assert r["counts"]["refuted"] == 1
     assert r["counts"]["live_heads"] == 1 and r["counts"]["errors"] == 0

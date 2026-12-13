@@ -106,7 +106,7 @@ def _init_git_repo(
         "paths": {"epics": "specs", "epic_glob": "EPIC_*"},
         "modules": list(modules),
     }
-    (repo / "eos" / "cns_repo_config.yaml").write_text(
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(cfg, sort_keys=False),
         encoding="utf-8",
     )
@@ -234,7 +234,7 @@ def test_chaos_fuzz_dispatch_stampede_budget_and_hourly_cap(tmp_path: Path) -> N
 
 def test_chaos_fuzz_zero_dollar_runner_telemetry_reconciles_floor(tmp_path: Path) -> None:
     repo, ep_dir = _init_git_repo(tmp_path, "zero_dollar_dispatch", modules=("autopilot",))
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_doc = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_doc["autopilot"] = {"enabled": True, "max_workers": 2}
     cfg_doc["autopilot_v2"] = {

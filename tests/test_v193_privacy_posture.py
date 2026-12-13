@@ -211,7 +211,7 @@ def test_resolve_repo_posture_offline_heuristics_and_visibility_normalization(tm
     assert p_remote["inferred_default"] == "private_may_publish"
 
     # Invalid posture fails closed
-    cfg_p = remote_repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = remote_repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"] = {"repo_posture": "invalid_posture"}
     cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -236,7 +236,7 @@ def test_resolve_repo_posture_offline_heuristics_and_visibility_normalization(tm
 
 def test_private_team_vs_public_stream_and_card_tiers(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "team_repo", remote_url="https://github.com/example/team.git")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"] = {
         "repo_posture": "private_team",
@@ -283,7 +283,7 @@ def test_private_team_vs_public_stream_and_card_tiers(tmp_path: Path) -> None:
 
 def test_two_severity_classifier_and_banner(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "cls_repo", remote_url="https://github.com/example/cls.git")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"] = {"repo_posture": "public", "allowed_public_emails": ["security@example.com"]}
     cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -329,7 +329,7 @@ def test_master_policy_defaults_by_posture_hard_floor_and_env_lockdown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _init_git_repo(tmp_path, "mp_repo")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"] = {"repo_posture": "private_team"}
     cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -373,7 +373,7 @@ def test_master_policy_defaults_by_posture_hard_floor_and_env_lockdown(
 
 def test_out_of_band_pin_tamper_and_toctou_human_exceptions(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "pin_exc_repo", remote_url="https://github.com/example/pin.git")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"] = {"repo_posture": "public"}
     cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -466,7 +466,7 @@ def test_priv06_one_way_references_and_move_git_history_warning(tmp_path: Path) 
     )
 
     # Public card with opaque has_private_companion: true passes PRIV-06
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     clean_card = epic_mod.new_card(
         pub_epic,
         "S1-05",
@@ -579,7 +579,7 @@ def test_cns_init_posture_detection_interactive_prompt_and_banner(tmp_path: Path
     assert res["repo_posture"] == "private_may_publish"
     assert "private_may_publish" in res["posture_banner"]
     assert "internal/private/" in (remote_repo / ".gitignore").read_text(encoding="utf-8")
-    cfg = yaml.safe_load((remote_repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((remote_repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert cfg["privacy"]["repo_posture"] == "private_may_publish"
     assert cns_privacy.verify_repo_privacy_pin(remote_repo)["valid"] is True
 
@@ -669,7 +669,7 @@ def test_git_check_ignore_subprocess_failure_fails_closed_with_diagnostic(
 
 def test_p0_1_public_stream_cannot_bypass_hard_floor_local_only_or_triage_inbox(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "p0_1_repo", remote_url="https://github.com/example/p0_1.git")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"] = {"repo_posture": "private_team"}
     cfg["streams"] = [
@@ -708,7 +708,7 @@ def test_p0_2_enforce_card_write_privacy_fails_closed_on_tampered_pin(
     monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
 
     repo = _init_git_repo(tmp_path, "p0_2_repo", remote_url="https://github.com/example/p0_2.git")
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
 
     # Unpinned repo without strict_pinning still permits tracked card writes
     ok_res = cns_privacy.enforce_card_write_privacy(repo, epic_root=ep_dir, card_id="S1-10")
@@ -716,7 +716,7 @@ def test_p0_2_enforce_card_write_privacy_fails_closed_on_tampered_pin(
 
     # Pin posture as public, then tamper cns_repo_config.yaml -> must fail closed!
     cns_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
     cfg["privacy"]["repo_posture"] = "private_team"
     cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -737,7 +737,7 @@ def test_p0_3_layer0_rules_raw_secret_files_and_priv02_exception_walls(
     repo = _init_git_repo(tmp_path, "p0_3_repo", remote_url="https://github.com/example/p0_3.git")
     cns_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
 
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     ep = epic_mod.load_epic(ep_dir)
 
     # 1. priv-08 and local_private_only are non-exceptable Layer-0 rules
@@ -799,7 +799,7 @@ def test_p0_3_layer0_rules_raw_secret_files_and_priv02_exception_walls(
     email_card.unlink()
 
     # 5. Tampered pin invalidates PRIV-02 suppression even for repo_private card
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_p.write_text(cfg_p.read_text(encoding="utf-8").replace("repo_posture: public", "repo_posture: private_may_publish"), encoding="utf-8")
     rep_tamper = cns_privacy.check_privacy(repo, strict=True)
     assert any(f["code"] == "PRIV-00" for f in rep_tamper["findings"])
@@ -826,7 +826,7 @@ def test_p1_7_priv06_ignores_bare_inbox_and_inline_doc_examples_but_catches_real
         encoding="utf-8",
     )
 
-    pub_ep = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_ep = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     doc_card = epic_mod.new_card(
         pub_ep,
         "S1-40",
@@ -906,7 +906,7 @@ def test_p1_10_verify_pin_enforces_strict_pinning_on_local_only_and_private_team
 
     for posture in ("private_team", "local_only"):
         repo = _init_git_repo(tmp_path, f"repo_{posture}", remote_url="https://github.com/example/r.git")
-        cfg_p = repo / "eos" / "cns_repo_config.yaml"
+        cfg_p = repo / "cns" / "cns_repo_config.yaml"
         cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
         cfg["privacy"] = {"repo_posture": posture, "strict_pinning": True}
         cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -955,7 +955,7 @@ def test_p2_14_eos_init_interactive_updates_config_and_banner_uses_ledger_overri
     assert res["ok"] is True, res
     assert res["repo_posture"] == "private_team"
     assert "Pin: pinned" in res["posture_banner"]
-    cfg = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert cfg["privacy"]["repo_posture"] == "private_team"
     ledger_p = custom_home / ".cns" / "repo_privacy_ledger.json"
     assert ledger_p.is_file()

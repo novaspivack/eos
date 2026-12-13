@@ -68,7 +68,7 @@ def _init_repo(tmp_path: Path, name: str = "ide_proj") -> tuple[Path, Path]:
     install_mod.install(repo, with_starter=True)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    return repo, repo / "specs" / "EPIC_000_EOS"
+    return repo, repo / "specs" / "EPIC_000_CNS"
 
 
 def _write_card(
@@ -249,7 +249,7 @@ def test_genuine_telemetry_keeps_explicit_source_and_flags_true(tmp_path: Path) 
     _write_card(ep_dir, "S1-01", stage="S1")
     cns_finops_parsers.record_explicit_usage(
         repo,
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=0,
         cost_usd=0.0,
         cost_source="unattributed",
@@ -260,7 +260,7 @@ def test_genuine_telemetry_keeps_explicit_source_and_flags_true(tmp_path: Path) 
     )
     cns_finops_parsers.record_explicit_usage(
         repo,
-        card_uid="EPIC_000_EOS/S1-01",
+        card_uid="EPIC_000_CNS/S1-01",
         tokens=12000,
         cost_usd=0.08,
         tool="claude",

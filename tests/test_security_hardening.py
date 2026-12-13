@@ -203,7 +203,7 @@ def test_validate_and_render_plugins_allowlist(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setenv("HOME", str(fake_home))
     repo, ep = _init_repo_with_epic(tmp_path, "plug_repo")
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     monkeypatch.setenv(cns_config.CONFIG_ENV_VAR, str(cfg_path))
     monkeypatch.setattr(cns_config, "_CONFIG", None)
 
@@ -281,9 +281,9 @@ def test_path_containment_resolve_doc_worktree_and_seed_file(tmp_path: Path) -> 
     wt_ok.mkdir(parents=True)
     assert epic_mod.card_worktree_path(ep, ".worktrees/wt1") == wt_ok.resolve()
 
-    seed_ok = repo / "eos" / "demo.json"
+    seed_ok = repo / "cns" / "demo.json"
     seed_ok.write_text(json.dumps({"presence": [], "messages": [], "reservations": []}), encoding="utf-8")
-    snap = cns_board.collect_board_snapshot(repo, seed_file="eos/demo.json")
+    snap = cns_board.collect_board_snapshot(repo, seed_file="cns/demo.json")
     assert snap["active_count"] == 0
 
     # Symlink escapes inside repo
@@ -291,7 +291,7 @@ def test_path_containment_resolve_doc_worktree_and_seed_file(tmp_path: Path) -> 
     sym_md.symlink_to(outside_file)
     sym_wt = repo / ".worktrees" / "sym_wt"
     sym_wt.symlink_to(outside_dir, target_is_directory=True)
-    sym_seed = repo / "eos" / "sym_seed.json"
+    sym_seed = repo / "cns" / "sym_seed.json"
     sym_seed.symlink_to(outside_json)
 
     # 1) resolve_doc rejects .., absolute, ~, and symlink escapes
@@ -305,7 +305,7 @@ def test_path_containment_resolve_doc_worktree_and_seed_file(tmp_path: Path) -> 
             epic_mod.card_worktree_path(ep, bad_wt)
 
     # 3) seed_file rejects .., absolute, and symlink escapes
-    for bad_seed in ("../outside_board.json", str(outside_json), "eos/sym_seed.json"):
+    for bad_seed in ("../outside_board.json", str(outside_json), "cns/sym_seed.json"):
         with pytest.raises(ValueError, match="outside repo_root"):
             cns_board.collect_board_snapshot(repo, seed_file=bad_seed)
 

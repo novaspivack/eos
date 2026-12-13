@@ -84,7 +84,7 @@ def _init_git_repo(tmp_path: Path, name: str = "repo", *, install_framework: boo
     if install_framework:
         install_mod.install(repo)
         (repo / "AGENTS.md").write_text(
-            f"# Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{cns_doctor.CNS_VERSION}).\n",
+            f"# Rules\nRead cns/CNS_AGENT_RULES.md (CNS v{cns_doctor.CNS_VERSION}).\n",
             encoding="utf-8",
         )
     else:
@@ -517,7 +517,7 @@ def test_mcp_recall_related_multi_user_fences_non_anchor_bridge_nodes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo = _init_git_repo(tmp_path, "mcp-bridge-repo", install_framework=True)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data["team"] = {
         "mode": "multi_user",

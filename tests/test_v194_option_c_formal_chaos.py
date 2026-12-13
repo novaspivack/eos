@@ -82,7 +82,7 @@ def _init_git_repo(
         ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": "private_may_publish"}
     if extra_cfg:
@@ -411,7 +411,7 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
     # Locked human override fails closed in cns_plan_gate when lock_even_for_human=True
     real_spec = specs_dir / "002_ABC_REAL_SPEC.md"
     real_spec.write_text("---\ntitle: Real Spec\n---\n\n## Scope\nSafe.\n", encoding="utf-8")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["plan_gate"] = {"enabled": True, "lock_even_for_human": True}
     cfg_data["qa_gate"] = {"enabled": True, "required_planes": ["e2e_holdout"]}
@@ -504,7 +504,7 @@ def test_chaos_seeded_approved_base_policy_weakening_attempts(tmp_path: Path) ->
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "Add vault and holdouts")
 
-    base_cfg = cns_config.yaml_safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    base_cfg = cns_config.yaml_safe_load((repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     base_proof_cfg = cns_proof.load_pr_proof_config(base_cfg, repo_root=repo)
     base_sk_cfg = cns_config.load_skeptic_config(base_cfg)
 

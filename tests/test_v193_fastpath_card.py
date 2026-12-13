@@ -80,7 +80,7 @@ def _init_repo_with_private_stream(
         encoding="utf-8",
     )
 
-    _git(repo, "add", ".gitignore", "eos", "specs/EPIC_001_PUB")
+    _git(repo, "add", ".gitignore", "cns", "specs/EPIC_001_PUB")
     _git(repo, "commit", "-m", "init repo")
     return repo, pub_epic, priv_epic
 
@@ -175,7 +175,7 @@ def test_epic_cli_runs_without_pyyaml_via_stdlib_fallback(tmp_path: Path) -> Non
         "        return None\n"
         "\n"
         "sys.meta_path.insert(0, _BlockPyYaml())\n"
-        f"sys.path.insert(0, {str(repo / 'eos')!r})\n"
+        f"sys.path.insert(0, {str(repo / 'cns')!r})\n"
         "import epic\n"
         "assert 'yaml' in sys.modules\n"
         "rc = epic.main([\n"
@@ -227,7 +227,7 @@ def test_fastpath_new_private_auto_id_single_call_under_3s(tmp_path: Path) -> No
     proc = subprocess.run(
         [
             sys.executable,
-            str(repo / "eos" / "epic.py"),
+            str(repo / "cns" / "epic.py"),
             "new",
             "--repo",
             str(repo),
@@ -276,7 +276,7 @@ def test_fastpath_batch_json_5_cards_single_call_under_3s(tmp_path: Path) -> Non
     proc = subprocess.run(
         [
             sys.executable,
-            str(repo / "eos" / "epic.py"),
+            str(repo / "cns" / "epic.py"),
             "card",
             "--repo",
             str(repo),
@@ -318,7 +318,7 @@ def test_fastpath_batch_json_5_cards_single_call_under_3s(tmp_path: Path) -> Non
     proc_pub = subprocess.run(
         [
             sys.executable,
-            str(repo / "eos" / "epic.py"),
+            str(repo / "cns" / "epic.py"),
             "new",
             "--epic",
             str(pub_epic),
@@ -347,7 +347,7 @@ def test_fastpath_private_fails_closed_when_unignored(tmp_path: Path) -> None:
     proc = subprocess.run(
         [
             sys.executable,
-            str(repo / "eos" / "epic.py"),
+            str(repo / "cns" / "epic.py"),
             "new",
             "--repo",
             str(repo),
@@ -508,7 +508,7 @@ def test_privacy_posture_and_exception_cli_end_to_end(
     assert "SwarmCNS Privacy Posture: public" in out_set
     assert "Pin: pinned" in out_set
 
-    cfg_doc = cns_yaml_fallback.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg_doc = cns_yaml_fallback.safe_load((repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert cfg_doc["privacy"]["repo_posture"] == "public"
     pin_status = cns_privacy.verify_repo_privacy_pin(repo)
     assert pin_status["pinned"] is True

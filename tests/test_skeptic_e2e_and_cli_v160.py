@@ -86,7 +86,7 @@ def _setup_repo(
     )
     installer.install(repo, modules=["github_bridge"])
     if config_extra:
-        cfg_p = repo / "eos" / "cns_repo_config.yaml"
+        cfg_p = repo / "cns" / "cns_repo_config.yaml"
         cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "\n" + config_extra, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_V16"
     epic_mod.init_epic(ep_dir, "EPIC_001_V16", "v1.6.0 Test Epic")

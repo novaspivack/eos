@@ -52,7 +52,7 @@ def _init_clean_git_repo(
     install_mod.install(repo, with_starter=True)
 
     # Configure clean posture & optional allowed public emails
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_text = cfg_path.read_text(encoding="utf-8")
     extra_lines = [
         "",
@@ -238,7 +238,7 @@ def test_plane1_catches_working_tree_leaks_and_respects_synthetic_fixtures(tmp_p
     )
 
     # Tracked cns_repo_config.yaml with unconfigured email -> P1
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\nnotify_email: founder@privatecorp.example\n",
         encoding="utf-8",
@@ -352,7 +352,7 @@ def test_plane4_priv06_local_home_paths_exceptions_and_pin_tamper(tmp_path: Path
     )
 
     # Tamper repo config after pinning
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace("repo_posture: public", "repo_posture: private_team"),
         encoding="utf-8",

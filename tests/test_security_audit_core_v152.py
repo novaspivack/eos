@@ -73,7 +73,7 @@ def _init_git_repo(
     )
     installer.install(repo, modules=["github_bridge"])
     if config_extra:
-        cfg_p = repo / "eos" / "cns_repo_config.yaml"
+        cfg_p = repo / "cns" / "cns_repo_config.yaml"
         cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "\n" + config_extra, encoding="utf-8")
     ep_dir: Path | None = None
     if init_epic:
@@ -549,11 +549,11 @@ def test_cross_model_parity_skeptic_by_inference_attestation_and_allowlists(tmp_
     assert "attestation conflict" in (proof_att["cards"][0]["cross_model"]["summary"] or "")
 
     # 4. allowed_writer_models / allowed_auditor_models enforced in cns_proof
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_p.write_text(
         "repo_id: cm-allowlist\n"
         "approval_authority: Owner\n"
-        "tool_path: eos/epic.py\n"
+        "tool_path: cns/epic.py\n"
         "skeptic:\n"
         "  enabled: true\n"
         "  require_different_model_family: true\n"

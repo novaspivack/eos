@@ -70,7 +70,7 @@ def _init_repo(
     _git(repo, "config", "commit.gpgsign", "false")
 
     install_mod.install(repo, modules=modules)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_lines = [cfg_path.read_text(encoding="utf-8").rstrip()]
     if with_private:
         (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\ninternal/private/\n", encoding="utf-8")
@@ -147,7 +147,7 @@ def _init_repo(
             scope="Confidential incident SECRET_CON_CANARY",
         )
 
-    _git(repo, "add", "src", "eos", "specs")
+    _git(repo, "add", "src", "cns", "specs")
     _git(repo, "commit", "-m", "initial")
     cns_board.clear_caches()
     epic_mod.clear_path_caches()
@@ -281,10 +281,10 @@ def test_mcp_codex_preset_owner_readonly_resources_and_init_next_steps(tmp_path:
 
     # cns_init Next 3 Steps outside --trial
     summary = cns_init.format_init_summary(
-        {"status": "applied", "message": "ok", "starter_epic": {"epic_dir": "specs/EPIC_000_EOS", "cards": ["S1-01"]}}
+        {"status": "applied", "message": "ok", "starter_epic": {"epic_dir": "specs/EPIC_000_CNS", "cards": ["S1-01"]}}
     )
     assert "Next 3 Steps:" in summary
-    assert "site serve --writable" in summary
+    assert "cns ui --port 8766" in summary
 
 
 # ---------------------------------------------------------------------------

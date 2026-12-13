@@ -85,7 +85,7 @@ def _init_repo(
         ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": "private_may_publish"}
     cfg_data.setdefault("worktree", {})["enabled"] = False
@@ -520,7 +520,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
 
     # Tier 2: Mandated Orchestrator requires ALL 4 mechanical proofs
     monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["orchestrator"] = {
         "enabled": True,
@@ -546,7 +546,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
     assert any(d["code"] == "deny_override_unauthorized" for d in exc_no_mnd.value.defects)
 
     # Activate mandates.yaml allow rule for action=skeptic_override matching leader_id
-    (repo / "eos" / "mandates.yaml").write_text(
+    (repo / "cns" / "mandates.yaml").write_text(
         yaml.safe_dump(
             {
                 "version": 1,
@@ -788,7 +788,7 @@ def test_doctor_doc11_catches_tracked_private_stream_settings_and_invalid_prefix
         encoding="utf-8",
     )
 
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["stream_settings"] = {
         "founder_notes": {"card_id_prefix": "FNT"},

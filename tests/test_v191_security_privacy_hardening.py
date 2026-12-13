@@ -75,7 +75,7 @@ def _init_git_repo(tmp_path: Path, name: str = "sec_repo") -> Path:
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "alice@example.com"], check=True, capture_output=True, text=True)
     subprocess.run(["git", "-C", str(repo), "config", "commit.gpgsign", "false"], check=True, capture_output=True, text=True)
     install_mod.install(repo, modules=())
-    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "src", "eos"], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "src", "cns"], check=True, capture_output=True, text=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-m", "initial"], check=True, capture_output=True, text=True)
     return repo
 
@@ -120,7 +120,7 @@ def _create_epic_with_card(
 
 def _setup_public_and_private_repo(tmp_path: Path, *, multi_user: bool = False) -> tuple[Path, Any, Any]:
     repo = _init_git_repo(tmp_path, "pub_priv_repo")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg["streams"] = [
         {"id": "specs-epics", "title": "Specs Epics", "kind": "epics_dir", "path": "specs", "private": False},
@@ -713,7 +713,7 @@ def test_sec10_core_required_eos_files_completeness(tmp_path: Path) -> None:
     assert cns_trust.verify_repo_security(repo, include_global=False)["ok"] is True
 
     # Removing cns_guard.py fails verify_repo_security closed
-    (repo / "eos" / "cns_guard.py").unlink()
+    (repo / "cns" / "cns_guard.py").unlink()
     rep_bad = cns_trust.verify_repo_security(repo, include_global=False)
     assert rep_bad["ok"] is False
 

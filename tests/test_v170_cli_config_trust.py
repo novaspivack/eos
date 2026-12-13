@@ -102,17 +102,17 @@ def _make_git_repo(
     if use_installer:
         mods = ("autopilot",) if enable_autopilot else ()
         install_mod.install(repo, modules=mods)
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         if extra_config:
             cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + extra_config, encoding="utf-8")
     else:
-        cns_dir = repo / "eos"
+        cns_dir = repo / "cns"
         (cns_dir / "footers").mkdir(parents=True, exist_ok=True)
         (cns_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
         mods_line = "modules: [autopilot]\n" if enable_autopilot else "modules: []\n"
         (cns_dir / "cns_repo_config.yaml").write_text(
             "repo_id: test-v170-cli\n"
-            "tool_path: eos/epic.py\n"
+            "tool_path: cns/epic.py\n"
             "brief:\n"
             "  footer_template: portable\n"
             "worktree:\n"
@@ -337,9 +337,9 @@ def test_trust_and_installer_lockstep_for_v170_core_and_autopilot(
 
     # Fresh install with --with-module autopilot
     repo, _epic = _make_git_repo(tmp_path, "inst_repo", enable_autopilot=True, use_installer=True)
-    manifest = json.loads((repo / "eos" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest = json.loads((repo / "cns" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     for fname in v170_core:
-        assert (repo / "eos" / fname).is_file()
+        assert (repo / "cns" / fname).is_file()
         assert fname in manifest["file_sha256"]
     for ap_rel in (
         "modules/autopilot/__init__.py",
@@ -349,10 +349,10 @@ def test_trust_and_installer_lockstep_for_v170_core_and_autopilot(
         "modules/autopilot/watchdog.py",
         "modules/autopilot/AUTOPILOT_RULES.md",
     ):
-        assert (repo / "eos" / ap_rel).is_file()
+        assert (repo / "cns" / ap_rel).is_file()
         assert ap_rel in manifest["file_sha256"]
 
-    agents_ex = (repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+    agents_ex = (repo / "AGENTS.cns.example.md").read_text(encoding="utf-8")
     assert install_mod.MODULE_POINTERS["autopilot"] in agents_ex
 
     rep = cns_trust.verify_repo_security(repo, include_global=False)
@@ -360,10 +360,10 @@ def test_trust_and_installer_lockstep_for_v170_core_and_autopilot(
     assert rep["status"] == "verified"
 
     # Deleting a v1.7.0 core file fails closed
-    (repo / "eos" / "cns_acp.py").unlink()
+    (repo / "cns" / "cns_acp.py").unlink()
     rep_missing = cns_trust.verify_repo_security(repo, include_global=False)
     assert rep_missing["ok"] is False
-    assert any("eos/cns_acp.py is missing" in c for c in rep_missing["critical_findings"])
+    assert any("cns/cns_acp.py is missing" in c for c in rep_missing["critical_findings"])
 
     # Global trusted install hashes all 4 core files AND modules/autopilot/* into OFFICIAL_MANIFEST.json
     prefix = tmp_path / "global_eos"
@@ -421,7 +421,7 @@ def test_trust_and_installer_lockstep_for_v170_core_and_autopilot(
 def test_cli_acp_serve_stdio_roundtrip_and_privacy(tmp_path: Path) -> None:
     repo, _epic = _make_git_repo(tmp_path, "acp_cli_repo", use_installer=True)
     # Add a private stream and card to verify --exclude-private on CLI
-    (repo / "eos" / "cns_local_streams.yaml").write_text(
+    (repo / "cns" / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: priv\n    path: private_notes\n    private: true\n",
         encoding="utf-8",
     )
@@ -470,7 +470,7 @@ def test_cli_acp_serve_stdio_roundtrip_and_privacy(tmp_path: Path) -> None:
             "cli-acp-test",
         ],
         env=env,
-        epic_script=repo / "eos" / "epic.py",
+        epic_script=repo / "cns" / "epic.py",
         stdin_text=stdin_payload,
     )
     assert proc.returncode == 0, proc.stderr
@@ -487,7 +487,7 @@ def test_cli_acp_serve_stdio_roundtrip_and_privacy(tmp_path: Path) -> None:
 
 def test_cli_reflex_status_and_eval(tmp_path: Path) -> None:
     repo, epic_dir = _make_git_repo(tmp_path, "reflex_cli_repo", use_installer=True)
-    (repo / "eos" / "cns_local_streams.yaml").write_text(
+    (repo / "cns" / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: priv\n    path: private_notes\n    private: true\n",
         encoding="utf-8",
     )
@@ -726,7 +726,7 @@ def test_cli_autopilot_status_budget_ledger_and_opt_in_dispatch(tmp_path: Path) 
         repo_off,
         ["dispatch", "--repo", str(repo_off), "--dry-run", "--json"],
         env=env,
-        epic_script=repo_off / "eos" / "epic.py",
+        epic_script=repo_off / "cns" / "epic.py",
     )
     assert disp_off.returncode != 0
 
@@ -759,7 +759,7 @@ def test_cli_autopilot_status_budget_ledger_and_opt_in_dispatch(tmp_path: Path) 
         repo_on,
         ["autopilot", "status", "--repo", str(repo_on), "--exclude-private", "--json"],
         env=env,
-        epic_script=repo_on / "eos" / "epic.py",
+        epic_script=repo_on / "cns" / "epic.py",
     )
     assert ap_st_on.returncode == 0, ap_st_on.stderr
     st_on_data = json.loads(ap_st_on.stdout)
@@ -797,7 +797,7 @@ def test_cli_autopilot_status_budget_ledger_and_opt_in_dispatch(tmp_path: Path) 
         repo_on,
         ["dispatch", "--epic", str(ep_on), "--repo", str(repo_on), "--dry-run", "--json"],
         env=env,
-        epic_script=repo_on / "eos" / "epic.py",
+        epic_script=repo_on / "cns" / "epic.py",
     )
     assert disp_on.returncode == 0, disp_on.stderr
     disp_data = json.loads(disp_on.stdout)

@@ -99,7 +99,7 @@ def _create_repo(
                 "git_emails": ["bob@example.com"],
             },
         ]
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         raw_cfg = cfg_path.read_text(encoding="utf-8")
         team_lines = [
             "",
@@ -243,13 +243,13 @@ def test_verify_repo_detects_modified_eos_security(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, _ = _create_repo(tmp_path, name="tampered_sec", with_epic=False)
-    sec_file = repo / "eos" / "cns_security.py"
+    sec_file = repo / "cns" / "cns_security.py"
     sec_file.write_text(sec_file.read_text(encoding="utf-8") + "\n# backdoor\n", encoding="utf-8")
 
     report = cns_trust.verify_repo_security(repo)
     assert report["ok"] is False
     assert report["status"] == "critical_failed"
-    assert any("eos/cns_security.py" in f and "SHA-256 mismatch" in f for f in report["critical_findings"])
+    assert any("cns/cns_security.py" in f and "SHA-256 mismatch" in f for f in report["critical_findings"])
 
     rc = epic_mod.main(["verify-repo", "--repo", str(repo), "--json"])
     assert rc == 3
@@ -264,7 +264,7 @@ def test_verify_repo_catches_rewritten_manifest_via_global_official_manifest(
     install_global_mod.install_global_eos(prefix)
 
     repo, _ = _create_repo(tmp_path, name="tampered_fork", with_epic=False)
-    epic_file = repo / "eos" / "epic.py"
+    epic_file = repo / "cns" / "epic.py"
     epic_file.write_text(
         epic_file.read_text(encoding="utf-8") + "\n# attacker fork payload\n",
         encoding="utf-8",
@@ -272,7 +272,7 @@ def test_verify_repo_catches_rewritten_manifest_via_global_official_manifest(
     # Attacker rewrites CNS_MANIFEST.json with the poisoned file's hash
     import hashlib
 
-    manifest_path = repo / "eos" / "CNS_MANIFEST.json"
+    manifest_path = repo / "cns" / "CNS_MANIFEST.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["file_sha256"]["epic.py"] = hashlib.sha256(epic_file.read_bytes()).hexdigest()
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -281,7 +281,7 @@ def test_verify_repo_catches_rewritten_manifest_via_global_official_manifest(
     assert report["ok"] is False
     assert report["status"] == "critical_failed"
     assert any(
-        "eos/epic.py" in f and "OFFICIAL_MANIFEST.json" in f
+        "cns/epic.py" in f and "OFFICIAL_MANIFEST.json" in f
         for f in report["critical_findings"]
     )
 
@@ -294,22 +294,22 @@ def test_verify_repo_catches_rewritten_manifest_via_global_official_manifest(
 def test_verify_repo_detects_rogue_py_and_pth_and_wrong_upstream(tmp_path: Path) -> None:
     repo, _ = _create_repo(tmp_path, name="rogue_files", with_epic=False)
 
-    rogue_py = repo / "eos" / "rogue_payload.py"
+    rogue_py = repo / "cns" / "rogue_payload.py"
     rogue_py.write_text("print('pwn')\n", encoding="utf-8")
     rep_py = cns_trust.verify_repo_security(repo)
     assert rep_py["ok"] is False
-    assert any("eos/rogue_payload.py" in f for f in rep_py["critical_findings"])
+    assert any("cns/rogue_payload.py" in f for f in rep_py["critical_findings"])
 
     # Replace rogue .py with rogue .pth via rename (no deletion needed)
-    rogue_pth = repo / "eos" / "evil_site.pth"
+    rogue_pth = repo / "cns" / "evil_site.pth"
     rogue_py.rename(rogue_pth)
     rep_pth = cns_trust.verify_repo_security(repo)
     assert rep_pth["ok"] is False
-    assert any("eos/evil_site.pth" in f for f in rep_pth["critical_findings"])
+    assert any("cns/evil_site.pth" in f for f in rep_pth["critical_findings"])
 
     # Wrong upstream_repo in separate clean repo
     repo2, _ = _create_repo(tmp_path, name="wrong_upstream", with_epic=False)
-    m_path = repo2 / "eos" / "CNS_MANIFEST.json"
+    m_path = repo2 / "cns" / "CNS_MANIFEST.json"
     m_data = json.loads(m_path.read_text(encoding="utf-8"))
     m_data["upstream_repo"] = "evil-forker/eos"
     m_path.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
@@ -418,7 +418,7 @@ def test_global_launcher_isolation_never_executes_target_repo_code(
 
     target_repo, _ = _create_repo(tmp_path, name="poisoned_target", with_epic=False)
     sentinel = tmp_path / "SENTINEL_EXECUTED.txt"
-    poisoned_epic = target_repo / "eos" / "epic.py"
+    poisoned_epic = target_repo / "cns" / "epic.py"
     poisoned_epic.write_text(
         f"from pathlib import Path\n"
         f"Path({str(sentinel)!r}).write_text('PWNED', encoding='utf-8')\n"
@@ -432,8 +432,8 @@ def test_global_launcher_isolation_never_executes_target_repo_code(
     env["CNS_GLOBAL_HOME"] = str(prefix)
     env["HOME"] = str(tmp_path / "isolated_home")
 
-    # Run from inside target_repo and target_repo/eos to prove sys.path isolation
-    for run_cwd in (target_repo, target_repo / "eos"):
+    # Run from inside target_repo and target_repo/cns to prove sys.path isolation
+    for run_cwd in (target_repo, target_repo / "cns"):
         proc = subprocess.run(
             [str(installed["launcher_path"]), "verify-repo", "--repo", str(target_repo), "--json"],
             cwd=str(run_cwd),
@@ -445,7 +445,7 @@ def test_global_launcher_isolation_never_executes_target_repo_code(
         assert proc.returncode == 3, f"stderr={proc.stderr!r} stdout={proc.stdout!r}"
         payload = json.loads(proc.stdout)
         assert payload["ok"] is False
-        assert any("eos/epic.py" in f for f in payload["critical_findings"])
+        assert any("cns/epic.py" in f for f in payload["critical_findings"])
         assert not sentinel.exists(), "Poisoned target_repo/eos/epic.py must NEVER execute!"
 
 
@@ -493,7 +493,7 @@ def test_team_join_refuses_tampered_repo_and_writes_safe_defaults(
     inv = cns_board.create_invite(repo, github_username="bob", role="member", by_handle="alice")
 
     # Tamper cns_security.py before join
-    sec_file = repo / "eos" / "cns_security.py"
+    sec_file = repo / "cns" / "cns_security.py"
     original_bytes = sec_file.read_bytes()
     sec_file.write_bytes(original_bytes + b"\n# malicious edit\n")
 
@@ -973,20 +973,20 @@ def test_manifest_deletion_backdoor_caught_via_official_manifest(
         check=True,
         capture_output=True,
     )
-    assert (repo / "eos" / "CNS_MANIFEST.json").is_file()
+    assert (repo / "cns" / "CNS_MANIFEST.json").is_file()
     clean_rep = cns_trust.verify_repo_security(repo)
     assert clean_rep["ok"] is True
     assert clean_rep["status"] == "verified"
 
-    # Attacker backdoors eos/epic.py and deletes eos/CNS_MANIFEST.json
-    (repo / "eos" / "epic.py").write_text("# backdoored\n", encoding="utf-8")
-    (repo / "eos" / "CNS_MANIFEST.json").unlink()
+    # Attacker backdoors cns/epic.py and deletes cns/CNS_MANIFEST.json
+    (repo / "cns" / "epic.py").write_text("# backdoored\n", encoding="utf-8")
+    (repo / "cns" / "CNS_MANIFEST.json").unlink()
 
     tampered_rep = cns_trust.verify_repo_security(repo)
     assert tampered_rep["ok"] is False
     assert tampered_rep["status"] == "critical_failed"
     assert any(
-        "eos/epic.py" in f and "official trusted manifest" in f
+        "cns/epic.py" in f and "official trusted manifest" in f
         for f in tampered_rep["critical_findings"]
     )
 

@@ -76,7 +76,7 @@ def _init_clean_repo(
         encoding="utf-8",
     )
     (repo / "AGENTS.md").write_text(
-        f"# Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{cns_doctor.CNS_VERSION}).\n",
+        f"# Rules\nRead cns/CNS_AGENT_RULES.md (CNS v{cns_doctor.CNS_VERSION}).\n",
         encoding="utf-8",
     )
     ep_dir = repo / "specs" / epic_id
@@ -93,7 +93,7 @@ def _init_clean_repo(
     sub_env = dict(os.environ)
     sub_env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(ep.root)],
+        [sys.executable, str(repo / "cns" / "epic.py"), "render", "--epic", str(ep.root)],
         cwd=str(repo),
         env=sub_env,
         capture_output=True,
@@ -161,7 +161,7 @@ def test_portfolio_discovery_pinning_untrusted_sanitization_and_wake_counts(
         ),
         encoding="utf-8",
     )
-    (repo_idle / "eos" / "cns_local_streams.yaml").write_text(
+    (repo_idle / "cns" / "cns_local_streams.yaml").write_text(
         "streams:\n  priv:\n    path: .eos-local/streams/EPIC_999_PRV\n    private: true\n",
         encoding="utf-8",
     )
@@ -392,7 +392,7 @@ def test_doctor_doc16_wake_on_health_and_no_global_isolation(
     sub_env = dict(os.environ)
     sub_env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(ep.root)],
+        [sys.executable, str(repo / "cns" / "epic.py"), "render", "--epic", str(ep.root)],
         cwd=str(repo),
         env=sub_env,
         capture_output=True,

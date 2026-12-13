@@ -84,7 +84,7 @@ def _init_repo(tmp_path: Path, name: str = "chaos_v160_repo") -> tuple[Path, Pat
     install_mod.install(repo, with_starter=True)
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init eos repo")
-    return repo, repo / "specs" / "EPIC_000_EOS"
+    return repo, repo / "specs" / "EPIC_000_CNS"
 
 
 def _write_card_md(
@@ -765,7 +765,7 @@ def test_seeded_fuzz_oversized_and_pii_laden_otlp_payloads(tmp_path: Path) -> No
 def test_seeded_fuzz_spoofed_verify_receipts_and_noop_commands_caught_by_skeptic(tmp_path: Path) -> None:
     rng = random.Random(20261213)
     repo, _starter_ep = _init_repo(tmp_path, "skeptic_chaos_repo")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\nskeptic:\n  enabled: true\n  require_consumer_e2e: true\n",
         encoding="utf-8",

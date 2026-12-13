@@ -73,7 +73,7 @@ def _make_repo(tmp_path: Path, name: str = "target", *, with_private: bool = Tru
             f"    category: inbox\n    private: true\n    paths:\n      - {stream_rel}\n",
             encoding="utf-8",
         )
-    _git(repo, "add", ".gitignore", "eos", "specs")
+    _git(repo, "add", ".gitignore", "cns", "specs")
     _git(repo, "commit", "-m", "init")
     return repo
 

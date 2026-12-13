@@ -127,7 +127,7 @@ def _init_eos_repo(tmp_path: Path, name: str = "turnstile_repo") -> Path:
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "alice@example.com"], check=True, capture_output=True, text=True)
     subprocess.run(["git", "-C", str(repo), "config", "commit.gpgsign", "false"], check=True, capture_output=True, text=True)
     install_mod.install(repo, modules=())
-    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "src", "eos"], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "src", "cns"], check=True, capture_output=True, text=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-m", "initial"], check=True, capture_output=True, text=True)
     return repo
 

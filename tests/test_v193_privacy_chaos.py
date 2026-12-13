@@ -91,7 +91,7 @@ def _init_git_repo(
     if remote_url:
         _git(repo, "remote", "add", "origin", remote_url)
     install_mod.install(repo, with_starter=True)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg["repo_id"] = name
     if posture:
@@ -192,7 +192,7 @@ def test_chaos_visibility_exception_gate_384_states_and_hostile_inputs() -> None
 def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path: Path) -> None:
     rng = random.Random(20261212)
     repo = _init_git_repo(tmp_path, "chaos_perm_repo", remote_url="https://github.com/example/chaos.git")
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
 
     target_doc = repo / "docs" / "notes.md"
     target_doc.parent.mkdir(parents=True, exist_ok=True)
@@ -329,7 +329,7 @@ def test_chaos_symlink_and_path_traversal_across_privacy_and_audit(tmp_path: Pat
         encoding="utf-8",
     )
 
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     real_card = epic_mod.new_card(pub_epic, "S1-09", "Real Card", "S1", scope="Ok", status="todo")
 
     # Symlink escapes inside repo
@@ -414,7 +414,7 @@ def test_chaos_priv06_one_way_reference_fuzzing(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     clean_card = epic_mod.new_card(pub_epic, "S1-10", "Public Safe Card", "S1", scope="Public API.", status="todo")
 
     # Valid opaque companion boolean on public card passes PRIV-06

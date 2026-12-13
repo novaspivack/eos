@@ -111,7 +111,7 @@ def _init_repo(
 
     install_mod.install(repo)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data["repo_id"] = name
     cfg_data["orchestrator"] = {"enabled": True, "mode": "metaswarm"}

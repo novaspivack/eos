@@ -43,7 +43,7 @@ def _init_repo_with_holdouts(tmp_path: Path, name: str = "fork_holdout_repo") ->
     (repo / ".gitignore").write_text(".eos-local/\ninternal/\n", encoding="utf-8")
     installer.install(repo, modules=("github_bridge",))
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data["holdout"] = {"paths": ["holdouts/**", "evals/secret_dir"]}
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")

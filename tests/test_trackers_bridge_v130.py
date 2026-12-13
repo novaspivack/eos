@@ -381,7 +381,7 @@ def test_hard_limit_and_over_limit_fail_closed(tmp_path: Path) -> None:
 
 def test_thin_card_truncation_fencing_heading_neutralization_and_multi_user_quarantine(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "fence_repo")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\nmodules: []\nteam:\n  mode: multi_user\n  leader: owner\n",
         encoding="utf-8",
@@ -527,7 +527,7 @@ def test_pii_and_secret_guard_public_vs_private_stream(tmp_path: Path) -> None:
     priv_ep = repo / "internal" / "founder-private" / "EPIC_002_CRM"
     epic_mod.init_epic(priv_ep, "EPIC_002_CRM", "Private CRM", light=True)
 
-    (repo / "eos" / "cns_local_streams.yaml").write_text(
+    (repo / "cns" / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: local_crm\n    path: local_only/EPIC_003_CRM\n    private: true\n",
         encoding="utf-8",
     )
@@ -794,7 +794,7 @@ def test_verifier_g1_regressions_thin_cap_private_snapshot_and_provider_isolatio
     # Non-gitignored stream listed in cns_local_streams.yaml is still fail-closed against PII in a Git repo
     unignored_ep = repo / "specs" / "EPIC_003_UNG"
     epic_mod.init_epic(unignored_ep, "EPIC_003_UNG", "Unignored Stream", light=True)
-    (repo / "eos" / "cns_local_streams.yaml").write_text(
+    (repo / "cns" / "cns_local_streams.yaml").write_text(
         "streams:\n  - name: ung\n    path: specs/EPIC_003_UNG\n    private: true\n",
         encoding="utf-8",
     )

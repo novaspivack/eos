@@ -95,7 +95,7 @@ def _create_repo(
         encoding="utf-8",
     )
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_lines = [cfg_path.read_text(encoding="utf-8").rstrip()]
     if extra_config_yaml.strip():
         cfg_lines.append(extra_config_yaml.rstrip())
@@ -416,7 +416,7 @@ def test_r2_p1_2_budget_band_reads_repo_config_and_matches_cli_mcp_site(
         raw_repo_id="r2",
         repo_name="r2",
         repo_root=repo,
-        config_path=repo / "eos" / "cns_repo_config.yaml",
+        config_path=repo / "cns" / "cns_repo_config.yaml",
         extra_streams_path=None,
         exclude_private=False,
         requested_writable=False,

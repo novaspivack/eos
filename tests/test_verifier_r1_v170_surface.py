@@ -96,7 +96,7 @@ def _create_repo(
         encoding="utf-8",
     )
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_lines = [cfg_path.read_text(encoding="utf-8").rstrip()]
     if enable_autopilot_module:
         cfg_lines.append("\nmodules:\n  - autopilot")
@@ -140,7 +140,7 @@ def _create_repo(
         f"{yaml_site}{os.pathsep}{render_env['PYTHONPATH']}" if render_env.get("PYTHONPATH") else yaml_site
     )
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(pub_ep.root)],
+        [sys.executable, str(repo / "cns" / "epic.py"), "render", "--epic", str(pub_ep.root)],
         cwd=str(repo),
         env=render_env,
         capture_output=True,
@@ -265,7 +265,7 @@ def test_reflex_eval_cli_respects_master_policy_cap_clamp(
 ) -> None:
     fake_home = tmp_path / "isolated_home"
     repo, _, _ = _create_repo(tmp_path, name="reflex_clamp_repo")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").rstrip()
         + "\nautopilot:\n  enabled: true\n  daily_cap_usd: 100.0\n",
@@ -542,7 +542,7 @@ def test_mcp_autopilot_status_respects_dict_modules_and_disablement(
 ) -> None:
     fake_home = tmp_path / "isolated_home"
     repo, _, _ = _create_repo(tmp_path, name="ap_enabled_repo")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     base_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
 
     # Dict-form modules: {enabled: ["autopilot"]} -> True

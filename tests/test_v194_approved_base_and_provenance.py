@@ -69,7 +69,7 @@ def _init_repo(
     )
     installer.install(repo, modules=["github_bridge"], with_starter=False)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data.setdefault("worktree", {})["enabled"] = False
     cfg_data.setdefault("validate", {})["worktree_check"] = False
@@ -171,7 +171,7 @@ def test_pr_branch_cannot_weaken_protected_paths_or_pr_proof_rules(tmp_path: Pat
 
     # Create PR branch from base, then weaken eos/cns_repo_config.yaml on the PR branch
     _git(repo, "checkout", "-qb", "pr-weaken")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     weak_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     weak_cfg["security"]["protected_paths"] = ["eos/**"]  # drops secrets_vault/** and .github/**
     weak_cfg["holdout"]["paths"] = []  # drops holdouts/**
@@ -300,7 +300,7 @@ def test_pr_branch_weakening_holdout_and_numeric_ceilings_and_merge_base(tmp_pat
 
     # Back on PR branch: raise max_changed_lines and delete holdout.paths, plus exceed 5 lines
     _git(repo, "checkout", "-q", "pr-ceil")
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     weak_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     weak_cfg["holdout"]["paths"] = []
     weak_cfg["pr_proof"]["max_changed_lines"] = 500
@@ -376,7 +376,7 @@ def test_pr_branch_tightening_respected_and_clean_unchanged_passes(tmp_path: Pat
     assert res_clean["merge_confidence"]["level"] in ("HIGH", "MEDIUM")
 
     # (b) PR branch that TIGHTENS policy (enables strict_scope, lowers max_changed_files to 1, adds protected_path)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     tight_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     tight_cfg["security"]["protected_paths"] = [*cns_config.get_protected_paths(tight_cfg), "src/critical.py"]
     tight_cfg["pr_proof"]["strict_scope"] = True
@@ -440,14 +440,14 @@ def test_malformed_base_yaml_fails_closed_and_no_base_preserves_compat(tmp_path:
 
     # Commit malformed YAML at base branch BEFORE PR branch forks -> merge-base is malformed -> must fail closed!
     _git(repo, "checkout", "-q", "main")
-    (repo / "eos" / "cns_repo_config.yaml").write_text("pr_proof: [unclosed\n", encoding="utf-8")
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    (repo / "cns" / "cns_repo_config.yaml").write_text("pr_proof: [unclosed\n", encoding="utf-8")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "malformed base config")
 
     _git(repo, "checkout", "-qb", "pr-after-bad-base")
-    (repo / "eos" / "cns_repo_config.yaml").write_text("version: 1\npr_proof: {}\n", encoding="utf-8")
+    (repo / "cns" / "cns_repo_config.yaml").write_text("version: 1\npr_proof: {}\n", encoding="utf-8")
     (repo / "src" / "app.py").write_text("def hello():\n    return 'v2-fixed'\n", encoding="utf-8")
-    _git(repo, "add", "eos/cns_repo_config.yaml", "src/app.py")
+    _git(repo, "add", "cns/cns_repo_config.yaml", "src/app.py")
     _git(repo, "commit", "-qm", "pr commit after malformed base")
     res_bad_yaml = cns_proof.run_pr_proof_check(
         repo,
@@ -513,7 +513,7 @@ def test_private_card_with_public_ref_validates_with_zero_errors(tmp_path: Path)
         gitignore.read_text(encoding="utf-8") + "internal/private/\n",
         encoding="utf-8",
     )
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["streams"] = [
         {

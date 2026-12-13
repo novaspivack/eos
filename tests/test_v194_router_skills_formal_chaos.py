@@ -119,7 +119,7 @@ def _init_repo(
         ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": "private_may_publish"}
     if extra_cfg:
@@ -727,7 +727,7 @@ def test_chaos_catalog_revocation_fail_closed_and_claude_agent_rejections(tmp_pa
     assert v_ok["verified_count"] == 1
 
     # Catalog revocation: remove/disable trusted catalog -> verify_admitted_skills MUST fail closed immediately!
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["skills"]["trusted_catalogs"][0]["enabled"] = False
     cfg_p.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")

@@ -351,7 +351,7 @@ def test_work_issue_live_fetch_via_transport_and_denies_unapproved(tmp_path: Pat
 
 def test_fork_mode_enforces_per_contributor_cap_blocked_protected_and_collision(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "fork_cap_repo", with_github_bridge=True)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\n"
         "modules: [github_bridge]\n"

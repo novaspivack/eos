@@ -97,7 +97,7 @@ def _make_repo(
     repo.mkdir(parents=True, exist_ok=True)
     install_mod.install(repo)
     if skills_cfg is not None:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         existing = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         existing["skills"] = skills_cfg
         cfg_path.write_text(yaml.safe_dump(existing, sort_keys=False), encoding="utf-8")
@@ -604,7 +604,7 @@ def test_toctou_unapproved_agent_mandated_opt_in_and_catalog_revocation_fail_clo
             ],
         },
     )
-    (repo / "eos" / "mandates.yaml").write_text(
+    (repo / "cns" / "mandates.yaml").write_text(
         yaml.safe_dump(
             {
                 "version": 1,
@@ -718,7 +718,7 @@ def test_toctou_unapproved_agent_mandated_opt_in_and_catalog_revocation_fail_clo
     assert [i["skill_id"] for i in idx_items] == [adm["admitted_skill"]["skill_id"]]
 
     # Revoking catalog in cns_repo_config.yaml IMMEDIATELY fails closed on load, DOC-17, and methodology index!
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["skills"]["trusted_catalogs"] = [c for c in cfg_data["skills"]["trusted_catalogs"] if c["id"] != "cat-mandated"]
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
@@ -1001,7 +1001,7 @@ def test_intermediate_parent_license_multi_license_blob_sha_and_skills_subdir_ha
     assert exc_redec.value.reason == "proposal_already_decided"
 
     # Narrowing skills_subdir in cns_repo_config.yaml immediately fails verify_admitted_skills on reload
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["skills"]["trusted_catalogs"][0]["skills_subdir"] = "skills/curated/other"
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")

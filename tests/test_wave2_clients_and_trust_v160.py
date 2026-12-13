@@ -329,9 +329,9 @@ def test_install_copies_v160_core_modules_and_stays_synced_with_eos_trust(tmp_pa
     _git(repo, "config", "user.email", "tester@example.com")
 
     install_mod.install(repo)
-    manifest = json.loads((repo / "eos" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest = json.loads((repo / "cns" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     for mod in v160_core_modules:
-        assert (repo / "eos" / mod).is_file()
+        assert (repo / "cns" / mod).is_file()
         assert mod in manifest["file_sha256"]
 
     # Clean install passes verify_repo_security()
@@ -340,10 +340,10 @@ def test_install_copies_v160_core_modules_and_stays_synced_with_eos_trust(tmp_pa
     assert rep["status"] == "verified"
 
     # Removing a core v1.6.0 file or omitting it from manifest fails closed
-    (repo / "eos" / "cns_recall.py").unlink()
+    (repo / "cns" / "cns_recall.py").unlink()
     rep_missing = cns_trust.verify_repo_security(repo, include_global=False)
     assert rep_missing["ok"] is False
-    assert any("eos/cns_recall.py is missing" in c for c in rep_missing["critical_findings"])
+    assert any("cns/cns_recall.py is missing" in c for c in rep_missing["critical_findings"])
 
 
 def test_cns_trust_detects_wave2_instruction_and_mcp_traps_without_false_positives(tmp_path: Path) -> None:

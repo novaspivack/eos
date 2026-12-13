@@ -511,9 +511,9 @@ def test_v180_core_modules_packaged_in_trust_install_and_install_global(tmp_path
     assert set(cns_trust.CORE_REQUIRED_EOS_FILES).issubset(set(install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS))
 
     repo = _make_repo(tmp_path, "pkg_repo")
-    manifest = json.loads((repo / "eos" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest = json.loads((repo / "cns" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     for mod_name in ("cns_intake.py", "cns_factory.py"):
-        assert (repo / "eos" / mod_name).is_file()
+        assert (repo / "cns" / mod_name).is_file()
         assert mod_name in manifest["file_sha256"]
 
     rep_ok = cns_trust.verify_repo_security(repo, include_global=False)
@@ -527,7 +527,7 @@ def test_v180_core_modules_packaged_in_trust_install_and_install_global(tmp_path
     assert "cns_factory.py" in official["file_sha256"]
 
     # Removing cns_intake.py fails verify_repo_security closed
-    (repo / "eos" / "cns_intake.py").unlink()
+    (repo / "cns" / "cns_intake.py").unlink()
     rep_missing = cns_trust.verify_repo_security(repo, include_global=False)
     assert rep_missing["ok"] is False
     assert any("cns_intake.py" in c for c in rep_missing["critical_findings"])

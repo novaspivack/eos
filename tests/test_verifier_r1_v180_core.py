@@ -75,7 +75,7 @@ def _init_git_releases_repo(tmp_path: Path, name: str) -> tuple[Path, str]:
     (repo / "src" / "other.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
     installer.install(repo, modules=("releases",))
     ep_rel = "specs/EPIC_001_REL"
-    _run_py(repo, "eos/epic.py", "init", "--epic", ep_rel, "--id", "EPIC_001_REL", "--title", "Release Epic")
+    _run_py(repo, "cns/epic.py", "init", "--epic", ep_rel, "--id", "EPIC_001_REL", "--title", "Release Epic")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init releases repo")
     return repo, ep_rel
@@ -142,8 +142,8 @@ def test_p1_3_strict_head_catches_non_owned_code_drift_and_allows_clean_one_comm
     monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "absent_mp.yaml"))
     repo, ep_rel = _init_git_releases_repo(tmp_path, "p1_3_strict_head")
 
-    _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write")
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable high-assurance release_playbook")
 
     rel_card = _create_verified_rel_card(repo, ep_rel, "REL-01", commit=True)
@@ -197,8 +197,8 @@ def test_p1_3_strict_head_catches_non_owned_file_bundled_in_receipt_commit(
     cns_config.clear_module_hook_cache()
     monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "absent_mp.yaml"))
     repo, ep_rel = _init_git_releases_repo(tmp_path, "p1_3_bundled")
-    _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "standard", "--write")
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "standard", "--write")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable standard playbook")
 
     rel_card = _create_verified_rel_card(repo, ep_rel, "REL-01", commit=False)
@@ -227,8 +227,8 @@ def test_p1_4_releases_propagates_symlinked_and_malformed_master_policy_and_clam
     repo, ep_rel = _init_git_releases_repo(tmp_path, "p1_4_mp")
 
     # Configure repo with weakest minimal profile + formal_qa disabled.
-    _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "minimal", "--write")
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    _run_py(repo, "cns/epic.py", "rel", "init-playbook", "--profile", "minimal", "--write")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "set minimal release_playbook")
 
     # Same-model writer/auditor REL-01 card (normally passes minimal/standard).
@@ -514,7 +514,7 @@ def test_p2_6_watch_board_watch_inbox_auto_enables_wake_mode(
     # CLI `board watch --watch-inbox` without `--wake-on-message` enters wake mode (returns TIMEOUT, not RESUMED).
     cli_res = _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "board",
         "watch",
         "--agent",
@@ -673,7 +673,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
     # Verify CLI `--dry-run --json` end-to-end as well.
     cli = _run_py(
         repo,
-        "eos/epic.py",
+        "cns/epic.py",
         "intake",
         "sync-email",
         "--from-json",
@@ -748,20 +748,20 @@ def test_module_hook_import_never_writes_pycache_and_starter_epic_validates_in_b
     finally:
         sys.dont_write_bytecode = prev_dw
 
-    # Zero __pycache__ / *.pyc files inside installed eos/modules/
-    pyc_files = list((repo / "eos").rglob("*.pyc"))
+    # Zero __pycache__ / *.pyc files inside installed cns/modules/
+    pyc_files = list((repo / "cns").rglob("*.pyc"))
     assert pyc_files == [], f"Unexpected bytecode files written into consumer repo: {pyc_files}"
 
-    # Starter epic passes strict validation BOTH in-process (framework/epic.py) and via vendored CLI (eos/epic.py)
-    starter_dir = repo / "specs" / "EPIC_000_EOS"
+    # Starter epic passes strict validation BOTH in-process (framework/epic.py) and via vendored CLI (cns/epic.py)
+    starter_dir = repo / "specs" / "EPIC_000_CNS"
     readme_txt = (starter_dir / "_cns" / "README.md").read_text(encoding="utf-8")
-    assert "eos/epic.py checkpoint" in readme_txt
+    assert "cns/epic.py checkpoint" in readme_txt
     assert "framework/epic.py" not in readme_txt
     log_files = list((starter_dir / "_cns" / "LOG").glob("*.md"))
-    assert log_files and all("eos/epic.py init" in lf.read_text(encoding="utf-8") for lf in log_files)
+    assert log_files and all("cns/epic.py init" in lf.read_text(encoding="utf-8") for lf in log_files)
     assert all("framework/epic.py" not in lf.read_text(encoding="utf-8") for lf in log_files)
     ep = epic_mod.load_epic(starter_dir)
     rep = epic_mod.validate(ep, strict=True)
     assert rep.errors == [], f"In-process starter validation failed: {rep.errors}"
-    cli_res = _run_py(repo, "eos/epic.py", "validate", "--epic", "specs/EPIC_000_EOS", "--strict", ok=False)
+    cli_res = _run_py(repo, "cns/epic.py", "validate", "--epic", "specs/EPIC_000_CNS", "--strict", ok=False)
     assert cli_res.returncode == 0, cli_res.stdout + cli_res.stderr

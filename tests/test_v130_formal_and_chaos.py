@@ -834,7 +834,7 @@ def test_install_with_module_trackers_and_sync_cli_end_to_end(tmp_path: Path) ->
 
     cfg_data = yaml.safe_load((target / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert "trackers" in (cfg_data.get("modules") or [])
-    assert install_mod.MODULE_POINTERS["trackers"] in (dest / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+    assert install_mod.MODULE_POINTERS["trackers"] in (dest / "AGENTS.cns.example.md").read_text(encoding="utf-8")
 
     manifest = json.loads((target / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     assert "modules/trackers/bridge.py" in manifest["file_sha256"]
@@ -861,7 +861,7 @@ def test_install_with_module_trackers_and_sync_cli_end_to_end(tmp_path: Path) ->
     )
 
     epic_cli = str(target / "epic.py")
-    epic_dir = str(dest / "specs" / "EPIC_000_EOS")
+    epic_dir = str(dest / "specs" / "EPIC_000_CNS")
 
     env = {k: v for k, v in os.environ.items() if k != "CNS_TRUSTED_RUNTIME"}
 

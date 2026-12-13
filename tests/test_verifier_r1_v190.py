@@ -341,7 +341,7 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
     assert json.loads(Path(r1["saga_path"]).read_text(encoding="utf-8"))["narrow_rule_applied"] is True
     assert not any("narrow-rule" in w for w in r1["warnings"])
 
-    pol1 = yaml.safe_load((repo / "eos" / "mandates.yaml").read_text(encoding="utf-8"))
+    pol1 = yaml.safe_load((repo / "cns" / "mandates.yaml").read_text(encoding="utf-8"))
     assert cns_mandates.lint_policy(pol1, repo_root=repo)["ok"] is True
     ev1 = cns_mandates.evaluate_policy(repo, {"action": "edit", "path": "src/timeout.py"})
     assert ev1["verdict"] == "hold_for_human"
@@ -353,7 +353,7 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
     assert r2["narrow_rule_applied"] is True
     assert not any("narrow-rule" in w for w in r2["warnings"])
 
-    pol2 = yaml.safe_load((repo / "eos" / "mandates.yaml").read_text(encoding="utf-8"))
+    pol2 = yaml.safe_load((repo / "cns" / "mandates.yaml").read_text(encoding="utf-8"))
     assert cns_mandates.lint_policy(pol2, repo_root=repo)["ok"] is True
     ev2 = cns_mandates.evaluate_policy(repo, {"action": "edit", "card_id": "S1-02"})
     assert ev2["verdict"] == "hold_for_human"
@@ -1007,7 +1007,7 @@ def test_p1_delta_enrich_board_payload_card_lifecycle_counts_respects_exclude_pr
     priv_ep = repo / "internal" / "specs" / "EPIC_099_PRV"
     (repo / ".gitignore").write_text((repo / ".gitignore").read_text(encoding="utf-8") + "\ninternal/\n", encoding="utf-8")
     epic_mod.init_epic(priv_ep, "EPIC_099_PRV", "Private Epic", light=True)
-    local_streams = repo / "eos" / "cns_local_streams.yaml"
+    local_streams = repo / "cns" / "cns_local_streams.yaml"
     local_streams.parent.mkdir(parents=True, exist_ok=True)
     local_streams.write_text(
         yaml.safe_dump(

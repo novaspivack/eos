@@ -47,7 +47,7 @@ def _init_repo(
     )
     installer.install(repo, modules=["github_bridge"])
     if extra_config:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "\n" + extra_config, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_SIG"
     epic_mod.init_epic(ep_dir, "EPIC_001_SIG", "Signed Commit Proof Epic", light=True)

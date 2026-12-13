@@ -839,7 +839,7 @@ def test_chaos_fuzz_factory_policy_widening_and_secret_injection(
     clean_apply = cns_factory.apply_factory_yaml(repo)
     assert clean_apply["allowed"] is True
     assert clean_apply["applied"] is True
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     stable_cfg_bytes = cfg_path.read_text(encoding="utf-8")
 
     attack_modes = [
@@ -932,7 +932,7 @@ def test_chaos_fuzz_rel_gate_check_drift_dirty_tamper_and_same_model(
     _git(repo, "commit", "-qm", "add release epic")
 
     rel_mod.init_release_playbook(repo, profile="high_assurance", write=True)
-    _git(repo, "add", "eos/cns_repo_config.yaml")
+    _git(repo, "add", "cns/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable high_assurance playbook")
 
     def _make_verified_card(cid: str, *, writer_fam: str, auditor_fam: str) -> Path:

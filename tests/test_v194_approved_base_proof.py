@@ -62,7 +62,7 @@ def _init_repo(tmp_path: Path, name: str, *, config_patch: dict[str, Any] | None
     )
     installer.install(repo, modules=["github_bridge"], with_starter=False)
 
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data.setdefault("worktree", {})["enabled"] = False
     cfg_data.setdefault("validate", {})["worktree_check"] = False

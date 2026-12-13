@@ -279,11 +279,11 @@ def test_install_with_starter_creates_valid_onboarding_epic_without_dogfood_leak
     dest.mkdir()
     installer.install(dest, with_starter=True)
 
-    assert (dest / "eos" / "epic.py").is_file()
-    assert (dest / "eos" / "CNS_AGENT_RULES.md").is_file()
-    assert (dest / "AGENTS.eos.example.md").is_file()
+    assert (dest / "cns" / "epic.py").is_file()
+    assert (dest / "cns" / "CNS_AGENT_RULES.md").is_file()
+    assert (dest / "AGENTS.cns.example.md").is_file()
     assert (dest / "specs" / "CNS_HOME.md").is_file()
-    starter_dir = dest / "specs" / "EPIC_000_EOS"
+    starter_dir = dest / "specs" / "EPIC_000_CNS"
     assert starter_dir.is_dir()
 
     # EOS's own dogfooded specs (EPIC_001_EOS / EPIC_002_IDE) must NEVER leak into user installs!

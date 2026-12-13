@@ -66,7 +66,7 @@ def _init_clean_repo(tmp_path: Path, name: str = "sec_repo", *, with_epic: bool 
 
 
 def _configure_multi_user(repo: Path, *, local_handle: str = "bob", local_role: str = "member") -> None:
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     raw = cfg_path.read_text(encoding="utf-8")
     cfg_path.write_text(
         raw.rstrip()
@@ -214,7 +214,7 @@ def test_mcp_privacy_gate_fencing_and_bug_visibility(tmp_path: Path) -> None:
         "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\nspecs/private-ops/\n",
         encoding="utf-8",
     )
-    cfg_p0 = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p0 = repo / "cns" / "cns_repo_config.yaml"
     cfg_p0.write_text(
         cfg_p0.read_text(encoding="utf-8").rstrip()
         + "\nstreams:\n"
@@ -331,7 +331,7 @@ def test_mcp_privacy_gate_fencing_and_bug_visibility(tmp_path: Path) -> None:
     )
     assert is_err is True and bad_bug["error_type"] == "InvalidArgumentsError"
 
-    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
     cfg_p.write_text(
         cfg_p.read_text(encoding="utf-8").rstrip() + "\nprivacy:\n  auto_redirect_enabled: true\n",
         encoding="utf-8",
