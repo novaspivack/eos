@@ -972,3 +972,93 @@ def test_wait_card_and_board_watch_wake_on_release_cli(
     assert bw_out["status"] == "CARD_RELEASED"
     assert bw_out["card_id"] == "S1-02"
     assert cns_board.read_messages(repo, for_agent="coordinator", unread_only=True) == []
+
+
+@pytest.mark.parametrize("multi_user", [False, True])
+def test_reack_owner_inbox_keeps_first_acked_at_monotonic_and_fires_watchdog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    multi_user: bool,
+) -> None:
+    """S1-03: Repeated re-acks keep Acked At / first_acked_at monotonic, count re-acks, warn >=3, and never reset watchdog."""
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch, multi_user=multi_user)
+    item = epic_mod.escalate_card_budget_breach(
+        repo, ep, "S1-03", {"exceeded_reasons": ["tokens 200 >= 100"]}, actor="eos-budget-guard"
+    )
+    assert item is not None
+    entry_id = str(item["id"])
+
+    # First ack occurred 45 minutes ago (beyond 30m watchdog threshold).
+    t_first = now - timedelta(minutes=45)
+    first_stamp = t_first.astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
+    e0 = epic_mod.ack_owner_inbox(ep, entry_id, by="owner", note="initial budget raise", now=t_first)
+    assert e0["acked_at"] == first_stamp
+    assert e0["first_acked_at"] == first_stamp
+    assert e0["re_ack_count"] == 0
+    assert "warning" not in e0
+
+    # Re-ack 3 times right before `now` (e.g. -10m, -5m, -1m).
+    for idx, mins_ago in enumerate((10, 5, 1), start=1):
+        t_re = now - timedelta(minutes=mins_ago)
+        re_stamp = t_re.astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
+        e_re = epic_mod.ack_owner_inbox(
+            ep, entry_id, by="coordinator", note=f"re-ack #{idx}", now=t_re
+        )
+        assert e_re["first_acked_at"] == first_stamp
+        assert e_re["acked_at"] == first_stamp
+        assert e_re["last_acked_at"] == re_stamp
+        assert e_re["re_ack_count"] == idx
+        if idx < epic_mod.OWNER_INBOX_RE_ACK_WARN_THRESHOLD:
+            assert "warning" not in e_re
+        else:
+            assert "re-acked 3 time(s)" in str(e_re.get("warning") or "")
+
+    captured = capsys.readouterr()
+    assert "WARN: Owner Inbox entry" in captured.err
+    assert "re-acked 3 time(s)" in captured.err
+
+    # Re-reading parsed inbox confirms monotonic fields persisted cleanly
+    entries = epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+    matching = [e for e in entries if e["id"] == entry_id]
+    assert len(matching) == 1
+    assert matching[0]["first_acked_at"] == first_stamp
+    assert matching[0]["acked_at"] == first_stamp
+    assert matching[0]["re_ack_count"] == 3
+
+    # Watchdog still anchors on first_acked_at (~45m ago) and fires raised_budget_unclaimed!
+    alerts = _raised_alerts(repo, now)
+    assert len(alerts) == 1
+    a = alerts[0]
+    assert a["card_id"] == "S1-03"
+    assert a["anchor"] == "acked_at"
+    assert a["idle_minutes"] == pytest.approx(45.0, abs=1.0)
+    assert a["first_acked_at"] == first_stamp
+    assert a["re_ack_count"] == 3
+    assert a["since"] == t_first.strftime("%Y-%m-%dT%H:%M:00Z")
+
+
+def test_orchestrator_uses_first_acked_at_even_if_acked_at_was_newer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1-03: Even if Acked At were manually edited newer, orchestrator anchors on first_acked_at."""
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch)
+    entry_id = _escalate_and_ack(repo, ep, acked_minutes_ago=5, now=now)
+    first_dt = now - timedelta(minutes=50)
+    first_stamp = first_dt.astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
+    ib_path = epic_mod.owner_inbox_path(ep)
+    txt = ib_path.read_text(encoding="utf-8")
+    txt = txt.replace(
+        f"- **Acked At:**",
+        f"- **First Acked At:** {first_stamp}\n- **Acked At:**",
+        1,
+    )
+    ib_path.write_text(txt, encoding="utf-8")
+
+    entries = epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+    assert entries[0]["id"] == entry_id
+    assert entries[0]["first_acked_at"] == first_stamp
+
+    alerts = _raised_alerts(repo, now)
+    assert len(alerts) == 1
+    assert alerts[0]["idle_minutes"] == pytest.approx(50.0, abs=1.0)

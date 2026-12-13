@@ -3542,11 +3542,12 @@ _CLAIM_AUTO_ACK_NOTE_PREFIX = "auto-resolved on card re-claim"
 
 
 def _latest_human_budget_ack(items: list[dict[str, Any]], card_id: str) -> tuple[dict[str, Any], datetime] | None:
-    """Return the newest acknowledged ``[Budget Escalation]`` entry for ``card_id`` with its ``Acked At``.
+    """Return the newest acknowledged ``[Budget Escalation]`` entry for ``card_id`` with its monotonic ``first_acked_at``.
 
     Entries auto-resolved by a card re-claim are claim records, not owner acknowledgements,
-    so they never anchor the unclaimed clock. Entries without a parseable ``Acked At`` are
-    skipped (never guessed).
+    so they never anchor the unclaimed clock. Re-acks preserve ``first_acked_at`` (keeping
+    ``Acked At`` monotonic) and use the earliest recorded ack timestamp so repeated re-acks
+    cannot reset the watchdog timer. Entries without a parseable ack timestamp are skipped.
     """
     best: tuple[dict[str, Any], datetime] | None = None
     for item in items:
@@ -3558,11 +3559,16 @@ def _latest_human_budget_ack(items: list[dict[str, Any]], card_id: str) -> tuple
             continue
         if str(item.get("ack_note") or "").strip().lower().startswith(_CLAIM_AUTO_ACK_NOTE_PREFIX):
             continue
+        first_dt = epic_mod._parse_card_timestamp(str(item.get("first_acked_at") or ""))
         acked_dt = epic_mod._parse_card_timestamp(str(item.get("acked_at") or ""))
-        if acked_dt is None:
+        if first_dt is not None and acked_dt is not None:
+            anchor_dt = min(first_dt, acked_dt)
+        else:
+            anchor_dt = first_dt or acked_dt
+        if anchor_dt is None:
             continue
-        if best is None or acked_dt > best[1]:
-            best = (item, acked_dt)
+        if best is None or anchor_dt > best[1]:
+            best = (item, anchor_dt)
     return best
 
 
@@ -3778,9 +3784,9 @@ def orchestrator_tick(
                         else:
                             since_dt = upd_dt or esc_dt
                     elif acked_budget is not None:
-                        # Acknowledged escalation: the clock starts at ``Acked At`` (or the later
-                        # card update). Any claim activity since the ack ends the watch.
-                        _ack_item, acked_dt = acked_budget
+                        # Acknowledged escalation: the clock starts at ``first_acked_at`` / ``Acked At``
+                        # (or the later card update). Any claim activity since the ack ends the watch.
+                        ack_item, acked_dt = acked_budget
                         if _card_claimed_since(
                             cand, acked_dt, epic_name=ep.name, board_events=board_events_cache
                         ):
@@ -3815,6 +3821,13 @@ def orchestrator_tick(
                         continue
                     idle_minutes = (now_dt - since_dt).total_seconds() / 60.0
                     if idle_minutes >= float(eff_watchdog_threshold):
+                        extra_ack_meta: dict[str, Any] = {}
+                        if anchor_kind == "acked_at" and acked_budget is not None:
+                            ack_row = acked_budget[0]
+                            extra_ack_meta["first_acked_at"] = str(
+                                ack_row.get("first_acked_at") or ack_row.get("acked_at") or ""
+                            )
+                            extra_ack_meta["re_ack_count"] = int(ack_row.get("re_ack_count") or 0)
                         unclaimed_watchdog_alerts.append(
                             {
                                 "epic": ep.name,
@@ -3824,6 +3837,7 @@ def orchestrator_tick(
                                 "threshold_minutes": float(eff_watchdog_threshold),
                                 "since": since_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
                                 **({"anchor": anchor_kind} if anchor_kind else {}),
+                                **extra_ack_meta,
                                 "autopilot_off": True,
                             }
                         )

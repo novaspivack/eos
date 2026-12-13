@@ -2860,6 +2860,107 @@
     return "";
   }
 
+  function extractCardReclaimLiveness(it) {
+    const entries = [];
+    const md = it && typeof it.markdown === "string" ? it.markdown : "";
+    let latest = null;
+    if (it && it.reclaim_liveness && typeof it.reclaim_liveness === "object") {
+      latest = { ...it.reclaim_liveness };
+    } else if (md) {
+      const fmMatch = md.match(/^---\n([\s\S]*?)\n---/);
+      if (fmMatch) {
+        const lineMatch = fmMatch[1].match(/^reclaim_liveness:\s*(\{.*\})\s*$/m);
+        if (lineMatch) {
+          try {
+            const parsed = JSON.parse(lineMatch[1]);
+            if (parsed && typeof parsed === "object") {
+              latest = parsed;
+            }
+          } catch (_e) {}
+        }
+      }
+    }
+    if (md) {
+      const histRe = /\[liveness:\s*([^\]]+)\]/g;
+      let m;
+      while ((m = histRe.exec(md)) !== null) {
+        const rawPairs = String(m[1] || "").split(";");
+        const rec = {};
+        rawPairs.forEach((part) => {
+          const kv = part.split("=");
+          if (kv.length !== 2) return;
+          const k = kv[0].trim();
+          const v = kv[1].trim();
+          if (k === "owner_state") rec.owner_state_hint = v;
+          else if (k === "presence_age_minutes") rec.presence_age_minutes = v === "null" ? null : Number(v);
+          else if (k === "transcript_age_seconds") rec.transcript_age_seconds = v === "null" ? null : Number(v);
+          else if (k === "pid_alive") rec.pid_alive = v === "true" ? true : v === "false" ? false : null;
+          else if (k === "dirty") rec.dirty = v === "true";
+        });
+        if (Object.keys(rec).length) entries.push(rec);
+      }
+    }
+    if (!latest && entries.length) {
+      latest = entries[entries.length - 1];
+    }
+    if (!latest) return null;
+    return { latest, history_count: entries.length || 1 };
+  }
+
+  function formatOwnerStateInfo(hintRaw) {
+    const h = String(hintRaw || "unknown").trim().toLowerCase();
+    if (h === "sleeping") {
+      return { hint: "sleeping", label: t("inspector.owner_state_sleeping"), desc: t("inspector.owner_state_sleeping_desc"), cls: "is-warn" };
+    }
+    if (h === "dead") {
+      return { hint: "dead", label: t("inspector.owner_state_dead"), desc: t("inspector.owner_state_dead_desc"), cls: "is-danger" };
+    }
+    if (h === "active") {
+      return { hint: "active", label: t("inspector.owner_state_active"), desc: t("inspector.owner_state_active_desc"), cls: "is-ok" };
+    }
+    return { hint: "unknown", label: t("inspector.owner_state_unknown"), desc: t("inspector.owner_state_unknown_desc"), cls: "is-muted" };
+  }
+
+  function renderReclaimLivenessHtml(it) {
+    const info = extractCardReclaimLiveness(it);
+    if (!info || !info.latest) return "";
+    const rec = info.latest;
+    const stateInfo = formatOwnerStateInfo(rec.owner_state_hint);
+    const presVal = rec.presence_age_minutes != null && !Number.isNaN(Number(rec.presence_age_minutes))
+      ? t("inspector.liveness_val_minutes", { minutes: formatLocalizedNumber(Math.round(Number(rec.presence_age_minutes) * 10) / 10) })
+      : t("inspector.liveness_val_unknown");
+    const txVal = rec.transcript_age_seconds != null && !Number.isNaN(Number(rec.transcript_age_seconds))
+      ? t("inspector.liveness_val_seconds", { seconds: formatLocalizedNumber(Math.round(Number(rec.transcript_age_seconds))) })
+      : t("inspector.liveness_val_unknown");
+    const pidVal = rec.pid_alive === true
+      ? t("inspector.liveness_pid_alive")
+      : rec.pid_alive === false
+      ? t("inspector.liveness_pid_exited")
+      : t("inspector.liveness_val_unknown");
+    const dirtyVal = rec.dirty ? t("inspector.liveness_tree_dirty") : t("inspector.liveness_tree_clean");
+    const epochPill = rec.claim_epoch != null
+      ? `<span class="pill pill-mono" dir="ltr">${esc(t("inspector.reclaim_meta_epoch", { epoch: Number(rec.claim_epoch) }))}</span>`
+      : "";
+    const countPill = `<span class="pill pill-mono">${esc(t("inspector.reclaim_history_count", { count: formatLocalizedNumber(info.history_count) }))}</span>`;
+    return `<div class="panel reclaim-liveness-panel" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <strong style="font-size:13px">🩺 ${esc(t("inspector.reclaim_liveness_title"))}</strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="pill ${esc(stateInfo.cls)}">${esc(t("inspector.owner_state_label"))}: ${esc(stateInfo.label)}</span>
+          ${epochPill}
+          ${countPill}
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">${esc(stateInfo.desc)}</div>
+      <div class="meta-grid" style="margin-bottom:0">
+        <div class="meta-cell"><div class="meta-cell-label">${esc(t("inspector.liveness_sig_presence"))}</div><div class="meta-cell-val">${esc(presVal)}</div></div>
+        <div class="meta-cell"><div class="meta-cell-label">${esc(t("inspector.liveness_sig_transcript"))}</div><div class="meta-cell-val">${esc(txVal)}</div></div>
+        <div class="meta-cell"><div class="meta-cell-label">${esc(t("inspector.liveness_sig_pid"))}</div><div class="meta-cell-val">${esc(pidVal)}</div></div>
+        <div class="meta-cell"><div class="meta-cell-label">${esc(t("inspector.liveness_sig_dirty"))}</div><div class="meta-cell-val">${esc(dirtyVal)}</div></div>
+      </div>
+    </div>`;
+  }
+
   function evaluateCardClaimLiveness(it) {
     if (!it || !it.claimed) return { stalled: false, longLock: false, reason: "", hbAgeMin: null, claimAgeMin: null };
     const b = (SNAP && SNAP.board) || {};
@@ -3731,7 +3832,11 @@
     const readyScoreDetailsHtml = it.item_kind === "card" ? renderReadyScoreDetailsHtml(it) : "";
     const inboxTriageHtml = it.item_kind === "card" ? renderInboxTriagePanelHtml(it, SNAP) : "";
     const proofPanelHtml = it.item_kind === "card" ? renderProofReadinessCardPanelHtml(it, SNAP) : "";
-    const bodyHtml = `${claimedBannerHtml}${inboxTriageHtml}${actionsHtml}${skepticBlockedHtml}${formHtml}${warningHtml}${readyScoreDetailsHtml}${proofPanelHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
+    const reclaimLivenessHtml = it.item_kind === "card" ? renderReclaimLivenessHtml(it) : "";
+    const reclaimLivenessHostHtml = it.item_kind === "card"
+      ? `<div id="inspReclaimLivenessHost" ${reclaimLivenessHtml ? "" : "hidden"}>${reclaimLivenessHtml}</div>`
+      : "";
+    const bodyHtml = `${claimedBannerHtml}${inboxTriageHtml}${actionsHtml}${skepticBlockedHtml}${formHtml}${warningHtml}${readyScoreDetailsHtml}${proofPanelHtml}${reclaimLivenessHostHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
 
     const markDoneBtn = document.getElementById("inspMarkDoneBtn");
@@ -4055,6 +4160,14 @@
         const dirtyHost = document.getElementById("inspDirtyDiffHost");
         if (dirtyHost && dirtyHost.hidden && shouldShowDirtyDiffPanel(it, liveness)) {
           dirtyHost.hidden = false;
+        }
+        const rlHost = document.getElementById("inspReclaimLivenessHost");
+        if (rlHost) {
+          const rlHtml = renderReclaimLivenessHtml(it);
+          if (rlHtml) {
+            rlHost.innerHTML = rlHtml;
+            rlHost.hidden = false;
+          }
         }
       });
     }
@@ -25522,6 +25635,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderKanban,
       renderReleasesModuleBody,
       openItemInspector,
+      extractCardReclaimLiveness,
+      renderReclaimLivenessHtml,
       getEffectiveHumanAttentionState,
       getGovernanceRuntimeSummary,
       isAutopilotSurfaced,

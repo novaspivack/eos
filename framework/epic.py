@@ -146,7 +146,7 @@ _BASE_OPTIONAL_KEYS = (
     "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch", "owns_paths", "started",
-    "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "owner_pid",
+    "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "reclaim_liveness", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "awaiting_kind", "question", "tags", "issue",
     "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
@@ -193,7 +193,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
-    "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "awaiting_kind", "question",
+    "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "reclaim_liveness", "owner_pid", "awaiting", "awaiting_kind", "question",
     "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
     "human_wait_reason", "paused_wall_seconds",
     "review_contract",
@@ -401,12 +401,78 @@ class StaleClaimEpochError(CnsError):
         self.expected_epoch = expected_epoch
         self.actual_epoch = actual_epoch
         self.holder = holder
-        holder_txt = f" (current holder: {holder})" if holder else ""
+        self.current_holder = holder
+        holder_val = holder or "unclaimed"
         super().__init__(
             message
-            or f"Stale claim_epoch on {card_id}: expected {expected_epoch}, current is {actual_epoch}{holder_txt}. "
+            or f"StaleClaimEpochError on {card_id}: expected_epoch={expected_epoch}, "
+            f"actual_epoch={actual_epoch}, current_holder={holder_val}. "
             f"Your previous claim was released/reclaimed; inspect and rebase any uncommitted local edits before re-claiming."
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "error": "StaleClaimEpochError",
+            "error_type": "StaleClaimEpochError",
+            "card_id": self.card_id,
+            "expected_epoch": self.expected_epoch,
+            "actual_epoch": self.actual_epoch,
+            "current_holder": self.holder,
+            "holder": self.holder,
+            "message": str(self),
+        }
+
+
+def _notify_stale_claim_epoch_best_effort(
+    board_root: Path | str | None,
+    epic_name: str,
+    exc: StaleClaimEpochError,
+    *,
+    displaced_agent: str | None = None,
+    operation: str = "claim",
+) -> None:
+    """Post a structured board warning to the displaced agent (strictly outside ``epic_lock``)."""
+    if board_root is None:
+        return
+    try:
+        root_p = Path(board_root).expanduser().resolve()
+        if not root_p.is_dir():
+            return
+        import cns_board as _eos_board
+
+        displaced = str(
+            displaced_agent
+            or os.environ.get("CNS_AGENT")
+            or os.environ.get("EOS_AGENT")
+            or ""
+        ).strip()
+        if displaced:
+            to_target = f"@{displaced.lstrip('@')}"
+            displaced_label = displaced
+        else:
+            to_target = "@all"
+            displaced_label = "stale session"
+        holder_label = exc.holder or "unclaimed"
+        _eos_board.post_message(
+            root_p,
+            from_agent="cns-epoch-guard",
+            to=to_target,
+            kind="warning",
+            priority="high",
+            epic=epic_name,
+            card=exc.card_id,
+            message=(
+                f"[StaleClaimEpochError] {exc.card_id} ({operation}): "
+                f"expected_epoch={exc.expected_epoch}, actual_epoch={exc.actual_epoch}, "
+                f"current_holder={holder_label}. "
+                f"Displaced agent {displaced_label} must inspect/rebase local edits before re-claiming."
+            ),
+            allow_offline=True,
+            update_presence=False,
+        )
+    except Exception:  # noqa: BLE001 — board unavailable must never crash epoch guard
+        pass
 
 
 class ForkedSessionError(CnsError):
@@ -5645,7 +5711,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          skeptic_override_by: str | None = None,
                          skeptic_override_actor_kind: str | None = None,
                          skeptic_override_reason: str | None = None,
-                         skeptic_override_at: str | None = None) -> Path:
+                         skeptic_override_at: str | None = None,
+                         reclaim_liveness: dict[str, Any] | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise CnsError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -5764,6 +5831,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         updates["owner"] = None
     if rewound_at_epoch is not None:
         updates["rewound_at_epoch"] = rewound_at_epoch
+    if reclaim_liveness is not None:
+        updates["reclaim_liveness"] = reclaim_liveness
     if clear_awaiting:
         updates["awaiting"] = None
         updates["question"] = None
@@ -6517,7 +6586,8 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                override_skeptic: bool = False,
                override_reason: str | None = None,
                override_by: str | None = None,
-               actor_kind: str | None = None) -> Path:
+               actor_kind: str | None = None,
+               expected_claim_epoch: int | None = None) -> Path:
     """Set a card's status under ``epic_lock`` and append a History line (routed to primary checkout if linked)."""
     target_epic = resolve_shared_epic_for_claim(epic)
     raw_af = str(auditor_model_family or "").strip() or None
@@ -6528,13 +6598,23 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
     updated_path: Path | None = None
     prev_status_val = ""
     newly_unblocked: list[dict[str, Any]] = []
+    stale_epoch_err: StaleClaimEpochError | None = None
     with epic_lock(target_epic):
         cpath_pre = _confined_card_path(target_epic, card_id, require_on_disk=True)
         assert cpath_pre is not None
         pre_c = parse_card(cpath_pre)
-        if not pre_c.error:
-            prev_status_val = pre_c.status
-        if status == "done":
+        if pre_c.error:
+            raise CnsError(f"{cpath_pre.name}: {pre_c.error}")
+        prev_status_val = pre_c.status
+        cur_epoch = card_claim_epoch(pre_c)
+        if expected_claim_epoch is not None and cur_epoch != int(expected_claim_epoch):
+            stale_epoch_err = StaleClaimEpochError(
+                card_id,
+                expected_epoch=int(expected_claim_epoch),
+                actual_epoch=cur_epoch,
+                holder=claimed_by(pre_c),
+            )
+        if stale_epoch_err is None and status == "done":
             cpath = _confined_card_path(target_epic, card_id, require_on_disk=True)
             assert cpath is not None
             cur_card = parse_card(cpath)
@@ -6609,7 +6689,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                 newly_unblocked = _collect_newly_unblocked_cards_unlocked(
                     target_epic, card_id, prev_status_val
                 )
-        else:
+        elif stale_epoch_err is None:
             updated_path = _set_status_unlocked(
                 target_epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
                 branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
@@ -6618,6 +6698,15 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                 session_id=session_id, chat_title=chat_title,
                 rehash_evidence=rehash_evidence,
             )
+    if stale_epoch_err is not None:
+        _notify_stale_claim_epoch_best_effort(
+            target_epic.repo_root or target_epic.root,
+            target_epic.name,
+            stale_epoch_err,
+            displaced_agent=agent or stale_epoch_err.holder,
+            operation="update",
+        )
+        raise stale_epoch_err
     if not plan["proceed"]:
         if plan.get("mode") == "reopen_on_defect":
             def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
@@ -7632,6 +7721,7 @@ def claim_card(
     budget_exceeded_err: cns_device.CardBudgetExceededError | None = None
     budget_exceeded_eval: dict[str, Any] | None = None
     capability_preflight_park: dict[str, Any] | None = None
+    stale_epoch_err: StaleClaimEpochError | None = None
     updated_path: Path | None = None
     presence_override_ack = False
     with _repo_claim_lock(board_root):
@@ -7646,12 +7736,13 @@ def claim_card(
                     raise CnsError(f"{path.name}: {card.error}")
                 cur_epoch = card_claim_epoch(card)
                 if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
-                    raise StaleClaimEpochError(
+                    stale_epoch_err = StaleClaimEpochError(
                         card_id,
                         expected_epoch=expected_claim_epoch,
                         actual_epoch=cur_epoch,
                         holder=claimed_by(card),
                     )
+                    break
                 if card.status in ("done", "moved", "dropped"):
                     raise CnsError(f"{card_id} is closed ({card.status}) and cannot be claimed")
                 q_decision, q_info = _evaluate_card_quarantine_for_worker(
@@ -8352,7 +8443,7 @@ def claim_card(
                 device_profile = cns_device.load_effective_device_profile(
                     board_root, allow_detect=False
                 )
-        if capability_preflight_park is None and budget_exceeded_err is None:
+        if capability_preflight_park is None and budget_exceeded_err is None and stale_epoch_err is None:
             assert updated_path is not None
 
             if will_spawn:
@@ -8521,6 +8612,15 @@ def claim_card(
                 _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
                 raise CnsError(f"Failed to register claim presence for {card_id}: {exc}") from exc
 
+    if stale_epoch_err is not None:
+        _notify_stale_claim_epoch_best_effort(
+            board_root,
+            target_epic.name,
+            stale_epoch_err,
+            displaced_agent=clean_agent,
+            operation="claim",
+        )
+        raise stale_epoch_err
     if capability_preflight_park is not None:
         import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
@@ -8749,6 +8849,8 @@ def release_card(
     prev_status_rel = ""
     card_priv_rel = False
     newly_unblocked_rel: list[dict[str, Any]] = []
+    stale_epoch_err: StaleClaimEpochError | None = None
+    updated_path: Path | None = None
     with epic_lock(target_epic):
         path = _confined_card_path(target_epic, card_id, require_on_disk=True)
         assert path is not None
@@ -8761,197 +8863,208 @@ def release_card(
         cur_epoch = card_claim_epoch(card)
         card_uid_rel = f"{target_epic.name}/{card_id}"
         if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
-            raise StaleClaimEpochError(
+            stale_epoch_err = StaleClaimEpochError(
                 card_id,
                 expected_epoch=expected_claim_epoch,
                 actual_epoch=cur_epoch,
                 holder=holder,
             )
-        card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
-        if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
-            card_sid = ""
-        gate_verdict = evaluate_forked_session_gate(
-            card_has_agent=bool(holder),
-            agent_matches=(bool(holder) and clean_agent == holder),
-            card_has_session=bool(card_sid),
-            caller_has_session=bool(caller_sid),
-            session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
-            explicit_reclaim=bool(force),
-        )
-        if gate_verdict == "deny_other_agent":
-            if not force:
-                who_msg = f", not {clean_agent}" if clean_agent else " (pass --agent <holder> or --force)"
-                raise CardClaimedError(
+        else:
+            card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
+        if stale_epoch_err is None:
+            if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
+                card_sid = ""
+            gate_verdict = evaluate_forked_session_gate(
+                card_has_agent=bool(holder),
+                agent_matches=(bool(holder) and clean_agent == holder),
+                card_has_session=bool(card_sid),
+                caller_has_session=bool(caller_sid),
+                session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
+                explicit_reclaim=bool(force),
+            )
+            if gate_verdict == "deny_other_agent":
+                if not force:
+                    who_msg = f", not {clean_agent}" if clean_agent else " (pass --agent <holder> or --force)"
+                    raise CardClaimedError(
+                        card_id,
+                        holder,
+                        f"Card {card_id} is claimed by {holder}{who_msg}; refusing to release another agent's card.",
+                    )
+                eff_note = f"{eff_note.strip()} [forced release of {holder} by {clean_agent or 'owner'}]"
+            elif gate_verdict == "deny_forked_session_collision":
+                raise ForkedSessionError(
                     card_id,
-                    holder,
-                    f"Card {card_id} is claimed by {holder}{who_msg}; refusing to release another agent's card.",
+                    holder or clean_agent or "",
+                    claimed_session_id=card_sid,
+                    caller_session_id=caller_sid,
                 )
-            eff_note = f"{eff_note.strip()} [forced release of {holder} by {clean_agent or 'owner'}]"
-        elif gate_verdict == "deny_forked_session_collision":
-            raise ForkedSessionError(
-                card_id,
-                holder or clean_agent or "",
-                claimed_session_id=card_sid,
-                caller_session_id=caller_sid,
-            )
-        elif force and holder and clean_agent == holder and card_sid and caller_sid and card_sid != caller_sid:
-            eff_note = f"{eff_note.strip()} [forced release of session {card_sid[:12]} by {caller_sid[:12]}]"
-        # Non-blocking release-time scope check: warn if modified files touch another active card's owns_paths
-        check_dir = _resolve_working_tree(card.opt("worktree"), target_epic.repo_root)
-        modified = _git_modified_files(check_dir)
-        if modified:
-            all_cards, _ = load_cards(target_epic)
-            my_holder = clean_agent or holder
-            for other_id, other in sorted(all_cards.items()):
-                if other_id == card_id or other.error or not is_card_claimed(other):
-                    continue
-                other_holder = claimed_by(other) or "another agent"
-                if my_holder and other_holder == my_holder:
-                    continue
-                other_owns = _normalize_owned_paths(other.lst("owns_paths"))
-                if not other_owns:
-                    continue
-                hits = _find_path_overlaps(modified, other_owns)
-                if hits:
-                    files_str = ", ".join(sorted({a for a, _ in hits})[:5])
-                    print(
-                        f"WARN: releasing {card_id} while working tree modifies path(s) claimed by active card "
-                        f"{other_id} ({other_holder}): {files_str}",
-                        file=sys.stderr,
+            elif force and holder and clean_agent == holder and card_sid and caller_sid and card_sid != caller_sid:
+                eff_note = f"{eff_note.strip()} [forced release of session {card_sid[:12]} by {caller_sid[:12]}]"
+            # Non-blocking release-time scope check: warn if modified files touch another active card's owns_paths
+            check_dir = _resolve_working_tree(card.opt("worktree"), target_epic.repo_root)
+            modified = _git_modified_files(check_dir)
+            if modified:
+                all_cards, _ = load_cards(target_epic)
+                my_holder = clean_agent or holder
+                for other_id, other in sorted(all_cards.items()):
+                    if other_id == card_id or other.error or not is_card_claimed(other):
+                        continue
+                    other_holder = claimed_by(other) or "another agent"
+                    if my_holder and other_holder == my_holder:
+                        continue
+                    other_owns = _normalize_owned_paths(other.lst("owns_paths"))
+                    if not other_owns:
+                        continue
+                    hits = _find_path_overlaps(modified, other_owns)
+                    if hits:
+                        files_str = ", ".join(sorted({a for a, _ in hits})[:5])
+                        print(
+                            f"WARN: releasing {card_id} while working tree modifies path(s) claimed by active card "
+                            f"{other_id} ({other_holder}): {files_str}",
+                            file=sys.stderr,
+                        )
+            rel_agent = clean_agent or holder
+            committed_branch_files = _git_branch_committed_files(check_dir, branch=card.opt("branch"))
+            persona_modified = sorted(set(modified) | set(committed_branch_files))
+            if persona_modified:
+                rel_persona_chk = cns_security.check_persona_claim_permission(
+                    rel_agent,
+                    persona_modified,
+                    repo_cfg,
+                    card_persona=card.opt("persona"),
+                    repo_root=check_dir or board_root,
+                )
+                if not rel_persona_chk["allowed"]:
+                    raise cns_security.PersonaPermissionError(rel_persona_chk["reason"])
+            if status == "done" and cns_config.require_signed_commits(repo_cfg):
+                if cns_worktree.resolve_git_common_dir(board_root) is None:
+                    raise CnsError(f"security.require_signed_commits is true, but {board_root} has no git repository")
+                sig_rev = card.opt("branch") or "HEAD"
+                if check_dir is not None and not card.opt("branch"):
+                    head_proc = subprocess.run(
+                        ["git", "-C", str(check_dir), "rev-parse", "--verify", "--quiet", "HEAD"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=10,
                     )
-        rel_agent = clean_agent or holder
-        committed_branch_files = _git_branch_committed_files(check_dir, branch=card.opt("branch"))
-        persona_modified = sorted(set(modified) | set(committed_branch_files))
-        if persona_modified:
-            rel_persona_chk = cns_security.check_persona_claim_permission(
-                rel_agent,
-                persona_modified,
-                repo_cfg,
-                card_persona=card.opt("persona"),
-                repo_root=check_dir or board_root,
-            )
-            if not rel_persona_chk["allowed"]:
-                raise cns_security.PersonaPermissionError(rel_persona_chk["reason"])
-        if status == "done" and cns_config.require_signed_commits(repo_cfg):
-            if cns_worktree.resolve_git_common_dir(board_root) is None:
-                raise CnsError(f"security.require_signed_commits is true, but {board_root} has no git repository")
-            sig_rev = card.opt("branch") or "HEAD"
-            if check_dir is not None and not card.opt("branch"):
-                head_proc = subprocess.run(
-                    ["git", "-C", str(check_dir), "rev-parse", "--verify", "--quiet", "HEAD"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=10,
-                )
-                if head_proc.returncode == 0 and head_proc.stdout.strip():
-                    sig_rev = head_proc.stdout.strip()
-            sig_res = cns_worktree.verify_commit_signature(board_root, rev=sig_rev)
-            if not (sig_res.get("signed") and sig_res.get("valid")):
-                raise CnsError(
-                    f"Cannot release {card_id} as done: security.require_signed_commits is enabled and "
-                    f"commit {sig_rev} failed signature verification ({sig_res.get('reason') or 'unsigned'})"
-                )
-        raw_af = str(auditor_model_family or "").strip() or None
-        norm_af = _normalize_model_field_value(auditor_model_family)
-        clean_at = str(auditor_tool or "").strip() or None
-        clean_sb = str(skeptic_by or "").strip() or None
-        plan: dict[str, Any] = {"proceed": True, "mode": "bypass_disabled"}
-        default_sb: str | None = None
-        if status == "done":
-            _check_review_contract_for_release(target_epic, card, board_root=board_root, note=eff_note)
-            if not (override_skeptic or skip_skeptic) and clean_sb is None:
-                try:
-                    import cns_orchestrator as _eos_orch_r
+                    if head_proc.returncode == 0 and head_proc.stdout.strip():
+                        sig_rev = head_proc.stdout.strip()
+                sig_res = cns_worktree.verify_commit_signature(board_root, rev=sig_rev)
+                if not (sig_res.get("signed") and sig_res.get("valid")):
+                    raise CnsError(
+                        f"Cannot release {card_id} as done: security.require_signed_commits is enabled and "
+                        f"commit {sig_rev} failed signature verification ({sig_res.get('reason') or 'unsigned'})"
+                    )
+            raw_af = str(auditor_model_family or "").strip() or None
+            norm_af = _normalize_model_field_value(auditor_model_family)
+            clean_at = str(auditor_tool or "").strip() or None
+            clean_sb = str(skeptic_by or "").strip() or None
+            plan: dict[str, Any] = {"proceed": True, "mode": "bypass_disabled"}
+            default_sb: str | None = None
+            if status == "done":
+                _check_review_contract_for_release(target_epic, card, board_root=board_root, note=eff_note)
+                if not (override_skeptic or skip_skeptic) and clean_sb is None:
+                    try:
+                        import cns_orchestrator as _eos_orch_r
 
-                    pol_r = _eos_orch_r.effective_policy(board_root)
-                    sk_r = pol_r.get("skeptic") or {}
-                    if not sk_r.get("require_different_model_family", False) and not sk_r.get("require_different_agent", False):
+                        pol_r = _eos_orch_r.effective_policy(board_root)
+                        sk_r = pol_r.get("skeptic") or {}
+                        if not sk_r.get("require_different_model_family", False) and not sk_r.get("require_different_agent", False):
+                            default_sb = rel_agent
+                    except Exception:
                         default_sb = rel_agent
-                except Exception:
-                    default_sb = rel_agent
-            plan = _pre_mutation_skeptic_plan_for_done(
-                target_epic,
-                card,
-                note=eff_note,
-                agent_arg=clean_agent or holder,
-                completed_by=rel_agent,
-                skeptic_by=clean_sb,
-                auditor_model_family=raw_af,
-                auditor_tool=clean_at,
-                skip_skeptic=skip_skeptic,
-                skip_cross_model=skip_cross_model,
-                override_skeptic=override_skeptic,
-                override_reason=override_reason,
-                override_by=override_by,
-                actor_kind=actor_kind,
-                card_holder=holder,
-                default_skeptic_by=default_sb,
-            )
-            if not plan["proceed"]:
-                if plan.get("mode") == "reopen_on_defect" and card.status in ("in_progress", "done"):
-                    def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
-                    _set_status_unlocked(
+                plan = _pre_mutation_skeptic_plan_for_done(
+                    target_epic,
+                    card,
+                    note=eff_note,
+                    agent_arg=clean_agent or holder,
+                    completed_by=rel_agent,
+                    skeptic_by=clean_sb,
+                    auditor_model_family=raw_af,
+                    auditor_tool=clean_at,
+                    skip_skeptic=skip_skeptic,
+                    skip_cross_model=skip_cross_model,
+                    override_skeptic=override_skeptic,
+                    override_reason=override_reason,
+                    override_by=override_by,
+                    actor_kind=actor_kind,
+                    card_holder=holder,
+                    default_skeptic_by=default_sb,
+                )
+                if not plan["proceed"]:
+                    if plan.get("mode") == "reopen_on_defect" and card.status in ("in_progress", "done"):
+                        def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
+                        _set_status_unlocked(
+                            target_epic,
+                            card_id,
+                            "todo",
+                            note=f"[Skeptic QA reopened to todo: {def_summary}]",
+                            clear_agent=True,
+                        )
+                    elif (
+                        plan.get("mode") == "deny_override"
+                        and not plan.get("override_explicit")
+                        and plan.get("skip_skeptic")
+                        and (plan.get("eff_sk") or {}).get("upstream_locked")
+                        and card.status in ("in_progress", "done")
+                    ):
+                        _set_status_unlocked(
+                            target_epic,
+                            card_id,
+                            "todo",
+                            note="[Skeptic QA refused --skip-skeptic: locked by Master/Parent Policy]",
+                            clear_agent=True,
+                        )
+                else:
+                    ov = plan.get("override_meta") if plan.get("mode") == "allow_override" else None
+                    final_note = eff_note
+                    if ov:
+                        final_note = (
+                            f"{eff_note.strip()} [SKEPTIC OVERRIDE by {ov['skeptic_override_by']} "
+                            f"({ov['skeptic_override_actor_kind']}): {ov['skeptic_override_reason']}]"
+                        )
+                    updated_path = _set_status_unlocked(
                         target_epic,
                         card_id,
-                        "todo",
-                        note=f"[Skeptic QA reopened to todo: {def_summary}]",
+                        status,
+                        final_note,
                         clear_agent=True,
+                        clear_worktree=clear_worktree,
+                        accept_worktree=accept_worktree,
+                        completed_by=rel_agent,
+                        skeptic_by=None if ov else clean_sb,
+                        auditor_model=None if ov else raw_af,
+                        auditor_model_family=None if ov else norm_af,
+                        auditor_tool=None if ov else clean_at,
+                        skeptic_override_by=ov["skeptic_override_by"] if ov else None,
+                        skeptic_override_actor_kind=ov["skeptic_override_actor_kind"] if ov else None,
+                        skeptic_override_reason=ov["skeptic_override_reason"] if ov else None,
+                        skeptic_override_at=ov["skeptic_override_at"] if ov else None,
                     )
-                elif (
-                    plan.get("mode") == "deny_override"
-                    and not plan.get("override_explicit")
-                    and plan.get("skip_skeptic")
-                    and (plan.get("eff_sk") or {}).get("upstream_locked")
-                    and card.status in ("in_progress", "done")
-                ):
-                    _set_status_unlocked(
-                        target_epic,
-                        card_id,
-                        "todo",
-                        note="[Skeptic QA refused --skip-skeptic: locked by Master/Parent Policy]",
-                        clear_agent=True,
+                    newly_unblocked_rel = _collect_newly_unblocked_cards_unlocked(
+                        target_epic, card_id, prev_status_rel
                     )
             else:
-                ov = plan.get("override_meta") if plan.get("mode") == "allow_override" else None
-                final_note = eff_note
-                if ov:
-                    final_note = (
-                        f"{eff_note.strip()} [SKEPTIC OVERRIDE by {ov['skeptic_override_by']} "
-                        f"({ov['skeptic_override_actor_kind']}): {ov['skeptic_override_reason']}]"
-                    )
                 updated_path = _set_status_unlocked(
                     target_epic,
                     card_id,
                     status,
-                    final_note,
+                    eff_note,
                     clear_agent=True,
                     clear_worktree=clear_worktree,
                     accept_worktree=accept_worktree,
-                    completed_by=rel_agent,
-                    skeptic_by=None if ov else clean_sb,
-                    auditor_model=None if ov else raw_af,
-                    auditor_model_family=None if ov else norm_af,
-                    auditor_tool=None if ov else clean_at,
-                    skeptic_override_by=ov["skeptic_override_by"] if ov else None,
-                    skeptic_override_actor_kind=ov["skeptic_override_actor_kind"] if ov else None,
-                    skeptic_override_reason=ov["skeptic_override_reason"] if ov else None,
-                    skeptic_override_at=ov["skeptic_override_at"] if ov else None,
                 )
-                newly_unblocked_rel = _collect_newly_unblocked_cards_unlocked(
-                    target_epic, card_id, prev_status_rel
-                )
-        else:
-            updated_path = _set_status_unlocked(
-                target_epic,
-                card_id,
-                status,
-                eff_note,
-                clear_agent=True,
-                clear_worktree=clear_worktree,
-                accept_worktree=accept_worktree,
-            )
 
+    if stale_epoch_err is not None:
+        _notify_stale_claim_epoch_best_effort(
+            board_root,
+            target_epic.name,
+            stale_epoch_err,
+            displaced_agent=clean_agent or stale_epoch_err.holder,
+            operation="release",
+        )
+        raise stale_epoch_err
     if not plan["proceed"]:
         if plan.get("mode") == "reopen_on_defect":
             def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
@@ -9735,17 +9848,20 @@ def detect_transcript_retry_loop(
     threshold: int = 5,
     max_tail_bytes: int = 65536,
 ) -> dict[str, Any]:
-    """Read a bounded tail of a local JSONL transcript and detect repeated identical tool/command failures."""
+    """Read a bounded tail of a local JSONL transcript and detect consecutive or alternating retry loops."""
     eff_threshold = max(0, int(threshold))
     path_str = str(transcript_path) if transcript_path else ""
     base: dict[str, Any] = {
         "detected": False,
         "consecutive_failures": 0,
+        "window_failures": 0,
         "threshold": eff_threshold,
         "signature": "",
         "tool": "",
         "error_preview": "",
         "path": path_str,
+        "pattern": "",
+        "repeating_signatures": [],
     }
     if not transcript_path or eff_threshold <= 0 or int(max_tail_bytes) <= 0:
         return base
@@ -9777,6 +9893,7 @@ def detect_transcript_retry_loop(
         lines = lines[1:]
 
     pending_calls: collections.OrderedDict[str, tuple[str, str]] = collections.OrderedDict()
+    failure_window: collections.deque[tuple[str, str, str]] = collections.deque(maxlen=max(1, 2 * eff_threshold))
     streak = 0
     last_sig = ""
     last_tool = ""
@@ -9802,6 +9919,7 @@ def detect_transcript_retry_loop(
                 last_sig = ""
                 last_tool = ""
                 last_err_preview = ""
+                failure_window.clear()
             else:
                 norm_tool = _normalize_retry_loop_text(tool_name, max_len=64).lower() or "tool"
                 norm_target = _normalize_retry_loop_text(target, max_len=120)
@@ -9814,15 +9932,64 @@ def detect_transcript_retry_loop(
                     last_sig = sig
                 last_tool = tool_name
                 last_err_preview = preview[:160]
+                failure_window.append((sig, tool_name, last_err_preview))
+
+    if eff_threshold > 0 and streak >= eff_threshold:
+        return {
+            "detected": True,
+            "consecutive_failures": streak,
+            "window_failures": len(failure_window),
+            "threshold": eff_threshold,
+            "signature": last_sig,
+            "tool": last_tool,
+            "error_preview": last_err_preview[:160],
+            "path": str(path),
+            "pattern": "consecutive",
+            "repeating_signatures": [last_sig] if last_sig else [],
+        }
+
+    if eff_threshold >= 2 and len(failure_window) >= eff_threshold:
+        sig_counts: dict[str, int] = {}
+        sig_meta: dict[str, tuple[str, str]] = {}
+        for w_sig, w_tool, w_prev in failure_window:
+            sig_counts[w_sig] = sig_counts.get(w_sig, 0) + 1
+            sig_meta[w_sig] = (w_tool, w_prev)
+        repeating_sigs = [
+            s for s, cnt in sorted(sig_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            if cnt >= 2
+        ]
+        repeating_total = sum(sig_counts[s] for s in repeating_sigs)
+        if (
+            2 <= len(repeating_sigs) <= 4
+            and repeating_total >= eff_threshold
+            and repeating_total * 2 >= len(failure_window)
+            and sig_counts.get(last_sig, 0) >= 2
+        ):
+            rep_tool, rep_prev = sig_meta.get(last_sig, (last_tool, last_err_preview))
+            return {
+                "detected": True,
+                "consecutive_failures": streak,
+                "window_failures": len(failure_window),
+                "threshold": eff_threshold,
+                "signature": last_sig or repeating_sigs[0],
+                "tool": rep_tool or last_tool,
+                "error_preview": (rep_prev or last_err_preview)[:160],
+                "path": str(path),
+                "pattern": "alternating",
+                "repeating_signatures": repeating_sigs,
+            }
 
     return {
-        "detected": bool(eff_threshold > 0 and streak >= eff_threshold),
+        "detected": False,
         "consecutive_failures": streak,
+        "window_failures": len(failure_window),
         "threshold": eff_threshold,
         "signature": last_sig,
         "tool": last_tool,
         "error_preview": last_err_preview[:160],
         "path": str(path),
+        "pattern": "",
+        "repeating_signatures": [],
     }
 
 
@@ -9898,6 +10065,10 @@ def assess_card_liveness(
             "retry_loop_count": 0,
             "retry_loop_signature": "",
             "retry_loop_threshold": retry_threshold,
+            "retry_loop_pattern": "",
+            "retry_loop_repeating_signatures": [],
+            "owner_state_hint": "unknown",
+            "owner_state_summary": "Card is not claimed.",
             "reason": "card is not claimed",
             "recommended_status": "todo",
         }
@@ -9967,6 +10138,8 @@ def assess_card_liveness(
     retry_loop_signature = ""
     retry_loop_tool = ""
     retry_loop_preview = ""
+    retry_loop_pattern = ""
+    retry_loop_repeating_signatures: list[str] = []
     if not is_remote:
         tx_sid = card.opt("claimed_session_id") or card.opt("session_id")
         tx_tool = card.opt("session_tool")
@@ -9978,7 +10151,13 @@ def assess_card_liveness(
             if tx_path is not None:
                 rl = detect_transcript_retry_loop(tx_path, threshold=retry_threshold)
                 retry_loop_detected = bool(rl.get("detected"))
-                retry_loop_count = int(rl.get("consecutive_failures") or 0)
+                retry_loop_pattern = str(rl.get("pattern") or "")
+                retry_loop_repeating_signatures = list(rl.get("repeating_signatures") or [])
+                retry_loop_count = int(
+                    rl.get("window_failures")
+                    if retry_loop_pattern == "alternating"
+                    else (rl.get("consecutive_failures") or 0)
+                )
                 retry_loop_signature = str(rl.get("signature") or "")
                 retry_loop_tool = str(rl.get("tool") or "")
                 retry_loop_preview = str(rl.get("error_preview") or "")
@@ -10089,11 +10268,18 @@ def assess_card_liveness(
             recommended_status = "blocked" if rl_verdict == "stalled_retry_loop_block" else "todo"
             tool_label = retry_loop_tool or "tool"
             preview = retry_loop_preview or retry_loop_signature or "repeated failure"
-            reason = (
-                f"retry loop detected: {tool_label} failed {retry_loop_count} consecutive times "
-                f"(threshold={retry_threshold}): {preview}"
-                + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else "")
-            )
+            if retry_loop_pattern == "alternating":
+                reason = (
+                    f"retry loop detected: alternating failures across {len(retry_loop_repeating_signatures)} signature(s) "
+                    f"({retry_loop_count} failures in window, threshold={retry_threshold}): {preview}"
+                    + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else "")
+                )
+            else:
+                reason = (
+                    f"retry loop detected: {tool_label} failed {retry_loop_count} consecutive times "
+                    f"(threshold={retry_threshold}): {preview}"
+                    + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else "")
+                )
         elif pid_alive is False:
             stalled = True
             liveness_status = "stalled_dirty" if is_dirty else "stalled_clean"
@@ -10130,6 +10316,21 @@ def assess_card_liveness(
         if stalled and rl_verdict == "no_retry_loop":
             recommended_status = "blocked" if (is_dirty and dirty_act != "todo") else "todo"
 
+    owner_state_hint, owner_state_summary = _compute_owner_state_hint(
+        liveness_status=liveness_status,
+        stalled=stalled,
+        is_remote=is_remote,
+        pid_alive=pid_alive,
+        owner_pid_val=owner_pid_val,
+        presence_age_minutes=presence_age_minutes,
+        transcript_age_s=transcript_age_s,
+        claimed_age_minutes=claimed_age_minutes,
+        local_stall_min=local_stall_min,
+        timeout_min=timeout_min,
+        retry_loop_detected=retry_loop_detected,
+        is_dirty=is_dirty,
+    )
+
     return {
         "card_id": card.id,
         "epic": epic.name,
@@ -10152,9 +10353,95 @@ def assess_card_liveness(
         "retry_loop_count": retry_loop_count,
         "retry_loop_signature": retry_loop_signature,
         "retry_loop_threshold": retry_threshold,
+        "retry_loop_pattern": retry_loop_pattern,
+        "retry_loop_repeating_signatures": retry_loop_repeating_signatures,
+        "owner_state_hint": owner_state_hint,
+        "owner_state_summary": owner_state_summary,
         "reason": reason,
         "recommended_status": recommended_status,
     }
+
+
+def _compute_owner_state_hint(
+    *,
+    liveness_status: str,
+    stalled: bool,
+    is_remote: bool,
+    pid_alive: bool | None,
+    owner_pid_val: int | None,
+    presence_age_minutes: float | None,
+    transcript_age_s: float | None,
+    claimed_age_minutes: float | None,
+    local_stall_min: float,
+    timeout_min: float,
+    retry_loop_detected: bool,
+    is_dirty: bool,
+) -> tuple[str, str]:
+    """Derive plain-language ``owner_state_hint`` (sleeping|dead|active|unknown) + summary from 4 liveness signals."""
+    dirty_suffix = " Uncommitted local changes exist." if is_dirty else ""
+    transcript_fresh = transcript_age_s is not None and transcript_age_s < 600.0
+    if is_remote:
+        age = presence_age_minutes if presence_age_minutes is not None else claimed_age_minutes
+        if liveness_status == "remote_offline" or (age is not None and age > timeout_min):
+            return (
+                "dead",
+                f"Remote holder appears offline/disconnected (silent {age:.1f}m > {timeout_min:.0f}m).{dirty_suffix}"
+                if age is not None
+                else f"Remote holder appears offline/disconnected.{dirty_suffix}",
+            )
+        if age is not None and age > local_stall_min:
+            return (
+                "sleeping",
+                f"Remote holder has been quiet for {age:.1f}m (likely sleeping or idle).{dirty_suffix}",
+            )
+        if age is not None:
+            return ("active", f"Remote holder has recent presence ({age:.1f}m ago).{dirty_suffix}")
+        return ("unknown", f"Remote holder state cannot be determined (no presence signal).{dirty_suffix}")
+
+    if pid_alive is False:
+        pid_lbl = f" (PID {owner_pid_val})" if owner_pid_val is not None else ""
+        return (
+            "dead",
+            f"Owner process{pid_lbl} has exited; session is dead.{dirty_suffix}",
+        )
+    if pid_alive is True:
+        pid_lbl = f" (PID {owner_pid_val})" if owner_pid_val is not None else ""
+        if retry_loop_detected:
+            return (
+                "active",
+                f"Owner process{pid_lbl} is alive but stuck in a failing retry loop.{dirty_suffix}",
+            )
+        if stalled or (not transcript_fresh and presence_age_minutes is not None and presence_age_minutes > local_stall_min):
+            return (
+                "sleeping",
+                f"Owner process{pid_lbl} is still alive but sleeping/idle (no recent transcript or heartbeat).{dirty_suffix}",
+            )
+        return (
+            "active",
+            f"Owner process{pid_lbl} is alive and active.{dirty_suffix}",
+        )
+
+    # pid_alive is None (PID not recorded or uncheckable)
+    if transcript_fresh or (presence_age_minutes is not None and presence_age_minutes <= local_stall_min):
+        return (
+            "active",
+            f"Owner PID is unknown, but recent transcript or heartbeat activity is present.{dirty_suffix}",
+        )
+    age = presence_age_minutes if presence_age_minutes is not None else claimed_age_minutes
+    if age is not None and age > timeout_min:
+        return (
+            "dead",
+            f"Owner PID is unknown and holder has been silent for {age:.1f}m (likely dead/disconnected).{dirty_suffix}",
+        )
+    if age is not None and age > local_stall_min:
+        return (
+            "sleeping",
+            f"Owner PID is unknown and holder has been silent for {age:.1f}m (sleeping or stalled).{dirty_suffix}",
+        )
+    return (
+        "unknown",
+        f"Owner process state is unknown (insufficient PID, presence, or transcript signals).{dirty_suffix}",
+    )
 
 
 def reclaim_card(
@@ -10297,6 +10584,51 @@ def reclaim_card(
             diffstat_one_line = ""
         tag = "auto-reclaimed" if actor == "auto-reclaim" else f"reclaimed by {actor}"
         hist_note = f"[{tag}: {clean_reason}; claim_epoch {old_epoch} -> {new_epoch}]"
+        pres_age_val = (
+            round(float(liveness["presence_age_minutes"]), 2)
+            if liveness.get("presence_age_minutes") is not None
+            else None
+        )
+        tx_age_val = (
+            round(float(liveness["transcript_age_seconds"]), 1)
+            if liveness.get("transcript_age_seconds") is not None
+            else None
+        )
+        pid_alive_val = liveness.get("pid_alive")
+        dirty_flag_val = bool(liveness.get("dirty"))
+        owner_hint_val = str(liveness.get("owner_state_hint") or "unknown")
+        owner_summary_val = str(liveness.get("owner_state_summary") or "")
+        reclaim_stamp_et = (
+            (now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now).astimezone(ET)
+            if now is not None
+            else now_et()
+        ).strftime("%Y-%m-%d %H:%M ET")
+        reclaim_liveness_meta: dict[str, Any] = {
+            "presence_age_minutes": pres_age_val,
+            "transcript_age_seconds": tx_age_val,
+            "pid_alive": pid_alive_val,
+            "dirty": dirty_flag_val,
+            "dirty_files_count": len(liveness.get("dirty_files") or []),
+            "owner_state_hint": owner_hint_val,
+            "owner_state_summary": owner_summary_val,
+            "liveness_status": str(liveness.get("status") or ""),
+            "previous_holder": holder or "",
+            "reclaimed_by": actor,
+            "reclaimed_at": reclaim_stamp_et,
+            "claim_epoch": new_epoch,
+            "retry_loop_detected": bool(liveness.get("retry_loop_detected")),
+        }
+        pres_tok = f"{pres_age_val}" if pres_age_val is not None else "null"
+        tx_tok = f"{tx_age_val}" if tx_age_val is not None else "null"
+        pid_tok = "true" if pid_alive_val is True else ("false" if pid_alive_val is False else "null")
+        dirty_tok = "true" if dirty_flag_val else "false"
+        hist_note += (
+            f" [liveness: owner_state={owner_hint_val}; "
+            f"presence_age_minutes={pres_tok}; "
+            f"transcript_age_seconds={tx_tok}; "
+            f"pid_alive={pid_tok}; "
+            f"dirty={dirty_tok}]"
+        )
         if diffstat_one_line:
             hist_note += f" [{diffstat_one_line}]"
         if boosted_prio is not None:
@@ -10313,6 +10645,7 @@ def reclaim_card(
             session_id=caller_sid or None,
             claim_epoch=new_epoch,
             priority=boosted_prio,
+            reclaim_liveness=reclaim_liveness_meta,
         )
 
     reclaim_snapshot_info: dict[str, Any] | None = None
@@ -10440,6 +10773,7 @@ def reclaim_card(
         "boosted": boosted_prio is not None,
         "queue_rev": queue_rev,
         "liveness": liveness,
+        "reclaim_liveness": reclaim_liveness_meta,
         "diffstat": diffstat_one_line or None,
         "reclaim_snapshot_path": reclaim_snapshot_info["rel_path"] if reclaim_snapshot_info else None,
         "dirty_file_count": (
@@ -10883,7 +11217,34 @@ def local_owner_inbox_path(repo_root: Path | str) -> Path:
     return cns_config.resolve_repo_state_dir(repo_root, ".cns-local", ".eos-local") / "owner_inbox.md"
 
 
-_INBOX_EXTENDED_KEYS = ("approval", "scope", "approved_by", "approved_at", "superseded_by", "resolution_note")
+_INBOX_EXTENDED_KEYS = (
+    "approval",
+    "scope",
+    "approved_by",
+    "approved_at",
+    "superseded_by",
+    "resolution_note",
+    "first_acked_at",
+    "last_acked_at",
+    "re_ack_count",
+)
+OWNER_INBOX_RE_ACK_WARN_THRESHOLD = 3
+
+
+def _finalize_owner_inbox_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    raw_cnt = entry.get("re_ack_count")
+    try:
+        cnt = max(0, int(str(raw_cnt).strip())) if raw_cnt not in (None, "") else 0
+    except (TypeError, ValueError):
+        cnt = 0
+    entry["re_ack_count"] = cnt
+    acked_at = str(entry.get("acked_at") or "").strip()
+    first_acked = str(entry.get("first_acked_at") or "").strip()
+    if acked_at and not first_acked:
+        entry["first_acked_at"] = acked_at
+    elif first_acked and not acked_at:
+        entry["acked_at"] = first_acked
+    return entry
 
 
 def _parse_owner_inbox_file(path: Path, *, include_epic: bool = False) -> list[dict[str, Any]]:
@@ -10895,7 +11256,7 @@ def _parse_owner_inbox_file(path: Path, *, include_epic: bool = False) -> list[d
         hm = INBOX_HEADING_RE.match(raw)
         if hm:
             if cur is not None:
-                entries.append(cur)
+                entries.append(_finalize_owner_inbox_entry(cur))
             cur = {
                 "id": hm.group(1),
                 "kind": hm.group(2).strip().lower(),
@@ -10905,6 +11266,9 @@ def _parse_owner_inbox_file(path: Path, *, include_epic: bool = False) -> list[d
                 "created": "",
                 "message": "",
                 "acked_at": "",
+                "first_acked_at": "",
+                "last_acked_at": "",
+                "re_ack_count": 0,
                 "acked_by": "",
                 "ack_note": "",
             }
@@ -10915,14 +11279,14 @@ def _parse_owner_inbox_file(path: Path, *, include_epic: bool = False) -> list[d
             continue
         fm = INBOX_FIELD_RE.match(raw)
         if fm:
-            key = fm.group("k").strip().lower().replace(" ", "_")
+            key = fm.group("k").strip().lower().replace(" ", "_").replace("-", "_")
             val = fm.group("v").strip()
             if key in cur:
                 cur[key] = val
             elif key in _INBOX_EXTENDED_KEYS and val:
                 cur[key] = val
     if cur is not None:
-        entries.append(cur)
+        entries.append(_finalize_owner_inbox_entry(cur))
     return entries
 
 
@@ -11111,6 +11475,15 @@ def _render_owner_inbox(
             lines.append(f"- **Resolution Note:** {e['resolution_note']}")
         if e.get("acked_at"):
             lines.append(f"- **Acked At:** {e['acked_at']}")
+        re_cnt = int(e.get("re_ack_count") or 0)
+        first_acked = str(e.get("first_acked_at") or "").strip()
+        last_acked = str(e.get("last_acked_at") or "").strip()
+        if re_cnt > 0 or (first_acked and last_acked and first_acked != last_acked):
+            if first_acked:
+                lines.append(f"- **First Acked At:** {first_acked}")
+            if last_acked:
+                lines.append(f"- **Last Acked At:** {last_acked}")
+            lines.append(f"- **Re-Ack Count:** {re_cnt}")
         if e.get("acked_by"):
             lines.append(f"- **Acked By:** {e['acked_by']}")
         if e.get("ack_note"):
@@ -11405,28 +11778,77 @@ def resolve_owner_inbox(
     return {"winner": winner, "superseded": superseded}
 
 
+def _apply_owner_inbox_ack(
+    entry: dict[str, Any],
+    *,
+    by: str,
+    note: str,
+    stamp_txt: str,
+) -> tuple[dict[str, Any], str | None]:
+    """Apply an Owner Inbox acknowledgement while keeping ``first_acked_at`` / ``Acked At`` monotonic."""
+    existing_first = str(entry.get("first_acked_at") or entry.get("acked_at") or "").strip()
+    was_acked = str(entry.get("status") or "").strip().lower() == "acked" or bool(existing_first)
+    if was_acked:
+        orig_first = existing_first or stamp_txt
+        entry["first_acked_at"] = orig_first
+        entry["acked_at"] = orig_first
+        entry["last_acked_at"] = stamp_txt
+        re_count = int(entry.get("re_ack_count") or 0) + 1
+        entry["re_ack_count"] = re_count
+        entry["re_acked"] = True
+    else:
+        entry["first_acked_at"] = stamp_txt
+        entry["acked_at"] = stamp_txt
+        entry["last_acked_at"] = stamp_txt
+        re_count = int(entry.get("re_ack_count") or 0)
+        entry["re_ack_count"] = re_count
+        entry["re_acked"] = False
+
+    entry["status"] = "acked"
+    entry["acked_by"] = by.strip() or "coordinator"
+    if note.strip():
+        entry["ack_note"] = " ".join(note.strip().splitlines())
+
+    warn_msg: str | None = None
+    if re_count >= OWNER_INBOX_RE_ACK_WARN_THRESHOLD:
+        warn_msg = (
+            f"Owner Inbox entry {entry['id']} has been re-acked {re_count} time(s) "
+            f"(>= {OWNER_INBOX_RE_ACK_WARN_THRESHOLD}); Acked At remains anchored at "
+            f"{entry['first_acked_at']} so unclaimed watchdog timers cannot reset."
+        )
+        entry["warning"] = warn_msg
+    return entry, warn_msg
+
+
 def ack_owner_inbox(
     epic: Epic,
     entry_id: str,
     *,
     by: str = "coordinator",
     note: str = "",
+    now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Mark a pending Owner Inbox entry as acknowledged (local or shared)."""
+    """Mark a pending Owner Inbox entry as acknowledged (local or shared), keeping Acked At monotonic."""
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
     multi_user = cns_config.is_multi_user_mode(eff_cfg)
+    if now is not None:
+        eff_dt = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now
+        stamp_txt = eff_dt.astimezone(ET).strftime("%Y-%m-%d %H:%M ET")
+    else:
+        stamp_txt = now_et().strftime("%Y-%m-%d %H:%M ET")
+
+    result_entry: dict[str, Any] | None = None
+    warn_msg: str | None = None
     with epic_lock(epic):
         if multi_user:
             local_path = local_owner_inbox_path(repo_root)
             local_entries = _parse_owner_inbox_file(local_path, include_epic=True)
             for e in local_entries:
                 if e["id"] == entry_id:
-                    e["status"] = "acked"
-                    e["acked_at"] = now_et().strftime("%Y-%m-%d %H:%M ET")
-                    e["acked_by"] = by.strip() or "coordinator"
-                    if note.strip():
-                        e["ack_note"] = " ".join(note.strip().splitlines())
+                    result_entry, warn_msg = _apply_owner_inbox_ack(
+                        e, by=by, note=note, stamp_txt=stamp_txt
+                    )
                     atomic_write_text(
                         local_path,
                         _render_owner_inbox(
@@ -11438,23 +11860,25 @@ def ack_owner_inbox(
                         encoding="utf-8",
                         mode=0o600,
                     )
-                    return e
+                    break
 
-        entries = load_owner_inbox(epic)
-        found: dict[str, Any] | None = None
-        for e in entries:
-            if e["id"] == entry_id:
-                found = e
-                break
-        if found is None:
-            raise CnsError(f"no owner inbox entry {entry_id} in {epic.display(owner_inbox_path(epic))}")
-        found["status"] = "acked"
-        found["acked_at"] = now_et().strftime("%Y-%m-%d %H:%M ET")
-        found["acked_by"] = by.strip() or "coordinator"
-        if note.strip():
-            found["ack_note"] = " ".join(note.strip().splitlines())
-        atomic_write_text(owner_inbox_path(epic), _render_owner_inbox(epic, entries), encoding="utf-8")
-        return found
+        if result_entry is None:
+            entries = load_owner_inbox(epic)
+            found: dict[str, Any] | None = None
+            for e in entries:
+                if e["id"] == entry_id:
+                    found = e
+                    break
+            if found is None:
+                raise CnsError(f"no owner inbox entry {entry_id} in {epic.display(owner_inbox_path(epic))}")
+            result_entry, warn_msg = _apply_owner_inbox_ack(
+                found, by=by, note=note, stamp_txt=stamp_txt
+            )
+            atomic_write_text(owner_inbox_path(epic), _render_owner_inbox(epic, entries), encoding="utf-8")
+
+    if warn_msg:
+        print(f"WARN: {warn_msg}", file=sys.stderr)
+    return result_entry
 
 
 def _mutate_card_front_matter_unlocked(
@@ -17729,7 +18153,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tg.add_argument("--note", default="", help="optional History note")
     tg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    s = sub.add_parser("status", parents=[common], help="set a card's status and append a history line")
+    s = sub.add_parser("status", aliases=["update"], parents=[common], help="set a card's status and append a history line")
     s.add_argument("id")
     s.add_argument("status", choices=STATUSES)
     s.add_argument("--note", required=True)
@@ -17767,6 +18191,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
                    help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
     s.add_argument("--rehash-evidence", dest="rehash_evidence", action="store_true",
                    help="done -> done only: explicitly refresh recorded evidence_hashes (logged audibly as [EVIDENCE REHASHED] in History)")
+    s.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
+    s.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     ag = sub.add_parser("agents", parents=[common], help="list every agent id that worked a card (from its History, append-only, plus the current agent)")
     ag.add_argument("id")
@@ -17801,6 +18227,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cl.add_argument("--lane", default=None, help="restrict precedence comparison to this lane")
     cl.add_argument("--stream", default=None, help="restrict precedence comparison to this stream")
     cl.add_argument("--force", action="store_true", help="override awaiting: shield on cards waiting for human input")
+    cl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     rl = sub.add_parser("release", parents=[common], help="atomically release a claimed card (sets status and clears active agent)")
     rl.add_argument("id")
@@ -17819,6 +18246,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rl.add_argument("--override-skeptic", dest="override_skeptic", action="store_true", help="explicitly override Skeptic QA on release --status done (requires --override-reason; human or mandated orchestrator only)")
     rl.add_argument("--override-reason", dest="override_reason", default=None, help="mandatory non-empty audit reason when passing --override-skeptic")
     rl.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true", help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
+    rl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     ib = sub.add_parser("inbox", help="list, append, approve, resolve, or acknowledge Owner Inbox directives (_eos/OWNER_INBOX.md)")
     ib_sub = ib.add_subparsers(dest="inbox_cmd", required=True)
@@ -25212,6 +25640,17 @@ def main(argv: list[str] | None = None) -> int:
                 stream=args.stream,
                 force=bool(getattr(args, "force", False)),
             )
+            if getattr(args, "as_json", False):
+                c_obj = parse_card(path)
+                print(json.dumps({
+                    "ok": True,
+                    "card_id": args.id,
+                    "agent": args.agent,
+                    "status": c_obj.status,
+                    "claim_epoch": card_claim_epoch(c_obj),
+                    "path": shared_epic.display(path),
+                }, indent=2))
+                return 0
             print(f"claimed {args.id} for {args.agent} ({shared_epic.display(path)})")
             for cline in _format_claim_comments_lines(shared_epic, path):
                 print(cline)
@@ -25305,6 +25744,17 @@ def main(argv: list[str] | None = None) -> int:
                 skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                 session_id=args.session_id,
             )
+            if getattr(args, "as_json", False):
+                c_obj = parse_card(path)
+                print(json.dumps({
+                    "ok": True,
+                    "card_id": args.id,
+                    "status": args.status,
+                    "agent": args.agent,
+                    "claim_epoch": card_claim_epoch(c_obj),
+                    "path": shared_epic.display(path),
+                }, indent=2))
+                return 0
             print(f"released {args.id} → {args.status} ({shared_epic.display(path)})")
             try:
                 import cns_board as _eos_board
@@ -25336,9 +25786,10 @@ def main(argv: list[str] | None = None) -> int:
                     f"{rw_res['diffstat']})"
                 )
             return 0
-        if args.cmd == "status":
-            for banner in _format_active_banners(shared_epic):
-                print(banner)
+        if args.cmd in ("status", "update"):
+            if not getattr(args, "as_json", False):
+                for banner in _format_active_banners(shared_epic):
+                    print(banner)
             path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,
                               args.awaiting, args.question, args.clear_awaiting, args.started,
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
@@ -25349,8 +25800,19 @@ def main(argv: list[str] | None = None) -> int:
                               auditor_model_family=getattr(args, "auditor_model_family", None),
                               auditor_tool=getattr(args, "auditor_tool", None),
                               skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
-                              rehash_evidence=bool(args.rehash_evidence))
-            print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
+                              rehash_evidence=bool(args.rehash_evidence),
+                              expected_claim_epoch=getattr(args, "expected_claim_epoch", None))
+            if getattr(args, "as_json", False):
+                c_obj = parse_card(path)
+                print(json.dumps({
+                    "ok": True,
+                    "card_id": args.id,
+                    "status": c_obj.status,
+                    "claim_epoch": card_claim_epoch(c_obj),
+                    "path": epic.display(path),
+                }, indent=2))
+            else:
+                print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
             return 0
         if args.cmd == "triage":
             tres = triage_card(
@@ -25814,6 +26276,12 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print(f"{args.cmd}d {res['card_id']} -> {res['new_path']}")
             return 0
+    except StaleClaimEpochError as exc:
+        if getattr(args, "as_json", False):
+            print(json.dumps(exc.to_dict(), indent=2))
+        else:
+            print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     except (QueuePrecedenceError, ForkedSessionError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

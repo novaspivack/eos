@@ -268,17 +268,19 @@ def test_interleaved_success_and_distinct_failures_reset_streak(tmp_path: Path) 
     assert res_zero["consecutive_failures"] == 0
     assert res_zero["signature"] == ""
 
-    # 3. Alternating distinct failing calls reset streak to 1 each time
-    alt_log = tmp_path / "alternating.jsonl"
-    alt_rows = []
+    # 3. Non-looping distinct failing calls reset streak to 1 each time without false-positive alternating detection
+    distinct_log = tmp_path / "distinct_errors.jsonl"
+    distinct_rows = []
     for i in range(6):
-        target = f"tests/test_{i % 2}.py"
-        alt_rows.append(json.dumps({"tool": "Bash", "command": f"pytest {target}", "status": "failed", "error": f"err_{i % 2}"}))
-    alt_log.write_text("\n".join(alt_rows) + "\n", encoding="utf-8")
+        target = f"tests/test_{i}.py"
+        distinct_rows.append(json.dumps({"tool": "Bash", "command": f"pytest {target}", "status": "failed", "error": f"err_{i}"}))
+    distinct_log.write_text("\n".join(distinct_rows) + "\n", encoding="utf-8")
 
-    res_alt = epic_mod.detect_transcript_retry_loop(alt_log, threshold=5)
-    assert res_alt["detected"] is False
-    assert res_alt["consecutive_failures"] == 1
+    res_distinct = epic_mod.detect_transcript_retry_loop(distinct_log, threshold=5)
+    assert res_distinct["detected"] is False
+    assert res_distinct["consecutive_failures"] == 1
+    assert res_distinct["pattern"] == ""
+    assert res_distinct["repeating_signatures"] == []
 
 
 def test_malformed_truncated_tail_binary_and_disabled_threshold(tmp_path: Path) -> None:
@@ -475,3 +477,144 @@ def test_is_error_false_with_exit_code_text_does_not_false_positive(tmp_path: Pa
     res = epic_mod.detect_transcript_retry_loop(log, threshold=5)
     assert res["detected"] is False
     assert res["consecutive_failures"] == 0
+
+
+def test_detect_alternating_ab_retry_loop_and_metadata(tmp_path: Path) -> None:
+    """S1-02: Alternating A/B/A/B failure signatures trip retry-loop detector at threshold."""
+    alt_log = tmp_path / "alternating_ab.jsonl"
+    rows = []
+    for i in range(5):
+        target = f"tests/test_{i % 2}.py"
+        rows.append(
+            json.dumps({
+                "tool": "Bash",
+                "command": f"pytest {target}",
+                "status": "failed",
+                "error": f"AssertionError in suite_{i % 2}",
+            })
+        )
+    alt_log.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    res = epic_mod.detect_transcript_retry_loop(alt_log, threshold=5)
+    assert res["detected"] is True
+    assert res["pattern"] == "alternating"
+    assert res["consecutive_failures"] == 1
+    assert res["window_failures"] == 5
+    assert len(res["repeating_signatures"]) == 2
+    assert any("tests/test_0.py" in s for s in res["repeating_signatures"])
+    assert any("tests/test_1.py" in s for s in res["repeating_signatures"])
+
+    # Consecutive loop exposes pattern="consecutive" and repeating_signatures=[sig]
+    consec_log = tmp_path / "consecutive_a.jsonl"
+    consec_log.write_text(
+        "\n".join(
+            json.dumps({"tool": "Bash", "command": "pytest tests/test_0.py", "status": "failed", "error": "boom"})
+            for _ in range(5)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    res_c = epic_mod.detect_transcript_retry_loop(consec_log, threshold=5)
+    assert res_c["detected"] is True
+    assert res_c["pattern"] == "consecutive"
+    assert len(res_c["repeating_signatures"]) == 1
+
+
+def test_non_looping_distinct_errors_abcd_and_recovery_reset(tmp_path: Path) -> None:
+    """S1-02: Distinct A/B/C/D errors never false-positive, and any is_error=False resets the sliding window."""
+    # 1. Distinct errors A/B/C/D/E/F
+    abcd_log = tmp_path / "abcd.jsonl"
+    abcd_rows = [
+        json.dumps({"tool": "Bash", "command": f"pytest tests/mod_{i}.py", "status": "failed", "error": f"err_{i}"})
+        for i in range(6)
+    ]
+    abcd_log.write_text("\n".join(abcd_rows) + "\n", encoding="utf-8")
+    res_abcd = epic_mod.detect_transcript_retry_loop(abcd_log, threshold=4)
+    assert res_abcd["detected"] is False
+    assert res_abcd["pattern"] == ""
+    assert res_abcd["repeating_signatures"] == []
+
+    # 2. Historical pair followed by 4 distinct errors at tail must NOT trigger active alternating loop
+    moved_on_log = tmp_path / "moved_on.jsonl"
+    moved_rows = [
+        json.dumps({"tool": "Bash", "command": "pytest a.py", "status": "failed", "error": "err_a"}),
+        json.dumps({"tool": "Bash", "command": "pytest a.py", "status": "failed", "error": "err_a"}),
+        json.dumps({"tool": "Bash", "command": "pytest b.py", "status": "failed", "error": "err_b"}),
+        json.dumps({"tool": "Bash", "command": "pytest b.py", "status": "failed", "error": "err_b"}),
+        json.dumps({"tool": "Bash", "command": "pytest c.py", "status": "failed", "error": "err_c"}),
+        json.dumps({"tool": "Bash", "command": "pytest d.py", "status": "failed", "error": "err_d"}),
+        json.dumps({"tool": "Bash", "command": "pytest e.py", "status": "failed", "error": "err_e"}),
+        json.dumps({"tool": "Bash", "command": "pytest f.py", "status": "failed", "error": "err_f"}),
+    ]
+    moved_on_log.write_text("\n".join(moved_rows) + "\n", encoding="utf-8")
+    res_moved = epic_mod.detect_transcript_retry_loop(moved_on_log, threshold=4)
+    assert res_moved["detected"] is False
+
+    # 3. Genuine recovery (is_error=False) clears both streak and sliding failure window
+    rec_log = tmp_path / "recovery_alt.jsonl"
+    paired_rows: list[str] = []
+    for i in range(4):
+        cid = f"c{i}"
+        paired_rows.append(json.dumps({"type": "tool_use", "id": cid, "name": "Bash", "input": {"command": f"pytest t{i % 2}.py"}}))
+        paired_rows.append(json.dumps({"type": "tool_result", "tool_use_id": cid, "is_error": True, "content": f"fail_{i % 2}"}))
+    # Successful call resets window!
+    paired_rows.append(json.dumps({"type": "tool_use", "id": "ok1", "name": "Bash", "input": {"command": "pytest t0.py"}}))
+    paired_rows.append(json.dumps({"type": "tool_result", "tool_use_id": "ok1", "is_error": False, "content": "passed"}))
+    # Two more alternating failures after recovery -> below threshold=4
+    for i in range(2):
+        cid = f"after_{i}"
+        paired_rows.append(json.dumps({"type": "tool_use", "id": cid, "name": "Bash", "input": {"command": f"pytest t{i % 2}.py"}}))
+        paired_rows.append(json.dumps({"type": "tool_result", "tool_use_id": cid, "is_error": True, "content": f"fail_{i % 2}"}))
+    rec_log.write_text("\n".join(paired_rows) + "\n", encoding="utf-8")
+    res_rec = epic_mod.detect_transcript_retry_loop(rec_log, threshold=4)
+    assert res_rec["detected"] is False
+    assert res_rec["window_failures"] == 2
+    assert res_rec["consecutive_failures"] == 1
+
+
+def test_assess_card_liveness_detects_alternating_retry_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, ep = _init_repo(tmp_path, reclaim_yaml="reclaim:\n  retry_loop_threshold: 4\n")
+    epic_mod.new_card(ep, "S1-09", "Alternating thrasher", "S1")
+    sid = "conv-alt-thrash-001"
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", sid)
+    tx_log = (
+        tmp_path
+        / "home"
+        / ".gemini"
+        / "antigravity"
+        / "brain"
+        / sid
+        / ".system_generated"
+        / "logs"
+        / "transcript.jsonl"
+    )
+    tx_log.parent.mkdir(parents=True, exist_ok=True)
+    tx_log.write_text(
+        "\n".join(
+            json.dumps({
+                "tool": "edit_file",
+                "target": f"src/mod_{i % 2}.py",
+                "status": "error",
+                "error": f"Target string not found in mod_{i % 2}",
+            })
+            for i in range(4)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    epic_mod.claim_card(
+        ep,
+        "S1-09",
+        agent="alt-thrasher",
+        owner_pid=os.getpid(),
+        session_tool="antigravity",
+        session_id=sid,
+    )
+    info = epic_mod.assess_card_liveness(ep, epic_mod.parse_card(ep.work / "S1-09.md"), repo_root=repo)
+    assert info["stalled"] is True
+    assert info["retry_loop_detected"] is True
+    assert info["retry_loop_pattern"] == "alternating"
+    assert len(info["retry_loop_repeating_signatures"]) == 2
+    assert "alternating failures" in info["reason"]
