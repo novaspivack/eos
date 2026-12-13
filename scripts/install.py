@@ -85,19 +85,19 @@ _SCAN_SKIP_DIRS = frozenset({
     "eos",
 })
 
-# Optional modules: name -> folder under modules/ (installed to eos/modules/<name>/). Opt-in only.
+# Optional modules: name -> folder under modules/ (installed to cns/modules/<name>/). Opt-in only.
 # Derived directly from cns_config.KNOWN_MODULES so registry stays single-source-of-truth.
 MODULES = {name: f"modules/{name}" for name in KNOWN_MODULES}
 MODULE_POINTERS = {
     "theory": "Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and "
-              "support/refutation chains) follows `eos/modules/theory/THEORY_RULES.md` (EOS optional module `theory`).",
-    "lean": "Large-scale Lean 4 proof swarm work follows `eos/modules/lean/LEAN_RULES.md` (EOS optional module `lean`).",
-    "experiments": "Benchmark & AutoResearch experiment ratchets follow `eos/modules/experiments/EXPERIMENTS_RULES.md` (EOS optional module `experiments`).",
-    "releases": "Release engineering & incident postmortems follow `eos/modules/releases/RELEASES_RULES.md` (EOS optional module `releases`).",
-    "ops": "Structured CRM & outreach operations follow `eos/modules/ops/OPS_RULES.md` (EOS optional module `ops`).",
-    "github_bridge": "GitHub Issues & PR Bridge workflows follow `eos/modules/github_bridge/GITHUB_BRIDGE_RULES.md` (EOS optional module `github_bridge`).",
-    "trackers": "Selective Working-Set Tracker & CRM Bridge workflows follow `eos/modules/trackers/TRACKERS_RULES.md` (EOS optional module `trackers`).",
-    "autopilot": "Opt-in local Autopilot dispatch, declarative runners & <= 5s watchdog follow `eos/modules/autopilot/AUTOPILOT_RULES.md` (EOS optional module `autopilot`).",
+              "support/refutation chains) follows `cns/modules/theory/THEORY_RULES.md` (SwarmCNS optional module `theory`).",
+    "lean": "Large-scale Lean 4 proof swarm work follows `cns/modules/lean/LEAN_RULES.md` (SwarmCNS optional module `lean`).",
+    "experiments": "Benchmark & AutoResearch experiment ratchets follow `cns/modules/experiments/EXPERIMENTS_RULES.md` (SwarmCNS optional module `experiments`).",
+    "releases": "Release engineering & incident postmortems follow `cns/modules/releases/RELEASES_RULES.md` (SwarmCNS optional module `releases`).",
+    "ops": "Structured CRM & outreach operations follow `cns/modules/ops/OPS_RULES.md` (SwarmCNS optional module `ops`).",
+    "github_bridge": "GitHub Issues & PR Bridge workflows follow `cns/modules/github_bridge/GITHUB_BRIDGE_RULES.md` (SwarmCNS optional module `github_bridge`).",
+    "trackers": "Selective Working-Set Tracker & CRM Bridge workflows follow `cns/modules/trackers/TRACKERS_RULES.md` (SwarmCNS optional module `trackers`).",
+    "autopilot": "Opt-in local Autopilot dispatch, declarative runners & <= 5s watchdog follow `cns/modules/autopilot/AUTOPILOT_RULES.md` (SwarmCNS optional module `autopilot`).",
 }
 
 PRESERVED_ON_UPGRADE = PRESERVED_UNHASHED_EOS_FILES
