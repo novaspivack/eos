@@ -4210,7 +4210,7 @@ def validate(
             rr_root = epic.repo_root or find_repo_root(epic.root)
             if rr_root is None:
                 for p_cand in (epic.root, *epic.root.parents):
-                    if (p_cand / "eos" / "cns_repo_config.yaml").is_file() or (p_cand / "framework" / "cns_repo_config.yaml").is_file():
+                    if cns_config.resolve_repo_config_file(p_cand) is not None:
                         rr_root = p_cand
                         break
             if rr_root is None:
@@ -6947,8 +6947,8 @@ def _effective_repo_config(repo_root: Path | None, cfg: dict[str, Any] | None = 
     if os.environ.get(cns_config.CONFIG_ENV_VAR, "").strip():
         loaded_cfg = cns_config.load_config()
     elif repo_root is not None:
-        repo_cfg = Path(repo_root).expanduser().resolve() / "eos" / "cns_repo_config.yaml"
-        if repo_cfg.is_file():
+        repo_cfg = cns_config.resolve_repo_config_file(repo_root)
+        if repo_cfg is not None and repo_cfg.is_file():
             loaded = cns_config.yaml_safe_load(repo_cfg.read_text(encoding="utf-8"))
             if loaded is None:
                 loaded_cfg = {}
@@ -14164,8 +14164,7 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
         if repo_root is not None:
             import streams as _streams_mod
 
-            repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
-            resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+            resolved_cfg = cns_config.resolve_repo_config_file(repo_root)
             cross_stale = _streams_mod.scan_repo_stale_evidence(
                 repo_root,
                 config_path=resolved_cfg,
@@ -15797,8 +15796,8 @@ def execute_decision_rollback(
             saga["warnings"].append(f"policy snapshot restore skipped: {exc}")
 
         if narrow_rule:
-            cns_dir = root / "eos"
-            mandates_file = cns_dir / "mandates.yaml"
+            cns_dir = cns_config.resolve_runtime_dir(root)
+            mandates_file = cns_config.resolve_runtime_file(root, "mandates.yaml")
             if cns_dir.is_symlink() or mandates_file.is_symlink():
                 raise CnsError(f"Refusing symlinked governance policy path: {mandates_file}")
             if mandates_file.exists():
@@ -16239,7 +16238,7 @@ def _next_auto_card_id(
     eff_repo_root = repo_root or epic.repo_root or find_repo_root(epic.root)
     if eff_repo_root is None:
         for p_cand in (epic.root, *epic.root.parents):
-            if (p_cand / "eos" / "cns_repo_config.yaml").is_file() or (p_cand / "framework" / "cns_repo_config.yaml").is_file():
+            if cns_config.resolve_repo_config_file(p_cand) is not None:
                 eff_repo_root = p_cand
                 break
     repo_root = eff_repo_root or epic.root
@@ -17423,8 +17422,19 @@ def run_repo_migration(repo_root: Path | str, *, dry_run: bool = True) -> dict[s
                     "status": st,
                 })
 
-    # 4. Home doc
+    # 4. Home doc, guide, and dedicated IDE rules
     _plan_rename("specs/EOS_HOME.md", "specs/CNS_HOME.md", "home_doc")
+    _plan_rename("AGENTS.eos.example.md", "AGENTS.cns.example.md", "guide_file")
+    _plan_rename(".cursor/rules/eos.mdc", ".cursor/rules/cns.mdc", "ide_rule")
+    _plan_rename(".roo/rules/eos.md", ".roo/rules/cns.md", "ide_rule")
+    if not dry_run and not is_source_repo:
+        for migrated_rule_rel in ("AGENTS.cns.example.md", ".cursor/rules/cns.mdc", ".roo/rules/cns.md"):
+            mr_path = _safe_child(migrated_rule_rel)
+            if mr_path.is_file() and (root / "cns" / "epic.py").is_file():
+                raw_mr = mr_path.read_text(encoding="utf-8", errors="replace")
+                new_mr = raw_mr.replace("eos/epic.py", "cns/epic.py").replace("eos/CNS_AGENT_RULES.md", "cns/CNS_AGENT_RULES.md")
+                if new_mr != raw_mr:
+                    atomic_write_text(mr_path, new_mr, encoding="utf-8")
 
     # 5. Epic _eos/ directories -> _cns/
     scan_bases = [root]
@@ -17530,7 +17540,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp.add_argument("--repo", type=Path, default=None, help="target repository root (defaults to current working directory)")
         sp.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview 10-second repo X-Ray and planned changes without writing files")
         sp.add_argument("--yes", "-y", action="store_true", help="apply onboarding non-interactively")
-        sp.add_argument("--trial", action="store_true", help="run onboarding on a local sibling clone (`../<repo>-eos-trial`) leaving the original repo untouched")
+        sp.add_argument("--trial", action="store_true", help="run onboarding on a local sibling clone (`../<repo>-cns-trial`) leaving the original repo untouched")
         sp.add_argument("--uninstall", action="store_true", help="reversibly remove EOS markers and EOS runtime files while keeping specs/ intact")
         sp.add_argument("--scan-todos", dest="scan_todos", action="store_true", help="opt-in bounded scan of source TODO/FIXME comments (secret-redacted)")
         sp.add_argument("--cross-model", dest="cross_model", action="store_true", default=None, help="enable Cross-Model Writer != Auditor QA in generated cns_repo_config.yaml")
@@ -18483,13 +18493,14 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     doc = sub.add_parser(
         "doctor",
-        help="read-only post-upgrade & repository hygiene audit (.gitignore, stale repo/global rules, eos/ OS junk, legacy epics)",
+        help="read-only post-upgrade & repository hygiene audit (.gitignore, stale repo/global rules, cns/ OS junk, legacy paths, epics)",
     )
     doc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    doc.add_argument("--fix-gitignore", dest="fix_gitignore", action="store_true", help="opt-in: append missing EOS entries to .gitignore (never overwrites)")
-    doc.add_argument("--clean-junk", dest="clean_junk", action="store_true", help="opt-in: remove benign OS metadata files (.DS_Store, Thumbs.db, ._*) inside eos/")
+    doc.add_argument("--fix-gitignore", dest="fix_gitignore", action="store_true", help="opt-in: append missing SwarmCNS entries to .gitignore (never overwrites)")
+    doc.add_argument("--clean-junk", dest="clean_junk", action="store_true", help="opt-in: remove benign OS metadata files (.DS_Store, Thumbs.db, ._*) inside cns/ (or legacy eos/)")
     doc.add_argument("--fix-stale-locks", dest="fix_stale_locks", action="store_true", help="opt-in: TOCTOU-safe removal of stale (>=120s, zero live writer) allowlisted Git lockfiles (DOC-18; never enabled by --fix)")
-    doc.add_argument("--ack", action="store_true", help="record current EOS version in .eos-local/last_seen_eos_version.json to clear the post-upgrade notice on this machine")
+    doc.add_argument("--fix-legacy-paths", dest="fix_legacy_paths", action="store_true", help="opt-in: safely migrate legacy EOS paths (eos/, .eos-*, specs/EOS_HOME.md, _eos/, legacy IDE rules) to SwarmCNS v2.0.0 cns/ paths (DOC-20)")
+    doc.add_argument("--ack", action="store_true", help="record current SwarmCNS version in .cns-local/last_seen_eos_version.json to clear the post-upgrade notice on this machine")
     doc.add_argument("--no-global", dest="no_global", action="store_true", help="skip scanning personal global IDE rule folders")
     doc.add_argument("--no-epics", dest="no_epics", action="store_true", help="skip running validate --strict across repo epics")
     doc.add_argument("--from-version", dest="from_version", default=None, help="optional previous EOS version for upgrade report header")
@@ -20395,6 +20406,7 @@ def main(argv: list[str] | None = None) -> int:
                 and not args.fix_gitignore
                 and not args.clean_junk
                 and not getattr(args, "fix_stale_locks", False)
+                and not getattr(args, "fix_legacy_paths", False)
                 and not getattr(args, "from_version", None)
                 and not args.strict
             ):
@@ -20412,6 +20424,7 @@ def main(argv: list[str] | None = None) -> int:
                 fix_gitignore=bool(args.fix_gitignore),
                 clean_junk=bool(args.clean_junk),
                 fix_stale_locks=bool(getattr(args, "fix_stale_locks", False)),
+                fix_legacy_paths=bool(getattr(args, "fix_legacy_paths", False)),
                 from_version=getattr(args, "from_version", None),
                 epic_mod=sys.modules[__name__],
             )
@@ -20815,8 +20828,7 @@ def main(argv: list[str] | None = None) -> int:
                     for miss in bf["missing_evidence"]:
                         print(f"  WARN: {miss['uid']} has missing evidence path(s) skipped during backfill: {', '.join(miss['missing'])}")
                 return 0
-            repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
-            resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+            resolved_cfg = cns_config.resolve_repo_config_file(repo_root)
             unhashed_warnings: list[dict[str, Any]] = []
             stale_items = _streams_mod.scan_repo_stale_evidence(
                 repo_root,
@@ -21322,8 +21334,8 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"{it.get('id')}\t[{it.get('approval_state')}]\t{it.get('from_user') or it.get('from_agent')}\t{it.get('message', '')}")
                     return 0
                 if args.board_cmd == "approve":
-                    b_cfg_path = b_repo / "eos" / "cns_repo_config.yaml"
-                    b_cfg = cns_config.load_repo_config(b_cfg_path if b_cfg_path.is_file() else None)
+                    b_cfg_path = cns_config.resolve_repo_config_file(b_repo)
+                    b_cfg = cns_config.load_repo_config(b_cfg_path)
                     by_handle = args.by or cns_config.resolve_local_identity(b_repo, b_cfg)["handle"]
                     res = _eos_board.approve_moderation_item(
                         b_repo,
@@ -21337,8 +21349,8 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"approved {args.item_id} by {by_handle}")
                     return 0
                 if args.board_cmd == "reject":
-                    b_cfg_path = b_repo / "eos" / "cns_repo_config.yaml"
-                    b_cfg = cns_config.load_repo_config(b_cfg_path if b_cfg_path.is_file() else None)
+                    b_cfg_path = cns_config.resolve_repo_config_file(b_repo)
+                    b_cfg = cns_config.load_repo_config(b_cfg_path)
                     by_handle = args.by or cns_config.resolve_local_identity(b_repo, b_cfg)["handle"]
                     res = _eos_board.reject_moderation_item(
                         b_repo,
@@ -21668,11 +21680,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 repo_root = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
             env_cfg = os.environ.get(cns_config.CONFIG_ENV_VAR, "").strip()
-            repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
+            repo_cfg = cns_config.resolve_repo_config_file(repo_root)
             default_cfg = cns_config.config_path().resolve()
             if env_cfg:
                 cfg_file: Path | None = Path(env_cfg).expanduser().resolve()
-            elif repo_cfg.is_file():
+            elif repo_cfg is not None and repo_cfg.is_file():
                 cfg_file = repo_cfg
             elif default_cfg.is_file() and default_cfg.is_relative_to(repo_root):
                 cfg_file = default_cfg
@@ -23175,10 +23187,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.personas_cmd == "disable":
                 clean_slug = str(args.name or "").strip().lower()
-                cns_dir = repo_root / "eos"
-                cfg_path = cns_dir / "cns_repo_config.yaml"
+                cns_dir = cns_config.resolve_runtime_dir(repo_root)
+                cfg_path = cns_config.resolve_repo_config_file(repo_root) or (cns_dir / "cns_repo_config.yaml")
                 if cns_dir.is_symlink() or cfg_path.is_symlink():
-                    raise CnsError("Refusing symlinked eos directory or cns_repo_config.yaml")
+                    raise CnsError("Refusing symlinked runtime directory or cns_repo_config.yaml")
                 existing_cfg: dict[str, Any] = {}
                 if cfg_path.is_file():
                     loaded = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
@@ -24100,7 +24112,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0
             if args.mandate_cmd == "lint":
-                pol_path = Path(args.file).expanduser().resolve() if args.file else (repo_root / "eos" / "mandates.yaml")
+                pol_path = Path(args.file).expanduser().resolve() if args.file else cns_config.resolve_runtime_file(repo_root, "mandates.yaml")
                 pol_dict: dict[str, Any] = {}
                 if pol_path.is_file():
                     loaded = yaml.safe_load(pol_path.read_text(encoding="utf-8"))
@@ -24118,7 +24130,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  ERROR: {err}")
                 return 0 if res.get("ok") else 1
             if args.mandate_cmd == "simulate":
-                pol_path = Path(args.file).expanduser().resolve() if args.file else (repo_root / "eos" / "mandates.yaml")
+                pol_path = Path(args.file).expanduser().resolve() if args.file else cns_config.resolve_runtime_file(repo_root, "mandates.yaml")
                 pol_dict = {}
                 if pol_path.is_file():
                     loaded = yaml.safe_load(pol_path.read_text(encoding="utf-8"))

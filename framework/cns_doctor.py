@@ -572,7 +572,9 @@ def _scan_installed_ide_plugins(
 
     installed: list[dict[str, Any]] = []
 
-    ag_dir = eff_home / ".gemini" / "config" / "plugins" / "eos"
+    ag_dir = eff_home / ".gemini" / "config" / "plugins" / "cns"
+    if not ag_dir.exists() and (eff_home / ".gemini" / "config" / "plugins" / "eos").exists():
+        ag_dir = eff_home / ".gemini" / "config" / "plugins" / "eos"
     ag_manifest = ag_dir / "plugin.json"
     has_ag_manifest, ag_ver = _read_stamp_version(ag_manifest)
     if has_ag_manifest:
@@ -681,8 +683,10 @@ _MARKER_RULE_CANDIDATES: tuple[str, ...] = tuple(
         [
             "AGENTS.md",
             "CLAUDE.md",
+            ".cursor/rules/cns.mdc",
             ".cursor/rules/eos.mdc",
             ".clinerules",
+            ".roo/rules/cns.md",
             ".roo/rules/eos.md",
             "opencode.md",
             *(spec.repo_rule_path for spec in cns_clients.CLIENT_DETECTION_SPECS),
@@ -1221,7 +1225,7 @@ def _scan_marker_and_tool_path_hygiene(root: Path) -> list[dict[str, Any]]:
                         f"uvx/pipx/temp cache path that breaks after cache eviction."
                     ),
                     "recommendation": (
-                        f"Update `tool_path` in `{rel_cfg}` to `eos/epic.py` (repo-local) or `~/.eos/bin/eos` (global trusted CLI)."
+                        f"Update `tool_path` in `{rel_cfg}` to `cns/epic.py` (repo-local) or `~/.cns/bin/cns` (global trusted CLI)."
                     ),
                     "details": {"tool_path": cleaned_tp},
                 }
@@ -1518,7 +1522,7 @@ def _scan_worktree_hygiene_doc08(
                     f"{sample_closed}."
                 ),
                 "recommendation": (
-                    "Run `python3 eos/epic.py worktree gc --dry-run` (then `--confirm`) to safely remove "
+                    "Run `python3 cns/epic.py worktree gc --dry-run` (then `--confirm`) to safely remove "
                     "clean merged worktrees, or run `epic.py status <ID> done --clear-worktree`."
                 ),
                 "details": {"worktrees": closed_bound_wts[:10]},
@@ -1733,7 +1737,7 @@ def _scan_wake_triggers_doc16(root: Path) -> tuple[list[dict[str, Any]], dict[st
                     f"and are ready for human wake ({sample})."
                 ),
                 "recommendation": (
-                    "Review ready-to-wake candidates via `python3 eos/epic.py ready` or Dashboard Owner Inbox "
+                    "Review ready-to-wake candidates via `python3 cns/epic.py ready` or Dashboard Owner Inbox "
                     "(triggers are read-only and never auto-claim cards)."
                 ),
                 "details": {
@@ -1899,7 +1903,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "severity": "error",
                         "path": ".eos-local/kill_switch.json",
                         "summary": str(ks_state.get("reason") or "Corrupt .eos-local/kill_switch.json (fail-closed active)."),
-                        "recommendation": "Inspect `.eos-local/kill_switch.json` and run `python3 eos/epic.py kill-switch clear --reason \"...\"` once verified safe.",
+                        "recommendation": "Inspect `.cns-local/kill_switch.json` and run `python3 cns/epic.py kill-switch clear --reason \"...\"` once verified safe.",
                     }
                 )
             elif ks_state.get("active"):
@@ -1913,8 +1917,8 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "path": ".eos-local/kill_switch.json",
                         "summary": f"Global Autopilot kill-switch is currently ACTIVE (actor={actor}, reason={reason}).",
                         "recommendation": (
-                            "Confirm the incident is resolved, then run `python3 eos/epic.py kill-switch clear --reason \"...\"` "
-                            "and `python3 eos/epic.py board resume`."
+                            "Confirm the incident is resolved, then run `python3 cns/epic.py kill-switch clear --reason \"...\"` "
+                            "and `python3 cns/epic.py board resume`."
                         ),
                         "details": {
                             "actor": actor,
@@ -1963,7 +1967,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                             f"Admitted skills SHA-256/safety verification failed ({len(tampered)} entry/entries): "
                             f"{'; '.join(ver.get('errors') or [])[:240]}"
                         ),
-                        "recommendation": "Run `python3 eos/epic.py skills verify` and revoke any tampered skills with `eos skills revoke <SKILL_ID>`.",
+                        "recommendation": "Run `python3 cns/epic.py skills verify` and revoke any tampered skills with `cns skills revoke <SKILL_ID>`.",
                         "details": {"tampered": tampered[:10]},
                     }
                 )
@@ -2032,7 +2036,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                     "severity": "error",
                     "path": ".eos-local/reflex_state.json",
                     "summary": "Local reflex state `.eos-local/reflex_state.json` is corrupted or unreadable.",
-                    "recommendation": "Run `python3 eos/epic.py reflex reset` after inspecting `.eos-local/reflex_state.json`.",
+                    "recommendation": "Run `python3 cns/epic.py reflex reset` after inspecting `.cns-local/reflex_state.json`.",
                 }
             )
         for cw in rstat.get("config_warnings") or []:
@@ -2063,7 +2067,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                     "severity": "warning",
                     "path": ".eos-local/reflex_state.json",
                     "summary": f"{len(saturated)} reflex target(s) reached hop-limit saturation ({sample_t}).",
-                    "recommendation": "Resolve the underlying recurring trigger failure, then run `python3 eos/epic.py reflex reset`.",
+                    "recommendation": "Resolve the underlying recurring trigger failure, then run `python3 cns/epic.py reflex reset`.",
                     "details": {
                         "max_reflex_hops": max_hops,
                         "saturated_targets": summary["reflex_saturated_targets"],
@@ -2135,7 +2139,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "severity": "warning",
                         "path": ".eos-board/presence.json",
                         "summary": f"{len(orphans)} managed Autopilot agent(s) in presence.json have dead PIDs ({sample_o}).",
-                        "recommendation": "Clear stale Autopilot presence or run `python3 eos/epic.py kill-switch trigger --reason \"reap stale\"` + `clear`.",
+                        "recommendation": "Clear stale Autopilot presence or run `python3 cns/epic.py kill-switch trigger --reason \"reap stale\"` + `clear`.",
                         "details": {"orphans": orphans[:20]},
                     }
                 )
@@ -2847,7 +2851,7 @@ def _scan_broken_worktree_gitdirs_doc18(
                     "severity": "warning",
                     "path": rel_admin,
                     "summary": f"Linked worktree admin dir `.git/worktrees/{wt_admin.name}` is missing its `gitdir` file.",
-                    "recommendation": "Run `git worktree prune` (or `python3 eos/epic.py worktree gc --dry-run`) to inspect and clean orphaned metadata.",
+                    "recommendation": "Run `git worktree prune` (or `python3 cns/epic.py worktree gc --dry-run`) to inspect and clean orphaned metadata.",
                     "auto_fixable": False,
                     "details": {"worktree_name": wt_admin.name},
                 }
@@ -2900,7 +2904,7 @@ def _scan_broken_worktree_gitdirs_doc18(
                         f"Linked worktree `{wt_admin.name}` points to missing `{wt_dot_git}` "
                         "(worktree checkout removed without `git worktree remove`)."
                     ),
-                    "recommendation": "Run `git worktree prune` or `python3 eos/epic.py worktree gc --dry-run`.",
+                    "recommendation": "Run `git worktree prune` or `python3 cns/epic.py worktree gc --dry-run`.",
                     "auto_fixable": False,
                     "details": {"worktree_name": wt_admin.name, "target": str(wt_dot_git)},
                 }
@@ -3029,8 +3033,8 @@ def _scan_dead_in_progress_claim_pids_doc18(
                     ),
                     "recommendation": (
                         f"Inspect working tree and reclaim or release with "
-                        f"`python3 eos/epic.py top --check-stalls` or "
-                        f"`python3 eos/epic.py release {card_id} --agent {agent or '<agent>'} --status todo --force`."
+                        f"`python3 cns/epic.py top --check-stalls` or "
+                        f"`python3 cns/epic.py release {card_id} --agent {agent or '<agent>'} --status todo --force`."
                     ),
                     "auto_fixable": False,
                     "details": {
@@ -3079,7 +3083,7 @@ def _scan_dead_in_progress_claim_pids_doc18(
                     "severity": "warning",
                     "path": "_eos/work",
                     "summary": f"Failed to scan in-progress claim PIDs: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py doctor` to inspect repository card claim state.",
+                    "recommendation": "Run `python3 cns/epic.py doctor` to inspect repository card claim state.",
                     "auto_fixable": False,
                 }
             )
@@ -3292,7 +3296,7 @@ def _scan_workspace_friction_doc18(
                         ),
                         "recommendation": (
                             "Verify no git process is running, then run "
-                            "`python3 eos/epic.py doctor --fix-stale-locks` (not removed by generic `--fix`)."
+                            "`python3 cns/epic.py doctor --fix-stale-locks` (not removed by generic `--fix`)."
                         ),
                         "auto_fixable": False,
                         "details": {
@@ -3683,7 +3687,7 @@ def _scan_governance_and_ledger_hygiene_doc19(
                     "severity": "warning",
                     "path": ".eos-local/private/policies",
                     "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "recommendation": "Run `python3 cns/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
                     "auto_fixable": False,
                 }
             )
@@ -3995,6 +3999,131 @@ def check_mcp_sibling_configs(repo_root: Path | str) -> dict[str, Any]:
     return _eos_guard.check_mcp_sibling_configs(repo_root)
 
 
+def _scan_legacy_eos_paths_doc20(
+    root: Path,
+    *,
+    fix_legacy_paths: bool = False,
+    epic_mod: Any | None = None,
+) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Run DOC-20 Legacy EOS Path Detection & Optional Migration (info-only by default).
+
+    Detects legacy ``eos/``, ``.eos-*``, ``eos_repo_config.yaml``, ``specs/EOS_HOME.md``,
+    ``AGENTS.eos.example.md``, ``.cursor/rules/eos.mdc``, ``.roo/rules/eos.md``, and
+    active ``_eos/`` folders. Always emits ``severity="info"`` (never breaks
+    ``doctor --strict`` on legacy repos that continue operating via dual-read) and,
+    when ``fix_legacy_paths=True``, runs ``epic_mod.run_repo_migration(root, dry_run=False)``
+    to migrate them safely and idempotently.
+    """
+    findings: list[dict[str, Any]] = []
+    applied: list[str] = []
+    em = epic_mod
+    if em is None:
+        try:
+            import epic as _em  # type: ignore[import-not-found]
+            em = _em
+        except ImportError:
+            try:
+                from . import epic as _em  # type: ignore[no-redef]
+                em = _em
+            except ImportError:
+                em = None
+    run_mig = getattr(em, "run_repo_migration", None) if em is not None else None
+    if not callable(run_mig):
+        return findings, applied, {"pending_actions": 0, "conflicts": 0, "migrated": 0}
+
+    is_source_repo = (root / "framework" / "epic.py").is_file()
+
+    def _filter_source_historical(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not is_source_repo:
+            return items
+        kept: list[dict[str, Any]] = []
+        for it in items:
+            src = str(it.get("source") or "")
+            # Historical epics in the SwarmCNS source repo itself (specs/EPIC_001..037) are immutable history
+            if src.startswith("specs/EPIC_0") and it.get("kind") in ("epic_dir", "lock_file"):
+                m = re.match(r"^specs/EPIC_(\d{3})_", src)
+                if m and int(m.group(1)) <= 37:
+                    continue
+            kept.append(it)
+        return kept
+
+    migrated_count = 0
+    if fix_legacy_paths and not is_source_repo:
+        try:
+            mig_res = run_mig(root, dry_run=False)
+            for act in mig_res.get("actions") or []:
+                if act.get("status") == "applied":
+                    migrated_count += 1
+                    applied.append(f"Migrated legacy path ({act.get('kind')}): {act.get('source')} -> {act.get('target')}")
+        except Exception as exc:  # noqa: BLE001
+            findings.append(
+                {
+                    "code": "DOC-20",
+                    "category": "legacy_eos_paths",
+                    "severity": "info",
+                    "path": str(root),
+                    "summary": f"Legacy EOS path migration encountered an error: {exc}",
+                    "recommendation": "Inspect conflicts and run `cns migrate --dry-run` to review step by step.",
+                    "auto_fixable": False,
+                }
+            )
+
+    try:
+        preview = run_mig(root, dry_run=True)
+    except Exception:  # noqa: BLE001
+        return findings, applied, {"pending_actions": 0, "conflicts": 0, "migrated": migrated_count}
+
+    pending_actions = _filter_source_historical(list(preview.get("actions") or []))
+    # Only flag DOC-20 if actual legacy EOS paths/files remain (not pure missing .gitignore entries covered by DOC-01)
+    legacy_path_actions = [a for a in pending_actions if a.get("kind") != "gitignore"]
+    conflicts = _filter_source_historical(list(preview.get("conflicts") or []))
+
+    if legacy_path_actions:
+        sample = ", ".join(f"{a['source']} -> {a['target']}" for a in legacy_path_actions[:4])
+        extra = f" (+{len(legacy_path_actions) - 4} more)" if len(legacy_path_actions) > 4 else ""
+        findings.append(
+            {
+                "code": "DOC-20",
+                "category": "legacy_eos_paths",
+                "severity": "info",
+                "path": str(legacy_path_actions[0].get("source") or root),
+                "summary": (
+                    f"{len(legacy_path_actions)} legacy EOS path(s) still present ({sample}{extra}). "
+                    "Dual-read keeps everything working, or migrate cleanly to SwarmCNS v2.0.0 `cns/` paths."
+                ),
+                "recommendation": (
+                    "Preview with `cns migrate --dry-run`, or migrate automatically with "
+                    "`cns doctor --fix-legacy-paths` / `cns migrate --apply`."
+                ),
+                "auto_fixable": not is_source_repo,
+                "details": {
+                    "actions": legacy_path_actions,
+                    "conflicts": conflicts,
+                },
+            }
+        )
+    elif conflicts:
+        sample = ", ".join(f"{c['source']} vs {c['target']}" for c in conflicts[:4])
+        findings.append(
+            {
+                "code": "DOC-20",
+                "category": "legacy_eos_path_conflicts",
+                "severity": "info",
+                "path": str(conflicts[0].get("source") or root),
+                "summary": f"{len(conflicts)} legacy/canonical path pair(s) both exist ({sample}); preserved safely without overwriting.",
+                "recommendation": "Inspect both copies and consolidate manually once verified (`cns migrate --dry-run`).",
+                "auto_fixable": False,
+                "details": {"conflicts": conflicts},
+            }
+        )
+
+    return findings, applied, {
+        "pending_actions": len(legacy_path_actions),
+        "conflicts": len(conflicts),
+        "migrated": migrated_count,
+    }
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -4005,6 +4134,7 @@ def run_doctor(
     fix: bool = False,
     fix_finops: bool = False,
     fix_stale_locks: bool = False,
+    fix_legacy_paths: bool = False,
     from_version: str | None = None,
     global_home: Path | None = None,
     home_dir: Path | None = None,
@@ -4056,7 +4186,7 @@ def run_doctor(
             path=".gitignore",
             summary=f".gitignore is missing {len(missing_gi)} EOS local artifact pattern(s): {', '.join(missing_gi)}",
             recommendation=(
-                "Run `python3 eos/epic.py doctor --fix-gitignore` (append-only) or add those lines to `.gitignore`."
+                "Run `python3 cns/epic.py doctor --fix-gitignore` (append-only) or add those lines to `.gitignore`."
             ),
             auto_fixable=True,
             details={"missing_entries": missing_gi},
@@ -4095,7 +4225,7 @@ def run_doctor(
                 path=f"{rel}:{lineno}",
                 summary=f"Repo rule file references older EOS v{stale_v} (installed: v{installed_ver}).",
                 recommendation=(
-                    f"Review {rel} against `eos/CNS_AGENT_RULES.md` and `AGENTS.eos.example.md` "
+                    f"Review {rel} against `cns/CNS_AGENT_RULES.md` and `AGENTS.cns.example.md` "
                     f"(or run `scripts/install.py --destination . --upgrade --refresh-guide`) and update stale v{stale_v} clauses."
                 ),
                 details={"stale_version": stale_v, "excerpt": excerpt},
@@ -4127,12 +4257,14 @@ def run_doctor(
                     details={"full_path": str(gf), "stale_version": stale_v, "excerpt": excerpt},
                 )
 
-    # Check global trusted runtime (~/.eos/trusted/OFFICIAL_MANIFEST.json) staleness
+    # Check global trusted runtime (~/.cns/trusted/OFFICIAL_MANIFEST.json, fallback ~/.eos/trusted/) staleness
     if trusted_manifest_path is not None:
         eff_trusted: Path | None = Path(trusted_manifest_path)
     elif include_global:
         if eff_global_home is not None:
-            eff_trusted = Path(eff_global_home).expanduser() / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json"
+            cand_cns_t = Path(eff_global_home).expanduser() / ".cns" / "trusted" / "OFFICIAL_MANIFEST.json"
+            cand_eos_t = Path(eff_global_home).expanduser() / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json"
+            eff_trusted = cand_cns_t if (cand_cns_t.exists() or not cand_eos_t.exists()) else cand_eos_t
         else:
             eff_trusted = cns_trust.trusted_manifest_default_path()
     else:
@@ -4149,20 +4281,21 @@ def run_doctor(
                     category="stale_global_trusted",
                     severity="warning",
                     path=str(eff_trusted),
-                    summary=f"Global trusted CLI (~/.eos/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
-                    recommendation="Run `python3 /path/to/eos/scripts/install_global.py --upgrade` to refresh `~/.eos/trusted/`.",
+                    summary=f"Global trusted CLI (~/.cns/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
+                    recommendation="Run `python3 /path/to/swarmcns/scripts/install_global.py --upgrade` to refresh `~/.cns/trusted/`.",
                 )
         except (OSError, json.JSONDecodeError):
             pass
 
-    # 3. Un-manifested files, OS junk, and supply-chain verification inside eos/ (DOC-04)
+    # 3. Un-manifested files, OS junk, and supply-chain verification inside cns/ (or legacy eos/) (DOC-04)
     sec_report = cns_trust.verify_repo_security(
         root,
         trusted_manifest_path=eff_trusted,
         include_global=include_global,
         global_home=eff_global_home,
     )
-    cns_dir = root / "eos"
+    cns_dir = cns_config.resolve_runtime_dir(root)
+    runtime_label = cns_dir.name
     os_junk_files = list(sec_report.get("os_junk_files") or [])
     if os_junk_files and clean_junk and cns_dir.is_dir() and not cns_dir.is_symlink():
         removed_junk: list[str] = []
@@ -4181,7 +4314,7 @@ def run_doctor(
             except OSError:
                 pass
         if removed_junk:
-            applied_fixes.append(f"Removed {len(removed_junk)} OS metadata file(s) inside eos/: {', '.join(removed_junk)}")
+            applied_fixes.append(f"Removed {len(removed_junk)} OS metadata file(s) inside {runtime_label}/: {', '.join(removed_junk)}")
             os_junk_files = [p for p in os_junk_files if p not in removed_junk]
 
     if os_junk_files:
@@ -4190,9 +4323,9 @@ def run_doctor(
             category="cns_os_junk",
             severity="warning",
             path=", ".join(os_junk_files[:5]),
-            summary=f"Found {len(os_junk_files)} benign OS metadata file(s) inside eos/: {', '.join(os_junk_files[:5])}",
+            summary=f"Found {len(os_junk_files)} benign OS metadata file(s) inside {runtime_label}/: {', '.join(os_junk_files[:5])}",
             recommendation=(
-                "Run `python3 eos/epic.py doctor --clean-junk` to remove OS metadata files inside `eos/` "
+                f"Run `python3 {runtime_label}/epic.py doctor --clean-junk` to remove OS metadata files inside `{runtime_label}/` "
                 "(and consider adding `.DS_Store` to your global gitignore)."
             ),
             auto_fixable=True,
@@ -4204,9 +4337,9 @@ def run_doctor(
             code="DOC-04",
             category="cns_hygiene",
             severity="warning",
-            path="eos/",
+            path=f"{runtime_label}/",
             summary=str(w),
-            recommendation="Inspect the file inside `eos/`; remove deprecated leftover files or re-run `install.py --upgrade`.",
+            recommendation=f"Inspect the file inside `{runtime_label}/`; remove deprecated leftover files or re-run `install.py --upgrade`.",
         )
     for crit in sec_report.get("critical_findings") or []:
         _add(
@@ -4215,7 +4348,7 @@ def run_doctor(
             severity="error",
             path=str(root),
             summary=str(crit),
-            recommendation="Run `eos verify-repo --strict` and resolve all critical security/integrity findings before claiming cards.",
+            recommendation="Run `cns verify-repo --strict` and resolve all critical security/integrity findings before claiming cards.",
         )
 
     # 4. Legacy epic compatibility summary (DOC-05)
@@ -4233,7 +4366,7 @@ def run_doctor(
                 except ImportError:
                     em = None
 
-        target_epic = root / "eos" / "epic.py"
+        target_epic = cns_config.resolve_runtime_file(root, "epic.py")
         use_target_subproc = False
         if (
             target_epic.is_file()
@@ -4286,7 +4419,7 @@ def run_doctor(
                             f"Skipped cross-repo epic validation via {sys.executable} ({reason})."
                         ),
                         recommendation=(
-                            "Run `eos/epic.py doctor` directly with the project's Python environment (e.g. Conda/venv with PyYAML)."
+                            "Run `cns/epic.py doctor` directly with the project's Python environment (e.g. Conda/venv with PyYAML)."
                         ),
                     )
             except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
@@ -4332,7 +4465,7 @@ def run_doctor(
                     f"failed `validate --strict` ({sample_names})."
                 ),
                 recommendation=(
-                    "Run `python3 eos/epic.py validate --strict --epic <EPIC_DIR>` to inspect legacy epic errors."
+                    "Run `python3 cns/epic.py validate --strict --epic <EPIC_DIR>` to inspect legacy epic errors."
                 ),
                 details={"failing": epic_summary["failing"][:10]},
             )
@@ -4363,11 +4496,11 @@ def run_doctor(
             import epic as _em_ev
             import streams as _st_ev
 
-            _cfg_p = root / "eos" / "cns_repo_config.yaml"
+            _cfg_p = cns_config.resolve_repo_config_file(root)
             _unhashed: list[dict[str, Any]] = []
             _st_ev.scan_repo_stale_evidence(
                 root,
-                config_path=_cfg_p if _cfg_p.is_file() else None,
+                config_path=_cfg_p if (_cfg_p is not None and _cfg_p.is_file()) else None,
                 warnings_out=_unhashed,
                 epic_mod=_em_ev,
             )
@@ -4383,7 +4516,7 @@ def run_doctor(
                         f"SHA-256 evidence_hashes yet (everything still works, and new done cards are hashed automatically)."
                     ),
                     recommendation=(
-                        "Optional: run `python3 eos/epic.py stale --backfill` to pin SHA-256 hashes on historical done cards."
+                        "Optional: run `python3 cns/epic.py stale --backfill` to pin SHA-256 hashes on historical done cards."
                     ),
                     details={"cards": [w["uid"] for w in _unhashed[:15]], "total_paths": _total_paths},
                 )
@@ -4394,7 +4527,7 @@ def run_doctor(
                 severity="warning",
                 path="specs/",
                 summary=f"Failed to scan legacy done-card evidence hashes: {exc}",
-                recommendation="Run `python3 eos/epic.py stale` to inspect legacy done-card evidence hash state.",
+                recommendation="Run `python3 cns/epic.py stale` to inspect legacy done-card evidence hash state.",
             )
 
     # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
@@ -4576,7 +4709,7 @@ def run_doctor(
                 summary=str(pf.get("reason") or "Privacy guardrail violation detected."),
                 recommendation=str(
                     pf.get("remediation")
-                    or "Run `python3 eos/epic.py check-privacy --strict` and untrack/gitignore or move private files."
+                    or "Run `python3 cns/epic.py check-privacy --strict` and untrack/gitignore or move private files."
                 ),
                 details=pf_details,
             )
@@ -4587,14 +4720,14 @@ def run_doctor(
                 code="DOC-11",
                 category="privacy_posture_remote_mismatch",
                 severity="warning",
-                path="eos/cns_repo_config.yaml",
+                path="cns/cns_repo_config.yaml",
                 summary=(
                     "Repository privacy posture is 'local_only', but a Git remote is now configured. "
                     "Switch to 'private_may_publish', 'public', or 'private_team' before pushing."
                 ),
                 recommendation=(
-                    "Run `python3 eos/epic.py privacy posture --set private_may_publish` "
-                    "(or `public` / `private_team`) and run `eos audit-public`."
+                    "Run `python3 cns/epic.py privacy posture --set private_may_publish` "
+                    "(or `public` / `private_team`) and run `cns audit-public`."
                 ),
                 details={"repo_posture": "local_only", "has_remote": True},
             )
@@ -4610,7 +4743,7 @@ def run_doctor(
                         pin_status.get("message")
                         or "Repository privacy posture pin mismatch or tampered ledger (deny_policy_pin_tampered)."
                     ),
-                    recommendation="Verify `eos/cns_repo_config.yaml` and re-pin explicitly as a human via `eos privacy posture --set <posture>`.",
+                    recommendation="Verify `cns/cns_repo_config.yaml` and re-pin explicitly as a human via `cns privacy posture --set <posture>`.",
                     details={"decision": pin_status.get("reason", "deny_policy_pin_tampered")},
                 )
         if runtime_health["yaml_backend"] == "unavailable":
@@ -4627,7 +4760,7 @@ def run_doctor(
         if callable(find_leaks_fn):
             for sf in find_leaks_fn(root):
                 sf_cat = str(sf.get("category") or "stream_settings_hygiene")
-                sf_path = str(sf.get("path") or "eos/cns_repo_config.yaml")
+                sf_path = str(sf.get("path") or "cns/cns_repo_config.yaml")
                 sf_rec = (
                     "Move private stream entries and settings into `.eos-local/cns_local_streams.yaml`."
                     if "private_stream" in sf_cat
@@ -4649,7 +4782,7 @@ def run_doctor(
             severity="error",
             path=str(root),
             summary=f"Privacy guardrail check failed closed: {exc}",
-            recommendation="Inspect `eos/cns_repo_config.yaml` and `.eos-local/privacy_policy.yaml` and run `python3 eos/epic.py check-privacy --strict`.",
+            recommendation="Inspect `cns/cns_repo_config.yaml` and `.cns-local/privacy_policy.yaml` and run `python3 cns/epic.py check-privacy --strict`.",
         )
 
     # 11. Cross-epic backlog & promotion reconciliation (DOC-12)
@@ -4677,7 +4810,7 @@ def run_doctor(
                 severity="error",
                 path="specs/",
                 summary=f"Cross-epic backlog reconciliation check failed closed: {exc}",
-                recommendation="Run `python3 eos/epic.py stale --strict --check-backlog` to inspect backlog link integrity.",
+                recommendation="Run `python3 cns/epic.py stale --strict --check-backlog` to inspect backlog link integrity.",
             )
 
     # 12. GitHub workflow security & shallow-checkout hygiene (DOC-13)
@@ -4791,9 +4924,28 @@ def run_doctor(
             details=gh19.get("details") if isinstance(gh19.get("details"), dict) else None,
         )
 
+    # 19. Legacy EOS path detection & optional migration (DOC-20, info-only unless --fix-legacy-paths)
+    doc20_findings, doc20_fixes, legacy_paths_summary = _scan_legacy_eos_paths_doc20(
+        root,
+        fix_legacy_paths=bool(fix_legacy_paths),
+        epic_mod=epic_mod,
+    )
+    applied_fixes.extend(doc20_fixes)
+    for lp20 in doc20_findings:
+        _add(
+            code=str(lp20.get("code") or "DOC-20"),
+            category=str(lp20.get("category") or "legacy_eos_paths"),
+            severity=str(lp20.get("severity") or "info"),
+            path=str(lp20.get("path") or str(root)),
+            summary=str(lp20.get("summary") or ""),
+            recommendation=str(lp20.get("recommendation") or ""),
+            auto_fixable=bool(lp20.get("auto_fixable", False)),
+            details=lp20.get("details") if isinstance(lp20.get("details"), dict) else None,
+        )
+
     checks_executed = [
         f"DOC-{idx:02d}"
-        for idx in range(1, 20)
+        for idx in range(1, 21)
         if check_epics or idx not in (5, 6, 7, 12)
     ]
 
@@ -4826,6 +4978,7 @@ def run_doctor(
         "autopilot_summary": autopilot_summary,
         "workspace_friction_summary": workspace_friction_summary,
         "governance_hygiene_summary": governance_hygiene_summary,
+        "legacy_paths_summary": legacy_paths_summary,
         "runtime_health": runtime_health,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
@@ -4846,7 +4999,7 @@ def check_post_upgrade_notice(
     installed version, or when the repo does not vendor ``eos/epic.py``.
     """
     root = Path(repo_root).expanduser().resolve()
-    if not (root / "eos" / "epic.py").is_file():
+    if not (root / "cns" / "epic.py").is_file() and not (root / "eos" / "epic.py").is_file():
         return None
     installed_ver = detect_installed_eos_version(root)
     seen_rec = load_seen_version(root)
@@ -4874,8 +5027,8 @@ def check_post_upgrade_notice(
     cats = sorted({str(f.get("category") or "hygiene") for f in report["findings"] if f.get("severity") in ("error", "warning")})
     ver_span = f"v{prev_seen} -> v{installed_ver}" if prev_seen else f"v{installed_ver}"
     banner_lines = [
-        f"⬆️ EOS POST-UPGRADE CHECK ({ver_span}): {actionable} hygiene item(s) need review ({', '.join(cats[:5])}).",
-        "   Run `python3 eos/epic.py doctor` to review with the owner before fixing, then `epic.py doctor --ack` to clear.",
+        f"⬆️ SwarmCNS POST-UPGRADE CHECK ({ver_span}): {actionable} hygiene item(s) need review ({', '.join(cats[:5])}).",
+        "   Run `python3 cns/epic.py doctor` to review with the owner before fixing, then `cns doctor --ack` to clear.",
     ]
     return {
         "installed_version": installed_ver,
@@ -4883,8 +5036,8 @@ def check_post_upgrade_notice(
         "actionable_count": actionable,
         "categories": cats,
         "banner_lines": banner_lines,
-        "command": "python3 eos/epic.py doctor",
-        "ack_command": "python3 eos/epic.py doctor --ack",
+        "command": "python3 cns/epic.py doctor",
+        "ack_command": "python3 cns/epic.py doctor --ack",
     }
 
 
@@ -4919,7 +5072,7 @@ def format_doctor_report(report: dict[str, Any]) -> str:
 
     if report.get("missing_gitignore"):
         lines.append("")
-        lines.append("Copy-ready .gitignore snippet (or run `python3 eos/epic.py doctor --fix-gitignore`):")
+        lines.append("Copy-ready .gitignore snippet (or run `python3 cns/epic.py doctor --fix-gitignore`):")
         for pat in report["missing_gitignore"]:
             lines.append(f"  {pat}")
 
@@ -4938,7 +5091,7 @@ def format_doctor_report(report: dict[str, Any]) -> str:
     lines.append(report["automation_tip"])
     if c["actionable"] > 0:
         lines.append(
-            "When finished reviewing/applying fixes, run `python3 eos/epic.py doctor --ack` "
+            "When finished reviewing/applying fixes, run `python3 cns/epic.py doctor --ack` "
             "to silence the post-upgrade notice for this version on this machine."
         )
     return "\n".join(lines)

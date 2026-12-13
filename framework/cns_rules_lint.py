@@ -39,6 +39,7 @@ REPO_RULE_FILES: tuple[str, ...] = (
     "GEMINI.md",
     ".cursorrules",
     ".clinerules",
+    ".roo/rules/cns.md",
     ".roo/rules/eos.md",
     "opencode.md",
     ".github/copilot-instructions.md",

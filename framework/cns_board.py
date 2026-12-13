@@ -10500,7 +10500,7 @@ def update_team_governance(
     root = resolve_primary_repo_root(repo_root)
     actor_handle, _, _, team_cfg, raw_cfg = _require_team_leader_actor(root, by_handle, action="update team governance")
 
-    cfg_path = cns_config.resolve_repo_config_file(root) or (root / "eos" / "cns_repo_config.yaml")
+    cfg_path = cns_config.resolve_repo_config_file(root) or (cns_config.resolve_runtime_dir(root) / "cns_repo_config.yaml")
     if cfg_path.is_file():
         raw_text = cfg_path.read_text(encoding="utf-8")
         loaded = cns_config.yaml_safe_load(raw_text)

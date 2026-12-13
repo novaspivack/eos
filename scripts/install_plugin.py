@@ -425,7 +425,7 @@ def _plan_target_files(
         ]
         next_steps = [
             f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into your Roo Code `.roo/mcp.json` / `mcp_settings.json` -> `mcpServers`.",
-            f"Roo Code dedicated rule written to `{install_dir / 'rules' / 'cns.md'}` (pass `--repo <path>` to write `.roo/rules/eos.md`).",
+            f"Roo Code dedicated rule written to `{install_dir / 'rules' / 'cns.md'}` (pass `--repo <path>` to write `.roo/rules/cns.md`).",
         ]
         return install_dir, planned, next_steps
 
@@ -858,7 +858,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "optional repository root to also wire reversible repo-local EOS rule markers "
-            "(e.g. .clinerules, .roo/rules/eos.md, opencode.md, .rules, .goosehints, AGENTS.md)"
+            "(e.g. .clinerules, .roo/rules/cns.md, opencode.md, .rules, .goosehints, AGENTS.md)"
         ),
     )
     ap.add_argument(

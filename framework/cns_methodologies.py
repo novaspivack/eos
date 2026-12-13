@@ -1708,7 +1708,7 @@ def request_skill_waiver(
                     epics,
                     key=lambda ep: (
                         1 if any(p.upper() in ("COMPLETE", "ARCHIVE") for p in ep.root.parts) else 0,
-                        1 if ep.name == "EPIC_000_EOS" else 0,
+                        1 if ep.name in ("EPIC_000_CNS", "EPIC_000_EOS") else 0,
                         str(ep.root),
                     ),
                 )[0]

@@ -261,7 +261,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             config_format="json",
             wrapper_path=("mcpServers", "eos"),
             default_config_hint="~/.cursor/mcp.json",
-            rule_targets=(".cursor/rules/eos.mdc",),
+            rule_targets=(".cursor/rules/cns.mdc",),
         ),
         McpClientSpec(
             client_id="devin",
@@ -344,7 +344,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             config_format="json",
             wrapper_path=("mcpServers", "eos"),
             default_config_hint="~/.roo/mcp_settings.json",
-            rule_targets=(".roo/rules/eos.md",),
+            rule_targets=(".roo/rules/cns.md",),
         ),
         McpClientSpec(
             client_id="zed",
@@ -876,10 +876,7 @@ def _remediation_hint(exc: BaseException) -> str | None:
 
 
 def _resolve_repo_cfg_path(repo_root: Path) -> Path | None:
-    repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
-    if repo_cfg.is_file():
-        return repo_cfg
-    return None
+    return cns_config.resolve_repo_config_file(repo_root)
 
 
 def _security_context(repo_root: Path) -> dict[str, Any]:
@@ -9655,7 +9652,9 @@ def build_mcp_client_config(
     clean_agent = str(agent or "").strip() or "cos-agent"
     repo = Path(repo_root).expanduser().resolve()
 
-    global_bin = cns_trust.global_eos_home() / "bin" / "eos"
+    global_cns = cns_trust.global_eos_home() / "bin" / "cns"
+    global_eos = cns_trust.global_eos_home() / "bin" / "eos"
+    global_bin = global_cns if global_cns.is_file() else global_eos
     serve_args = ["--repo", str(repo), "mcp", "serve", "--profile", profile, "--agent", clean_agent]
     try:
         has_global_bin = global_bin.is_file()
@@ -9667,7 +9666,7 @@ def build_mcp_client_config(
     else:
         tool_path = Path(__file__).resolve().parent / "epic.py"
         if os.environ.get("CNS_PACKAGE_INSTALL") == "1" or not tool_path.is_file():
-            pkg_eos = shutil.which("eos")
+            pkg_eos = shutil.which("cns") or shutil.which("eos")
             if pkg_eos:
                 command = pkg_eos
                 args = serve_args

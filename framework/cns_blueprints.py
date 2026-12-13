@@ -138,13 +138,14 @@ def _iter_template_roots(repo_root: Path | None = None) -> list[tuple[str, Path]
 
     if repo_root is not None:
         rr = Path(repo_root).expanduser().resolve()
-        local_dir = rr / "eos" / "templates"
-        if local_dir.is_dir() and not local_dir.is_symlink():
-            try:
-                if local_dir.resolve().is_relative_to(rr):
-                    roots.append(("repo", local_dir))
-            except OSError:
-                pass
+        for rt_name in ("cns", "eos"):
+            local_dir = rr / rt_name / "templates"
+            if local_dir.is_dir() and not local_dir.is_symlink():
+                try:
+                    if local_dir.resolve().is_relative_to(rr):
+                        roots.append(("repo", local_dir))
+                except OSError:
+                    pass
     return roots
 
 
@@ -168,9 +169,10 @@ def _discover_entries(subdir: str, *, repo_root: Path | None = None) -> dict[str
     strict_symlinks = subdir in ("workflows", "teams")
     if strict_symlinks and repo_root is not None:
         rr = Path(repo_root).expanduser().resolve()
-        local_templates_dir = rr / "eos" / "templates"
-        if local_templates_dir.is_symlink():
-            raise BlueprintError(f"Refusing symlinked templates directory {local_templates_dir}")
+        for rt_name in ("cns", "eos"):
+            local_templates_dir = rr / rt_name / "templates"
+            if local_templates_dir.is_symlink():
+                raise BlueprintError(f"Refusing symlinked templates directory {local_templates_dir}")
     for source_label, root_dir in _iter_template_roots(repo_root=repo_root):
         folder = root_dir / subdir
         if folder.is_symlink():
@@ -544,10 +546,10 @@ def enable_persona_template(
             entry["brief_guidance"] = str(tpl["brief_guidance"]).strip()
         prepared[slug] = entry
 
-    cns_dir = rr / "eos"
-    cfg_path = cns_dir / "cns_repo_config.yaml"
+    cns_dir = cns_config.resolve_runtime_dir(rr)
+    cfg_path = cns_config.resolve_repo_config_file(rr) or (cns_dir / "cns_repo_config.yaml")
     if cns_dir.is_symlink():
-        raise BlueprintError(f"Refusing symlinked eos directory: {cns_dir}")
+        raise BlueprintError(f"Refusing symlinked runtime directory: {cns_dir}")
     if cfg_path.is_symlink():
         raise BlueprintError(f"Refusing symlinked repo config: {cfg_path}")
 

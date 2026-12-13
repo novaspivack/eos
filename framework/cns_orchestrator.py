@@ -2806,7 +2806,7 @@ def check_mandated_orchestrator_skeptic_override(
     if leader_type != "agent" or not leader_id or clean_actor.lower() != leader_id.lower():
         failures.append("actor_not_configured_orchestrator_leader")
     else:
-        mandates_file = root / "eos" / "mandates.yaml"
+        mandates_file = cns_config.resolve_runtime_file(root, "mandates.yaml")
         if not mandates_file.is_file() or mandates_file.is_symlink():
             failures.append("missing_human_activated_mandates_yaml")
         elif not cns_mandates.is_governance_configured(root):
@@ -2893,9 +2893,7 @@ def preview_card_skeptic_defects(
     try:
         stale_items = streams_mod.scan_repo_stale_evidence(
             root,
-            config_path=(root / "eos" / "cns_repo_config.yaml")
-            if (root / "eos" / "cns_repo_config.yaml").is_file()
-            else None,
+            config_path=cns_config.resolve_repo_config_file(root),
             epic_mod=epic_mod,
         )
     except Exception:
@@ -2983,9 +2981,7 @@ def skeptic_audit(
     try:
         stale_items = streams_mod.scan_repo_stale_evidence(
             root,
-            config_path=(root / "eos" / "cns_repo_config.yaml")
-            if (root / "eos" / "cns_repo_config.yaml").is_file()
-            else None,
+            config_path=cns_config.resolve_repo_config_file(root),
             epic_mod=epic_mod,
         )
     except Exception:

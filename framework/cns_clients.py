@@ -66,7 +66,7 @@ CLIENT_DETECTION_SPECS: tuple[ClientDetectionSpec, ...] = (
         home_markers=(".cursor",),
         plugin_target="cursor",
         plugin_prefix_rel=".cursor",
-        repo_rule_path=".cursor/rules/eos.mdc",
+        repo_rule_path=".cursor/rules/cns.mdc",
         rule_mode="dedicated",
     ),
     ClientDetectionSpec(
@@ -106,7 +106,7 @@ CLIENT_DETECTION_SPECS: tuple[ClientDetectionSpec, ...] = (
         home_markers=(".roo",),
         plugin_target="roo",
         plugin_prefix_rel=".roo",
-        repo_rule_path=".roo/rules/eos.md",
+        repo_rule_path=".roo/rules/cns.md",
         rule_mode="dedicated",
     ),
     ClientDetectionSpec(

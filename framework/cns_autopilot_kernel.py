@@ -1336,7 +1336,9 @@ def _load_repo_config_safe(repo_root: Path | str | None) -> dict[str, Any]:
         return {}
     root = Path(repo_root).expanduser().resolve()
     for cand in (
+        root / "cns" / "cns_repo_config.yaml",
         root / "eos" / "cns_repo_config.yaml",
+        root / "eos" / "eos_repo_config.yaml",
         root / "framework" / "cns_repo_config.yaml",
         root / "cns_repo_config.yaml",
     ):

@@ -189,6 +189,30 @@ def resolve_repo_config_file(repo_root: Path | str) -> Path | None:
     return None
 
 
+def resolve_runtime_dir(repo_root: Path | str) -> Path:
+    """Return vendored SwarmCNS runtime dir (``<repo_root>/cns`` or legacy ``<repo_root>/eos``)."""
+    root = Path(repo_root).expanduser().resolve()
+    cand_new = root / "cns"
+    if cand_new.is_dir():
+        return cand_new
+    cand_old = root / "eos"
+    if cand_old.is_dir():
+        return cand_old
+    return cand_new
+
+
+def resolve_runtime_file(repo_root: Path | str, filename: str) -> Path:
+    """Return ``cns/<filename>`` if present, else legacy ``eos/<filename>``, defaulting to ``cns/<filename>``."""
+    root = Path(repo_root).expanduser().resolve()
+    cand_new = root / "cns" / filename
+    if cand_new.exists():
+        return cand_new
+    cand_old = root / "eos" / filename
+    if cand_old.exists():
+        return cand_old
+    return resolve_runtime_dir(root) / filename
+
+
 def resolve_home_doc(repo_root: Path | str) -> Path:
     """Return ``specs/CNS_HOME.md`` or existing legacy ``specs/EOS_HOME.md``."""
     root = Path(repo_root).expanduser().resolve()
@@ -2030,6 +2054,7 @@ def module_dir(name: str, *, repo_root: Path | None = None) -> Path | None:
     else:
         if repo_root is not None:
             resolved_rr = Path(repo_root).expanduser().resolve()
+            candidates.append(resolved_rr / "cns" / "modules")
             candidates.append(resolved_rr / "eos" / "modules")
             candidates.append(resolved_rr / "modules")
         candidates.append(here / "modules")

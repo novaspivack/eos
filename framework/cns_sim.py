@@ -192,11 +192,13 @@ from pathlib import Path
 def _find_eos_sim_module():
     here = Path(__file__).resolve()
     candidates = [
+        Path.cwd() / "cns" / "cns_sim.py",
         Path.cwd() / "eos" / "cns_sim.py",
         Path.cwd() / "framework" / "cns_sim.py",
     ]
     if len(here.parents) > 2:
         candidates = [
+            here.parents[2] / "cns" / "cns_sim.py",
             here.parents[2] / "eos" / "cns_sim.py",
             here.parents[2] / "framework" / "cns_sim.py",
             *candidates,
@@ -336,7 +338,7 @@ def _setup_sim_repo(tmp_root: Path, sim_home: Path) -> tuple[Path, Path, str]:
     _git(repo_dir, "config", "user.email", "sim@example.com", env=git_env)
     _git(repo_dir, "config", "commit.gpgsign", "false", env=git_env)
 
-    cns_dir = repo_dir / "eos"
+    cns_dir = repo_dir / "cns"
     cns_dir.mkdir(parents=True, exist_ok=True)
     cfg_text = "\n".join(
         [
@@ -521,7 +523,7 @@ def _scenario_claim_contention(
         env = dict(os.environ)
         env["HOME"] = str(agent_home)
         env["PYTHONPATH"] = os.pathsep.join([_THIS_DIR, *inherited_paths])
-        env[cns_config.CONFIG_ENV_VAR] = str(repo_dir / "eos" / "cns_repo_config.yaml")
+        env[cns_config.CONFIG_ENV_VAR] = str(repo_dir / "cns" / "cns_repo_config.yaml")
         env["CNS_AGENT"] = agent
         proc = subprocess.Popen(
             [
@@ -1007,7 +1009,7 @@ def _scenario_autopilot_safety_cycle(
     if ok_push or dec_push != "deny_human_only_capability":
         return False, f"expected git_push human-only denial, got {(ok_push, dec_push)!r}"
 
-    repo_cfg = cns_config.load_repo_config(repo_dir / "eos" / "cns_repo_config.yaml")
+    repo_cfg = cns_config.load_repo_config(repo_dir / "cns" / "cns_repo_config.yaml")
     prot_paths = cns_config.get_protected_paths(repo_cfg)
     ok_prot, dec_prot = cns_autopilot_kernel.check_capability(
         basic_prof,
@@ -1236,7 +1238,7 @@ def _init_extended_git_repo(repo_dir: Path, sim_home: Path, *, repo_id: str) -> 
     _git(repo_dir, "config", "user.email", "sim@example.com", env=git_env)
     _git(repo_dir, "config", "commit.gpgsign", "false", env=git_env)
 
-    cns_dir = repo_dir / "eos"
+    cns_dir = repo_dir / "cns"
     cns_dir.mkdir(parents=True, exist_ok=True)
     (cns_dir / "cns_repo_config.yaml").write_text(
         "\n".join(
@@ -1337,7 +1339,7 @@ def _scenario_worktree_collision_12_agents(
         env = dict(os.environ)
         env["HOME"] = str(agent_home)
         env["PYTHONPATH"] = os.pathsep.join([_THIS_DIR, *inherited_paths])
-        env[cns_config.CONFIG_ENV_VAR] = str(repo_dir / "eos" / "cns_repo_config.yaml")
+        env[cns_config.CONFIG_ENV_VAR] = str(repo_dir / "cns" / "cns_repo_config.yaml")
         env["CNS_AGENT"] = agent
         proc = subprocess.Popen(
             [

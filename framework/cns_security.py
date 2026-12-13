@@ -2092,7 +2092,7 @@ def import_claude_agent_persona(
     role_override: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Import a ``.claude/agents/*.md`` persona into ``eos/cns_repo_config.yaml`` (0 B context bloat)."""
+    """Import a ``.claude/agents/*.md`` persona into ``cns/cns_repo_config.yaml`` (or legacy ``eos/``; 0 B context bloat)."""
     root = Path(repo_root).expanduser().resolve()
     parsed = parse_claude_agent_persona(
         persona_path,
@@ -2100,16 +2100,17 @@ def import_claude_agent_persona(
         name_override=name_override,
         role_override=role_override,
     )
-    cfg_path = root / "eos" / "cns_repo_config.yaml"
+    try:
+        import cns_config  # noqa: PLC0415
+    except ImportError:
+        from . import cns_config  # type: ignore[no-redef]
+    runtime_dir = cns_config.resolve_runtime_dir(root)
+    cfg_path = cns_config.resolve_repo_config_file(root) or (runtime_dir / "cns_repo_config.yaml")
     if not dry_run:
-        if os.path.islink(str(root / "eos")) or (root / "eos").is_symlink():
-            raise PersonaImportError(f"Refusing symlinked eos directory: {root / 'eos'}")
+        if os.path.islink(str(runtime_dir)) or runtime_dir.is_symlink():
+            raise PersonaImportError(f"Refusing symlinked runtime directory: {runtime_dir}")
         if os.path.islink(str(cfg_path)) or cfg_path.is_symlink():
             raise PersonaImportError(f"Refusing symlinked repo config: {cfg_path}")
-        try:
-            import cns_config  # noqa: PLC0415
-        except ImportError:
-            from . import cns_config  # type: ignore[no-redef]
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         existing_cfg: dict[str, Any] = {}
         if cfg_path.is_file():

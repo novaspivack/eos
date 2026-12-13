@@ -136,6 +136,7 @@ INSTRUCTION_CANDIDATES: tuple[str, ...] = (
     ".cursorrules",
     ".windsurfrules",
     ".clinerules",
+    ".roo/rules/cns.md",
     ".roo/rules/eos.md",
     "opencode.md",
     ".github/copilot-instructions.md",

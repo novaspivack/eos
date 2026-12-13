@@ -437,7 +437,9 @@ def load_remote_lease_config(
             loaded = cns_config.load_repo_config(repo_root=resolved)
         if not loaded:
             for cand in (
+                resolved / "cns" / "cns_repo_config.yaml",
                 resolved / "eos" / "cns_repo_config.yaml",
+                resolved / "eos" / "eos_repo_config.yaml",
                 resolved / "framework" / "cns_repo_config.yaml",
                 resolved / "cns_repo_config.yaml",
             ):

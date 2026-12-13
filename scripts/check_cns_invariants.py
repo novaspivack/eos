@@ -1177,7 +1177,7 @@ I18N_FRONTDOOR_SOURCES: tuple[str, ...] = ("README.md", "QUICKSTART.md")
 _I18N_SOURCE_RE = re.compile(r"^<!--\s*(?:cns|eos)-i18n-source:\s*([A-Za-z0-9._-]+)\s*-->$")
 _I18N_SHA_RE = re.compile(r"^<!--\s*cns-i18n-source-sha256:\s*([0-9a-f]{64})\s*-->$")
 _I18N_BIDI_TROJAN_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
-_I18N_PUBLIC_EXAMPLE_EPICS: frozenset[str] = frozenset({"EPIC_000_EOS", "EPIC_001_APP", "EPIC_001_DEM"})
+_I18N_PUBLIC_EXAMPLE_EPICS: frozenset[str] = frozenset({"EPIC_000_CNS", "EPIC_000_EOS", "EPIC_001_APP", "EPIC_001_DEM"})
 _I18N_INTERNAL_ID_RE = re.compile(r"\b(EPIC_\d{3}_[A-Z0-9]{3}|IDE-\d{2,})\b")
 
 
@@ -5089,6 +5089,42 @@ def check_cns_brand_token_ratchet(
             )
 
 
+_LEGACY_EOS_DOC_STRAGGLER_RE = re.compile(
+    r"(?:eos/epic\.py|\.cursor/rules/eos\.mdc|\.roo/rules/eos\.md|AGENTS\.eos\.example\.md|\bEPIC_000_EOS\b)"
+)
+_LEGACY_EOS_DOC_EXEMPT_RE = re.compile(
+    r"(?:legacy|migrat|dual-read|deprecat|historic|<= ?v1\.10|formerly|backward|compat|shim|fallback|alias|rebrand|rename|never copy|upgrad)",
+    re.IGNORECASE,
+)
+
+
+def check_legacy_eos_doc_stragglers(errors: list[str], *, repo_root: pathlib.Path = REPO_ROOT) -> None:
+    """Prevent non-legacy EOS path stragglers from sneaking back into front-door docs, onboarding prompts, and plugins."""
+    targets: list[pathlib.Path] = [
+        repo_root / "README.md",
+        repo_root / "QUICKSTART.md",
+        repo_root / "instructions" / "GET_STARTED_PROMPT.md",
+        repo_root / "instructions" / "DRY_RUN_PROMPT.md",
+    ]
+    plugins_dir = repo_root / "plugins"
+    if plugins_dir.is_dir():
+        for p in sorted(plugins_dir.rglob("*")):
+            if p.is_file() and p.suffix.lower() in {".md", ".json", ".py", ".mdc"}:
+                targets.append(p)
+    for path in targets:
+        if not path.is_file():
+            continue
+        rel = _rel(path, repo_root)
+        for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if not _LEGACY_EOS_DOC_STRAGGLER_RE.search(line):
+                continue
+            if _LEGACY_EOS_DOC_EXEMPT_RE.search(line):
+                continue
+            errors.append(
+                f"Legacy EOS path straggler in {rel}:{lineno}: use canonical cns/ path (or mark line explicitly as legacy/migration)"
+            )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -5137,6 +5173,7 @@ def main() -> int:
     check_v194_governance_and_prefix_ratchets(errors, ast_cache=ast_cache)
     check_v1100_release_doc_and_formal_guards(errors)
     check_cns_brand_token_ratchet(errors)
+    check_legacy_eos_doc_stragglers(errors)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

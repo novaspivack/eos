@@ -119,6 +119,7 @@ _EOS_RUNTIME_PROSE_SKIP_PREFIXES: tuple[str, ...] = (
 _EOS_RUNTIME_PROSE_SKIP_EXACT: frozenset[str] = frozenset(
     {
         "AGENTS.cns.example.md",
+        "AGENTS.cns.example.md",
         "AGENTS.eos.example.md",
         "cns/CNS_AGENT_RULES.md",
         "cns/CNS_ASSISTANT_KNOWLEDGE.md",

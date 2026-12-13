@@ -1899,7 +1899,7 @@ def _select_alert_target_epic(epic_mod: Any, epics: Sequence[Any], card_uid: str
             except Exception:
                 pass
         ep_name = str(getattr(ep, "name", "") or root_path.name)
-        is_starter = 1 if ep_name == "EPIC_000_EOS" else 0
+        is_starter = 1 if ep_name in ("EPIC_000_CNS", "EPIC_000_EOS") else 0
         return (is_completed, is_starter, str(root_path))
 
     return sorted(epics, key=_sort_key)[0]

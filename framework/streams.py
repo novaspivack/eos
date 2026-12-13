@@ -948,7 +948,9 @@ def _is_nested_eos_or_git_project(directory: Path) -> bool:
     except OSError:
         return True
     return (
-        (directory / "eos" / "cns_repo_config.yaml").is_file()
+        (directory / "cns" / "cns_repo_config.yaml").is_file()
+        or (directory / "eos" / "cns_repo_config.yaml").is_file()
+        or (directory / "eos" / "eos_repo_config.yaml").is_file()
         or (directory / "framework" / "cns_repo_config.yaml").is_file()
     )
 

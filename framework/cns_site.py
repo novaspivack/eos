@@ -5203,7 +5203,7 @@ class _RepoContext:
         try:
             installed = _eos_doctor.detect_installed_eos_version(self.repo_root)
             seen = str(_eos_doctor.load_seen_version(self.repo_root).get("seen_version") or "").strip()
-            vendored = (self.repo_root / "eos" / "epic.py").is_file()
+            vendored = (self.repo_root / "cns" / "epic.py").is_file() or (self.repo_root / "eos" / "epic.py").is_file()
         except Exception as exc:  # noqa: BLE001
             return {"status": "error", "notice": None, "error": f"{type(exc).__name__}: {exc}"}
         if not vendored or seen == installed:
@@ -5678,8 +5678,8 @@ def create_live_server(
         is_primary_root = r_root == resolved_primary or (idx == 0 and resolved_primary not in raw_repo_roots)
         eff_cfg_path = config_path if (is_primary_root and config_path is not None) else None
         if eff_cfg_path is None:
-            cand_cfg = r_root / "eos" / "cns_repo_config.yaml"
-            if cand_cfg.is_file():
+            cand_cfg = cns_config.resolve_repo_config_file(r_root)
+            if cand_cfg is not None and cand_cfg.is_file():
                 eff_cfg_path = cand_cfg
         eff_extra_streams = extra_streams_path if is_primary_root else None
         r_cfg = cns_config.load_repo_config(eff_cfg_path, repo_root=r_root)

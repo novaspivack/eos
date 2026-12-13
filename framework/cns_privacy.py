@@ -2067,7 +2067,7 @@ def _default_exceptions_path(exceptions_path: Path | None) -> Path:
 def _upsert_repo_posture_in_config(root: Path, posture: str) -> None:
     cfg_path = _find_shared_repo_config_path(root)
     if cfg_path is None:
-        cfg_path = root / "eos" / "cns_repo_config.yaml"
+        cfg_path = cns_config.resolve_runtime_dir(root) / "cns_repo_config.yaml"
     if cfg_path.is_symlink():
         raise PrivacyPolicyError(
             f"Refusing symlinked repo config at {cfg_path}",

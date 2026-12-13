@@ -1627,20 +1627,20 @@ def _probe_skeptic_stream_applicability() -> list[tuple[str, str, str, bool, boo
             os.environ["CNS_GLOBAL_HOME"] = str(root / "isolated-eos-home")
             os.environ.pop("CNS_MASTER_POLICY_PATH", None)
 
-            (root / "eos").mkdir(parents=True, exist_ok=True)
+            (root / "cns").mkdir(parents=True, exist_ok=True)
             del_dir = root / "specs" / "EPIC_001_DEL"
             st_dir = root / "specs" / "STREAMS" / "ideas" / "EPIC_002_IDE"
             for ep_dir, eid, title in (
                 (del_dir, "EPIC_001_DEL", "Delivery Probe"),
                 (st_dir, "EPIC_002_IDE", "Standing Probe"),
             ):
-                (ep_dir / "_eos" / "work").mkdir(parents=True, exist_ok=True)
-                (ep_dir / "_eos" / "EPIC.md").write_text(
+                (ep_dir / "_cns" / "work").mkdir(parents=True, exist_ok=True)
+                (ep_dir / "_cns" / "EPIC.md").write_text(
                     f"---\nid: {eid}\ntitle: {title}\nstatus: active\ncreated: 2026-12-10\nupdated: 2026-12-10\n---\n",
                     encoding="utf-8",
                 )
-                (ep_dir / "_eos" / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
-                (ep_dir / "_eos" / "STATE.md").write_text("# State\n", encoding="utf-8")
+                (ep_dir / "_cns" / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
+                (ep_dir / "_cns" / "STATE.md").write_text("# State\n", encoding="utf-8")
 
             del_ep = epic.Epic(del_dir)
             st_ep = epic.Epic(st_dir)
@@ -1664,7 +1664,7 @@ def _probe_skeptic_stream_applicability() -> list[tuple[str, str, str, bool, boo
                     f"  epics:\n    skeptic_policy: {sp}\n"
                     f"  ideas:\n    skeptic_policy: {sp}\n"
                 )
-                (root / "eos" / "cns_repo_config.yaml").write_text(cfg_yaml, encoding="utf-8")
+                (root / "cns" / "cns_repo_config.yaml").write_text(cfg_yaml, encoding="utf-8")
                 epic.clear_repo_config_cache()
                 cns_config.clear_module_hook_cache()
 

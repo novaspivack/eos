@@ -557,17 +557,30 @@ def _read_text_nofollow(path: Path, *, root: Path | None = None, label: str) -> 
 
 
 def _resolve_repo_config_target(root: Path, *, for_write: bool = False) -> Path:
-    cns_dir = root / "eos"
-    cns_cfg = cns_dir / "cns_repo_config.yaml"
+    cns_dir = root / "cns"
+    eos_dir = root / "eos"
+    if (
+        (eos_dir / "cns_repo_config.yaml").exists()
+        or (eos_dir / "eos_repo_config.yaml").exists()
+        or (eos_dir.exists() and not cns_dir.exists() and not os.path.islink(str(cns_dir)))
+    ):
+        rt_dir = eos_dir
+        rt_label = "eos"
+    else:
+        rt_dir = cns_dir
+        rt_label = "cns"
+    cns_cfg = rt_dir / "cns_repo_config.yaml"
+    if not cns_cfg.exists() and (rt_dir / "eos_repo_config.yaml").exists():
+        cns_cfg = rt_dir / "eos_repo_config.yaml"
     fw_cfg = root / "framework" / "cns_repo_config.yaml"
 
-    if cns_cfg.exists() or os.path.islink(str(cns_cfg)) or cns_dir.exists() or os.path.islink(str(cns_dir)):
-        return _validate_path_no_symlinks(cns_cfg, root=root, label="eos/cns_repo_config.yaml")
+    if cns_cfg.exists() or os.path.islink(str(cns_cfg)) or rt_dir.exists() or os.path.islink(str(rt_dir)):
+        return _validate_path_no_symlinks(cns_cfg, root=root, label=f"{rt_label}/{cns_cfg.name}")
     if (fw_cfg.exists() or os.path.islink(str(fw_cfg))) and not for_write:
         return _validate_path_no_symlinks(fw_cfg, root=root, label="framework/cns_repo_config.yaml")
     if (fw_cfg.exists() or os.path.islink(str(fw_cfg))) and for_write and (root / "framework" / "epic.py").is_file():
-        return _validate_path_no_symlinks(cns_cfg, root=root, label="eos/cns_repo_config.yaml")
-    return _validate_path_no_symlinks(cns_cfg, root=root, label="eos/cns_repo_config.yaml")
+        return _validate_path_no_symlinks(cns_cfg, root=root, label=f"{rt_label}/{cns_cfg.name}")
+    return _validate_path_no_symlinks(cns_cfg, root=root, label=f"{rt_label}/{cns_cfg.name}")
 
 
 def _resolve_factory_path(root: Path, factory_path: Path | str | None) -> Path:

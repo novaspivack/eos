@@ -2690,11 +2690,11 @@ def _check_mandated_agent_external_admit_authority(
     repo_root: Path,
     actor: str,
 ) -> bool:
-    """Verify a human-activated ``eos/mandates.yaml`` ``allow`` rule authorizes ``actor``."""
+    """Verify a human-activated ``cns/mandates.yaml`` (or legacy ``eos/mandates.yaml``) ``allow`` rule authorizes ``actor``."""
     clean_actor = str(actor or "").strip()
     if not clean_actor:
         return False
-    mandates_file = repo_root / "eos" / "mandates.yaml"
+    mandates_file = cns_config.resolve_runtime_file(repo_root, "mandates.yaml")
     if not mandates_file.is_file() or mandates_file.is_symlink():
         return False
     try:

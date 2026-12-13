@@ -2029,10 +2029,10 @@ def record_qa_receipt(
             import cns_mandates as _eos_mandates  # noqa: PLC0415
         except ImportError:  # pragma: no cover
             from . import cns_mandates as _eos_mandates  # type: ignore[no-redef]
-        mandates_file = resolved_root / "eos" / "mandates.yaml"
+        mandates_file = cns_config.resolve_runtime_file(resolved_root, "mandates.yaml")
         if not mandates_file.is_file() or mandates_file.is_symlink() or not _eos_mandates.is_governance_configured(resolved_root):
             raise PlanGatePermissionError(
-                "Active human-approved eos/mandates.yaml is required for mandated_agent human_review_signoff",
+                "Active human-approved cns/mandates.yaml is required for mandated_agent human_review_signoff",
                 code="missing_mandates_yaml",
             )
         gov = _eos_mandates.load_effective_governance(resolved_root)

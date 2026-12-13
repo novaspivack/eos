@@ -1,6 +1,6 @@
 # SwarmCNS™ (CNS) — Always-On Pointer Rule
 
-When working in a SwarmCNS repo (`specs/CNS_HOME.md`, `_cns/`, `_eos/`, `cns/epic.py`, or `eos/epic.py`):
+When working in a SwarmCNS repo (`specs/CNS_HOME.md`, `_cns/`, `cns/epic.py`, or legacy `_eos/` / `eos/epic.py`):
 
 1. **Rehydrate from live files:** Read `specs/CNS_HOME.md`, the active epic's `_cns/STATE.md` (or `_eos/STATE.md`), `DECISIONS.md`, and `work/<ID>.md` before editing. Follow `cns/CNS_AGENT_RULES.md` (or `eos/CNS_AGENT_RULES.md` / `framework/CNS_AGENT_RULES.md`) and `AGENTS.md`.
 2. **Load `cns-workflow` on demand:** Use `cns-workflow` for execution steps, `cns claim`, `cns verify` receipts, Direct-to-Live-Swarm Messaging, Pre-Push Directives checks, and Program Orchestrator protocols.

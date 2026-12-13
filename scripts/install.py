@@ -310,10 +310,10 @@ def enable_module_in_config(config: Path, name: str) -> bool:
 
 
 def install_starter_epic(destination):
-    """Scaffold a lightweight 4-card onboarding epic (``specs/EPIC_000_EOS``) and ``specs/CNS_HOME.md``."""
+    """Scaffold a lightweight 4-card onboarding epic (``specs/EPIC_000_CNS``) and ``specs/CNS_HOME.md``."""
     destination = Path(destination).expanduser().resolve()
     specs_dir = destination / 'specs'
-    starter_dir = specs_dir / 'EPIC_000_EOS'
+    starter_dir = specs_dir / 'EPIC_000_CNS'
     if starter_dir.exists() or starter_dir.is_symlink():
         raise FileExistsError(f'Refusing to overwrite existing starter epic {starter_dir}.')
 
@@ -325,52 +325,52 @@ def install_starter_epic(destination):
     specs_dir.mkdir(parents=True, exist_ok=True)
     epic_mod.init_epic(
         starter_dir,
-        'EPIC_000_EOS',
-        'EOS Setup & Onboarding',
+        'EPIC_000_CNS',
+        'SwarmCNS Setup & Onboarding',
         light=False,
-        scope='Four lightweight setup cards to configure EOS, wire agent rules, launch the dashboard, and start your first epic.',
+        scope='Four lightweight setup cards to configure SwarmCNS, wire agent rules, launch the dashboard, and start your first epic.',
     )
     ep = epic_mod.load_epic(starter_dir)
     epic_mod.new_card(
         ep,
         'S1-01',
-        'Configure eos/cns_repo_config.yaml',
+        'Configure cns/cns_repo_config.yaml',
         'S1',
         depends_on=[],
         decisions=[],
         spec=[],
-        evidence=['eos/cns_repo_config.yaml'],
-        scope='Set repo_id, approval_authority, push_policy, and optional streams (plus gitignored eos/cns_local_streams.yaml for private streams).',
+        evidence=['cns/cns_repo_config.yaml'],
+        scope='Set repo_id, approval_authority, push_policy, and optional streams (plus gitignored cns/cns_local_streams.yaml for private streams).',
         status='todo',
-        tags=['eos', 'onboarding', 'setup'],
+        tags=['cns', 'onboarding', 'setup'],
     )
     epic_mod.set_card_priority(ep, 'S1-01', 1, note='Start here')
     epic_mod.new_card(
         ep,
         'S1-02',
-        'Wire eos/CNS_AGENT_RULES.md into project agent instructions',
+        'Wire cns/CNS_AGENT_RULES.md into project agent instructions',
         'S1',
         depends_on=['S1-01'],
         decisions=[],
         spec=[],
-        evidence=['eos/CNS_AGENT_RULES.md', 'AGENTS.eos.example.md'],
-        scope='Localize Section 1 placeholders into AGENTS.md, CLAUDE.md, or .cursor/rules/eos.mdc so agents rehydrate from EOS files instead of chat memory.',
+        evidence=['cns/CNS_AGENT_RULES.md', 'AGENTS.cns.example.md'],
+        scope='Localize Section 1 placeholders into AGENTS.md, CLAUDE.md, or .cursor/rules/cns.mdc so agents rehydrate from SwarmCNS files instead of chat memory.',
         status='todo',
-        tags=['eos', 'onboarding', 'rules'],
+        tags=['cns', 'onboarding', 'rules'],
     )
     epic_mod.set_card_priority(ep, 'S1-02', 2, note='Second step')
     epic_mod.new_card(
         ep,
         'S2-01',
-        'Launch the local EOS Dashboard & optional chat model settings',
+        'Launch the local SwarmCNS Dashboard & optional chat model settings',
         'S2',
         depends_on=['S1-02'],
         decisions=[],
         spec=[],
-        evidence=['eos/epic.py'],
-        scope='Run `python eos/epic.py site serve --writable --port 8765`, inspect Kanban/DAG/Knowledge Graph, and optionally pick a local (Ollama/LM Studio) or cloud (OpenRouter/OpenAI/Anthropic/Gemini) chat model in Settings.',
+        evidence=['cns/epic.py'],
+        scope='Run `python3 cns/epic.py site serve --writable --port 8765`, inspect Kanban/DAG/Knowledge Graph, and optionally pick a local (Ollama/LM Studio) or cloud (OpenRouter/OpenAI/Anthropic/Gemini) chat model in Settings.',
         status='todo',
-        tags=['eos', 'onboarding', 'dashboard'],
+        tags=['cns', 'onboarding', 'dashboard'],
     )
     epic_mod.new_card(
         ep,
@@ -381,22 +381,22 @@ def install_starter_epic(destination):
         decisions=[],
         spec=[],
         evidence=['specs/CNS_HOME.md'],
-        scope='Create specs/EPIC_001_<XXX> via `eos/epic.py init`, link it in specs/CNS_HOME.md, and run `eos/epic.py checkpoint`.',
+        scope='Create specs/EPIC_001_<XXX> via `cns/epic.py init`, link it in specs/CNS_HOME.md, and run `cns/epic.py checkpoint`.',
         status='todo',
-        tags=['eos', 'onboarding'],
+        tags=['cns', 'onboarding'],
     )
     epic_mod.render_epic(ep)
 
     home_path = specs_dir / 'CNS_HOME.md'
     if not home_path.exists():
         home_path.write_text(
-            '# EOS Home\n\n'
-            'Short entrypoint for humans and AI agents. Rehydrate from here and the active epic\'s `_eos/STATE.md`.\n\n'
+            '# SwarmCNS Home\n\n'
+            'Short entrypoint for humans and AI agents. Rehydrate from here and the active epic\'s `_cns/STATE.md`.\n\n'
             '## Active Epic\n\n'
-            '- **Epic:** `specs/EPIC_000_EOS` — EOS Setup & Onboarding\n'
+            '- **Epic:** `specs/EPIC_000_CNS` — SwarmCNS Setup & Onboarding\n'
             '- **Next authorized action:** Complete `S1-01` → `S2-02`, then create your first real project epic.\n'
-            '- **Dashboard:** `python eos/epic.py site serve --writable --port 8765`\n'
-            '- **Gitignore reminder:** Keep `.eos-site/`, `.eos-chat/`, `.eos-board/`, and `eos/cns_local_streams.yaml` in `.gitignore`.\n',
+            '- **Dashboard:** `python3 cns/epic.py site serve --writable --port 8765`\n'
+            '- **Gitignore reminder:** Keep `.cns-site/`, `.cns-chat/`, `.cns-board/`, `.cns-local/`, and `cns/cns_local_streams.yaml` in `.gitignore`.\n',
             encoding='utf-8',
         )
     return starter_dir
@@ -726,13 +726,13 @@ def _find_active_in_progress_cards(destination: Path) -> list[tuple[str, str, st
 def install(destination, *, with_starter: bool = False, modules=()):
     modules = _resolve_modules(modules)
     destination = Path(destination).expanduser().resolve()
-    target = destination / 'eos'
-    guide = destination / 'AGENTS.eos.example.md'
+    target = destination / 'cns'
+    guide = destination / 'AGENTS.cns.example.md'
     for p in (target, guide):
         if p.exists() or p.is_symlink():
             raise FileExistsError(f'Refusing to overwrite {p}; inspect and merge deliberately.')
     if with_starter:
-        starter_dir = destination / 'specs' / 'EPIC_000_EOS'
+        starter_dir = destination / 'specs' / 'EPIC_000_CNS'
         if starter_dir.exists() or starter_dir.is_symlink():
             raise FileExistsError(f'Refusing to overwrite {starter_dir}; inspect before installing starter epic.')
     destination.mkdir(parents=True, exist_ok=True)
@@ -748,7 +748,7 @@ def install(destination, *, with_starter: bool = False, modules=()):
             with dest.open('xb') as output:
                 output.write(source.read_bytes())
     config = target / 'cns_repo_config.yaml'
-    config.write_text(config.read_text().replace('tool_path: framework/epic.py', 'tool_path: eos/epic.py'))
+    config.write_text(config.read_text().replace('tool_path: framework/epic.py', 'tool_path: cns/epic.py'))
     rules_dest = target / 'CNS_AGENT_RULES.md'
     with rules_dest.open('xb') as output:
         output.write((ROOT / 'instructions/CNS_AGENT_RULES.md').read_bytes())
@@ -756,7 +756,7 @@ def install(destination, *, with_starter: bool = False, modules=()):
     if disc_src.is_file():
         with (target / 'EPIC_DEVELOPMENT_DISCIPLINE.md').open('xb') as output:
             output.write(disc_src.read_bytes())
-    guide_bytes = (ROOT / 'instructions/AGENTS.example.md').read_bytes().replace(b'framework/', b'eos/')
+    guide_bytes = (ROOT / 'instructions/AGENTS.example.md').read_bytes().replace(b'framework/', b'cns/')
     for name in modules:
         guide_bytes = guide_bytes.rstrip(b'\n') + b'\n\n' + MODULE_POINTERS[name].encode('utf-8') + b'\n'
     with guide.open('xb') as output:
@@ -877,13 +877,15 @@ def upgrade(
             preserved.append(rel_preserved)
 
     if refresh_guide:
-        guide = destination / 'AGENTS.eos.example.md'
-        guide_data = (ROOT / 'instructions/AGENTS.example.md').read_bytes().replace(b'framework/', b'eos/')
+        target_name = target.name
+        guide_name = 'AGENTS.eos.example.md' if (target_name == 'eos' and (destination / 'AGENTS.eos.example.md').exists()) else 'AGENTS.cns.example.md'
+        guide = destination / guide_name
+        guide_data = (ROOT / 'instructions/AGENTS.example.md').read_bytes().replace(b'framework/', f'{target_name}/'.encode('utf-8'))
         for name in MODULES:
             if (target / 'modules' / name).is_dir():
                 guide_data = guide_data.rstrip(b'\n') + b'\n\n' + MODULE_POINTERS[name].encode('utf-8') + b'\n'
         _atomic_copy_bytes(guide, guide_data)
-        updated.append('AGENTS.eos.example.md')
+        updated.append(guide_name)
 
     manifest_path = _write_manifest(target)
     return {
@@ -900,15 +902,15 @@ def upgrade(
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--destination', type=Path, required=True)
-    p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/CNS_HOME.md')
-    p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
-    p.add_argument('--migrate-legacy', dest='migrate_legacy', action='store_true', help='with --upgrade, migrate a valid pre-manifest EOS install cleanly while still protecting active in_progress cards and tampered manifests')
-    p.add_argument('--fix-gitignore', dest='fix_gitignore', action='store_true', help='with --upgrade, append missing EOS local artifact patterns to <destination>/.gitignore')
+    p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_CNS and specs/CNS_HOME.md')
+    p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/cns (or legacy eos) while preserving project config and AGENTS.md')
+    p.add_argument('--migrate-legacy', dest='migrate_legacy', action='store_true', help='with --upgrade, migrate a valid pre-manifest install cleanly while still protecting active in_progress cards and tampered manifests')
+    p.add_argument('--fix-gitignore', dest='fix_gitignore', action='store_true', help='with --upgrade, append missing SwarmCNS local artifact patterns to <destination>/.gitignore')
     p.add_argument('--no-ingest', dest='no_ingest', action='store_true', help='with --upgrade, skip automatic repo-scoped FinOps usage telemetry ingestion')
     p.add_argument('--force', action='store_true', help='with --upgrade, proceed even if shipped files were locally modified or non-ledger cards are in_progress')
-    p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.eos.example.md (never touches AGENTS.md)')
+    p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.cns.example.md (never touches AGENTS.md)')
     p.add_argument('--with-discipline', action='store_true', help='deprecated no-op (EPIC_DEVELOPMENT_DISCIPLINE.md is now installed/updated by default on --upgrade)')
-    p.add_argument('--skip-discipline', action='store_true', help='with --upgrade, do not install or update eos/EPIC_DEVELOPMENT_DISCIPLINE.md')
+    p.add_argument('--skip-discipline', action='store_true', help='with --upgrade, do not install or update cns/EPIC_DEVELOPMENT_DISCIPLINE.md')
     p.add_argument('--with-module', action='append', default=[], metavar='NAME',
                    help=f"install and enable an optional module (repeatable; available: {', '.join(sorted(MODULES))}). "
                         "Only for repos that need it: `theory` is for repos doing theoretical reasoning, not code-only repos")
@@ -1020,10 +1022,10 @@ if __name__ == '__main__':
                     print(f"Note: FinOps telemetry refresh skipped ({exc}); run `python3 eos/epic.py usage ingest --tool all` anytime.")
         else:
             result = install(args.destination, with_starter=args.with_starter, modules=args.with_module)
-            extra = ' and starter onboarding epic specs/EPIC_000_EOS' if args.with_starter else ''
+            extra = ' and starter onboarding epic specs/EPIC_000_CNS' if args.with_starter else ''
             if args.with_module:
-                extra += ' and enabled modules ' + ', '.join(f'eos/modules/{n}/' for n in _resolve_modules(args.with_module))
-            print(f'Installed {result}{extra}; review AGENTS.eos.example.md and eos/CNS_AGENT_RULES.md to wire into project instructions.')
+                extra += ' and enabled modules ' + ', '.join(f'cns/modules/{n}/' for n in _resolve_modules(args.with_module))
+            print(f'Installed {result}{extra}; review AGENTS.cns.example.md and cns/CNS_AGENT_RULES.md to wire into project instructions.')
             dest_resolved = Path(args.destination).expanduser().resolve()
             if not any((p / '.git').exists() for p in (dest_resolved, *dest_resolved.parents)):
                 print('WARNING: Target directory is not inside a Git repository. SwarmCNS requires Git—run `git init` before using SwarmCNS in production.')
