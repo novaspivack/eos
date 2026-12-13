@@ -381,7 +381,7 @@ def _resolve_repo_root(repo_root: Path | str) -> Path:
 
 
 def _parse_minimal_leases_yaml(path: Path) -> dict[str, Any]:
-    """Pure-stdlib fallback parser for the ``leases:`` block in ``cns_repo_config.yaml``."""
+    """Pure-stdlib fallback parser for the ``leases:`` and ``team:`` blocks in ``cns_repo_config.yaml``."""
     try:
         if path.is_symlink() or not path.is_file():
             return {}
@@ -390,20 +390,27 @@ def _parse_minimal_leases_yaml(path: Path) -> dict[str, Any]:
         return {}
     lines = text.splitlines()
     leases_block: dict[str, Any] = {}
-    in_leases = False
+    team_block: dict[str, Any] = {}
+    section = ""
     base_indent = 0
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         indent = len(line) - len(line.lstrip(" "))
-        if not in_leases:
-            if indent == 0 and stripped.startswith("leases:"):
-                in_leases = True
-                base_indent = 0
+        if indent == 0 and stripped.startswith("leases:"):
+            section = "leases"
+            base_indent = 0
+            continue
+        if indent == 0 and stripped.startswith("team:"):
+            section = "team"
+            base_indent = 0
+            continue
+        if not section:
             continue
         if indent <= base_indent:
-            break
+            section = ""
+            continue
         if ":" not in stripped:
             continue
         k, v = stripped.split(":", 1)
@@ -411,22 +418,37 @@ def _parse_minimal_leases_yaml(path: Path) -> dict[str, Any]:
         val = v.split("#", 1)[0].strip().strip("\"'")
         low = val.lower()
         if low == "true":
-            leases_block[key] = True
+            parsed_val: Any = True
         elif low == "false":
-            leases_block[key] = False
+            parsed_val = False
         elif re.fullmatch(r"-?\d+", val):
-            leases_block[key] = int(val)
+            parsed_val = int(val)
         else:
-            leases_block[key] = val
-    return {"leases": leases_block} if leases_block else {}
+            parsed_val = val
+        if section == "leases":
+            leases_block[key] = parsed_val
+        elif section == "team":
+            team_block[key] = parsed_val
+    out: dict[str, Any] = {}
+    if leases_block:
+        out["leases"] = leases_block
+    if team_block:
+        out["team"] = team_block
+    return out
 
 
 def load_remote_lease_config(
     repo_root: Path | str | None = None,
     *,
     cfg: Mapping[str, Any] | None = None,
+    master_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Load optional ``leases:`` configuration (100% disabled/local-first by default)."""
+    """Load optional ``leases:`` configuration (100% disabled/local-first by default in solo mode).
+
+    In ``solo`` mode, ``remote_enabled`` and ``require_remote_lease`` default to ``False``.
+    In ``team.mode == "multi_user"``, ``require_remote_lease`` defaults to ``True``
+    (monotonically clamped by ``master_policy.yaml``).
+    """
     raw_cfg: Mapping[str, Any] = {}
     if isinstance(cfg, Mapping):
         raw_cfg = cfg
@@ -452,11 +474,41 @@ def load_remote_lease_config(
                         break
         raw_cfg = loaded
 
+    if cns_config is not None:
+        is_multi_user = cns_config.is_multi_user_mode(dict(raw_cfg) if isinstance(raw_cfg, Mapping) else None)
+        mp_dict = cns_config._resolve_master_policy_for_clamp(
+            dict(master_policy) if isinstance(master_policy, Mapping) else None
+        )
+    else:
+        raw_team = raw_cfg.get("team") if isinstance(raw_cfg, Mapping) else None
+        is_multi_user = isinstance(raw_team, Mapping) and str(raw_team.get("mode") or "").strip() == "multi_user"
+        mp_dict = dict(master_policy) if isinstance(master_policy, Mapping) else {}
+
     raw_leases = raw_cfg.get("leases") if isinstance(raw_cfg, Mapping) else None
     leases_map = dict(raw_leases) if isinstance(raw_leases, Mapping) else {}
+    mp_leases = dict(mp_dict.get("leases")) if isinstance(mp_dict.get("leases"), Mapping) else {}
+
+    raw_req = leases_map.get("require_remote_lease")
+    require_remote_lease = bool(raw_req) if isinstance(raw_req, bool) else bool(is_multi_user)
+    if mp_leases.get("require_remote_lease") is True or mp_dict.get("require_remote_lease") is True:
+        require_remote_lease = True
 
     raw_enabled = leases_map.get("remote_enabled")
-    remote_enabled = bool(raw_enabled) if isinstance(raw_enabled, bool) else False
+    if isinstance(raw_enabled, bool):
+        remote_enabled = bool(raw_enabled)
+    else:
+        remote_enabled = bool(require_remote_lease)
+    if mp_leases.get("remote_enabled") is True or mp_leases.get("require_remote_lease") is True or mp_dict.get("require_remote_lease") is True:
+        remote_enabled = True
+
+    raw_fail_open = leases_map.get("fail_open_when_offline")
+    fail_open_when_offline = bool(raw_fail_open) if isinstance(raw_fail_open, bool) else False
+    fail_open_locked_false = False
+    if mp_leases.get("fail_open_when_offline") is False or mp_dict.get("fail_open_when_offline") is False:
+        fail_open_when_offline = False
+        fail_open_locked_false = True
+    if mp_leases.get("require_remote_lease") is True or mp_dict.get("require_remote_lease") is True:
+        fail_open_when_offline = False
 
     raw_remote = leases_map.get("remote")
     remote = "origin"
@@ -470,11 +522,17 @@ def load_remote_lease_config(
     default_ttl = DEFAULT_LEASE_TTL_SECONDS
     if isinstance(raw_ttl, int) and not isinstance(raw_ttl, bool):
         default_ttl = max(MIN_LEASE_TTL_SECONDS, min(MAX_LEASE_TTL_SECONDS, raw_ttl))
+    mp_ttl = mp_leases.get("ttl_seconds")
+    if isinstance(mp_ttl, int) and not isinstance(mp_ttl, bool):
+        default_ttl = min(default_ttl, max(MIN_LEASE_TTL_SECONDS, min(MAX_LEASE_TTL_SECONDS, mp_ttl)))
 
     return {
         "remote_enabled": remote_enabled,
+        "require_remote_lease": require_remote_lease,
         "remote": remote,
         "ttl_seconds": default_ttl,
+        "fail_open_when_offline": fail_open_when_offline,
+        "fail_open_locked_false": fail_open_locked_false,
     }
 
 

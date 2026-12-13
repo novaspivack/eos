@@ -4161,6 +4161,7 @@ def load_autopilot_config(
             max_consecutive_failures = min(max_consecutive_failures, mp_mcf)
 
     runner_overrides = _load_runner_stall_overrides(ap, (mp_ap, mp_v2, mp))
+    multi_user_cfg = load_autopilot_multi_user_config(raw_cfg, master_policy=mp)
 
     return {
         "enabled": enabled,
@@ -4174,11 +4175,48 @@ def load_autopilot_config(
         "deny_capabilities": sorted(deny_caps),
         "cognitive_methodologies": cognitive_methodologies,
         "reporting": reporting,
+        "multi_user": multi_user_cfg,
         "idle_timeout_seconds": idle_timeout_seconds,
         "repeat_output_threshold": repeat_output_threshold,
         "repeat_output_window_seconds": repeat_output_window_seconds,
         "max_consecutive_failures": max_consecutive_failures,
         "runner_overrides": runner_overrides,
+    }
+
+
+def load_autopilot_multi_user_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load ``autopilot.multi_user`` settings with solo/multi_user defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    multi_user_mode = is_multi_user_mode(raw_cfg)
+    raw_ap = raw_cfg.get("autopilot")
+    ap = dict(raw_ap) if isinstance(raw_ap, dict) else {}
+    raw_mu = ap.get("multi_user")
+    mu = dict(raw_mu) if isinstance(raw_mu, dict) else {}
+
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_ap = dict(mp.get("autopilot")) if isinstance(mp.get("autopilot"), dict) else {}
+    mp_mu = dict(mp_ap.get("multi_user")) if isinstance(mp_ap.get("multi_user"), dict) else {}
+
+    explicit_sync = _coerce_opt_bool(mu.get("board_sync_on_wave")) if "board_sync_on_wave" in mu else None
+    board_sync_on_wave = bool(multi_user_mode) if explicit_sync is None else bool(explicit_sync)
+    for mp_src in (mp_mu, mp_ap, mp):
+        if mp_src.get("board_sync_on_wave") is True:
+            board_sync_on_wave = True
+
+    raw_remote = mu.get("board_sync_remote")
+    board_sync_remote = "origin"
+    if isinstance(raw_remote, str) and raw_remote.strip():
+        cand = raw_remote.strip()
+        if _SAFE_LEASE_REMOTE_RE.fullmatch(cand) and ".." not in cand:
+            board_sync_remote = cand
+
+    return {
+        "board_sync_on_wave": board_sync_on_wave,
+        "board_sync_remote": board_sync_remote,
     }
 
 
@@ -5030,6 +5068,42 @@ def validate_autopilot_config(cfg: dict[str, Any] | None) -> list[str]:
                         or float(rrw) > MAX_AUTOPILOT_REPEAT_OUTPUT_WINDOW_SECONDS
                     ):
                         errors.append(f"autopilot.runner_overrides.{rname}.repeat_output_window_seconds is invalid")
+    if "multi_user" in raw and raw["multi_user"] is not None:
+        mu_raw = raw["multi_user"]
+        if not isinstance(mu_raw, dict):
+            errors.append("autopilot.multi_user must be a mapping")
+        else:
+            mu_unknown = sorted(str(k) for k in mu_raw if str(k) not in {"board_sync_on_wave", "board_sync_remote"})
+            if mu_unknown:
+                errors.append(f"autopilot.multi_user has unknown key(s): {', '.join(mu_unknown)}")
+            if "board_sync_on_wave" in mu_raw and mu_raw["board_sync_on_wave"] is not None and not isinstance(mu_raw["board_sync_on_wave"], bool):
+                errors.append("autopilot.multi_user.board_sync_on_wave must be a boolean")
+            if "board_sync_remote" in mu_raw and mu_raw["board_sync_remote"] is not None:
+                bsr = mu_raw["board_sync_remote"]
+                if not isinstance(bsr, str) or not _SAFE_LEASE_REMOTE_RE.fullmatch(bsr.strip()) or bsr.strip() != bsr or ".." in bsr:
+                    errors.append(f"autopilot.multi_user.board_sync_remote {bsr!r} must be a valid Git remote name")
+    if "llm_proxy" in raw and raw["llm_proxy"] is not None:
+        lp_raw = raw["llm_proxy"]
+        if not isinstance(lp_raw, dict):
+            errors.append("autopilot.llm_proxy must be a mapping")
+        else:
+            lp_known = {"enabled", "provider", "upstream_base_url", "upstream_api_key_env", "max_tokens", "budget_cap_usd"}
+            lp_unknown = sorted(str(k) for k in lp_raw if str(k) not in lp_known)
+            if lp_unknown:
+                errors.append(f"autopilot.llm_proxy has unknown key(s): {', '.join(lp_unknown)}")
+            if "enabled" in lp_raw and lp_raw["enabled"] is not None and not isinstance(lp_raw["enabled"], bool):
+                errors.append("autopilot.llm_proxy.enabled must be a boolean")
+            for sk in ("provider", "upstream_base_url", "upstream_api_key_env"):
+                if sk in lp_raw and lp_raw[sk] is not None and not isinstance(lp_raw[sk], str):
+                    errors.append(f"autopilot.llm_proxy.{sk} must be a string")
+            if "max_tokens" in lp_raw and lp_raw["max_tokens"] is not None:
+                mt = lp_raw["max_tokens"]
+                if isinstance(mt, bool) or not isinstance(mt, int) or mt < 1:
+                    errors.append("autopilot.llm_proxy.max_tokens must be a positive integer")
+            if "budget_cap_usd" in lp_raw and lp_raw["budget_cap_usd"] is not None:
+                bc = lp_raw["budget_cap_usd"]
+                if isinstance(bc, bool) or not isinstance(bc, (int, float)) or not math.isfinite(float(bc)) or float(bc) <= 0.0:
+                    errors.append("autopilot.llm_proxy.budget_cap_usd must be a positive finite number")
     return errors
 
 
@@ -6536,12 +6610,13 @@ def validate_leases_config(cfg: dict[str, Any] | None) -> list[str]:
         return ["leases must be a mapping"]
 
     errors: list[str] = []
-    known = {"remote_enabled", "remote", "ttl_seconds"}
+    known = {"remote_enabled", "require_remote_lease", "remote", "ttl_seconds", "fail_open_when_offline"}
     unknown = sorted(str(k) for k in raw if str(k) not in known)
     if unknown:
         errors.append(f"leases has unknown key(s): {', '.join(unknown)}")
-    if "remote_enabled" in raw and raw["remote_enabled"] is not None and not isinstance(raw["remote_enabled"], bool):
-        errors.append("leases.remote_enabled must be a boolean")
+    for bk in ("remote_enabled", "require_remote_lease", "fail_open_when_offline"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"leases.{bk} must be a boolean")
     if "remote" in raw and raw["remote"] is not None:
         rem = raw["remote"]
         if not isinstance(rem, str) or not _SAFE_LEASE_REMOTE_RE.fullmatch(rem.strip()) or rem.strip() != rem or ".." in rem:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import math
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import time
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -49,10 +51,12 @@ import cns_board  # noqa: E402
 import cns_config  # noqa: E402
 import cns_control_loops  # noqa: E402
 import cns_device  # noqa: E402
+import cns_llm_router  # noqa: E402
 import cns_mandates  # noqa: E402
 import cns_privacy  # noqa: E402
 import cns_proof  # noqa: E402
 import cns_reflex  # noqa: E402
+import cns_remote_leases  # noqa: E402
 import cns_remote_transport  # noqa: E402
 import cns_rewind  # noqa: E402
 import cns_security  # noqa: E402
@@ -215,8 +219,10 @@ def is_rollback_fence_active(
                 {"schema_version": 1, "decisions": {}},
             )
             decs = ledger.get("decisions") if isinstance(ledger, dict) else {}
-            if isinstance(decs, dict) and isinstance(decs.get(f_dec), dict):
-                fence_epic = str(decs[f_dec].get("epic") or "").strip()
+            if isinstance(decs, dict):
+                f_key = cns_mandates._find_decision_key(decs, f_dec)
+                if f_key and isinstance(decs.get(f_key), dict):
+                    fence_epic = str(decs[f_key].get("epic") or "").strip()
         except Exception:  # noqa: BLE001
             return True
 
@@ -638,6 +644,7 @@ def _build_runner_invocation(
     worktree_path: Path,
     run_token: str | None = None,
     extra_env: Mapping[str, str] | None = None,
+    llm_proxy_env: Mapping[str, str] | None = None,
 ) -> tuple[tuple[str, ...], dict[str, str], str | None, tuple[int, ...]]:
     prefix_list = list(spec.command)
     stdin_text: str | None = None
@@ -665,6 +672,7 @@ def _build_runner_invocation(
         repo_root=repo_root,
         worktree_path=worktree_path,
         run_token=run_token,
+        llm_proxy_env=llm_proxy_env,
     )
     return clean_argv, env, stdin_text, prompt_arg_indices
 
@@ -1417,6 +1425,44 @@ def _resolve_pr_payload_builder(
     return _fallback_build_autopilot_pr_payload
 
 
+def _sync_board_boundary(
+    primary_root: Path,
+    *,
+    repo_config: Mapping[str, Any] | None,
+    master_policy: Mapping[str, Any] | None,
+    pull_only: bool = True,
+) -> dict[str, Any] | None:
+    """Sync ``.cns-board/`` across multi-user git refs strictly OUTSIDE all locks."""
+    cfg = dict(repo_config) if isinstance(repo_config, Mapping) else {}
+    if not cns_config.is_multi_user_mode(cfg):
+        return None
+    mp_dict = dict(master_policy) if isinstance(master_policy, Mapping) else None
+    mu_cfg = cns_config.load_autopilot_multi_user_config(cfg, master_policy=mp_dict)
+    if not mu_cfg.get("board_sync_on_wave", True):
+        return None
+    sync_remote = str(mu_cfg.get("board_sync_remote") or "origin")
+    eff_pull_only = bool(pull_only)
+    if not eff_pull_only:
+        try:
+            ident = cns_config.resolve_local_identity(primary_root, cfg)
+            role = str(ident.get("role") or "unknown").strip().lower()
+            if cns_config.ROLE_AUTHORITY_RANK.get(role, -1) < cns_config.ROLE_AUTHORITY_RANK.get("contributor", 1):
+                eff_pull_only = True
+        except Exception:  # noqa: BLE001
+            eff_pull_only = True
+    sync_fn = getattr(cns_board, "sync_board", None) or cns_board.sync_git_ref
+    try:
+        res = sync_fn(primary_root, remote=sync_remote, pull_only=eff_pull_only)
+        return {"ok": True, "pull_only": eff_pull_only, "remote": sync_remote, "sync": res}
+    except (RuntimeError, cns_board.BoardPolicyError, OSError, subprocess.SubprocessError) as exc:
+        return {
+            "ok": False,
+            "pull_only": eff_pull_only,
+            "remote": sync_remote,
+            "error": cns_autopilot_kernel.scrub_secrets(str(exc))[:240],
+        }
+
+
 def open_guarded_autopilot_pr(
     repo_root: Path | str,
     *,
@@ -1443,6 +1489,10 @@ def open_guarded_autopilot_pr(
     limits: Mapping[str, Any] | None = None,
     now_ts: float | None = None,
     raise_on_deny: bool = False,
+    lease_holder: str | None = None,
+    fencing_token: int | None = None,
+    lease_remote: str | None = None,
+    require_remote_lease: bool | None = None,
 ) -> dict[str, Any]:
     """Open an always-Draft Auto-PR strictly via ``evaluate_auto_pr_gate``, ``bridge.build_autopilot_pr_payload``, and ``cns_remote_transport``."""
     root = _resolve_repo_root(repo_root)
@@ -1559,6 +1609,34 @@ def open_guarded_autopilot_pr(
         },
     )
 
+    cid = str(pr_payload.get("card_id") or (getattr(card, "id", "") if not isinstance(card, Mapping) else card.get("id")) or "").strip()
+    card_uid = f"{epic_id}/{cid}" if epic_id else cid
+
+    if not dry_run:
+        eff_lease_cfg = cns_remote_leases.load_remote_lease_config(root, cfg=eff_rc, master_policy=eff_mp)
+        eff_req_lease = (
+            bool(require_remote_lease)
+            if require_remote_lease is not None
+            else bool(eff_lease_cfg.get("require_remote_lease", False))
+        )
+        eff_lease_remote = lease_remote or str(eff_lease_cfg.get("remote") or "origin")
+        if lease_holder and fencing_token is not None:
+            cns_remote_leases.verify_fencing_token(
+                root,
+                epic_id,
+                cid,
+                holder=lease_holder,
+                fencing_token=int(fencing_token),
+                remote=eff_lease_remote,
+                remote_enabled=True,
+                raise_on_fail=True,
+            )
+        elif eff_req_lease:
+            raise cns_remote_leases.RemoteLeaseStateError(
+                f"Auto-PR requires an active remote lease & fencing token for {card_uid}",
+                code="missing_remote_lease",
+            )
+
     push_res = cns_remote_transport.push_autopilot_branch(
         root,
         branch=clean_branch,
@@ -1573,8 +1651,6 @@ def open_guarded_autopilot_pr(
         now_ts=now_ts,
     )
 
-    cid = str(pr_payload.get("card_id") or "").strip()
-    card_uid = f"{epic_id}/{cid}" if epic_id else cid
     pr_res = cns_remote_transport.open_autopilot_pr(
         root,
         owner_repo=owner_repo,
@@ -1657,9 +1733,10 @@ def _is_external_or_systemic_halt_reason(reason: str) -> bool:
         "session_max_cost_usd_reached",
         "session_max_cards_reached",
         "session_max_wall_minutes_reached",
+        "remote_lease_lost",
     ):
         return True
-    return clean.startswith("budget_") or clean.startswith("session_max_")
+    return clean.startswith("budget_") or clean.startswith("session_max_") or clean.startswith("remote_lease_lost:")
 
 
 def _is_tier3_card_failure_reason(reason: str) -> bool:
@@ -2055,6 +2132,14 @@ def _execute_claimed_card_worker(
     idle_timeout_seconds: float | None = None,
     repeat_output_threshold: int | None = None,
     repeat_output_window_seconds: float | None = None,
+    lease_holder: str | None = None,
+    fencing_token: int | None = None,
+    lease_ref: str | None = None,
+    lease_remote: str | None = None,
+    lease_ttl_seconds: int | None = None,
+    lease_require_remote: bool = False,
+    llm_proxy_enabled: bool | None = None,
+    llm_proxy_config: Mapping[str, Any] | None = None,
     _from_multi_wave: bool = False,
     _reporting_once: bool | None = None,
 ) -> dict[str, Any]:
@@ -2145,8 +2230,31 @@ def _execute_claimed_card_worker(
             reservation_id=str(reservation_id or ""),
             mandate_epoch=initial_mandate_epoch,
             owner_pid=os.getpid(),
+            lease_holder=lease_holder,
+            fencing_token=fencing_token,
+            lease_ref=lease_ref,
         )
         eff_run_id = j_entry["run_id"]
+
+    released_remote_lease = False
+
+    def _best_effort_release_remote_lease() -> None:
+        nonlocal released_remote_lease
+        if released_remote_lease or not lease_holder or fencing_token is None:
+            return
+        released_remote_lease = True
+        try:
+            cns_remote_leases.release_remote_lease(
+                primary_root,
+                ep.name,
+                card.id,
+                holder=lease_holder,
+                fencing_token=int(fencing_token),
+                remote=lease_remote,
+                remote_enabled=True,
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     total_wall_seconds = 0.0
     final_outcome = "loss"
@@ -2272,6 +2380,7 @@ def _execute_claimed_card_worker(
             is_private=is_private,
         )
         _reconcile_on_exit("loss")
+        _best_effort_release_remote_lease()
         return {
             "card_uid": card_uid,
             "card_id": card.id,
@@ -2404,6 +2513,7 @@ def _execute_claimed_card_worker(
             is_private=is_private,
         )
         _reconcile_on_exit("loss")
+        _best_effort_release_remote_lease()
         return {
             "card_uid": card_uid,
             "card_id": card.id,
@@ -2419,7 +2529,16 @@ def _execute_claimed_card_worker(
             "rewind": rewind_res,
         }
 
+    lease_halt_state = {"reason": ""}
+    eff_lease_ttl = int(lease_ttl_seconds or cns_remote_leases.DEFAULT_LEASE_TTL_SECONDS)
+    lease_renew_interval = float(max(30, eff_lease_ttl // 3))
+    last_lease_renew_m = time.monotonic()
+    last_lease_verify_m = time.monotonic()
+
     def _combined_halt_poll() -> str:
+        nonlocal last_lease_verify_m
+        if lease_halt_state["reason"]:
+            return lease_halt_state["reason"]
         if is_kill_switch_active(primary_root):
             return "kill_switch_active"
         if is_board_paused(primary_root):
@@ -2434,6 +2553,23 @@ def _execute_claimed_card_worker(
             return "mandate_epoch_changed"
         if is_rollback_fence_active(primary_root, card_id=card.id, epic_id=ep.name, card_uid=card_uid):
             return "rollback_fence_active"
+        if lease_holder and fencing_token is not None:
+            now_v = time.monotonic()
+            if (now_v - last_lease_verify_m) >= 3.0:
+                last_lease_verify_m = now_v
+                v_res = cns_remote_leases.verify_fencing_token(
+                    primary_root,
+                    ep.name,
+                    card.id,
+                    holder=lease_holder,
+                    fencing_token=int(fencing_token),
+                    remote=lease_remote,
+                    remote_enabled=True,
+                    raise_on_fail=False,
+                )
+                if not v_res.get("valid") and not v_res.get("offline"):
+                    lease_halt_state["reason"] = "remote_lease_lost"
+                    return "remote_lease_lost"
         live_budget = evaluate_budget_state(
             primary_root,
             budget_cap_usd=budget_state["cap_usd"],
@@ -2465,7 +2601,44 @@ def _execute_claimed_card_worker(
     diff_details: dict[str, Any] = {"diffstat": _compute_count_diffstat(worktree_path, has_git), "changed_paths": [], "diff_text": ""}
     diffstat = diff_details["diffstat"]
 
+    raw_ap_cfg = repo_config.get("autopilot") if isinstance(repo_config, Mapping) and isinstance(repo_config.get("autopilot"), Mapping) else {}
+    raw_proxy_cfg = dict(llm_proxy_config) if isinstance(llm_proxy_config, Mapping) else (
+        dict(raw_ap_cfg.get("llm_proxy")) if isinstance(raw_ap_cfg.get("llm_proxy"), Mapping) else {}
+    )
+    eff_proxy_enabled = bool(llm_proxy_enabled) if llm_proxy_enabled is not None else bool(raw_proxy_cfg.get("enabled", False))
+    active_proxy: cns_llm_router.LoopbackLlmProxy | None = None
+    active_proxy_env: dict[str, str] | None = None
+
+    _proxy_stack = contextlib.ExitStack()
     try:
+        if eff_proxy_enabled:
+            proxy_provider = str(
+                raw_proxy_cfg.get("provider")
+                or (model_provider if model_provider and model_provider != "local" else "openai")
+            ).strip().lower()
+            proxy_upstream_url = raw_proxy_cfg.get("upstream_base_url") or eff_route.get("base_url") or None
+            proxy_key_env = raw_proxy_cfg.get("upstream_api_key_env")
+            if proxy_key_env is None and eff_route.get("api_key_env"):
+                proxy_key_env = str(eff_route.get("api_key_env"))
+            proxy_cap = raw_proxy_cfg.get("budget_cap_usd")
+            if proxy_cap is None:
+                proxy_cap = budget_state.get("cap_usd")
+            proxy_max_tok = raw_proxy_cfg.get("max_tokens")
+            active_proxy = _proxy_stack.enter_context(
+                cns_llm_router.LoopbackLlmProxy(
+                    run_token=eff_run_token,
+                    upstream_base_url=str(proxy_upstream_url) if proxy_upstream_url else None,
+                    upstream_api_key_env=str(proxy_key_env) if proxy_key_env is not None else None,
+                    upstream_api_key=raw_proxy_cfg.get("upstream_api_key"),
+                    provider=proxy_provider,
+                    budget_cap_usd=float(proxy_cap) if proxy_cap is not None else None,
+                    max_tokens=int(proxy_max_tok) if proxy_max_tok is not None else cns_llm_router.DEFAULT_MAX_TOKENS_PER_CALL,
+                    allow_loopback_upstream=bool(raw_proxy_cfg.get("allow_loopback_upstream", False)),
+                    resolve_dns=bool(raw_proxy_cfg.get("resolve_dns", True)),
+                )
+            )
+            active_proxy_env = active_proxy.child_env_overrides()
+
         while True:
             attempt_prompt = startup_ctx["rendered_prompt"]
             if extra_retry_prompt:
@@ -2478,6 +2651,7 @@ def _execute_claimed_card_worker(
                 worktree_path=worktree_path,
                 run_token=eff_run_token,
                 extra_env=extra_persona_model_env,
+                llm_proxy_env=active_proxy_env,
             )
             attempt_env["CNS_SELF_HEAL_ATTEMPT"] = str(retries_used)
 
@@ -2520,6 +2694,26 @@ def _execute_claimed_card_worker(
                 )
 
             def _heartbeat() -> None:
+                nonlocal last_lease_renew_m
+                if lease_holder and fencing_token is not None:
+                    now_hb = time.monotonic()
+                    if (now_hb - last_lease_renew_m) >= lease_renew_interval:
+                        last_lease_renew_m = now_hb
+                        try:
+                            cns_remote_leases.renew_remote_lease(
+                                primary_root,
+                                ep.name,
+                                card.id,
+                                holder=lease_holder,
+                                fencing_token=int(fencing_token),
+                                ttl_seconds=eff_lease_ttl,
+                                remote=lease_remote,
+                                remote_enabled=True,
+                            )
+                        except (cns_remote_leases.LeaseConflictError, cns_remote_leases.RemoteLeaseStateError):
+                            lease_halt_state["reason"] = "remote_lease_lost"
+                        except cns_remote_leases.RemoteLeaseOfflineError:
+                            pass
                 if not presence_registered:
                     return
                 cns_board.record_presence(
@@ -2724,6 +2918,7 @@ def _execute_claimed_card_worker(
                     attempt_epoch=claim_epoch,
                     is_private=is_private,
                 )
+                _best_effort_release_remote_lease()
                 return {
                     "card_uid": card_uid,
                     "card_id": card.id,
@@ -2824,6 +3019,7 @@ def _execute_claimed_card_worker(
                     attempt_epoch=claim_epoch,
                     is_private=is_private,
                 )
+                _best_effort_release_remote_lease()
                 return {
                     "card_uid": card_uid,
                     "card_id": card.id,
@@ -3054,6 +3250,12 @@ def _execute_claimed_card_worker(
                             master_policy=master_policy,
                         )
                         consult_rounds += 1
+                        _sync_board_boundary(
+                            primary_root,
+                            repo_config=repo_config,
+                            master_policy=master_policy,
+                            pull_only=False,
+                        )
                         consult_info = {
                             "posted": True,
                             "thread_id": consult_thread_id,
@@ -3065,11 +3267,20 @@ def _execute_claimed_card_worker(
                         }
                         if eff_consult_wait > 0.0:
                             deadline = time.monotonic() + eff_consult_wait
+                            last_consult_pull = time.monotonic()
                             while time.monotonic() < deadline:
                                 halt_reason = _combined_halt_poll()
                                 if halt_reason:
                                     consult_info["halted_reason"] = halt_reason
                                     break
+                                if (time.monotonic() - last_consult_pull) >= 5.0:
+                                    last_consult_pull = time.monotonic()
+                                    _sync_board_boundary(
+                                        primary_root,
+                                        repo_config=repo_config,
+                                        master_policy=master_policy,
+                                        pull_only=True,
+                                    )
                                 board_msgs = cns_board.read_messages(primary_root, limit=100, fence=False)
                                 reply_msg = next(
                                     (
@@ -3177,6 +3388,7 @@ def _execute_claimed_card_worker(
                     attempt_epoch=claim_epoch,
                     is_private=is_private,
                 )
+                _best_effort_release_remote_lease()
                 return {
                     "card_uid": card_uid,
                     "card_id": card.id,
@@ -3207,26 +3419,51 @@ def _execute_claimed_card_worker(
             # Cross-model PASS -> DONE or PR_OPENED (read-only zero-diff audits never open code PRs)
             final_phase = "DONE"
             pr_result: dict[str, Any] | None = None
-            if auto_pr_enabled and auto_pr_owner_repo and branch_name and has_non_empty_diff:
-                pr_result = open_guarded_autopilot_pr(
-                    primary_root,
-                    card=card,
-                    epic_id=ep.name,
-                    owner_repo=auto_pr_owner_repo,
-                    branch=branch_name,
-                    base_branch=auto_pr_base_branch,
-                    verify_head_fresh=True,
-                    cross_model_verifier_pass=True,
-                    diff_stats=diffstat,
-                    auto_pr_enabled=True,
-                    transport_fn=auto_pr_transport_fn,
-                    pr_payload_builder=pr_payload_builder,
-                    master_policy=master_policy,
-                    repo_config=repo_config,
-                    dry_run=False,
-                )
-                if pr_result.get("ok"):
-                    final_phase = "PR_OPENED"
+            try:
+                if auto_pr_enabled and auto_pr_owner_repo and branch_name and has_non_empty_diff:
+                    pr_result = open_guarded_autopilot_pr(
+                        primary_root,
+                        card=card,
+                        epic_id=ep.name,
+                        owner_repo=auto_pr_owner_repo,
+                        branch=branch_name,
+                        base_branch=auto_pr_base_branch,
+                        verify_head_fresh=True,
+                        cross_model_verifier_pass=True,
+                        diff_stats=diffstat,
+                        auto_pr_enabled=True,
+                        transport_fn=auto_pr_transport_fn,
+                        pr_payload_builder=pr_payload_builder,
+                        master_policy=master_policy,
+                        repo_config=repo_config,
+                        dry_run=False,
+                        lease_holder=lease_holder,
+                        fencing_token=fencing_token,
+                        lease_remote=lease_remote,
+                        require_remote_lease=lease_require_remote,
+                    )
+                    if pr_result.get("ok"):
+                        final_phase = "PR_OPENED"
+
+                if lease_holder and fencing_token is not None:
+                    cns_remote_leases.verify_fencing_token(
+                        primary_root,
+                        ep.name,
+                        card.id,
+                        holder=lease_holder,
+                        fencing_token=int(fencing_token),
+                        remote=lease_remote,
+                        remote_enabled=True,
+                        raise_on_fail=True,
+                    )
+                elif lease_require_remote:
+                    raise cns_remote_leases.RemoteLeaseStateError(
+                        f"Completing {card_uid} requires an active remote lease & fencing token",
+                        code="missing_remote_lease",
+                    )
+            except cns_remote_leases.RemoteLeaseError as lease_exc:
+                hook_denied_reason = f"remote_lease_lost:{lease_exc.code}"
+                break
 
             _safe_transition(
                 final_phase,
@@ -3250,6 +3487,7 @@ def _execute_claimed_card_worker(
             if branch_name or worktree_path != primary_root:
                 release_kwargs["accept_worktree"] = f"Autopilot v2 verified ({card_uid})"
             epic_mod.release_card(ep, card.id, **release_kwargs)
+            _best_effort_release_remote_lease()
             cns_autopilot_kernel.record_wave_history_event(
                 primary_root,
                 epic_id=ep.name,
@@ -3316,6 +3554,10 @@ def _execute_claimed_card_worker(
                 "pr": pr_result,
                 "run_id": eff_run_id,
                 "run_token": eff_run_token,
+                "lease_holder": lease_holder,
+                "fencing_token": fencing_token,
+                "lease_ref": lease_ref,
+                "llm_proxy": active_proxy.stats() if active_proxy is not None else None,
             }
 
         # Failure, timeout, kill-switch/freeze/epoch halt, or verification refusal -> rewind & record loss.
@@ -3383,6 +3625,7 @@ def _execute_claimed_card_worker(
             attempt_epoch=claim_epoch,
             is_private=is_private,
         )
+        _best_effort_release_remote_lease()
         fail_tier = 3 if (is_tier3_reason or bool((fuse_fail or {}).get("tripped"))) else 2
         return {
             "card_uid": card_uid,
@@ -3406,9 +3649,26 @@ def _execute_claimed_card_worker(
             "auto_spawned": auto_spawn_info,
             "run_id": eff_run_id,
             "run_token": eff_run_token,
+            "lease_holder": lease_holder,
+            "fencing_token": fencing_token,
+            "lease_ref": lease_ref,
+            "llm_proxy": active_proxy.stats() if active_proxy is not None else None,
         }
     finally:
+        _proxy_stack.close()
+        _best_effort_release_remote_lease()
         _reconcile_on_exit(final_outcome)
+
+
+def _resolve_epic_lock_id(epics: Sequence[epic_mod.Epic], epic_path: Path | str | None) -> str | None:
+    if epic_path is None:
+        return None
+    if len(epics) == 1:
+        return epics[0].name
+    raw = Path(str(epic_path)).expanduser()
+    if raw.name in ("_cns", "_eos"):
+        raw = raw.parent
+    return cns_config.epic_display_name(raw).strip() or None
 
 
 def dispatch_epic(
@@ -3456,13 +3716,159 @@ def dispatch_epic(
     max_cards: int | None = None,
     max_wall_minutes: float | None = None,
     session_state: dict[str, Any] | None = None,
+    allow_shared_epic: bool = False,
+    llm_proxy_enabled: bool | None = None,
+    llm_proxy_config: Mapping[str, Any] | None = None,
     _from_multi_wave: bool = False,
     _reporting_once: bool | None = None,
+    _epic_lock_held: bool = False,
 ) -> dict[str, Any]:
     """Run one bounded Autopilot dispatch pass through Layer-1/v2 safety gates and local runners."""
     primary_root = _resolve_repo_root(repo_root, epic_path)
     eff_rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=primary_root)
     eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    epics = _resolve_target_epics(primary_root, epic_path)
+    lock_epic_id = _resolve_epic_lock_id(epics, epic_path)
+    epic_lock_handle: tuple[int, Path] | None = None
+    if not dry_run and not allow_shared_epic and not _epic_lock_held:
+        lock_ok, epic_lock_handle, epic_lock_path = cns_autopilot_kernel.acquire_epic_autopilot_lock(
+            primary_root,
+            epic_id=lock_epic_id,
+        )
+        if not lock_ok:
+            return {
+                "ok": False,
+                "dry_run": False,
+                "once": bool(once),
+                "repo_root": str(primary_root),
+                "epic_id": lock_epic_id,
+                "gate_allowed": False,
+                "gate_reason": "deny_autopilot_already_running",
+                "lock_path": str(epic_lock_path),
+                "allow_shared_epic": False,
+                "dispatched": [],
+                "claim_errors": [],
+            }
+    try:
+        res = _dispatch_epic_impl(
+            primary_root=primary_root,
+            epics=epics,
+            epic_path=epic_path,
+            dry_run=dry_run,
+            once=once,
+            max_workers=max_workers,
+            profile_name=profile_name,
+            runner_name=runner_name,
+            budget_cap_usd=budget_cap_usd,
+            spent_usd=spent_usd,
+            card_id=card_id,
+            timeout_seconds=timeout_seconds,
+            grace_seconds=grace_seconds,
+            exclude_private=exclude_private,
+            use_worktree=use_worktree,
+            module_enabled=module_enabled,
+            master_policy=eff_mp,
+            repo_config=eff_rc,
+            poll_halt_fn=poll_halt_fn,
+            base_env=base_env,
+            agent_prefix=agent_prefix,
+            strict_v2=strict_v2,
+            verify_cmd=verify_cmd,
+            cross_model_verifier=cross_model_verifier,
+            self_heal_enabled=self_heal_enabled,
+            auto_pr_enabled=auto_pr_enabled,
+            auto_pr_owner_repo=auto_pr_owner_repo,
+            auto_pr_base_branch=auto_pr_base_branch,
+            auto_pr_transport_fn=auto_pr_transport_fn,
+            pr_payload_builder=pr_payload_builder,
+            wave_number=wave_number,
+            heartbeat_interval=heartbeat_interval,
+            reported_cost_usd=reported_cost_usd,
+            skip_crash_reconcile=skip_crash_reconcile,
+            consult_before_reject=consult_before_reject,
+            consult_wait_seconds=consult_wait_seconds,
+            max_consult_rounds=max_consult_rounds,
+            idle_timeout_seconds=idle_timeout_seconds,
+            repeat_output_threshold=repeat_output_threshold,
+            repeat_output_window_seconds=repeat_output_window_seconds,
+            max_cost_usd=max_cost_usd,
+            max_cards=max_cards,
+            max_wall_minutes=max_wall_minutes,
+            session_state=session_state,
+            allow_shared_epic=allow_shared_epic,
+            llm_proxy_enabled=llm_proxy_enabled,
+            llm_proxy_config=llm_proxy_config,
+            _from_multi_wave=_from_multi_wave,
+            _reporting_once=_reporting_once,
+        )
+        if not dry_run and not _from_multi_wave:
+            post_sync = _sync_board_boundary(
+                primary_root,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                pull_only=False,
+            )
+            if post_sync is not None:
+                res["board_post_sync"] = post_sync
+        return res
+    finally:
+        cns_autopilot_kernel.release_epic_autopilot_lock(epic_lock_handle)
+
+
+def _dispatch_epic_impl(
+    *,
+    primary_root: Path,
+    epics: list[epic_mod.Epic],
+    epic_path: Path | str | None,
+    dry_run: bool,
+    once: bool,
+    max_workers: int | None,
+    profile_name: str,
+    runner_name: str,
+    budget_cap_usd: float | None,
+    spent_usd: float | None,
+    card_id: str | None,
+    timeout_seconds: float,
+    grace_seconds: float,
+    exclude_private: bool,
+    use_worktree: bool,
+    module_enabled: bool | None,
+    master_policy: dict[str, Any],
+    repo_config: dict[str, Any],
+    poll_halt_fn: Callable[[], Any] | None,
+    base_env: Mapping[str, str] | None,
+    agent_prefix: str,
+    strict_v2: bool,
+    verify_cmd: Sequence[str] | None,
+    cross_model_verifier: Callable[[dict[str, Any]], Any] | None,
+    self_heal_enabled: bool | None,
+    auto_pr_enabled: bool | None,
+    auto_pr_owner_repo: str | None,
+    auto_pr_base_branch: str,
+    auto_pr_transport_fn: Callable[..., dict[str, Any]] | None,
+    pr_payload_builder: Callable[..., dict[str, Any]] | None,
+    wave_number: int,
+    heartbeat_interval: float,
+    reported_cost_usd: float | None,
+    skip_crash_reconcile: bool,
+    consult_before_reject: bool | None,
+    consult_wait_seconds: float | None,
+    max_consult_rounds: int | None,
+    idle_timeout_seconds: float | None,
+    repeat_output_threshold: int | None,
+    repeat_output_window_seconds: float | None,
+    max_cost_usd: float | None,
+    max_cards: int | None,
+    max_wall_minutes: float | None,
+    session_state: dict[str, Any] | None,
+    allow_shared_epic: bool,
+    llm_proxy_enabled: bool | None,
+    llm_proxy_config: Mapping[str, Any] | None,
+    _from_multi_wave: bool,
+    _reporting_once: bool | None,
+) -> dict[str, Any]:
+    eff_rc = repo_config
+    eff_mp = master_policy
     ap_limits = _load_ap_v2_limits(primary_root, master_policy=eff_mp, repo_config=eff_rc)
     ap_v2_cfg = ap_limits["autopilot_v2"]
     max_consecutive_failures = int(ap_limits.get("max_consecutive_failures") or cns_autopilot_kernel.DEFAULT_MAX_CONSECUTIVE_FAILURES)
@@ -3510,6 +3916,14 @@ def dispatch_epic(
     runner_spec = runners.resolve_runner(runner_name, repo_root=primary_root)
 
     ks_active = is_kill_switch_active(primary_root)
+    pre_sync: dict[str, Any] | None = None
+    if not dry_run:
+        pre_sync = _sync_board_boundary(
+            primary_root,
+            repo_config=eff_rc,
+            master_policy=eff_mp,
+            pull_only=True,
+        )
     paused = is_board_paused(primary_root)
     frozen = cns_mandates.is_autopilot_frozen(primary_root)
     canary_active = cns_mandates.is_canary_active(primary_root)
@@ -3541,7 +3955,7 @@ def dispatch_epic(
     requires_isolation = (not dry_run) or (clamped_workers > 1)
     worktree_isolated = bool(use_worktree and has_git) if requires_isolation else bool(use_worktree)
 
-    active_managed = 0
+    active_presence = 0
     used_agent_names: set[str] = set()
     try:
         for rec in cns_board.list_presence(primary_root, include_inactive=False):
@@ -3551,14 +3965,19 @@ def dispatch_epic(
             if ag_name:
                 used_agent_names.add(ag_name)
             if bool(rec.get("managed_by_autopilot", False)):
-                active_managed += 1
+                active_presence += 1
     except Exception:  # noqa: BLE001
-        active_managed = 0
+        active_presence = 0
         used_agent_names = set()
+    try:
+        res_summary = cns_autopilot_kernel.get_budget_reservation_summary(primary_root)
+        active_reserved = int(res_summary.get("active_reservations") or 0)
+    except Exception:  # noqa: BLE001
+        active_reserved = 0
+    active_managed = max(active_presence, active_reserved)
     available_slots = max(0, clamped_workers - active_managed)
     within_cap = active_managed < clamped_workers
 
-    epics = _resolve_target_epics(primary_root, epic_path)
     candidates = _select_ready_candidates(
         epics,
         max_count=max(1, available_slots),
@@ -3887,6 +4306,8 @@ def dispatch_epic(
         "cyclic_loop_detected": cyclic_loop_detected,
         "blocking_decisions": blocking_decisions,
         "crash_reconcile": reconcile_summary,
+        "allow_shared_epic": bool(allow_shared_epic),
+        "board_pre_sync": pre_sync,
         "wave_number": int(wave_number),
         "candidate_cards": [f"{ep.name}/{c.id}" for ep, c, _ in candidates],
         "dispatched": [],
@@ -4144,6 +4565,7 @@ def dispatch_epic(
         max_invocations_per_hour=ap_limits["max_runner_invocations_per_hour"],
         max_wall_minutes_per_hour=ap_limits["max_runner_wall_minutes_per_hour"],
         hourly_cap_usd=budget_state["hourly_cap_usd"],
+        max_active_workers=clamped_workers,
         dry_run=False,
     )
     reserved_slots = list(res_pack.get("reserved") or [])
@@ -4185,12 +4607,37 @@ def dispatch_epic(
     except Exception:  # noqa: BLE001
         pass
 
+    lease_cfg = cns_remote_leases.load_remote_lease_config(
+        primary_root,
+        cfg=eff_rc,
+        master_policy=eff_mp,
+    )
+    lease_enabled_eff = bool(lease_cfg.get("remote_enabled") or lease_cfg.get("require_remote_lease"))
+    require_remote_lease = bool(lease_cfg.get("require_remote_lease", False))
+    fail_closed_offline = bool(require_remote_lease or lease_cfg.get("fail_open_locked_false", False))
+    lease_remote = str(lease_cfg.get("remote") or "origin")
+    lease_ttl = int(lease_cfg.get("ttl_seconds") or cns_remote_leases.DEFAULT_LEASE_TTL_SECONDS)
+    if cns_config.is_multi_user_mode(eff_rc):
+        try:
+            _loc_ident = cns_config.resolve_local_identity(primary_root, eff_rc)
+            _holder_base = str(_loc_ident.get("handle") or "").strip()
+        except Exception:  # noqa: BLE001
+            _holder_base = ""
+        if not _holder_base:
+            _holder_base = str(os.environ.get("USER") or "user").strip() or "user"
+    else:
+        _host = os.uname().nodename if hasattr(os, "uname") else "local"
+        _holder_base = f"{_host}:{os.getpid()}"
+
     claim_errors: list[dict[str, Any]] = []
     skipped_claim_uids: set[str] = set()
     claimed_jobs: list[dict[str, Any]] = []
+    claimed_candidate_count = 0
+    offline_gate_denied = False
     for idx, (ep, card, is_priv, cand_persona, cand_profile, cand_route) in enumerate(eligible_candidates):
         if idx >= len(reserved_slots):
             break
+        claimed_candidate_count = idx + 1
         res_obj = reserved_slots[idx]
         res_id = str(res_obj["reservation_id"])
         run_token = str(res_obj.get("run_token") or pre_tokens[idx])
@@ -4203,6 +4650,99 @@ def dispatch_epic(
         next_epoch = epic_mod.card_claim_epoch(card) + 1
         worker_session_id = f"autopilot-{os.getpid()}-{ep.name}-{card.id}-e{next_epoch}-{secrets.token_hex(3)}"
         card_uid = f"{ep.name}/{card.id}"
+
+        # Phase 0: Acquire Remote Git CAS Lease BEFORE local claim_card (zero locks held).
+        lease_holder: str | None = None
+        fencing_token: int | None = None
+        lease_ref: str | None = None
+        if lease_enabled_eff:
+            cand_holder = f"{_holder_base}:{worker_agent}"
+            try:
+                lease_res = cns_remote_leases.acquire_remote_lease(
+                    primary_root,
+                    ep.name,
+                    card.id,
+                    holder=cand_holder,
+                    ttl_seconds=lease_ttl,
+                    remote=lease_remote,
+                    remote_enabled=True,
+                )
+                lease_holder = cand_holder
+                fencing_token = int(lease_res["fencing_token"])
+                lease_ref = str(lease_res["ref"])
+            except cns_remote_leases.LeaseConflictError as exc:
+                skipped_claim_uids.add(card_uid)
+                claim_errors.append(
+                    {
+                        "card_uid": card_uid,
+                        "card_id": card.id,
+                        "epic_id": ep.name,
+                        "stage": "remote_lease_acquire",
+                        "reason": "remote_lease_conflict",
+                        "error_type": type(exc).__name__,
+                        "error": cns_autopilot_kernel.scrub_secrets(str(exc))[:240],
+                    }
+                )
+                cns_autopilot_kernel.reconcile_budget_reservation(
+                    primary_root,
+                    res_id,
+                    actual_cost_usd=0.0,
+                    wall_seconds=0.0,
+                    runner=runner_spec.name,
+                    card_uid=card_uid,
+                    actor=worker_agent,
+                    session_id=worker_session_id,
+                    attempt_outcome="remote_lease_conflict",
+                    record_usage=False,
+                )
+                continue
+            except cns_remote_leases.RemoteLeaseOfflineError as exc:
+                if fail_closed_offline:
+                    claim_errors.append(
+                        {
+                            "card_uid": card_uid,
+                            "card_id": card.id,
+                            "epic_id": ep.name,
+                            "stage": "remote_lease_acquire",
+                            "reason": "deny_remote_lease_offline",
+                            "error_type": type(exc).__name__,
+                            "error": cns_autopilot_kernel.scrub_secrets(str(exc))[:240],
+                        }
+                    )
+                    cns_autopilot_kernel.reconcile_budget_reservation(
+                        primary_root,
+                        res_id,
+                        actual_cost_usd=0.0,
+                        wall_seconds=0.0,
+                        runner=runner_spec.name,
+                        card_uid=card_uid,
+                        actor=worker_agent,
+                        session_id=worker_session_id,
+                        attempt_outcome="deny_remote_lease_offline",
+                        record_usage=False,
+                    )
+                    offline_gate_denied = True
+                    break
+                warnings.warn(
+                    f"[autopilot] Remote CAS lease offline for {card_uid}; proceeding local-only ({exc})",
+                    UserWarning,
+                    stacklevel=2,
+                )
+
+        def _compensate_remote_lease() -> None:
+            if lease_holder and fencing_token is not None:
+                try:
+                    cns_remote_leases.release_remote_lease(
+                        primary_root,
+                        ep.name,
+                        card.id,
+                        holder=lease_holder,
+                        fencing_token=int(fencing_token),
+                        remote=lease_remote,
+                        remote_enabled=True,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
         # Phase 1: Claim card & spawn worktree; distinguish benign claim races from real errors.
         try:
@@ -4223,6 +4763,7 @@ def dispatch_epic(
             epic_mod.QueuePrecedenceError,
             epic_mod.ForkedSessionError,
         ):
+            _compensate_remote_lease()
             cns_autopilot_kernel.reconcile_budget_reservation(
                 primary_root,
                 res_id,
@@ -4237,6 +4778,7 @@ def dispatch_epic(
             )
             continue
         except Exception as exc:  # noqa: BLE001
+            _compensate_remote_lease()
             skipped_claim_uids.add(card_uid)
             claim_errors.append(
                 {
@@ -4246,7 +4788,7 @@ def dispatch_epic(
                     "stage": "claim_card",
                     "error_type": type(exc).__name__,
                     "error": cns_autopilot_kernel.scrub_secrets(str(exc))[:240],
-                    "compensated": False,
+                    "compensated": bool(lease_holder),
                 }
             )
             cns_autopilot_kernel.reconcile_budget_reservation(
@@ -4294,8 +4836,12 @@ def dispatch_epic(
                 reservation_id=res_id,
                 mandate_epoch=initial_mandate_epoch,
                 owner_pid=os.getpid(),
+                lease_holder=lease_holder,
+                fencing_token=fencing_token,
+                lease_ref=lease_ref,
             )
         except Exception as exc:  # noqa: BLE001
+            _compensate_remote_lease()
             skipped_claim_uids.add(card_uid)
             comp_wt = wt_path
             comp_epoch = claim_epoch
@@ -4392,10 +4938,16 @@ def dispatch_epic(
                 "persona_spec": cand_persona,
                 "profile": cand_profile,
                 "model_route": cand_route,
+                "lease_holder": lease_holder,
+                "fencing_token": fencing_token,
+                "lease_ref": lease_ref,
+                "lease_remote": lease_remote,
+                "lease_ttl_seconds": lease_ttl,
+                "lease_require_remote": require_remote_lease,
             }
         )
 
-    for unused_res in reserved_slots[len(eligible_candidates):]:
+    for unused_res in reserved_slots[claimed_candidate_count:]:
         cns_autopilot_kernel.reconcile_budget_reservation(
             primary_root,
             str(unused_res["reservation_id"]),
@@ -4405,6 +4957,26 @@ def dispatch_epic(
             attempt_outcome="unused_slot",
             record_usage=False,
         )
+
+    if offline_gate_denied and not claimed_jobs:
+        base_summary["gate_allowed"] = False
+        base_summary["gate_reason"] = "deny_remote_lease_offline"
+        base_summary["claim_errors"] = claim_errors
+        if not dry_run:
+            _emit_dispatch_outcome_status_report(
+                primary_root,
+                epics=epics,
+                epic_path=epic_path,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                summary=base_summary,
+                runner_name=runner_spec.name,
+                profile_name=eff_first_profile.name,
+                once=(once if _reporting_once is None else _reporting_once),
+                exclude_private=exclude_private,
+                from_multi_wave=_from_multi_wave,
+            )
+        return base_summary
 
     worker_extra_kwargs: dict[str, Any] = {
         "ap_limits": ap_limits,
@@ -4427,6 +4999,8 @@ def dispatch_epic(
         "idle_timeout_seconds": idle_timeout_seconds,
         "repeat_output_threshold": repeat_output_threshold,
         "repeat_output_window_seconds": repeat_output_window_seconds,
+        "llm_proxy_enabled": llm_proxy_enabled,
+        "llm_proxy_config": llm_proxy_config,
     }
 
     results: list[dict[str, Any]] = []
@@ -4464,6 +5038,12 @@ def dispatch_epic(
                 reservation_id=job["reservation_id"],
                 persona_spec=job["persona_spec"],
                 model_route=job["model_route"],
+                lease_holder=job["lease_holder"],
+                fencing_token=job["fencing_token"],
+                lease_ref=job["lease_ref"],
+                lease_remote=job["lease_remote"],
+                lease_ttl_seconds=job["lease_ttl_seconds"],
+                lease_require_remote=job["lease_require_remote"],
                 **worker_extra_kwargs,
             )
         )
@@ -4502,6 +5082,12 @@ def dispatch_epic(
                     reservation_id=job["reservation_id"],
                     persona_spec=job["persona_spec"],
                     model_route=job["model_route"],
+                    lease_holder=job["lease_holder"],
+                    fencing_token=job["fencing_token"],
+                    lease_ref=job["lease_ref"],
+                    lease_remote=job["lease_remote"],
+                    lease_ttl_seconds=job["lease_ttl_seconds"],
+                    lease_require_remote=job["lease_require_remote"],
                     **worker_extra_kwargs,
                 )
                 for job in claimed_jobs
@@ -4512,6 +5098,8 @@ def dispatch_epic(
     base_summary["claim_errors"] = claim_errors
     base_summary["dispatched"] = results
     base_summary["ok"] = bool(results) and all(bool(r.get("ok")) for r in results)
+    if not results and any(ce.get("reason") == "remote_lease_conflict" for ce in claim_errors):
+        base_summary["gate_reason"] = "remote_lease_conflict"
 
     sess["session_cards_dispatched"] = int(sess.get("session_cards_dispatched") or 0) + len(results)
     batch_session_cost = sum(float(r.get("session_cost_usd") or r.get("cost_usd") or 0.0) for r in results)
@@ -5101,6 +5689,7 @@ def dispatch_multi_wave(
     max_waves: int | None = None,
     wave_start: int = 1,
     allow_arbiter_followon: bool = False,
+    allow_shared_epic: bool = False,
     master_policy: dict[str, Any] | None = None,
     repo_config: dict[str, Any] | None = None,
     **dispatch_kwargs: Any,
@@ -5109,6 +5698,61 @@ def dispatch_multi_wave(
     primary_root = _resolve_repo_root(repo_root, epic_path)
     eff_rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=primary_root)
     eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    epics_mw = _resolve_target_epics(primary_root, epic_path)
+    dry_run_mw = bool(dispatch_kwargs.get("dry_run", False))
+    lock_epic_id = _resolve_epic_lock_id(epics_mw, epic_path)
+    mw_lock_handle: tuple[int, Path] | None = None
+    if not dry_run_mw and not allow_shared_epic:
+        lock_ok, mw_lock_handle, lock_path = cns_autopilot_kernel.acquire_epic_autopilot_lock(
+            primary_root,
+            epic_id=lock_epic_id,
+        )
+        if not lock_ok:
+            return {
+                "ok": False,
+                "repo_root": str(primary_root),
+                "epic_id": lock_epic_id,
+                "frozen": False,
+                "gate_allowed": False,
+                "gate_reason": "deny_autopilot_already_running",
+                "lock_path": str(lock_path),
+                "allow_shared_epic": False,
+                "waves_executed": 0,
+                "total_dispatched": 0,
+                "waves": [],
+            }
+    try:
+        return _dispatch_multi_wave_impl(
+            primary_root=primary_root,
+            epics_mw=epics_mw,
+            epic_path=epic_path,
+            max_waves=max_waves,
+            wave_start=wave_start,
+            allow_arbiter_followon=allow_arbiter_followon,
+            allow_shared_epic=allow_shared_epic,
+            master_policy=eff_mp,
+            repo_config=eff_rc,
+            **dispatch_kwargs,
+        )
+    finally:
+        cns_autopilot_kernel.release_epic_autopilot_lock(mw_lock_handle)
+
+
+def _dispatch_multi_wave_impl(
+    *,
+    primary_root: Path,
+    epics_mw: list[epic_mod.Epic],
+    epic_path: Path | str | None,
+    max_waves: int | None,
+    wave_start: int,
+    allow_arbiter_followon: bool,
+    allow_shared_epic: bool,
+    master_policy: dict[str, Any],
+    repo_config: dict[str, Any],
+    **dispatch_kwargs: Any,
+) -> dict[str, Any]:
+    eff_rc = repo_config
+    eff_mp = master_policy
     ap_limits = _load_ap_v2_limits(primary_root, master_policy=eff_mp, repo_config=eff_rc)
     ap_v2_cfg = ap_limits["autopilot_v2"]
 
@@ -5137,7 +5781,6 @@ def dispatch_multi_wave(
     excl_priv_mw = bool(dispatch_kwargs.get("exclude_private", False))
     runner_mw = str(dispatch_kwargs.get("runner_name") or "dry-run")
     profile_mw = str(dispatch_kwargs.get("profile_name") or cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE)
-    epics_mw = _resolve_target_epics(primary_root, epic_path)
     rep_cfg_mw = cns_config.load_autopilot_reporting_config(
         eff_rc,
         master_policy=eff_mp,
@@ -5253,10 +5896,21 @@ def dispatch_multi_wave(
             skip_crash_reconcile=(idx > 0),
             master_policy=eff_mp,
             repo_config=eff_rc,
+            allow_shared_epic=allow_shared_epic,
             _from_multi_wave=True,
             _reporting_once=False,
+            _epic_lock_held=True,
             **mw_dispatch_kwargs,
         )
+        if not dry_run_mw:
+            post_sync = _sync_board_boundary(
+                primary_root,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                pull_only=False,
+            )
+            if post_sync is not None:
+                wave_res["board_post_sync"] = post_sync
         last_wave_res = wave_res
         waves.append({"wave": wave_num, "result": wave_res})
         dispatched_cards = wave_res.get("dispatched") or []
@@ -5511,6 +6165,14 @@ def dispatch_from_reflex(
     eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
 
     ks_active = is_kill_switch_active(primary_root)
+    pre_sync: dict[str, Any] | None = None
+    if not dry_run:
+        pre_sync = _sync_board_boundary(
+            primary_root,
+            repo_config=eff_rc,
+            master_policy=eff_mp,
+            pull_only=True,
+        )
     paused = is_board_paused(primary_root)
     frozen = cns_mandates.is_autopilot_frozen(primary_root)
     eff_reflex_epic = ""
@@ -5627,8 +6289,9 @@ def _site_snapshot_reporting_summary(
     repo_config: dict[str, Any],
     exclude_private: bool,
 ) -> dict[str, Any]:
-    rep_cfg = cns_config.load_autopilot_reporting_config(repo_config)
+    rep_cfg: dict[str, Any] = {}
     try:
+        rep_cfg = cns_config.load_autopilot_reporting_config(repo_config)
         rep = cns_autopilot_kernel.build_autopilot_status_report(
             root,
             since="24h",
@@ -5637,7 +6300,7 @@ def _site_snapshot_reporting_summary(
             exclude_private=exclude_private,
             repo_config=repo_config,
         )
-    except cns_autopilot_kernel.AutopilotKernelError as exc:
+    except (cns_autopilot_kernel.AutopilotKernelError, cns_config.SwarmCNSConfigError) as exc:
         return {
             "ok": False,
             "error": cns_autopilot_kernel.scrub_secrets(str(exc)),
@@ -5783,6 +6446,8 @@ def _handle_dispatch(args: argparse.Namespace, _epic_mod: Any) -> int:
         "max_cost_usd": getattr(args, "max_cost_usd", None),
         "max_cards": getattr(args, "max_cards", None),
         "max_wall_minutes": getattr(args, "max_wall_minutes", None),
+        "allow_shared_epic": bool(getattr(args, "allow_shared_epic", False)),
+        "llm_proxy_enabled": True if getattr(args, "llm_proxy", False) else None,
     }
     if getattr(args, "from_reflex", False):
         res = dispatch_from_reflex(repo_root, **common_kwargs)
@@ -5829,7 +6494,9 @@ def register_cli(subparsers: Any, _common_parent: Any) -> None:
     dp.add_argument("--from-reflex", dest="from_reflex", action="store_true", help="evaluate local $0 reflexes before dispatching")
     dp.add_argument("--max-workers", dest="max_workers", type=int, default=None, help="requested parallel worker cap (clamped by policy)")
     dp.add_argument("--profile", default=cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE, help="capability profile (basic, engineer, or local custom)")
-    dp.add_argument("--runner", default="dry-run", help="declarative runner name (dry-run, mock, claude-code, codex, antigravity, opencode, custom-local)")
+    dp.add_argument("--runner", default="dry-run", help="declarative runner name (dry-run, mock, claude-code, codex, antigravity, opencode, cursor-agent, ollama, custom-local)")
+    dp.add_argument("--allow-shared-epic", dest="allow_shared_epic", action="store_true", help="opt-in to run multiple concurrent dispatchers on the same epic")
+    dp.add_argument("--llm-proxy", dest="llm_proxy", action="store_true", help="enable opt-in parent-process loopback token-isolated LLM proxy")
     dp.add_argument("--budget-cap-usd", dest="budget_cap_usd", type=float, default=None, help="daily budget cap in USD (clamped by master_policy)")
     dp.add_argument("--max-cost-usd", dest="max_cost_usd", type=float, default=None, help="session-scoped maximum cost cap in USD")
     dp.add_argument("--max-cards", dest="max_cards", type=int, default=None, help="session-scoped maximum cards dispatched cap")

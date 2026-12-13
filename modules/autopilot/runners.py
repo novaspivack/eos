@@ -73,6 +73,10 @@ BUILTIN_RUNNER_NAMES: tuple[str, ...] = (
     "antigravity",
     "opencode",
 )
+PRESET_RUNNER_NAMES: tuple[str, ...] = (
+    "cursor-agent",
+    "ollama",
+)
 
 FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = cns_autopilot_kernel.FORBIDDEN_HUMAN_ONLY_FLAGS
 
@@ -89,6 +93,14 @@ _FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
     "_CREDENTIALS",
 )
 SAFE_EOS_INTERNAL_ENV_KEYS: frozenset[str] = frozenset({"CNS_RUN_TOKEN"})
+SAFE_PROXY_URL_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        "OPENAI_BASE_URL",
+        "OPENAI_API_BASE",
+        "ANTHROPIC_BASE_URL",
+        "CNS_LLM_PROXY_URL",
+    }
+)
 SAFE_PERSONA_MODEL_ENV_KEYS: frozenset[str] = frozenset(
     {
         "CNS_PERSONA",
@@ -266,6 +278,7 @@ def build_runner_env(
     repo_root: Path | str | None = None,
     worktree_path: Path | str | None = None,
     run_token: str | None = None,
+    llm_proxy_env: Mapping[str, str] | None = None,
     diagnostics: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """Build a strictly credential-scrubbed child environment for Autopilot runners.
@@ -329,6 +342,22 @@ def build_runner_env(
             val_str = str(raw_val)
             if key in SAFE_PERSONA_MODEL_ENV_KEYS:
                 val_str = cns_autopilot_kernel.scrub_secrets(val_str).replace("\x00", "").strip()
+            env[key] = val_str
+
+    if llm_proxy_env:
+        for raw_key, raw_val in llm_proxy_env.items():
+            key = str(raw_key or "").strip()
+            if not key or is_forbidden_env_key(key):
+                continue
+            if key not in SAFE_PROXY_URL_ENV_KEYS and key not in SAFE_EOS_INTERNAL_ENV_KEYS and key != "NO_PROXY":
+                continue
+            val_str = str(raw_val or "").strip()
+            if not val_str:
+                continue
+            if key in SAFE_PROXY_URL_ENV_KEYS and not val_str.startswith("http://127.0.0.1:"):
+                raise AutopilotRunnerValidationError(
+                    f"Refusing non-loopback proxy URL for {key}: {val_str!r}"
+                )
             env[key] = val_str
 
     eff_token = str(run_token or env.get("CNS_RUN_TOKEN") or "").strip()
@@ -428,6 +457,28 @@ def builtin_runners() -> dict[str, RunnerSpec]:
             timeout_seconds=600.0,
             source="builtin",
             description="Local OpenCode CLI runner.",
+        ),
+    }
+
+
+def preset_runners() -> dict[str, RunnerSpec]:
+    """Return verified preset cross-IDE/local runner specs (``cursor-agent``, ``ollama``)."""
+    return {
+        "cursor-agent": RunnerSpec(
+            name="cursor-agent",
+            command=("cursor-agent", "--print", "--output-format", "json"),
+            prompt_mode="stdin",
+            timeout_seconds=600.0,
+            source="preset",
+            description="Local Cursor Agent headless CLI runner (never GUI cursor launcher).",
+        ),
+        "ollama": RunnerSpec(
+            name="ollama",
+            command=("codex", "exec", "--oss", "--local-provider", "ollama", "-s", "workspace-write"),
+            prompt_mode="stdin",
+            timeout_seconds=600.0,
+            source="preset",
+            description="Local $0 Ollama coding runner via Codex OSS local provider.",
         ),
     }
 
@@ -606,17 +657,22 @@ def load_runner_registry(
     repo_root: Path | str | None = None,
     *,
     strict_permissions: bool = False,
+    include_presets: bool = False,
 ) -> dict[str, RunnerSpec]:
     """Load built-in runners merged with custom runners ONLY from gitignored local locations.
 
     Sources (never tracked repo files):
       1. Built-in declarative runners (``dry-run``, ``mock``, ``claude-code``, ``codex``,
-         ``antigravity``, ``opencode``).
+         ``antigravity``, ``opencode``), plus optional verified presets (``cursor-agent``, ``ollama``)
+         when ``include_presets=True``.
       2. Global gitignored ``~/.eos/autopilot_profiles/runners.json`` (or ``.yaml``) and
          ``~/.eos/autopilot_profiles/*.json`` / ``*.yaml`` that declare ``command`` or ``runners``.
       3. Repo-local gitignored ``<repo_root>/.eos-local/autopilot_runners.json``.
     """
     registry = builtin_runners()
+    if include_presets:
+        for pname, pspec in preset_runners().items():
+            registry.setdefault(pname, pspec)
 
     global_profiles_dir = _global_eos_dir() / "autopilot_profiles"
     if global_profiles_dir.is_symlink():
@@ -679,7 +735,7 @@ def resolve_runner(
     """Resolve a declarative runner by name (fails closed if unknown, disabled, or undeclared)."""
     clean_name = validate_runner_name(name)
     registry = load_runner_registry(repo_root=repo_root, strict_permissions=strict_permissions)
-    spec = registry.get(clean_name)
+    spec = registry.get(clean_name) or preset_runners().get(clean_name)
     if spec is None:
         if clean_name == "custom-local":
             raise AutopilotRunnerValidationError(
@@ -695,9 +751,13 @@ def resolve_runner(
     return spec
 
 
-def list_runners(repo_root: Path | str | None = None) -> list[dict[str, Any]]:
+def list_runners(
+    repo_root: Path | str | None = None,
+    *,
+    include_presets: bool = False,
+) -> list[dict[str, Any]]:
     """Return declarative runner summaries safe for CLI/JSON status output."""
-    registry = load_runner_registry(repo_root=repo_root)
+    registry = load_runner_registry(repo_root=repo_root, include_presets=include_presets)
     return [registry[k].to_dict() for k in sorted(registry)]
 
 
@@ -890,9 +950,11 @@ __all__ = [
     "BUILTIN_RUNNER_NAMES",
     "FORBIDDEN_HUMAN_ONLY_FLAGS",
     "MAX_PARSED_RUNNER_COST_USD",
+    "PRESET_RUNNER_NAMES",
     "RunnerSpec",
     "SAFE_EOS_INTERNAL_ENV_KEYS",
     "SAFE_PERSONA_MODEL_ENV_KEYS",
+    "SAFE_PROXY_URL_ENV_KEYS",
     "build_runner_env",
     "builtin_runners",
     "is_forbidden_env_key",
@@ -900,6 +962,7 @@ __all__ = [
     "list_runners",
     "load_runner_registry",
     "parse_runner_cost_usd",
+    "preset_runners",
     "resolve_runner",
     "scrub_forbidden_env",
     "validate_runner_argv",

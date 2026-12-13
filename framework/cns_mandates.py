@@ -29,7 +29,7 @@ import time
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 import yaml
 
@@ -2998,6 +2998,50 @@ def _decision_scope_hash(
     )
 
 
+def _decision_ledger_key(dec_id: str, epic: str = "") -> str:
+    clean_id = str(dec_id or "").strip()
+    clean_epic = str(epic or "").strip()
+    if "/" in clean_id:
+        return clean_id
+    return f"{clean_epic}/{clean_id}" if clean_epic else clean_id
+
+
+def _find_decision_key(
+    decisions: Mapping[str, Any],
+    dec_id: str,
+    *,
+    epic: str = "",
+    raise_on_ambiguous: bool = False,
+) -> str | None:
+    clean_id = str(dec_id or "").strip()
+    clean_epic = str(epic or "").strip()
+    if not clean_id or not isinstance(decisions, Mapping):
+        return None
+    if clean_epic:
+        scoped_key = _decision_ledger_key(clean_id, clean_epic)
+        if isinstance(decisions.get(scoped_key), dict):
+            return scoped_key
+        bare_item = decisions.get(clean_id)
+        if isinstance(bare_item, dict):
+            ld_epic = str(bare_item.get("epic") or "").strip()
+            if not ld_epic or ld_epic == clean_epic:
+                return clean_id
+        return None
+    if isinstance(decisions.get(clean_id), dict):
+        return clean_id
+    matches = sorted(
+        k
+        for k, v in decisions.items()
+        if isinstance(v, dict)
+        and (str(v.get("id") or "").strip() == clean_id or str(k).endswith(f"/{clean_id}"))
+    )
+    if not matches:
+        return None
+    if raise_on_ambiguous and len(matches) > 1:
+        raise MandateError(f"Ambiguous decision {clean_id!r} across multiple epics ({', '.join(matches)}); specify epic")
+    return matches[0]
+
+
 def register_decision(
     repo_root: Path | str,
     decision_id: str,
@@ -3054,7 +3098,9 @@ def register_decision(
         if not isinstance(rate_doc, dict):
             rate_doc = {"schema_version": 1, "scope_hashes": {}, "open_counts": {}}
 
-        existing_dec = decisions.get(dec_id)
+        ledger_key = _decision_ledger_key(dec_id, epic)
+        existing_key = _find_decision_key(decisions, dec_id, epic=epic)
+        existing_dec = decisions.get(existing_key) if existing_key else None
         if isinstance(existing_dec, dict) and existing_dec.get("status") == "rolled_back":
             raise MandateError(f"Decision {dec_id!r} was rolled back and locked by human")
 
@@ -3062,7 +3108,7 @@ def register_decision(
         for ex_id, ex in decisions.items():
             if not isinstance(ex, dict):
                 continue
-            if ex.get("status") in ("pending", "open") and ex.get("scope_hash") == scope_hash and ex_id != dec_id:
+            if ex.get("status") in ("pending", "open") and ex.get("scope_hash") == scope_hash and ex_id != ledger_key:
                 deduplicated = True
                 result_entry = copy.deepcopy(ex)
                 break
@@ -3107,8 +3153,8 @@ def register_decision(
                 "resolved_by": None,
                 "resolved_at_utc": None,
             }
-            decisions[dec_id] = entry
-            rate_doc.setdefault("scope_hashes", {})[scope_hash] = dec_id
+            decisions[ledger_key] = entry
+            rate_doc.setdefault("scope_hashes", {})[scope_hash] = ledger_key
             # Recompute open counts cleanly
             per_epic_counts: dict[str, int] = {}
             per_agent_counts: dict[str, int] = {}
@@ -3146,6 +3192,7 @@ def resolve_decision(
     actor_type: str = "human",
     stage: int | None = None,
     cosign_actor: str | None = None,
+    epic: str = "",
     now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Resolve a pending ``DEC-*`` decision enforcing zero self-resolution & Stage-4 human walls."""
@@ -3164,9 +3211,12 @@ def resolve_decision(
     with decision_ledger_lock(root):
         ledger = _load_private_json_doc(root, _DECISION_LEDGER_REL, {"schema_version": 1, "decisions": {}})
         decisions = ledger.get("decisions") if isinstance(ledger, dict) else {}
-        if not isinstance(decisions, dict) or dec_id not in decisions:
+        if not isinstance(decisions, dict):
             raise MandateError(f"Unknown decision {dec_id!r}")
-        entry = decisions[dec_id]
+        target_key = _find_decision_key(decisions, dec_id, epic=epic, raise_on_ambiguous=True)
+        if target_key is None or target_key not in decisions:
+            raise MandateError(f"Unknown decision {dec_id!r}")
+        entry = decisions[target_key]
         if entry.get("status") == "rolled_back" or entry.get("locked_by_human"):
             raise MandateError(f"Decision {dec_id!r} was rolled back and is locked by human")
 
@@ -3221,6 +3271,7 @@ def lock_rolled_back_decision(
     reversal_id: str = "",
     actor: str = "human",
     reason: str = "",
+    epic: str = "",
     now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Mark ``decision_id`` as ``rolled_back`` and human-locked (human-only)."""
@@ -3232,12 +3283,13 @@ def lock_rolled_back_decision(
     with decision_ledger_lock(root):
         ledger = _load_private_json_doc(root, _DECISION_LEDGER_REL, {"schema_version": 1, "decisions": {}})
         decisions = ledger.setdefault("decisions", {})
-        entry = decisions.get(dec_id)
+        target_key = _find_decision_key(decisions, dec_id, epic=epic) or _decision_ledger_key(dec_id, epic)
+        entry = decisions.get(target_key)
         if not isinstance(entry, dict):
             entry = {
-                "id": dec_id,
+                "id": dec_id.split("/", 1)[-1] if "/" in dec_id else dec_id,
                 "title": dec_id,
-                "epic": "",
+                "epic": str(epic or (dec_id.split("/", 1)[0] if "/" in dec_id else "")),
                 "owner_agent": "",
                 "actor_type": "human",
                 "target_paths": [],
@@ -3245,7 +3297,7 @@ def lock_rolled_back_decision(
                 "depends_on_decision": [],
                 "dispute_stage": 4,
             }
-            decisions[dec_id] = entry
+            decisions[target_key] = entry
         entry["status"] = "rolled_back"
         entry["locked_by_human"] = True
         entry["reversal_id"] = str(reversal_id or "")
@@ -3291,12 +3343,15 @@ def list_decisions(
     return out
 
 
-def get_decision(repo_root: Path | str, decision_id: str) -> dict[str, Any] | None:
-    """Return a single decision entry by ID or ``None``."""
+def get_decision(repo_root: Path | str, decision_id: str, *, epic: str = "") -> dict[str, Any] | None:
+    """Return a single decision entry by ID (and optional ``epic``) or ``None``."""
     root = _resolve_primary_root(repo_root)
     ledger = _load_private_json_doc(root, _DECISION_LEDGER_REL, {"schema_version": 1, "decisions": {}})
     decisions = ledger.get("decisions") if isinstance(ledger, dict) else {}
-    item = decisions.get(str(decision_id or "").strip()) if isinstance(decisions, dict) else None
+    if not isinstance(decisions, dict):
+        return None
+    key = _find_decision_key(decisions, str(decision_id or "").strip(), epic=epic)
+    item = decisions.get(key) if key is not None else None
     return copy.deepcopy(item) if isinstance(item, dict) else None
 
 
@@ -3450,8 +3505,10 @@ def resolve_blocking_decisions(
         if isinstance(fence, dict) and fence.get("active"):
             f_dec = str(fence.get("decision_id") or "DEC-ROLLBACK-FENCE").strip() or "DEC-ROLLBACK-FENCE"
             fence_epic = str(fence.get("epic") or fence.get("epic_id") or "").strip()
-            if not fence_epic and isinstance(ledger_decs.get(f_dec), dict):
-                fence_epic = str(ledger_decs[f_dec].get("epic") or "").strip()
+            if not fence_epic:
+                f_key = _find_decision_key(ledger_decs, f_dec)
+                if f_key and isinstance(ledger_decs.get(f_key), dict):
+                    fence_epic = str(ledger_decs[f_key].get("epic") or "").strip()
             f_refs = list(fence.get("affected_card_uids") or []) + list(fence.get("affected_cards") or [])
             if _matches_card_scope(
                 f_refs,
@@ -3482,13 +3539,8 @@ def resolve_blocking_decisions(
         ]
 
     def _is_unresolved_dec(dec_id: str) -> tuple[bool, str, dict[str, Any]]:
-        ld = ledger_decs.get(f"{epic_id}/{dec_id}") if epic_id else None
-        if not isinstance(ld, dict):
-            cand_ld = ledger_decs.get(dec_id)
-            if isinstance(cand_ld, dict):
-                ld_epic = str(cand_ld.get("epic") or "").strip()
-                if not epic_id or not ld_epic or ld_epic == epic_id:
-                    ld = cand_ld
+        ld_key = _find_decision_key(ledger_decs, dec_id, epic=epic_id, raise_on_ambiguous=False)
+        ld = ledger_decs.get(ld_key) if ld_key else None
         if isinstance(ld, dict):
             st = str(ld.get("status") or "pending")
             if st in ("pending", "open", "rolled_back"):
@@ -3585,9 +3637,10 @@ def resolve_blocking_decisions(
                 queue.append((cards_map[ds], ds, "transitive"))
 
     # 3. Overlapping owns_paths inheritance + explicit blocked_cards
-    for dec_id, ld in sorted(ledger_decs.items()):
+    for dec_key, ld in sorted(ledger_decs.items()):
         if not isinstance(ld, dict):
             continue
+        dec_id = str(ld.get("id") or (dec_key.split("/", 1)[-1] if "/" in str(dec_key) else dec_key)).strip()
         st = str(ld.get("status") or "pending")
         if st not in ("pending", "open", "rolled_back"):
             continue
@@ -3789,7 +3842,8 @@ def plan_decision_rollback(
             if ad == dec_id:
                 pre_decision_ref = str(lin.get("pre_decision_ref") or "")
                 policy_epoch = int(lin.get("policy_epoch") or mandate_epoch)
-        ld = ledger_decs.get(ad)
+        ld_key = _find_decision_key(ledger_decs, ad)
+        ld = ledger_decs.get(ld_key) if ld_key else None
         if isinstance(ld, dict):
             for c in ld.get("blocked_cards") or []:
                 seed_cards.add(str(c).strip())
@@ -3886,7 +3940,8 @@ def plan_decision_rollback(
                 kd_lin = lineage_map.get(kd)
                 if isinstance(kd_lin, dict) and cid in (kd_lin.get("affected_cards") or []):
                     kept_ancestors.add(kd)
-                kd_ld = ledger_decs.get(kd)
+                kd_key = _find_decision_key(ledger_decs, kd)
+                kd_ld = ledger_decs.get(kd_key) if kd_key else None
                 if isinstance(kd_ld, dict) and cid in (kd_ld.get("blocked_cards") or []):
                     kept_ancestors.add(kd)
 

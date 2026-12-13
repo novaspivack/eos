@@ -34,6 +34,8 @@ Provides:
 from __future__ import annotations
 
 import copy
+import ctypes
+import errno
 import hashlib
 import json
 import math
@@ -43,6 +45,7 @@ import shlex
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -4257,6 +4260,242 @@ def _is_pid_alive(pid: Any) -> bool:
         return False
 
 
+class _MacProcBsdInfo(ctypes.Structure):
+    _fields_ = [
+        ("pbi_flags", ctypes.c_uint32),
+        ("pbi_status", ctypes.c_uint32),
+        ("pbi_xstatus", ctypes.c_uint32),
+        ("pbi_pid", ctypes.c_uint32),
+        ("pbi_ppid", ctypes.c_uint32),
+        ("pbi_uid", ctypes.c_uint32),
+        ("pbi_gid", ctypes.c_uint32),
+        ("pbi_ruid", ctypes.c_uint32),
+        ("pbi_rgid", ctypes.c_uint32),
+        ("pbi_svuid", ctypes.c_uint32),
+        ("pbi_svgid", ctypes.c_uint32),
+        ("rfu_1", ctypes.c_uint32),
+        ("pbi_comm", ctypes.c_char * 16),
+        ("pbi_name", ctypes.c_char * 32),
+        ("pbi_nfiles", ctypes.c_uint32),
+        ("pbi_pgid", ctypes.c_uint32),
+        ("pbi_pjobc", ctypes.c_uint32),
+        ("e_tdev", ctypes.c_uint32),
+        ("e_tpgid", ctypes.c_uint32),
+        ("pbi_nice", ctypes.c_int32),
+        ("pbi_start_tvsec", ctypes.c_uint64),
+        ("pbi_start_tvusec", ctypes.c_uint64),
+    ]
+
+
+_MAC_LIBC: Any = None
+_MAC_LIBC_INIT = False
+
+
+def get_process_started_at(pid: Any) -> str | None:
+    """Return a best-effort cross-platform process start-time token to guard against PID reuse."""
+    if isinstance(pid, bool) or pid is None:
+        return None
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid_int <= 1:
+        return None
+
+    # 1. Linux /proc/<pid>/stat field 22 (starttime in clock ticks since boot)
+    proc_stat = Path(f"/proc/{pid_int}/stat")
+    if proc_stat.is_file():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace").strip()
+            rparen = raw.rfind(")")
+            if rparen >= 0:
+                after = raw[rparen + 1 :].strip().split()
+                if len(after) >= 20 and after[19].isdigit():
+                    return f"proc:{after[19]}"
+        except OSError:
+            pass
+
+    # 2. macOS libproc proc_pidinfo(..., PROC_PIDTBSDINFO) — zero-subprocess & sandbox-safe
+    if sys.platform == "darwin":
+        global _MAC_LIBC, _MAC_LIBC_INIT
+        if not _MAC_LIBC_INIT:
+            _MAC_LIBC_INIT = True
+            try:
+                _MAC_LIBC = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            except OSError:
+                _MAC_LIBC = None
+        if _MAC_LIBC is not None:
+            try:
+                info = _MacProcBsdInfo()
+                res = _MAC_LIBC.proc_pidinfo(
+                    pid_int,
+                    3,  # PROC_PIDTBSDINFO
+                    0,
+                    ctypes.byref(info),
+                    ctypes.sizeof(info),
+                )
+                if res == ctypes.sizeof(info) and info.pbi_start_tvsec > 0:
+                    return f"darwin:{int(info.pbi_start_tvsec)}.{int(info.pbi_start_tvusec):06d}"
+            except Exception:  # noqa: BLE001
+                pass
+
+    # 3. Best-effort `ps -o lstart=` fallback
+    try:
+        proc = subprocess.run(
+            ["ps", "-o", "lstart=", "-p", str(pid_int)],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            clean = " ".join((proc.stdout or "").strip().split())
+            if clean:
+                return f"ps:{clean}"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _is_owner_process_alive(pid: Any, expected_started_at: Any = None) -> bool:
+    """Return True iff ``pid`` is alive AND (when ``expected_started_at`` is known) not a reused PID."""
+    if not _is_pid_alive(pid):
+        return False
+    expected = str(expected_started_at or "").strip()
+    if not expected:
+        return True
+    actual = get_process_started_at(pid)
+    if actual is None:
+        return True
+    return actual == expected
+
+
+_EPIC_AUTOPILOT_LOCK_GUARD = threading.Lock()
+_EPIC_AUTOPILOT_HELD_INPROC: set[str] = set()
+
+
+def _normalize_epic_lock_slug(epic_id: str | None) -> str:
+    clean = str(epic_id or "").strip()
+    if not clean:
+        return ""
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", clean).strip(".-") or "epic"
+    if len(slug) > 48:
+        digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()[:8]
+        slug = (slug[:39].rstrip(".-") or "epic") + f"-{digest}"
+    return slug
+
+
+def epic_autopilot_lock_path(repo_root: Path | str, epic_id: str | None = None) -> Path:
+    """Return ``<repo_root>/.cns-local/locks/autopilot_<epic_slug>.lock`` (or ``autopilot_repo.lock``)."""
+    slug = _normalize_epic_lock_slug(epic_id)
+    fname = f"autopilot_{slug}.lock" if slug else "autopilot_repo.lock"
+    return _repo_local_dir(repo_root) / "locks" / fname
+
+
+def acquire_epic_autopilot_lock(
+    repo_root: Path | str,
+    *,
+    epic_id: str | None = None,
+) -> tuple[bool, tuple[int, Path] | None, Path]:
+    """Acquire non-blocking ``LOCK_EX | LOCK_NB`` per-epic (or repo) Autopilot lock."""
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = _ensure_safe_eos_local_dir(root, create=True)
+    if os.name != "nt":
+        try:
+            os.chmod(local_dir, 0o700)
+        except OSError:
+            pass
+    locks_dir = local_dir / "locks"
+    if os.path.islink(str(locks_dir)) or locks_dir.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked autopilot locks directory: {locks_dir}")
+    locks_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(locks_dir, 0o700)
+        except OSError:
+            pass
+    slug = _normalize_epic_lock_slug(epic_id)
+    fname = f"autopilot_{slug}.lock" if slug else "autopilot_repo.lock"
+    lock_path = locks_dir / fname
+    if os.path.islink(str(lock_path)) or lock_path.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked autopilot lockfile: {lock_path}")
+    if lock_path.exists() and lock_path.is_dir():
+        raise AutopilotLedgerError(f"Refusing directory at autopilot lockfile: {lock_path}")
+    _assert_safe_boundary_file(lock_path, boundary_root=locks_dir, label=fname)
+
+    real_key = os.path.realpath(str(lock_path))
+    if fcntl is None:
+        with _EPIC_AUTOPILOT_LOCK_GUARD:
+            if real_key in _EPIC_AUTOPILOT_HELD_INPROC:
+                return False, None, lock_path
+            _EPIC_AUTOPILOT_HELD_INPROC.add(real_key)
+
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AutopilotLedgerError(f"Autopilot lock target is not a regular file: {lock_path}")
+        if os.name != "nt":
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+        if fcntl is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                    os.close(fd)
+                    return False, None, lock_path
+                raise
+        try:
+            meta = json.dumps(
+                {
+                    "pid": int(os.getpid()),
+                    "owner_pid_started_at": get_process_started_at(os.getpid()),
+                    "epic_id": str(epic_id or ""),
+                    "acquired_at": _utc_iso(),
+                },
+                sort_keys=True,
+            )
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, (meta + "\n").encode("utf-8"))
+        except OSError:
+            pass
+        return True, (fd, lock_path), lock_path
+    except Exception:
+        if fcntl is None:
+            with _EPIC_AUTOPILOT_LOCK_GUARD:
+                _EPIC_AUTOPILOT_HELD_INPROC.discard(real_key)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+
+
+def release_epic_autopilot_lock(handle: tuple[int, Path] | None) -> None:
+    """Release a handle returned by ``acquire_epic_autopilot_lock``."""
+    if not handle:
+        return
+    fd, lock_path = handle
+    real_key = os.path.realpath(str(lock_path))
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+    else:
+        with _EPIC_AUTOPILOT_LOCK_GUARD:
+            _EPIC_AUTOPILOT_HELD_INPROC.discard(real_key)
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
 def resolve_effective_autopilot_limits(
     repo_root: Path | str,
     *,
@@ -4540,7 +4779,9 @@ def _prune_and_normalize_reservations_doc(doc: Any, *, now_ts: float) -> dict[st
             if status == "active":
                 age = now_ts - created_ts if created_ts > 0 else 0.0
                 pid = item.get("owner_pid")
-                pid_dead = (pid is not None) and not _is_pid_alive(pid)
+                pid_dead = (pid is not None) and not _is_owner_process_alive(
+                    pid, item.get("owner_pid_started_at")
+                )
                 if pid_dead or age > DEFAULT_RESERVATION_TTL_SECONDS:
                     item["status"] = "released_stale"
                     item["reconciled_at"] = _utc_iso()
@@ -4681,10 +4922,11 @@ def reserve_dispatch_slots(
     max_invocations_per_hour: int = DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR,
     max_wall_minutes_per_hour: int = DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR,
     hourly_cap_usd: float | None = None,
+    max_active_workers: int | None = None,
     dry_run: bool = False,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Atomically admit & reserve budget + hourly rate slots under ``autopilot_dispatch_lock``."""
+    """Atomically admit & reserve budget + hourly rate + worker slots under ``autopilot_dispatch_lock``."""
     root = Path(repo_root).expanduser().resolve()
     now = time.time() if now_ts is None else float(now_ts)
     per_run_usd = max(DEFAULT_RUN_RESERVATION_USD, float(reservation_usd))
@@ -4692,15 +4934,19 @@ def reserve_dispatch_slots(
     eff_base_spent = max(0.0, float(base_spent_usd))
     max_inv = max(1, int(max_invocations_per_hour))
     max_wall_min = max(1.0, float(max_wall_minutes_per_hour))
+    eff_max_workers = max(1, int(max_active_workers)) if max_active_workers is not None else None
 
     with autopilot_dispatch_lock(root):
         raw = _read_eos_local_json(root, "budget_reservations.json", _empty_budget_reservations_doc())
         doc = _prune_and_normalize_reservations_doc(raw, now_ts=now)
 
+        active_recs = [
+            rec for rec in doc["reservations"].values() if rec.get("status") == "active"
+        ]
+        active_worker_slots = len(active_recs)
         active_usd = sum(
             max(0.0, float(rec.get("reserved_usd") or 0.0))
-            for rec in doc["reservations"].values()
-            if rec.get("status") == "active"
+            for rec in active_recs
         )
         hour_cutoff = now - 3600.0
         inv_1h = sum(1 for inv in doc["invocations"] if float(inv.get("ts") or 0.0) >= hour_cutoff)
@@ -4712,6 +4958,18 @@ def reserve_dispatch_slots(
             for inv in doc["invocations"]
             if float(inv.get("ts") or 0.0) >= hour_cutoff
         )
+
+        if eff_max_workers is not None and active_worker_slots >= eff_max_workers:
+            return {
+                "allowed": False,
+                "reason": "concurrency_cap",
+                "reserved": [],
+                "active_reservations": active_worker_slots,
+                "effective_spent_usd": round(eff_base_spent + active_usd, 6),
+                "active_reserved_usd": round(active_usd, 6),
+                "invocations_last_hour": inv_1h,
+                "wall_minutes_last_hour": round(wall_min_1h, 4),
+            }
 
         effective_spent = eff_base_spent + active_usd
         if eff_cap > 0.0 and effective_spent >= eff_cap:
@@ -4759,7 +5017,11 @@ def reserve_dispatch_slots(
         proj_spent = effective_spent
         proj_inv = inv_1h
         proj_cost_1h = cost_1h + active_usd
+        cur_owner_pid = int(os.getpid())
+        cur_owner_started = get_process_started_at(cur_owner_pid)
         for cand in candidates:
+            if eff_max_workers is not None and (active_worker_slots + len(admitted)) >= eff_max_workers:
+                break
             if eff_cap > 0.0 and (proj_spent + per_run_usd) > eff_cap + 1e-9:
                 break
             if hourly_cap_usd is not None and (proj_cost_1h + per_run_usd) > float(hourly_cap_usd) + 1e-9:
@@ -4775,7 +5037,8 @@ def reserve_dispatch_slots(
                 "runner": str(cand.get("runner") or ""),
                 "reserved_usd": round(per_run_usd, 6),
                 "actual_usd": None,
-                "owner_pid": int(os.getpid()),
+                "owner_pid": cur_owner_pid,
+                "owner_pid_started_at": cur_owner_started,
                 "run_token": str(cand.get("run_token") or ""),
                 "status": "active",
                 "created_at": _utc_iso(),
@@ -4966,11 +5229,21 @@ def create_journal_entry(
     reservation_id: str = "",
     mandate_epoch: int = 1,
     owner_pid: int | None = None,
+    owner_pid_started_at: str | None = None,
+    lease_holder: str | None = None,
+    fencing_token: int | None = None,
+    lease_ref: str | None = None,
 ) -> dict[str, Any]:
     """Create a transactional ``CLAIMED`` entry in ``0o600`` ``.eos-local/autopilot_journal.json``."""
     root = Path(repo_root).expanduser().resolve()
     rid = str(run_id or f"run-{uuid.uuid4().hex[:12]}").strip()
     now_iso = _utc_iso()
+    eff_owner_pid = int(os.getpid()) if owner_pid is None else int(owner_pid)
+    eff_owner_started = (
+        str(owner_pid_started_at)
+        if owner_pid_started_at is not None
+        else get_process_started_at(eff_owner_pid)
+    )
     entry: dict[str, Any] = {
         "run_id": rid,
         "run_token": str(run_token or ""),
@@ -4981,8 +5254,10 @@ def create_journal_entry(
         "claim_epoch": max(0, int(claim_epoch)),
         "agent": scrub_secrets(agent).strip()[:64],
         "session_id": scrub_secrets(session_id).strip()[:96],
-        "owner_pid": int(os.getpid()) if owner_pid is None else int(owner_pid),
+        "owner_pid": eff_owner_pid,
+        "owner_pid_started_at": eff_owner_started,
         "child_pid": None,
+        "child_pid_started_at": None,
         "child_pgid": None,
         "worktree": str(worktree or ""),
         "branch": str(branch) if branch else None,
@@ -4995,6 +5270,9 @@ def create_journal_entry(
         "retries_used": 0,
         "reservation_id": str(reservation_id or ""),
         "mandate_epoch": max(1, int(mandate_epoch)),
+        "lease_holder": scrub_secrets(str(lease_holder)).strip()[:128] if lease_holder else None,
+        "fencing_token": int(fencing_token) if fencing_token is not None else None,
+        "lease_ref": str(lease_ref).strip()[:256] if lease_ref else None,
         "created_at": now_iso,
         "updated_at": now_iso,
         "reason": "",
@@ -5039,6 +5317,8 @@ def transition_journal_phase(
                 entry[k] = scrub_secrets(str(v)).strip()[:280]
             else:
                 entry[k] = v
+        if "child_pid" in updates and updates["child_pid"] is not None and "child_pid_started_at" not in updates:
+            entry["child_pid_started_at"] = get_process_started_at(updates["child_pid"])
 
         # Enforce TLA+ invariant NoUnverifiedExit0Win:
         # Runner exit-0 can NEVER jump directly from CLAIMED/RUNNING to DONE/PR_OPENED.
@@ -5084,8 +5364,8 @@ def reconcile_autopilot_crash_journal(repo_root: Path | str) -> dict[str, Any]:
         for rid, rec in doc["entries"].items():
             if rec.get("phase") not in JOURNAL_ACTIVE_PHASES:
                 continue
-            owner_alive = _is_pid_alive(rec.get("owner_pid"))
-            child_alive = _is_pid_alive(rec.get("child_pid"))
+            owner_alive = _is_owner_process_alive(rec.get("owner_pid"), rec.get("owner_pid_started_at"))
+            child_alive = _is_owner_process_alive(rec.get("child_pid"), rec.get("child_pid_started_at"))
             if owner_alive or child_alive:
                 continue
             updated = dict(rec)
@@ -7593,6 +7873,7 @@ __all__ = [
     "VALID_SPEND_BANDS",
     "VERIFIER_PERSONA_ROLES",
     "_normalize_retry_loop_text",
+    "acquire_epic_autopilot_lock",
     "append_autopilot_status_entry",
     "autopilot_dispatch_lock",
     "autopilot_dispatch_lock_path",
@@ -7625,12 +7906,14 @@ __all__ = [
     "compute_diff_and_inverse_hashes",
     "compute_failure_signature",
     "create_journal_entry",
+    "epic_autopilot_lock_path",
     "evaluate_autopilot_capability_gate",
     "evaluate_autopilot_dispatch_gate",
     "evaluate_budget_pacing_gate",
     "evaluate_monotonic_test_progress",
     "evaluate_self_heal_candidate",
     "get_budget_reservation_summary",
+    "get_process_started_at",
     "invoke_spi_plugin",
     "list_active_quarantined_cards",
     "load_autopilot_fuse_state",
@@ -7654,6 +7937,7 @@ __all__ = [
     "record_autopilot_pr",
     "record_card_quarantine_failure",
     "record_wave_history_event",
+    "release_epic_autopilot_lock",
     "render_autopilot_status_markdown",
     "reserve_dispatch_slots",
     "reset_autopilot_fuse",
