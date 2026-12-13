@@ -1,7 +1,7 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: e579521d8a1fabd3e8f07deefa02259ed4cf7110124b7a9025661a05b8c1b30d -->
+<!-- cns-i18n-source-sha256: dcf9c6080d53ac3f42d1835c1372a4d8322012d7139e6dd2baa0943312b926d0 -->
 
-# Inicio rápido de SwarmCNS™ (2 minutos — `v2.2.0`)
+# Inicio rápido de SwarmCNS™ (2 minutos — `v2.2.1`)
 
 > [!TIP]
 > **🌐 Idiomas de acceso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 **Español** · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **SwarmCNS es el sistema nervioso agéntico.**
 > **Una innovadora capa de coordinación multiplataforma para agentes de IA y enjambres.**
 
-**Potencia en menos de dos minutos los agentes de programación con IA que ya pagas — con cero servidores en la nube, cero bases de datos y cero claves de API obligatorias.** Tus modelos de código e IDEs son los **cerebros**; **SwarmCNS (CNS)** los conecta en archivos planos de Git dentro de tu repositorio, otorgando a agentes aislados entre chats, IDEs y máquinas memoria compartida, reflejos locales de `$0`, coordinación a prueba de colisiones y homeostasis de seguridad. **Núcleo ligero por defecto — todas las personas, equipos, flujos componibles, paneles, puertas y enrutamiento de modelos son 100 % opcionales (opt-in).** Esta guía sirve tanto para quienes evalúan SwarmCNS por primera vez probando la demostración incluida como para ingenieros que configuran cualquiera de los siete flujos de trabajo de SwarmCNS (consulta [CHANGELOG.md](../../CHANGELOG.md#220--2026-12-13) para ver las notas de la versión `v2.2.0`).
+**Potencia en menos de dos minutos los agentes de programación con IA que ya pagas — con cero servidores en la nube, cero bases de datos y cero claves de API obligatorias.** Tus modelos de código e IDEs son los **cerebros**; **SwarmCNS (CNS)** los conecta en archivos planos de Git dentro de tu repositorio, otorgando a agentes aislados entre chats, IDEs y máquinas memoria compartida, reflejos locales de `$0`, coordinación a prueba de colisiones y homeostasis de seguridad. **Núcleo ligero por defecto — todas las personas, equipos, flujos componibles, paneles, puertas y enrutamiento de modelos son 100 % opcionales (opt-in).** Esta guía sirve tanto para quienes evalúan SwarmCNS por primera vez probando la demostración incluida como para ingenieros que configuran cualquiera de los siete flujos de trabajo de SwarmCNS (consulta [CHANGELOG.md](../../CHANGELOG.md#221--2026-12-13) para ver las notas de la versión `v2.2.1`).
 
 > [!NOTE]
 > La versión en [inglés (`QUICKSTART.md`)](../../QUICKSTART.md) es la fuente canónica de verdad; se agradecen las mejoras mediante PR de hablantes nativos.

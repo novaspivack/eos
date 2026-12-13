@@ -99,7 +99,7 @@ VALID_INVITE_ROLES = ("member", "contributor", "observer")
 PAUSE_STILL_ACTIVE_REMINDER_FMT = (
     "⏸ PAUSE STILL ACTIVE (epoch {epoch}). Reply/check-in only — DO NOT resume work until explicit Resume."
 )
-VALID_PRESENCE_ROLES = ("coordinator", "worker", "standalone", "program-lead")
+VALID_PRESENCE_ROLES = ("coordinator", "worker", "standalone", "program-lead", "autopilot")
 EXIT_NEW_BOARD_MESSAGE = 12
 EXIT_NEW_INBOX_DROP = 13
 EXIT_CARD_RELEASED = 14
@@ -2017,6 +2017,10 @@ def _upsert_presence_unlocked(
     runner: str | None = None,
     budget_band: str | None = None,
     managed_by_autopilot: bool | None = None,
+    supervisor_run_id: str | None = None,
+    supervised_by_autopilot: bool | None = None,
+    wave_card_ids: list[str] | None = None,
+    max_workers: int | None = None,
     kill_switch_ack: str | None = None,
     phase: str | None = None,
     post_verify: bool | None = None,
@@ -2072,6 +2076,29 @@ def _upsert_presence_unlocked(
         eff_managed = managed_by_autopilot
     else:
         eff_managed = bool((existing or {}).get("managed_by_autopilot", False))
+    eff_supervisor_run_id = (
+        (str(supervisor_run_id).strip() or None)
+        if supervisor_run_id is not None
+        else (existing or {}).get("supervisor_run_id")
+    )
+    if supervised_by_autopilot is not None:
+        if not isinstance(supervised_by_autopilot, bool):
+            raise ValueError("supervised_by_autopilot must be a boolean")
+        eff_supervised_by_autopilot = supervised_by_autopilot
+    else:
+        eff_supervised_by_autopilot = bool((existing or {}).get("supervised_by_autopilot", False))
+    if wave_card_ids is not None:
+        if not isinstance(wave_card_ids, (list, tuple)):
+            raise ValueError("wave_card_ids must be a list of card IDs")
+        eff_wave_card_ids = [str(cid).strip() for cid in wave_card_ids if str(cid).strip()]
+    else:
+        ex_wave = (existing or {}).get("wave_card_ids")
+        eff_wave_card_ids = [str(cid).strip() for cid in ex_wave if str(cid).strip()] if isinstance(ex_wave, list) else []
+    eff_max_workers = (
+        _normalize_optional_positive_int(max_workers, "max_workers")
+        if max_workers is not None
+        else (existing or {}).get("max_workers")
+    )
     eff_ks_ack = (
         (str(kill_switch_ack).strip() or None)
         if kill_switch_ack is not None
@@ -2118,6 +2145,10 @@ def _upsert_presence_unlocked(
         "runner": eff_runner,
         "budget_band": eff_budget_band,
         "managed_by_autopilot": eff_managed,
+        "supervisor_run_id": eff_supervisor_run_id,
+        "supervised_by_autopilot": eff_supervised_by_autopilot,
+        "wave_card_ids": eff_wave_card_ids,
+        "max_workers": eff_max_workers,
         "kill_switch_ack": eff_ks_ack,
         "phase": eff_phase,
         "post_verify": eff_post_verify,
@@ -2169,6 +2200,10 @@ def record_presence(
     runner: str | None = None,
     budget_band: str | None = None,
     managed_by_autopilot: bool | None = None,
+    supervisor_run_id: str | None = None,
+    supervised_by_autopilot: bool | None = None,
+    wave_card_ids: list[str] | None = None,
+    max_workers: int | None = None,
     kill_switch_ack: str | None = None,
     phase: str | None = None,
     post_verify: bool | None = None,
@@ -2197,6 +2232,12 @@ def record_presence(
         _normalize_optional_budget_band(budget_band)
     if managed_by_autopilot is not None and not isinstance(managed_by_autopilot, bool):
         raise ValueError("managed_by_autopilot must be a boolean")
+    if supervised_by_autopilot is not None and not isinstance(supervised_by_autopilot, bool):
+        raise ValueError("supervised_by_autopilot must be a boolean")
+    if wave_card_ids is not None and not isinstance(wave_card_ids, (list, tuple)):
+        raise ValueError("wave_card_ids must be a list of card IDs")
+    if max_workers is not None:
+        _normalize_optional_positive_int(max_workers, "max_workers")
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
     if session_id is None:
@@ -2257,6 +2298,10 @@ def record_presence(
             runner=runner,
             budget_band=budget_band,
             managed_by_autopilot=managed_by_autopilot,
+            supervisor_run_id=supervisor_run_id,
+            supervised_by_autopilot=supervised_by_autopilot,
+            wave_card_ids=wave_card_ids,
+            max_workers=max_workers,
             kill_switch_ack=kill_switch_ack,
             phase=phase,
             post_verify=post_verify,

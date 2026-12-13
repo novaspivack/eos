@@ -61,6 +61,20 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.2.1 verification (Lock-Order AST Ratchet Parity, First-Class Supervised Presence Fields, SPDX License `DOC-02`/`DOC-03` Fix, Discussion `#8` Release Routing & Localized Cadence Pill)
+
+Verified 2026-12-13 on macOS (targeted 10-suite pytest run + new v2.2.1 regression tests, static AST/i18n/brand/formal invariants, Lean 4 table check, Node JS syntax check, and plugin upgrade dry-run):
+
+- **Targeted Regression & Parity Suite (`10` test files, `-k "not live_html"`):** `98 passed, 1 deselected in 32.42s` across `tests/test_ap2_swarm_bridge.py` (including `test_first_class_presence_fields_preserved_across_heartbeats_and_validated`), `tests/test_ap2_ux_discoverability.py` (verifying localized EN/AR/HE `#apCadenceCard` schedule pill rendering), `tests/test_release_workflow.py` (`DISCUSSION_NUMBER == 8`), `tests/test_upgrade_prune_and_gc_v21.py` (`test_doc02_doc03_spdx_license_tokens_do_not_false_positive`), `tests/test_readme_and_quickstart.py` (verifying `README.md`, `QUICKSTART.md`, and all `14` `docs/i18n/` SHA-256 sync headers + anchors + CLI fences), `tests/test_cns_assistant.py` (`CNS_VERSION == "2.2.1"`), `tests/test_ide_plugins_v120.py` (manifest version parity), `tests/test_dashboard_v170.py`, `tests/test_v18_dashboard_triage.py`, and `tests/test_i18n_v110.py`.
+- **Static AST, Lean 4 Table Parity, JS Syntax & Plugin Upgrade Checks:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`0` errors; deduplicated `lock_aliases` with `autopilot_quarantine_lock` & `autopilot_fuse_lock`, `14`-locale UI parity, `14`-file `docs/i18n/` SHA-256 sync, brand-token & formal sync ratchets).
+  - `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check`: PASS (`0` drift).
+  - `node --check framework/site_assets/app.js`: PASS (`exit 0`).
+  - `/usr/bin/python3 scripts/install_plugin.py --target all --upgrade --dry-run`: PASS (`v2.2.1`).
+- **Untested limits in this dot-release scope:** Full 4-shard repository pytest sweep, `lake build`, `scripts/run_tlc.py`, `examples/advanced-test-lab/run_lab.py`, live `site serve` browser QA (`live_html` deselected), and live GitHub Actions release tag workflow against Discussion `#8` were not re-run in this worker pass (covered at the `v2.2.0` baseline above and reserved for coordinator Gate 5/5B).
+
+---
+
 ## v2.2.0 verification (Autopilot v2.2 Unattended Reliability, Multi-User Remote Leases, Epic-Scoped Concurrency, `1,600`-State Control-Loop Authority Gate + Antigravity `/swarm` Wave Bridge, `/cns-autopilot` & Zero-Tax Orchestration UI)
 
 Verified 2026-12-13 on macOS (Lean 4 `lake build`, TLA+ TLC, full 4-shard pytest sweep across all `248` test files, shippable `$0` Advanced Test Lab & `50`-agent chaos scale harness, live real-browser Dashboard QA across Desktop EN Dark/Light + RTL Arabic + Mobile `390x844`, and Cold Independent Read-Only `@verifier-v220` Round-2 `VERDICT: PASS (0 P0, 0 P1, 0 P2)`):

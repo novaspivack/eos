@@ -165,15 +165,15 @@ Unit tests and `--dry-run` checks are **NOT sufficient** to push or tag a releas
    git tag -a vX.Y.Z <green_sha> -m "SwarmCNS vX.Y.Z"
    git push origin vX.Y.Z
    ```
-4. **Verify automated GitHub Release, floating `v2` tag, & Discussion `#5` (`release.yml`):**
-   - Confirm `.github/workflows/release.yml` completes green, creates/updates the `vX.Y.Z` GitHub Release (marked Latest, plain-English highlights + `CHANGELOG.md#<anchor>` + `Sync Your Fork & Upgrade` block), updates the floating major `v2` tag, and posts/pins Discussion `#5` (`Announcements`).
+4. **Verify automated GitHub Release, floating `v2` tag, & Discussion `#8` (`release.yml`):**
+   - Confirm `.github/workflows/release.yml` completes green, creates/updates the `vX.Y.Z` GitHub Release (marked Latest, plain-English highlights + `CHANGELOG.md#<anchor>` + `Sync Your Fork & Upgrade` block), updates the floating major `v2` tag, and posts/pins Discussion `#8` (`Announcements`).
    - Verify the floating `v2` tag resolves on origin:
      ```sh
      git ls-remote --tags origin refs/tags/v2
      ```
 5. **Confirm automated PyPI & Official MCP Registry publishing succeeds:** Verify the release publish workflow uploads `swarmcns==X.Y.Z` to PyPI and registers `ai.swarmcns/swarmcns@X.Y.Z` on the Official MCP Registry.
-6. **Verify Discussion `#5` pin status & Community Catch-Up (`Announcements`):**
-   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/swarmcns/swarmcns/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block), refreshed the idempotent `<!-- cns-latest-release:start/end -->` summary block in the Discussion `#5` body (plus title sync when `CNS_DISCUSSION_PAT` is configured, falling back with a non-fatal warning on `FORBIDDEN` if using default `GITHUB_TOKEN`), and pinned Discussion `#5` (unpinning any superseded release thread).
+6. **Verify Discussion `#8` pin status & Community Catch-Up (`Announcements`):**
+   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/swarmcns/swarmcns/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block), refreshed the idempotent `<!-- cns-latest-release:start/end -->` summary block in the Discussion `#8` body (plus title sync when `CNS_DISCUSSION_PAT` is configured, falling back with a non-fatal warning on `FORBIDDEN` if using default `GITHUB_TOKEN`), and pinned Discussion `#8` (unpinning any superseded release thread).
    - Audit GitHub Discussions and Releases to verify every release since the previous announcement (including intermediate dot releases) is clearly represented, and check for any unanswered community Discussions or Issues.
 7. **Update Community Tracker & Local Maintainer Workstation:**
    - Close every shipped release-gate card, completed epic (`status: complete`), and linked roadmap/strategy/inbox card immediately after tagging/publishing (zero file deletions):

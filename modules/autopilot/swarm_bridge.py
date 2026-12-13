@@ -128,13 +128,12 @@ def register_supervised_swarm_presence(
         f"max_workers={max(1, int(max_workers))}"
     )
     eff_sid = str(session_id_override or "").strip() or clean_run_id
-    initial_role = "worker" if role_override == "worker" else "coordinator"
 
-    rec = cns_board.record_presence(
+    return cns_board.record_presence(
         root,
         agent=supervisor_agent,
         status=status,
-        role=initial_role,
+        role=role_override,
         tool="antigravity-swarm",
         session_id=eff_sid,
         epic=epic_id,
@@ -142,33 +141,13 @@ def register_supervised_swarm_presence(
         owns_paths=clean_owns if status == "active" else None,
         pid=os.getpid(),
         managed_by_autopilot=True,
+        supervisor_run_id=clean_run_id,
+        supervised_by_autopilot=True,
+        wave_card_ids=list(cards_clean),
+        max_workers=max(1, int(max_workers)),
         phase=phase,
         note=note_str,
     )
-
-    # Atomically stamp role, supervisor_run_id, supervised_by_autopilot, and wave metadata under board_lock.
-    with cns_board.board_lock(root) as bdir:
-        sessions = cns_board._load_presence_unlocked(bdir)
-        rec_key = str(rec.get("key") or "").strip()
-        target_rec = sessions.get(rec_key) if rec_key else None
-        if target_rec is None:
-            for cand in sessions.values():
-                if (
-                    str(cand.get("agent") or "") == supervisor_agent
-                    and str(cand.get("session_id") or "") == eff_sid
-                ):
-                    target_rec = cand
-                    break
-        if isinstance(target_rec, dict):
-            target_rec["role"] = role_override
-            target_rec["managed_by_autopilot"] = True
-            target_rec["supervisor_run_id"] = clean_run_id
-            target_rec["supervised_by_autopilot"] = True
-            target_rec["wave_card_ids"] = list(cards_clean)
-            target_rec["max_workers"] = max(1, int(max_workers))
-            cns_board._save_presence_unlocked(bdir, sessions)
-            rec = dict(target_rec)
-    return rec
 
 
 def poll_bridge_halt_reason(

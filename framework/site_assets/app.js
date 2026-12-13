@@ -26130,11 +26130,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
     `;
 
+    const curSchedLabel = (cadenceOpts.find(([val]) => val === curSched) || [curSched, curSched])[1];
     const cadenceCardHtml = `
       <div class="ap-card" id="apCadenceCard">
         <div class="ap-card-head">
           <h3 class="ap-card-title">${escHtml(t("autopilot.cadence_title"))}</h3>
-          <span class="pill pill-mono">${escHtml(curSched)}</span>
+          <span class="pill pill-mono">${escHtml(curSchedLabel)}</span>
         </div>
         <div class="ap-cadence-row">
           <select id="apCadenceSelect" class="ap-cadence-select"${cadenceDisabled ? " disabled" : ""}>

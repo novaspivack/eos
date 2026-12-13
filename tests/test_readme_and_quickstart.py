@@ -296,7 +296,7 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     assert f"v{CNS_VERSION}" in readme
     assert "46 Operational Handbooks" in readme
     assert "46 Operational Handbooks" in quickstart
-    assert "Recent Releases (`v1.9.3`–`v2.1.0`)" in readme
+    assert "Recent Releases (`v1.9.3`–`v2.2.0`)" in readme
     assert "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md" in readme
     assert "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md" in readme
     assert "meridian" not in quickstart.lower()

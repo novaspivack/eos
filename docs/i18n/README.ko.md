@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 59daa169eb99a9605daf0a81cf9125c4ec14e16515dc0d1df9667f9dc2499a12 -->
+<!-- cns-i18n-source-sha256: 50a1cabb0a6f902d144b98750e4b0707a7b973625e373201ef282ca8d247cb97 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™: Fair Source, Git 네이티브 멀티 에이전트 OS
 
@@ -95,7 +95,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
    - [3. 메타스웜 (채팅, IDE 및 머신을 넘나드는 스웜들의 스웜)](#3-메타스웜-채팅-ide-및-머신을-넘나드는-스웜들의-스웜)
    - [4. 선택적 지능형 헌법적 자율 실행 (Autopilot)](#4-선택적-지능형-헌법적-자율-실행-autopilot)
    - [5. 도메인 팩토리 및 특화 유스케이스](#5-도메인-팩토리-및-특화-유스케이스)
-2. [`v2.2.0` 새로운 기능](#v220-새로운-기능)
+2. [`v2.2.1` 새로운 기능](#v221-새로운-기능)
 3. [전체 설정, 공식 IDE 플러그인 및 안전한 업그레이드](#전체-설정-공식-ide-플러그인-및-안전한-업그레이드)
 4. [핵심 용어 및 운영 모델](#핵심-용어-및-운영-모델)
 5. [메타스웜, 멀티 IDE 및 멀티 유저 보안](#메타스웜-멀티-ide-및-멀티-유저-보안)
@@ -183,17 +183,18 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 
 ---
 
-## `v2.2.0` 새로운 기능
+## `v2.2.1` 새로운 기능
 
-**`v2.2.0`: Autopilot v2.2 무인 실행 안정성, 다중 사용자 원격 리스, 에픽 범위 동시성, Antigravity `/swarm` 웨이브 브리지, `/cns-autopilot` 및 Zero-Tax 오케스트레이션 UI** *([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13) · [설치 가이드](../../docs/INSTALLATION.md) · [검증 보고서](../../docs/VERIFICATION.md))*:
+**`v2.2.1`: 일급 감독 프레즌스 필드, SPDX 라이선스 `DOC-02`/`DOC-03` 수정, 락 순서 AST 래칫 정합성, 다국어 보고 주기 배지 및 Discussion `#8` 릴리스 라우팅** *([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13) · [설치 가이드](../../docs/INSTALLATION.md) · [검증 보고서](../../docs/VERIFICATION.md))*:
 
 > **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.**
 
-- **주기적 `$0` 상태 보고, 4단계 에스컬레이션 및 강화된 브레이커:** `cns autopilot report`, `cns_autopilot_report` MCP(`6`개 프로필 `34/34/2/20/69/71` 도구) 및 `autopilot_status_digest` 웹훅을 통해 `0o600` `.cns-local/autopilot_status_log.jsonl` 및 `AUTOPILOT_STATUS.md`에 요약을 기록하고, 턴 중 스톨 감지, 독성 카드 격리(`cns autopilot unquarantine`), 연속 실패 퓨즈, 세션 한도(`--max-cost-usd`, `--max-cards`, `--max-wall-minutes`) 및 4부 Stop-and-Ask 핸드오프와 실제 비용 파싱을 제공합니다([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
-- **다중 사용자 원격 Git CAS 리스, 에픽 범위 병렬 Autopilot, 루프백 LLM 프록시 및 Antigravity `/swarm` 브리지:** 원격 Git CAS 리스와 웨이브 경계 보드 동기화로 멀티 클론 Autopilot을 안전하게 조율하고(`multi_user` 기본값, 솔로는 100% 로컬 우선), 독립 에픽을 병렬 실행하며(공유 시 `--allow-shared-epic`), 선택형 `--llm-proxy`(`127.0.0.1` + `CNS_RUN_TOKEN`)로 호스팅 키를 격리하고, **`1,600`상태** `ControlLoopAuthorityGateMatrix.lean`(`64` Lean 4 모듈 / `561` 공개 / `725` 전체 정리, `0 sorry`) 및 `CnsSwarmAutopilotBridge.tla`(`11` TLA+ 모델 / `22/22` TLC 설정)로 검증된 `antigravity-swarm`을 제공합니다([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
-- **`/cns-autopilot`(`18`번째 스킬 / `17`번째 슬래시 명령), 자율성 레벨 0–5 및 `14`개 로케일 오케스트레이션 UI:** 10개 IDE에 사전 확인 게이트가 적용된 `/cns-autopilot`, **자율성 레벨 0–5** 및 **런북 8**(`examples/advanced-test-lab/`), 업그레이드된 **Modules → Autopilot** UI, `14`개 전체 로케일 대응 Zero-Tax 읽기 전용 **Personas / Teams / Panels / Workflows** 뷰, 그리고 6가지 핵심 신뢰성 수정을 포함합니다([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
+- **일급 감독 프레즌스 필드 및 락 순서 AST 래칫:** `VALID_PRESENCE_ROLES`에 `autopilot`을 추가하고 `cns_board.record_presence()`에서 `supervisor_run_id`, `supervised_by_autopilot`, `wave_card_ids`, `max_workers`를 기본 필드로 보존하여 Antigravity `/swarm` 웨이브 브리지를 단일 원자적 기록으로 단순화했으며, 정적 락 순서 래칫에 `autopilot_quarantine_lock`과 `autopilot_fuse_lock`을 등록했습니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **SPDX 라이선스 `DOC-02`/`DOC-03` 수정, 현지화된 보고 주기 배지 및 Discussion `#8` 라우팅:** Fair Source 및 SPDX 라이선스 토큰(`FSL-1.1-Apache-2.0`, `Apache-2.0`, `GPL-2.0` 등)이 `cns doctor`에서 구버전 오탐 경고를 유발하지 않도록 수정하고, 대시보드 보고 주기 배지를 14개 전체 로케일로 현지화했으며, 릴리스 공지 대상을 고정된 Discussion `#8`로 업데이트했습니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 
-### 최근 릴리스 (`v1.9.3`–`v2.1.0`)
+### 최근 릴리스 (`v1.9.3`–`v2.2.0`)
+
+- **`v2.2.0` — Autopilot v2.2 무인 실행 안정성, 다중 사용자 원격 리스, 에픽 범위 동시성, Antigravity `/swarm` 웨이브 브리지, `/cns-autopilot` 및 Zero-Tax 오케스트레이션 UI ([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)):** 주기적 `$0` 상태 보고(`cns autopilot report`, `cns_autopilot_report` MCP `34/34/2/20/69/71`, `autopilot_status_digest` 웹훅), 4단계 에스컬레이션 및 4부 Stop-and-Ask 핸드오프, 턴 중 스톨 감지기, 독성 카드 격리(`cns autopilot unquarantine`) 및 연속 실패 퓨즈, 세션 한도 및 실제 비용 파싱, 다중 사용자 원격 Git CAS 리스 및 웨이브 경계 보드 동기화, 에픽 범위 병렬 Autopilot(`--allow-shared-epic`), 선택형 `--llm-proxy`(`127.0.0.1` + `CNS_RUN_TOKEN`), **`1,600`상태** `ControlLoopAuthorityGateMatrix.lean`(`64` Lean 4 모듈 / `561` 공개 / `725` 전체 정리, `0 sorry`) 및 `CnsSwarmAutopilotBridge.tla`(`11` TLA+ 모델 / `22/22` 설정), 선택형 `antigravity-swarm` 웨이브 브리지, `/cns-autopilot`(`18`번째 스킬 / `17`번째 슬래시 명령) 및 자율성 레벨 0–5, 14개 로케일 Autopilot 및 Zero-Tax 오케스트레이션 UI, 그리고 6가지 핵심 신뢰성 수정.
 
 - **`v2.1.0`:** 다중 스트림 MCP/이메일 인테이크 라우팅(`cns_routing.py`, `IntakeRoutingGateMatrix.lean` `96` 상태) 및 다중 주소 Cloudflare Email Worker 생성기, 비파괴적 출하 완료 카드 GC(`DOC-21`, `cns gc --shipped`), 경량 `20`도구 기본 `core` MCP 프로필 및 생성자 제한 `cns_intake_resolve`, 코어 확장 훅 SPI(`cns_extensions.py`), 텔레메트리 없는 선택형 등록/메일링 포털(`https://updates.swarmcns.ai`), `install.py --upgrade` 및 `cns doctor --fix` 강화, 그리고 7+1 `$0` 고급 테스트 랩과 20–50 에이전트 카오스 규모 벤치마크([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
 
@@ -1081,7 +1082,7 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 | **엔지니어링, 설계, SRE 및 품질** | [PR 증명 패킷 및 신뢰](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [교차 모델 검증 및 회의론자](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [엄격한 설계 방법론 (`/cns-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [핫 패스 프로파일링 및 가속](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE 및 인시던트 운영](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [모범 사례 및 크루시블](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [정형 검증](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [인시던트 및 복구](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [기존 저장소 도입](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [규칙 및 충돌 린터](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [데모 프로젝트 및 충돌 실험실](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) |
 | **템플릿, 모듈 및 도메인** | [템플릿, 블루프린트 및 덱](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [커스텀 모듈](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [릴리스 및 포스트모템](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [연구 및 이론](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [실험 및 AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 증명 스웜](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM 및 비즈니스 운영](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [지식 베이스 및 비코드 저장소](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 
-- **핵심 레퍼런스 문서:** [QUICKSTART.ko.md](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [에이전트 권한 및 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [드라이런 프롬프트](../../instructions/DRY_RUN_PROMPT.md) · [시작 프롬프트](../../instructions/GET_STARTED_PROMPT.md) · [용어집](../../docs/VOCABULARY.md) · [설치](../../docs/INSTALLATION.md) · [사용자 가이드](../../docs/USER_GUIDE.md) · [아키텍처](../../docs/ARCHITECTURE.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [문서 스타일 가이드](../../docs/DOCS_STYLE_GUIDE.md) · [쉬운 라이선스 안내서](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md) (`v0.1.0` → `v2.2.0`)
+- **핵심 레퍼런스 문서:** [QUICKSTART.ko.md](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [에이전트 권한 및 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [드라이런 프롬프트](../../instructions/DRY_RUN_PROMPT.md) · [시작 프롬프트](../../instructions/GET_STARTED_PROMPT.md) · [용어집](../../docs/VOCABULARY.md) · [설치](../../docs/INSTALLATION.md) · [사용자 가이드](../../docs/USER_GUIDE.md) · [아키텍처](../../docs/ARCHITECTURE.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [문서 스타일 가이드](../../docs/DOCS_STYLE_GUIDE.md) · [쉬운 라이선스 안내서](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md) (`v0.1.0` → `v2.2.1`)
 - **예제 및 플레이그라운드:**
   - *플레이그라운드, 샌드박스 및 CI:* [데모 프로젝트](../../examples/showcase-demo/README.md) · [고급 테스트 랩](../../examples/advanced-test-lab/README.md) · [충돌 실험실](../../examples/collision-lab/README.md) · [제로 트러스트 샌드박스](../../examples/zero-trust-sandbox/README.md) · [워크트리](../../examples/worktrees/README.md) · [모듈](../../modules/README.md) · [GitHub Actions CI 템플릿](../../examples/ci/README.md) · [정형 검증 CI 워크플로](../../.github/workflows/formal.yml)
   - *IDE, 코드 그래프 및 자동화 레시피:* [Cloudflare Turnstile 문의 폼](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by SwarmCNS`](../../examples/integrations/superplane-verified-by-cns.md) · [Devin 통합 가이드](../../examples/integrations/devin-cns-integration.md) · [OpenCode](../../examples/integrations/opencode-cns-integration.md) · [OpenHands](../../examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](../../examples/integrations/factory-and-jules.md) · [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](../../examples/integrations/the-harness-and-acp.md) · [Sentry 및 CI 버그 수집](../../examples/integrations/sentry-ci-bug-intake.md) · [코드 그래프 브리지](../../examples/integrations/code-graph-cns-bridges.md) · [추가 클라이언트 (Wave 2 레시피)](../../examples/integrations/wave2-clients-cns-setup.md) · [트래커 동기화 레시피](../../examples/integrations/trello-linear-salesforce-sync.md) · [통합 레시피](../../examples/integrations/mobile-approval-relay.md)
@@ -1116,7 +1117,7 @@ SwarmCNS는 화이트보드 위에서 설계된 것이 아닙니다. 엔터프�
 
 SwarmCNS는 **Nova Spivack**이 창시하고 유지보수하며, 멀티 에이전트 및 교차 IDE 워크플로 전반에서 SwarmCNS 자체를 이용해 활발히 **도그푸딩**되고 있습니다. Nova Spivack의 아키텍처 설계, 디자인 및 검토와 함께, SwarmCNS는 여러 AI 코딩 에이전트 및 IDE와의 협업으로 구축되었습니다:
 
-1. **Antigravity** — SwarmCNS `v0.1`부터 `v2.2.0`까지의 주 빌더이자 멀티 에이전트 메타스웜 오케스트레이터로서 핵심 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈 및 정형 검증 스위트를 주도했습니다.
+1. **Antigravity** — SwarmCNS `v0.1`부터 `v2.2.1`까지의 주 빌더이자 멀티 에이전트 메타스웜 오케스트레이터로서 핵심 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈 및 정형 검증 스위트를 주도했습니다.
 2. **Claude Code** — 교차 IDE 공동 개발, 선택적 Theory & Reasoning 모듈 기여, 멀티 세션 테스트.
 3. **Codex** — 교차 IDE 조율 테스트, CLI 개선 및 코드 리뷰.
 4. **Grok Build (formerly Cursor)** — 교차 IDE 조율 테스트, 워크스페이스 통합 및 UI 반복 개선.

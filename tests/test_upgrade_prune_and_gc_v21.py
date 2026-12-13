@@ -405,6 +405,26 @@ def test_bug001_02_managed_rule_blocks_refresh_and_historical_prose_exempt(tmp_p
     assert "<!-- cns:start -->" in new_claude and "Stale EOS v1.0.0" not in new_claude
 
 
+def test_doc02_doc03_spdx_license_tokens_do_not_false_positive(tmp_path: Path) -> None:
+    """v2.2.1: SPDX license tokens (FSL-1.1-Apache-2.0, Apache-2.0, GPL-2.0, etc.) never trigger DOC-02/DOC-03."""
+    agents_md = tmp_path / "AGENTS.md"
+    agents_md.write_text(
+        "SwarmCNS™ (FSL-1.1-Apache-2.0 Core + Apache-2.0 Edge)\n"
+        "SwarmCNS supports MPL-2.0, GPL-2.0-or-later, LGPL-2.1, AGPL-3.0, CC-BY-4.0, and CC0-1.0.\n"
+        "SwarmCNS v2.2.1\n",
+        encoding="utf-8",
+    )
+    assert cns_doctor._find_stale_eos_version_refs(agents_md, "2.2.1") == []
+
+    # Real stale SwarmCNS/EOS version references on a line that ALSO mentions Apache-2.0 still flag cleanly
+    mixed_md = tmp_path / "MIXED.md"
+    mixed_md.write_text("SwarmCNS v1.10.1 (Apache-2.0)\n", encoding="utf-8")
+    hits = cns_doctor._find_stale_eos_version_refs(mixed_md, "2.2.1")
+    assert len(hits) == 1
+    assert hits[0][0] == 1
+    assert hits[0][1] == "1.10.1"
+
+
 # ---------------------------------------------------------------------------
 # S1-03: Shipped-Card Closeout & GC (cns_gc.py, DOC-21, rules/playbook/skill)
 # ---------------------------------------------------------------------------

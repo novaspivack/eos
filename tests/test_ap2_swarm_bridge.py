@@ -703,3 +703,52 @@ def test_swarm_bridge_adapter_ignoring_stop_event_aborts_within_5s_sla(tmp_path:
     assert res["aborted"] is True
     assert res["abort_reason"] == "kill_switch_active"
     assert wall_elapsed < 2.5, f"Expected non-blocking shutdown well under 5s SLA, got {wall_elapsed:.2f}s"
+
+
+def test_first_class_presence_fields_preserved_across_heartbeats_and_validated(tmp_path: Path) -> None:
+    """v2.2.1: supervisor_run_id, supervised_by_autopilot, wave_card_ids, max_workers, and role=autopilot persist natively."""
+    repo, _epics = _init_repo_with_epics(tmp_path, {"EPIC_001_A": ("S1-01", "S1-02")})
+    assert "autopilot" in cns_board.VALID_PRESENCE_ROLES
+
+    # 1. Single atomic registration via swarm_bridge sets all first-class fields natively
+    initial = swarm_bridge.register_supervised_swarm_presence(
+        repo,
+        supervisor_agent="autopilot-swarm-supervisor",
+        supervisor_run_id="ap-run-v221",
+        epic_id="EPIC_001_A",
+        wave_card_ids=("S1-01", "S1-02"),
+        owns_paths=("src/a.py",),
+        max_workers=3,
+        status="active",
+        phase="running",
+    )
+    assert initial["role"] == "autopilot"
+    assert initial["managed_by_autopilot"] is True
+    assert initial["supervisor_run_id"] == "ap-run-v221"
+    assert initial["supervised_by_autopilot"] is True
+    assert initial["wave_card_ids"] == ["S1-01", "S1-02"]
+    assert initial["max_workers"] == 3
+
+    # 2. Subsequent heartbeat omitting those optional kwargs preserves existing values
+    hb = cns_board.record_presence(
+        repo,
+        agent="autopilot-swarm-supervisor",
+        session_id="ap-run-v221",
+        status="active",
+        epic="EPIC_001_A",
+        note="heartbeat tick",
+    )
+    assert hb["role"] == "autopilot"
+    assert hb["managed_by_autopilot"] is True
+    assert hb["supervisor_run_id"] == "ap-run-v221"
+    assert hb["supervised_by_autopilot"] is True
+    assert hb["wave_card_ids"] == ["S1-01", "S1-02"]
+    assert hb["max_workers"] == 3
+
+    # 3. Invalid bool/int types fail loudly
+    with pytest.raises(ValueError, match="supervised_by_autopilot"):
+        cns_board.record_presence(repo, agent="bad", supervised_by_autopilot="yes")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="max_workers"):
+        cns_board.record_presence(repo, agent="bad", max_workers=0)
+    with pytest.raises(ValueError, match="max_workers"):
+        cns_board.record_presence(repo, agent="bad", max_workers=True)  # type: ignore[arg-type]

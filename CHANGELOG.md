@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.2.1 — 2026-12-13
+
+**SwarmCNS™ (CNS) `v2.2.1` — Lock-Order AST Ratchet Parity, First-Class Supervised Presence Fields, SPDX License `DOC-02`/`DOC-03` Fix, Discussion `#8` Release Routing & Localized Cadence Pill.**
+
+Ships **SwarmCNS v2.2.1** (surgical reliability & polish dot release):
+
+### Fixed & Improved
+- **First-Class Supervised Swarm Presence Fields (`framework/cns_board.py`, `modules/autopilot/swarm_bridge.py`):** Added `autopilot` to `VALID_PRESENCE_ROLES` and promoted `supervisor_run_id`, `supervised_by_autopilot`, `wave_card_ids`, and `max_workers` to first-class validated kwargs on `_upsert_presence_unlocked()` and `record_presence()` (preserving values cleanly across subsequent heartbeats when omitted), replacing the secondary `board_lock` enrichment pass in `register_supervised_swarm_presence()` with a single atomic write.
+- **SPDX License `DOC-02`/`DOC-03` False-Positive Fix (`framework/cns_doctor.py`):** Scrubs SPDX license tokens (`FSL-1.1-Apache-2.0`, `Apache-2.0`, `GPL-2.0`, `LGPL-2.1`, `MPL-2.0`, `CC-BY-4.0`, `CC0-1.0`, etc.) before scanning rule files in `_find_stale_eos_version_refs()`, eliminating false `DOC-02`/`DOC-03` warnings on Fair Source / Apache lines while still catching genuine stale SwarmCNS/EOS version references on mixed lines.
+- **Lock-Order AST Ratchet Deduplication (`scripts/check_cns_invariants.py`):** Registered `autopilot_quarantine_lock` and `autopilot_fuse_lock` in both lock-ordering AST maps and removed the duplicate `autopilot_status_lock` entry.
+- **Localized Reporting Cadence Schedule Pill (`framework/site_assets/app.js`):** Renders the localized `cadenceOpts` label (`autopilot.cadence_*` across all 14 Dashboard locales, including Arabic/Hebrew RTL) in `#apCadenceCard` instead of raw schedule keys.
+- **v2.x Release Discussion Routing (`.github/workflows/release.yml`, `docs/RELEASE_PLAYBOOK.md`):** Updated `DISCUSSION_NUMBER = 8` and release announcement documentation to target pinned SwarmCNS v2 Discussion `#8`.
+
 ## 2.2.0 — 2026-12-13
 
 **SwarmCNS™ (CNS) `v2.2.0` — Autopilot v2.2 Unattended Reliability, Multi-User Remote Leases, Epic-Scoped Concurrency, Antigravity `/swarm` Wave Supervisor Bridge, `/cns-autopilot` & Zero-Tax Orchestration UI.**

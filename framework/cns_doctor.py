@@ -145,6 +145,15 @@ _EOS_VERSION_REF_RE = re.compile(
 )
 # Matches version range tails like "v0.2-v0.4.1" so we compare the HIGHEST version in a range
 _RANGE_VERSION_RE = re.compile(r"\bv?(\d+\.\d+(?:\.\d+)?)\b")
+# SPDX license identifiers whose trailing version numbers (e.g. Apache-2.0, FSL-1.1-Apache-2.0)
+# must not be misread as SwarmCNS/EOS product versions by DOC-02/DOC-03.
+_SPDX_LICENSE_TOKEN_RE = re.compile(
+    r"\b(?:"
+    r"FSL-\d+\.\d+(?:-(?:Apache|AGPL|LGPL|GPL|MPL|EPL|CDDL|BSD|MIT)-\d+\.\d+(?:\.\d+)?(?:-or-later|-only)?)?"
+    r"|(?:Apache|AGPL|LGPL|GPL|MPL|EPL|CDDL|BSD|MIT|CC-BY(?:-[A-Z]{2})*|CC0|OFL|BSL)-\d+\.\d+(?:\.\d+)?(?:-or-later|-only)?"
+    r")\b",
+    re.IGNORECASE,
+)
 # Intentional historical continuity / upgrade prose lines that should NOT trigger false DOC-02/DOC-03 drift
 _HISTORICAL_EOS_REF_RE = re.compile(
     r"(?:"
@@ -405,13 +414,14 @@ def _find_stale_eos_version_refs(
             continue
         if _HISTORICAL_EOS_REF_RE.search(raw_line):
             continue
-        if not _EOS_VERSION_REF_RE.search(raw_line):
+        scrubbed_line = _SPDX_LICENSE_TOKEN_RE.sub(" ", raw_line)
+        if not _EOS_VERSION_REF_RE.search(scrubbed_line):
             continue
         # Compare the highest version mentioned on this line (handles ranges like "v0.2-v0.4.1"
         # or "v0.9.0 -> v1.0.2" without false positives on the "from" side of a range).
         vers_on_line = [
             (m.group(1), parse_semver(m.group(1)))
-            for m in _RANGE_VERSION_RE.finditer(raw_line)
+            for m in _RANGE_VERSION_RE.finditer(scrubbed_line)
         ]
         valid = [(raw_v, sv) for raw_v, sv in vers_on_line if sv is not None]
         if not valid:

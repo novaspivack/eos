@@ -494,7 +494,8 @@ def check_lock_ordering(
         "decision_ledger_lock": "decision_ledger_lock",
         "cross_repo_lock": "cross_repo_lock",
         "autopilot_dispatch_lock": "autopilot_dispatch_lock",
-        "autopilot_status_lock": "autopilot_status_lock",
+        "autopilot_quarantine_lock": "autopilot_quarantine_lock",
+        "autopilot_fuse_lock": "autopilot_fuse_lock",
         "worktree_lineage_lock": "worktree_lineage_lock",
         "_schedule_state_lock": "schedule_state_lock",
         "schedule_state_lock": "schedule_state_lock",
@@ -2895,6 +2896,8 @@ def check_v170_autopilot_safety_ratchets(
         "_reflex_state_lock": "reflex_state_lock",
         "skills_lock": "skills_lock",
         "autopilot_status_lock": "autopilot_status_lock",
+        "autopilot_quarantine_lock": "autopilot_quarantine_lock",
+        "autopilot_fuse_lock": "autopilot_fuse_lock",
     }
 
     lock_scan_files: list[pathlib.Path] = []

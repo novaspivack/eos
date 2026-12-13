@@ -3,7 +3,7 @@
   "name": "ai.swarmcns/swarmcns",
   "title": "SwarmCNS",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "websiteUrl": "https://swarmcns.ai",
   "repository": {
     "url": "https://github.com/swarmcns/swarmcns",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "swarmcns",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

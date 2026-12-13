@@ -213,6 +213,7 @@ def test_upsert_github_release_creates_and_updates_as_latest() -> None:
 
 def test_discussion_announcement_is_idempotent_across_paginated_comments() -> None:
     ns = _load_release_module()
+    assert ns["DISCUSSION_NUMBER"] == 8
     post_discussion_announcement = ns["post_discussion_announcement"]
     build_discussion_comment = ns["build_discussion_comment"]
 
@@ -235,12 +236,13 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
         if "addDiscussionComment" in str((payload or {}).get("query")):
             posted_mutations.append(variables)
             return {"data": {"addDiscussionComment": {"comment": {"id": "C_NEW", "url": "https://example/c"}}}}
+        assert variables.get("number") == 8
         return {
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "id": "DISC_8",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
@@ -255,7 +257,7 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
     res = post_discussion_announcement("swarmcns/swarmcns", "v1.5.0", comment_body, "tok", request_fn=fake_req_post)
     assert res == {"id": "C_NEW", "url": "https://example/c"}
     assert len(posted_mutations) == 1
-    assert posted_mutations[0]["discussionId"] == "DISC_5"
+    assert posted_mutations[0]["discussionId"] == "DISC_8"
 
     # 2. Already posted on page 2 -> skips addDiscussionComment
     def fake_req_skip(url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -266,8 +268,8 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
                 "data": {
                     "repository": {
                         "discussion": {
-                            "id": "DISC_5",
-                            "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                            "id": "DISC_8",
+                            "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                             "comments": {
                                 "pageInfo": {"hasNextPage": True, "endCursor": "CUR_1"},
                                 "nodes": [{"id": "C_1", "body": "Older v1.4.0 announcement"}],
@@ -280,8 +282,8 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "id": "DISC_8",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
@@ -504,7 +506,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
         section_body="- See [Handbook](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md).",
     )
 
-    # 1. Posts new comment AND bumps Discussion #5 title via updateDiscussion
+    # 1. Posts new comment AND bumps Discussion #8 title via updateDiscussion
     seen_queries: list[str] = []
     title_updates: list[dict[str, Any]] = []
 
@@ -524,7 +526,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
                         "discussion": {
                             "id": variables["discussionId"],
                             "title": variables["title"],
-                            "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                            "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         }
                     }
                 }
@@ -534,9 +536,9 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.7.0 is live! (Control Plane)",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -549,7 +551,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
     assert res == {"id": "C_180", "url": "https://example/c180"}
     assert title_updates == [
         {
-            "discussionId": "DISC_5",
+            "discussionId": "DISC_8",
             "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
         }
     ]
@@ -565,14 +567,14 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
         assert "addDiscussionComment" not in query
         if "updateDiscussion" in query:
             confirm_title_updates.append(variables)
-            return {"data": {"updateDiscussion": {"discussion": {"id": "DISC_5", "title": variables["title"]}}}}
+            return {"data": {"updateDiscussion": {"discussion": {"id": "DISC_8", "title": variables["title"]}}}}
         return {
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.7.0 is live! (Control Plane)",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
@@ -590,7 +592,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
     assert skipped is None
     assert confirm_title_updates == [
         {
-            "discussionId": "DISC_5",
+            "discussionId": "DISC_8",
             "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
         }
     ]
@@ -606,9 +608,9 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
@@ -750,9 +752,9 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -780,9 +782,9 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.8.0 is live!",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [{"id": "C_190", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.9.0"}],
@@ -894,15 +896,15 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
             return {"data": {"addDiscussionComment": {"comment": {"id": "C_194", "url": "https://example/c194"}}}}
         if "updateDiscussion" in query:
             updates.append(variables)
-            return {"data": {"updateDiscussion": {"discussion": {"id": "DISC_5", "url": "https://example/d5"}}}}
+            return {"data": {"updateDiscussion": {"discussion": {"id": "DISC_8", "url": "https://example/d5"}}}}
         return {
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.9.3 is live!",
                         "body": initial_body,
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -913,7 +915,7 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
     assert res == {"id": "C_194", "url": "https://example/c194"}
     assert updates == [
         {
-            "discussionId": "DISC_5",
+            "discussionId": "DISC_8",
             "title": "EOS v1.0.0 – v1.9.4 is live!",
             "body": expected_body,
         }
@@ -930,10 +932,10 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.9.4 is live!",
                         "body": expected_body,
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [{"id": "C_194", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.9.4"}],
@@ -956,10 +958,10 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "EOS v1.0.0 – v1.9.4 is live!",
                         "body": initial_body,
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [{"id": "C_194", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.9.4"}],
@@ -1025,10 +1027,10 @@ def test_discussion_comment_pat_forbidden_falls_back_to_gh_token_and_remains_non
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "SwarmCNS v1.0.0 – v2.0.0 is live!",
                         "body": "Intro",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -1072,10 +1074,10 @@ def test_discussion_comment_pat_forbidden_falls_back_to_gh_token_and_remains_non
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "SwarmCNS v1.0.0 – v2.0.0 is live!",
                         "body": "Intro",
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -1105,10 +1107,10 @@ def test_discussion_comment_pat_forbidden_falls_back_to_gh_token_and_remains_non
             "data": {
                 "repository": {
                     "discussion": {
-                        "id": "DISC_5",
+                        "id": "DISC_8",
                         "title": "SwarmCNS v1.0.0 – v2.0.1 is live!",
                         "body": None,
-                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/8",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }

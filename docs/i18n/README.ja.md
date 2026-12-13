@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 59daa169eb99a9605daf0a81cf9125c4ec14e16515dc0d1df9667f9dc2499a12 -->
+<!-- cns-i18n-source-sha256: 50a1cabb0a6f902d144b98750e4b0707a7b973625e373201ef282ca8d247cb97 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source・Git ネイティブなマルチエージェント OS
 
@@ -95,7 +95,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
    - [3. Metaswarm（チャット・IDE・マシンを横断するスウォームのスウォーム）](#3-metaswarmチャットideマシンを横断するスウォームのスウォーム)
    - [4. オプションのインテリジェント憲法自律実行（Autopilot）](#4-オプションのインテリジェント憲法自律実行autopilot)
    - [5. ドメインファクトリーと特化型ユースケース](#5-ドメインファクトリーと特化型ユースケース)
-2. [`v2.2.0` の新機能](#v220-の新機能)
+2. [`v2.2.1` の新機能](#v221-の新機能)
 3. [フルセットアップ・公式 IDE プラグイン・安全なアップグレード](#フルセットアップ公式-ide-プラグイン安全なアップグレード)
 4. [コア語彙と運用モデル](#コア語彙と運用モデル)
 5. [Metaswarm・マルチ IDE・マルチユーザーセキュリティ](#metaswarmマルチ-ideマルチユーザーセキュリティ)
@@ -183,17 +183,18 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 
 ---
 
-## `v2.2.0` の新機能
+## `v2.2.1` の新機能
 
-**`v2.2.0`：Autopilot v2.2 無人実行の信頼性向上、マルチユーザーリモートリース、エピック単位の並列制御、Antigravity `/swarm` ウェーブブリッジ、`/cns-autopilot` & Zero-Tax オーケストレーション UI** *（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13) · [インストールガイド](../../docs/INSTALLATION.md) · [検証レポート](../../docs/VERIFICATION.md)）*：
+**`v2.2.1`：ファーストクラス監督プレゼンスフィールド、SPDX ライセンス `DOC-02`/`DOC-03` 修正、ロック順序 AST ラチェット整合、ローカライズ済みレポート周期バッジ & Discussion `#8` リリースルーティング** *（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13) · [インストールガイド](../../docs/INSTALLATION.md) · [検証レポート](../../docs/VERIFICATION.md)）*：
 
 > **デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。**
 
-- **定期的な `$0` ステータス報告、4 段階エスカレーション & 強化サーキットブレーカー：** `cns autopilot report`、`cns_autopilot_report` MCP（`6` プロファイルで `34/34/2/20/69/71` ツール）、および `autopilot_status_digest` Webhook 経由で `0o600` `.cns-local/autopilot_status_log.jsonl` と `AUTOPILOT_STATUS.md` に要約を記録；ターン中ストール検知、毒丸カード隔離（`cns autopilot unquarantine`）、連続失敗ヒューズ、およびセッション上限（`--max-cost-usd`、`--max-cards`、`--max-wall-minutes`）を備え、4 部構成の Stop-and-Ask ハンドオフと実コスト解析を提供します（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
-- **マルチユーザーリモート Git CAS リース、エピック単位の並列 Autopilot、ループバック LLM プロキシ & Antigravity `/swarm` ブリッジ：** リモート Git CAS リースとウェーブ境界ボード同期により複数クローンの Autopilot を安全に協調させ（`multi_user` デフォルト、ソロは 100% ローカル優先）、独立エピックを並列実行（共有時は `--allow-shared-epic`）、オプションの `--llm-proxy`（`127.0.0.1` + `CNS_RUN_TOKEN`）でキーを分離し、強化版 **`1,600` 状態** `ControlLoopAuthorityGateMatrix.lean`（`64` Lean 4 モジュール / `561` 公開 / `725` 総定理、`0 sorry`）と `CnsSwarmAutopilotBridge.tla`（`11` TLA+ モデル / `22/22` TLC 設定）に裏付けられた `antigravity-swarm` を提供します（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
-- **`/cns-autopilot`（第 `18` スキル / 第 `17` スラッシュコマンド）、自律レベル 0–5 & 14 ロケール UI：** 事前確認付き `/cns-autopilot` を 10 IDE に提供し、**自律レベル 0–5** と **ランブック 8**（`examples/advanced-test-lab/`）、強化版 **Modules → Autopilot** UI、全 `14` ロケール対応の Zero-Tax 読み取り専用 **Personas / Teams / Panels / Workflows** ビュー、および 6 件のコア信頼性修正を含みます（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
+- **ファーストクラス監督プレゼンスとロック順序 AST ラチェット：** `VALID_PRESENCE_ROLES` に `autopilot` を追加し、`cns_board.record_presence()` で `supervisor_run_id`、`supervised_by_autopilot`、`wave_card_ids`、`max_workers` をネイティブに保持することで Antigravity `/swarm` ウェーブブリッジを単一のアトミック書き込みに簡素化しつつ、静的ロック順序ラチェットへ `autopilot_quarantine_lock` と `autopilot_fuse_lock` を登録しました（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
+- **SPDX ライセンス `DOC-02`/`DOC-03` 修正、ローカライズ済みレポート周期ピル & Discussion `#8` ルーティング：** `cns doctor` で Fair Source や SPDX ライセンストークン（`FSL-1.1-Apache-2.0`、`Apache-2.0`、`GPL-2.0` など）が古いバージョン警告として誤検知されるのを防ぎ、ダッシュボードのレポート周期ピルを全 14 ロケールでローカライズし、リリースアナウンスの宛先を固定された Discussion `#8` へ更新しました（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
 
-### 最近のリリース（`v1.9.3`–`v2.1.0`）
+### 最近のリリース（`v1.9.3`–`v2.2.0`）
+
+- **`v2.2.0` — Autopilot v2.2 無人実行の信頼性向上、マルチユーザーリモートリース、エピック単位の並列制御、Antigravity `/swarm` ウェーブブリッジ、`/cns-autopilot` & Zero-Tax オーケストレーション UI（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）：** 定期 `$0` ステータス報告（`cns autopilot report`、`cns_autopilot_report` MCP `34/34/2/20/69/71`、`autopilot_status_digest` Webhook）、4 段階エスカレーション & 4 部構成の Stop-and-Ask ハンドオフ、ターン中ストール検知、毒丸カード隔離（`cns autopilot unquarantine`）& 連続失敗ヒューズ、セッション上限と実コスト解析、マルチユーザーリモート Git CAS リースとウェーブ境界同期、エピック単位並列 Autopilot（`--allow-shared-epic`）、オプション `--llm-proxy`（`127.0.0.1` + `CNS_RUN_TOKEN`）、強化版 **`1,600` 状態** `ControlLoopAuthorityGateMatrix.lean`（`64` Lean 4 モジュール / `561` 公開 / `725` 総定理、`0 sorry`）& `CnsSwarmAutopilotBridge.tla`（`11` TLA+ モデル / `22/22` 設定）、オプション `antigravity-swarm` ウェーブブリッジ、`/cns-autopilot`（第 `18` スキル / 第 `17` スラッシュコマンド）& 自律レベル 0–5、14 ロケール対応 Autopilot & Zero-Tax オーケストレーション UI、および 6 件のコア信頼性修正。
 
 - **`v2.1.0`：** マルチストリーム MCP／メール取り込みルーティング（`cns_routing.py`、`IntakeRoutingGateMatrix.lean` `96` 状態）とマルチアドレス Cloudflare Email Worker 生成器、非破壊的な出荷済みカード GC（`DOC-21`、`cns gc --shipped`）、コンパクト `20` ツールデフォルト `core` MCP プロファイルと作成者限定 `cns_intake_resolve`、コア拡張 SPI（`cns_extensions.py`）、オプトインのゼロテレメトリ登録ポータル（`https://updates.swarmcns.ai`）、`install.py --upgrade` & `cns doctor --fix` 強化、および同梱可能な 7+1 `$0` Advanced Test Lab と 20–50 エージェント規模カオスベンチマーク（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 
@@ -1081,7 +1082,7 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 | **エンジニアリング・設計・SRE と品質** | [PR 証明パケット & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [クロスモデル検証 & スケプティック](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [厳密設計手法（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [ベストプラクティス & Crucible](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [形式化検証](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [インシデント & リカバリ](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [既存リポジトリの導入](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [ルール & 競合リンター](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [デモプロジェクト & 衝突ラボ](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) |
 | **テンプレート・モジュール & ドメイン** | [テンプレート、ブループリント & デッキ](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [カスタムモジュール](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [リリース & ポストモーテム](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究 & 理論](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [実験 & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 証明スウォーム](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM と業務運用](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [ナレッジベース & 非コードリポジトリ](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 
-- **核心リファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [平易なライセンスガイド](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.2.0`）
+- **核心リファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [平易なライセンスガイド](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.2.1`）
 - **サンプル & プレイグラウンド：**
   - *プレイグラウンド、サンドボックス & CI：* [Demo Project](../../examples/showcase-demo/README.md) · [Advanced Test Lab](../../examples/advanced-test-lab/README.md) · [衝突ラボ](../../examples/collision-lab/README.md) · [ゼロトラストサンドボックス](../../examples/zero-trust-sandbox/README.md) · [Worktree](../../examples/worktrees/README.md) · [モジュール](../../modules/README.md) · [GitHub Actions CI テンプレート](../../examples/ci/README.md) · [形式的検証 CI ワークフロー](../../.github/workflows/formal.yml)
   - *IDE、コードグラフ & 自動化レシピ：* [Cloudflare Turnstile コンタクトフォーム](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by SwarmCNS`](../../examples/integrations/superplane-verified-by-cns.md) · [Devin 統合ガイド](../../examples/integrations/devin-cns-integration.md) · [OpenCode](../../examples/integrations/opencode-cns-integration.md) · [OpenHands](../../examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](../../examples/integrations/factory-and-jules.md) · [Repomix、DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](../../examples/integrations/the-harness-and-acp.md) · [Sentry & CI バグ取り込み](../../examples/integrations/sentry-ci-bug-intake.md) · [コードグラフ連携ブリッジ](../../examples/integrations/code-graph-cns-bridges.md) · [その他クライアント（Wave 2 レシピ）](../../examples/integrations/wave2-clients-cns-setup.md) · [トラッカー同期レシピ](../../examples/integrations/trello-linear-salesforce-sync.md) · [連携レシピ](../../examples/integrations/mobile-approval-relay.md)
@@ -1116,7 +1117,7 @@ SwarmCNS はホワイトボードの上で机上設計されたものではあ�
 
 SwarmCNS は **Nova Spivack** によって開発・維持されており、マルチエージェントおよびクロス IDE ワークフロー全体で SwarmCNS 自身を用いた**ドッグフーディング**を積極的に行っています。Nova Spivack による人間のアーキテクチャ設計・デザイン・レビューとともに、SwarmCNS は複数の AI コーディングエージェントおよび IDE にまたがる協働で構築されてきました：
 
-1. **Antigravity** — SwarmCNS `v0.1` から `v2.2.0` までの主要ビルダーおよびマルチエージェント Metaswarm オーケストレーターとして、コアの Git ネイティブ CLI、MCP サーバー、ローカルダッシュボード、オプションモジュール、形式検証スイートを推進。
+1. **Antigravity** — SwarmCNS `v0.1` から `v2.2.1` までの主要ビルダーおよびマルチエージェント Metaswarm オーケストレーターとして、コアの Git ネイティブ CLI、MCP サーバー、ローカルダッシュボード、オプションモジュール、形式検証スイートを推進。
 2. **Claude Code** — クロス IDE 共同開発、オプションの Theory & Reasoning モジュールへの貢献、マルチセッションテスト。
 3. **Codex** — クロス IDE 協調テスト、CLI の洗練、コードレビュー。
 4. **Grok Build (formerly Cursor)** — クロス IDE 協調テスト、ワークスペース統合、UI 反復改善。

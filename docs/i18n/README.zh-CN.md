@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 59daa169eb99a9605daf0a81cf9125c4ec14e16515dc0d1df9667f9dc2499a12 -->
+<!-- cns-i18n-source-sha256: 50a1cabb0a6f902d144b98750e4b0707a7b973625e373201ef282ca8d247cb97 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source、Git 原生的多智能体操作系统
 
@@ -95,7 +95,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
    - [3. Metaswarm（跨对话、IDE 与机器的集群之集群）](#3-metaswarm跨对话ide-与机器的集群之集群)
    - [4. 可选的智能宪法式自动驾驶（Autopilot）](#4-可选的智能宪法式自动驾驶autopilot)
    - [5. 领域工厂与专业用例](#5-领域工厂与专业用例)
-2. [`v2.2.0` 新增功能](#v220-新增功能)
+2. [`v2.2.1` 新增功能](#v221-新增功能)
 3. [完整安装、官方 IDE 插件与安全升级](#完整安装官方-ide-插件与安全升级)
 4. [核心词汇与运行模型](#核心词汇与运行模型)
 5. [Metaswarm、多 IDE 协同与多用户安全](#metaswarm多-ide-协同与多用户安全)
@@ -183,17 +183,18 @@ python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic -
 
 ---
 
-## `v2.2.0` 新增功能
+## `v2.2.1` 新增功能
 
-**`v2.2.0`：Autopilot v2.2 无人值守可靠性、多用户远程租约、Epic 作用域并发、Antigravity `/swarm` 波次桥接、`/cns-autopilot` 与零开销编排界面** *（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13) · [安装指南](../../docs/INSTALLATION.md) · [验证报告](../../docs/VERIFICATION.md)）*：
+**`v2.2.1`：一等公民监督在线状态字段、SPDX 许可证 `DOC-02`/`DOC-03` 修复、锁顺序 AST 棘轮对齐、本地化报告周期徽章与 Discussion `#8` 发布路由** *（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13) · [安装指南](../../docs/INSTALLATION.md) · [验证报告](../../docs/VERIFICATION.md)）*：
 
 > **默认采用轻量核心——所有专家人格、团队、可组合工作流、辩证小组、门控与模型路由均为 100% 按需启用（opt-in）。**
 
-- **周期性 `$0` 状态报告、4 级升级矩阵与加固熔断器：** 通过 `cns autopilot report`、`cns_autopilot_report` MCP（`6` 个配置 `34/34/2/20/69/71` 个工具）与 `autopilot_status_digest` Webhook 将状态摘要记录至 `0o600` `.cns-local/autopilot_status_log.jsonl` 与 `AUTOPILOT_STATUS.md`；隔离静默/重复输出卡死、毒丸卡片（`cns autopilot unquarantine`）、连续 Epic 失败熔断以及会话上限（`--max-cost-usd`、`--max-cards`、`--max-wall-minutes`），并输出结构化 4 部分 Stop-and-Ask 交接与真实成本解析（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
-- **多用户远程 Git CAS 租约、Epic 作用域多 Autopilot、回环 LLM 代理与 Antigravity `/swarm` 波次桥接：** 通过远程 Git CAS 租约与波次边界看板同步安全协同多克隆 Autopilot（`multi_user` 默认启用，单人模式保持 100% 本地优先），并行运行互不重叠的 Epic（共享 Epic 需显式 `--allow-shared-epic`），通过可选 `--llm-proxy`（`127.0.0.1` + `CNS_RUN_TOKEN`）隔离托管密钥，并基于升级后的 **`1,600` 状态** `ControlLoopAuthorityGateMatrix.lean`（`64` 个 Lean 4 模块 / `561` 条公开 / `725` 条总定理，`0 sorry`）与 `CnsSwarmAutopilotBridge.tla`（`11` 个 TLA+ 模型 / `22/22` TLC 配置）监管 Antigravity `/swarm` 波次（`antigravity-swarm`）（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
-- **`/cns-autopilot`（第 `18` 个技能 / 第 `17` 条斜杠命令）、自主级别 0–5 与 `14` 语言编排仪表盘：** 在 10 款 IDE 中交付带强制运行前确认的 `/cns-autopilot`、**自主级别 0–5** 与**指南 8**（`examples/advanced-test-lab/`）、升级版 **Modules → Autopilot** 状态摘要 / Stop-and-Ask / 频率选择 / `$0` 干跑预览、覆盖全部 `14` 种 UI 语言的零开销只读 **Personas / Teams / Panels / Workflows** 视图，以及 6 项核心可靠性修复（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
+- **一等公民监督在线状态与锁顺序 AST 棘轮：** 将 `autopilot` 纳入 `VALID_PRESENCE_ROLES`，并在 `cns_board.record_presence()` 中原生保留 `supervisor_run_id`、`supervised_by_autopilot`、`wave_card_ids` 与 `max_workers`，将 Antigravity `/swarm` 波次桥接简化为单次原子写入，同时在静态锁顺序棘轮中注册 `autopilot_quarantine_lock` 与 `autopilot_fuse_lock`（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
+- **SPDX 许可证 `DOC-02`/`DOC-03` 修复、本地化报告周期徽章与 Discussion `#8` 路由：** 防止 Fair Source 与 SPDX 许可证标识（`FSL-1.1-Apache-2.0`、`Apache-2.0`、`GPL-2.0` 等）在 `cns doctor` 中触发误报，实现仪表盘报告周期徽章在全部 14 种语言中的本地化显示，并将发布公告更新至置顶的 Discussion `#8`（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
 
-### 近期版本（`v1.9.3`–`v2.1.0`）
+### 近期版本（`v1.9.3`–`v2.2.0`）
+
+- **`v2.2.0` — Autopilot v2.2 无人值守可靠性、多用户远程租约、Epic 作用域并发、Antigravity `/swarm` 波次桥接、`/cns-autopilot` 与零开销编排界面（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）：** 周期性 `$0` 状态报告（`cns autopilot report`、`cns_autopilot_report` MCP `34/34/2/20/69/71`、`autopilot_status_digest` Webhook）、4 级升级矩阵与 4 部分 Stop-and-Ask 交接、回合中停滞看门狗、毒丸卡片隔离（`cns autopilot unquarantine`）与连续失败熔断器、会话限额与真实成本解析、多用户远程 Git CAS 租约与波次边界看板同步、Epic 作用域并发（`--allow-shared-epic`）、可选 `--llm-proxy`（`127.0.0.1` + `CNS_RUN_TOKEN`）、升级版 **`1,600` 状态** `ControlLoopAuthorityGateMatrix.lean`（`64` 个 Lean 4 模块 / `561` 条公开 / `725` 条总定理，`0 sorry`）与 `CnsSwarmAutopilotBridge.tla`（`11` 个 TLA+ 模型 / `22/22` 配置）、可选 `antigravity-swarm` 波次监督桥接、`/cns-autopilot`（第 `18` 个技能 / 第 `17` 条斜杠命令）与自主级别 0–5、14 语言 Autopilot 与零开销编排界面，以及 6 项核心可靠性修复。
 
 - **`v2.1.0`：** 多流 MCP/邮件接入路由（`cns_routing.py`、`IntakeRoutingGateMatrix.lean` `96` 状态）与多地址 Cloudflare Email Worker 生成器、已交付卡片非破坏性清理（`DOC-21`、`cns gc --shipped`）、精简 `20` 工具默认 `core` MCP 配置与创建者限定 `cns_intake_resolve`、核心扩展钩子 SPI（`cns_extensions.py`）、零遥测注册与邮件列表门户（`https://updates.swarmcns.ai`）、`install.py --upgrade` 与 `cns doctor --fix` 加固，以及可随仓库交付的 7+1 `$0` 高级测试实验室与 20–50 智能体混沌规模压测（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 
@@ -1081,7 +1082,7 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 | **工程、设计、SRE 与质量** | [PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [严谨设计方法论（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [最佳实践与 Crucibles](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [形式化验证](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [故障与恢复](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [接入现有仓库](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [规则与冲突检查器](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [演示项目与碰撞实验室](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) |
 | **模板、模块与领域** | [模板、蓝图与展示板](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [自定义模块](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [发布与复盘](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究与理论](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [实验与 AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 证明集群](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM 与业务运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [知识库与非代码仓库](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 
-- **核心参考文档：** [QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md) · [平台架构图谱](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [对比矩阵](../../docs/COMPARISON_MATRIX.md) · [智能体权限与 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [试运行提示词](../../instructions/DRY_RUN_PROMPT.md) · [快速入门提示词](../../instructions/GET_STARTED_PROMPT.md) · [词汇表](../../docs/VOCABULARY.md) · [安装指南](../../docs/INSTALLATION.md) · [用户指南](../../docs/USER_GUIDE.md) · [架构设计](../../docs/ARCHITECTURE.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [文档风格指南](../../docs/DOCS_STYLE_GUIDE.md) · [通俗许可指南](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.2.0`）
+- **核心参考文档：** [QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md) · [平台架构图谱](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [对比矩阵](../../docs/COMPARISON_MATRIX.md) · [智能体权限与 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [试运行提示词](../../instructions/DRY_RUN_PROMPT.md) · [快速入门提示词](../../instructions/GET_STARTED_PROMPT.md) · [词汇表](../../docs/VOCABULARY.md) · [安装指南](../../docs/INSTALLATION.md) · [用户指南](../../docs/USER_GUIDE.md) · [架构设计](../../docs/ARCHITECTURE.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [文档风格指南](../../docs/DOCS_STYLE_GUIDE.md) · [通俗许可指南](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.2.1`）
 - **示例与演练场：**
   - *演练场、沙盒与 CI：* [演示项目](../../examples/showcase-demo/README.md) · [高级测试实验室](../../examples/advanced-test-lab/README.md) · [碰撞实验室](../../examples/collision-lab/README.md) · [零信任沙盒](../../examples/zero-trust-sandbox/README.md) · [工作树](../../examples/worktrees/README.md) · [模块总览](../../modules/README.md) · [GitHub Actions CI 模板](../../examples/ci/README.md) · [形式化 CI 工作流](../../.github/workflows/formal.yml)
   - *IDE、代码图谱与自动化配方：* [Cloudflare Turnstile 联系表单](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by SwarmCNS`](../../examples/integrations/superplane-verified-by-cns.md) · [Devin 集成指南](../../examples/integrations/devin-cns-integration.md) · [OpenCode](../../examples/integrations/opencode-cns-integration.md) · [OpenHands](../../examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](../../examples/integrations/factory-and-jules.md) · [Repomix、DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](../../examples/integrations/the-harness-and-acp.md) · [Sentry 与 CI 缺陷接入](../../examples/integrations/sentry-ci-bug-intake.md) · [代码图谱桥接](../../examples/integrations/code-graph-cns-bridges.md) · [更多客户端（Wave 2 配方）](../../examples/integrations/wave2-clients-cns-setup.md) · [追踪器同步配方](../../examples/integrations/trello-linear-salesforce-sync.md) · [集成配方](../../examples/integrations/mobile-approval-relay.md)
@@ -1116,7 +1117,7 @@ SwarmCNS 并不是在白板上空想设计出来的——它诞生于长达约�
 
 SwarmCNS 由 **Nova Spivack** 创建并维护，并在跨多智能体与跨 IDE 工作流中持续使用 SwarmCNS 自身进行**自举开发（dogfooding）**。除了由 Nova Spivack 主导的人类架构、设计与评审外，SwarmCNS 还由多个 AI 编程智能体与 IDE 协同构建而成：
 
-1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.2.0` 的核心构建者与多智能体 Metaswarm 编排器，驱动核心 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块及形式化验证套件。
+1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.2.1` 的核心构建者与多智能体 Metaswarm 编排器，驱动核心 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块及形式化验证套件。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献及多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build (formerly Cursor)** — 跨 IDE 协同测试、工作区集成与界面迭代。

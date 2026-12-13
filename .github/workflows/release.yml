@@ -66,7 +66,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Publish GitHub Release and post Discussion #5 announcement
+      - name: Publish GitHub Release and post Discussion #8 announcement
         run: |
           python3 - <<'PY'
           from __future__ import annotations
@@ -82,7 +82,7 @@ jobs:
           from typing import Any, Callable
 
           TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
-          DISCUSSION_NUMBER = 5
+          DISCUSSION_NUMBER = 8
           DISCUSSION_RELEASE_START = "<!-- cns-latest-release:start -->"
           DISCUSSION_RELEASE_END = "<!-- cns-latest-release:end -->"
           LEGACY_DISCUSSION_RELEASE_START = "<!-- eos-latest-release:start -->"

@@ -504,6 +504,8 @@ def test_dashboard_autopilot_status_digest_stop_banner_dry_run_and_zero_tax_orch
         assert(apHtml.includes("id=\\"apStatusDigestCard\\""));
         assert(apHtml.includes("Wave 1 paused after 1 card passed."));
         assert(apHtml.includes("id=\\"apCadenceSelect\\""));
+        assert(apHtml.includes('<span class="pill pill-mono">' + bundles.en["autopilot.cadence_hourly"] + '</span>'));
+        assert(!apHtml.includes('<span class="pill pill-mono">hourly</span>'));
         assert(apHtml.includes("id=\\"apUnfreezeBtn\\""));
         assert(apHtml.includes("id=\\"apDryRunPreviewBox\\""));
         assert(!apHtml.includes("<img src=x onerror=alert(1)>"));
@@ -546,6 +548,8 @@ def test_dashboard_autopilot_status_digest_stop_banner_dry_run_and_zero_tax_orch
             const rtlAp = app.renderAutopilotModuleBody(apPayload);
             const rtlOrch = app.renderOrchestrationModuleBody(orchData);
             assert(!rtlAp.includes("autopilot.stop_title"), `Raw key in ${rtlLocale} autopilot`);
+            assert(rtlAp.includes('<span class="pill pill-mono">' + bundles[rtlLocale]["autopilot.cadence_hourly"] + '</span>'), `Expected localized cadence pill in ${rtlLocale}`);
+            assert(!rtlAp.includes('<span class="pill pill-mono">hourly</span>'), `Raw hourly leaked in ${rtlLocale}`);
             assert(!rtlOrch.includes("orchestration.readonly_containment"), `Raw key in ${rtlLocale} orchestration`);
           }
           console.log("UX_DISCOVERABILITY_VM_OK");
