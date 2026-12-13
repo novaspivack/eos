@@ -6498,6 +6498,15 @@ def create_live_server(
                         cards_by_branch[br_raw] = info
 
         _scan_items(pub_items, is_public=True)
+        public_epic_ids: set[str] = {
+            str(e.get("id") or "").strip()
+            for e in (pub_snap.get("epics") or [])
+            if isinstance(e, dict) and str(e.get("id") or "").strip()
+        } | {
+            info["epic_id"]
+            for info in public_cards_by_uid.values()
+            if info.get("epic_id")
+        }
         if target_ctx.exclude_private:
             try:
                 full_snap = streams.collect_repo_snapshot(
@@ -6514,6 +6523,7 @@ def create_live_server(
                     if isinstance(it, dict) and it.get("item_kind") == "card" and str(it.get("uid") or "") not in public_cards_by_uid
                 ]
                 _scan_items(priv_items, is_public=False)
+                private_epic_ids.difference_update(public_epic_ids)
             except Exception:  # noqa: BLE001
                 pass
 

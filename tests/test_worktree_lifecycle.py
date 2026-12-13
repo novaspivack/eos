@@ -356,7 +356,7 @@ def test_spawn_worktree_and_allowlist_symlink_traversal_refusal(tmp_path: Path) 
 
     spawned = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-01", epoch=1, base_ref="main")
     wt_path = Path(spawned["worktree"])
-    assert wt_path.name == "alpha-repo-wt-S1-01-e1"
+    assert wt_path.name == "alpha-repo-wt-EPIC_024_WKT-S1-01-e1"
     assert wt_path.parent == Path(os.path.realpath(tmp_path))
     assert spawned["branch"] == "eos/EPIC_024_WKT/S1-01"
     assert (wt_path / ".env.local").read_text(encoding="utf-8") == "LOCAL_FLAG=1\n"
@@ -594,12 +594,12 @@ def test_spawn_worktree_epoch_2_after_epoch_1_avoids_branch_collision(tmp_path: 
 
     sp1 = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
     assert sp1["branch"] == "eos/EPIC_024_WKT/S1-05"
-    assert Path(sp1["worktree"]).name == "epoch-repo-wt-S1-05-e1"
+    assert Path(sp1["worktree"]).name == "epoch-repo-wt-EPIC_024_WKT-S1-05-e1"
 
     # Respawning for epoch=2 after rewind/reclaim must succeed without branch-already-exists failure
     sp2 = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=2, base_ref="main")
     assert sp2["branch"] == "eos/EPIC_024_WKT/S1-05-e2"
-    assert Path(sp2["worktree"]).name == "epoch-repo-wt-S1-05-e2"
+    assert Path(sp2["worktree"]).name == "epoch-repo-wt-EPIC_024_WKT-S1-05-e2"
     assert Path(sp2["worktree"]).is_dir()
 
     # If base branch already exists even at epoch=1 (e.g. reused card directory removed but branch kept),
