@@ -1097,6 +1097,8 @@ def evaluate_autopilot_dispatch_gate(
     target_swarm_post_verify: bool = False,
     cyclic_loop_detected: bool = False,
     watcher_active: bool = True,
+    target_has_active_swarm: bool = False,
+    autopilot_supervises_target: bool = False,
 ) -> tuple[bool, str]:
     """Pure finite dispatch gate for Autopilot worker launch (Lean 4 ready).
 
@@ -1132,16 +1134,18 @@ def evaluate_autopilot_dispatch_gate(
     if q_decision != "allow_dispatch":
         return False, "deny_quarantined"
     try:
-        import cns_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+        import cns_control_loops as _cns_control_loops  # type: ignore[import-not-found]
     except ImportError:
-        from . import cns_control_loops as _eos_control_loops  # type: ignore[no-redef]
-    ctrl_dec = _eos_control_loops.evaluate_control_loop_authority_gate(
+        from . import cns_control_loops as _cns_control_loops  # type: ignore[no-redef]
+    ctrl_dec = _cns_control_loops.evaluate_control_loop_authority_gate(
         topology=topology,
         actor=actor,
         item_quarantined=False,
         target_swarm_post_verify=bool(target_swarm_post_verify),
         cyclic_loop_detected=bool(cyclic_loop_detected),
         watcher_active=bool(watcher_active),
+        target_has_active_swarm=bool(target_has_active_swarm),
+        autopilot_supervises_target=bool(autopilot_supervises_target),
     )
     if ctrl_dec != "allow_dispatch":
         return False, f"deny_control_loop:{ctrl_dec}"

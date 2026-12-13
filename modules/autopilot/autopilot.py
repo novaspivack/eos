@@ -65,9 +65,10 @@ import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 try:
-    from . import runners, watchdog  # noqa: E402
+    from . import runners, swarm_bridge, watchdog  # noqa: E402
 except ImportError:
     import runners  # type: ignore[no-redef]
+    import swarm_bridge  # type: ignore[no-redef]
     import watchdog  # type: ignore[no-redef]
 
 
@@ -3719,6 +3720,8 @@ def dispatch_epic(
     allow_shared_epic: bool = False,
     llm_proxy_enabled: bool | None = None,
     llm_proxy_config: Mapping[str, Any] | None = None,
+    use_antigravity_swarm: bool = False,
+    swarm_bridge_adapter: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     _from_multi_wave: bool = False,
     _reporting_once: bool | None = None,
     _epic_lock_held: bool = False,
@@ -3798,6 +3801,8 @@ def dispatch_epic(
             allow_shared_epic=allow_shared_epic,
             llm_proxy_enabled=llm_proxy_enabled,
             llm_proxy_config=llm_proxy_config,
+            use_antigravity_swarm=use_antigravity_swarm,
+            swarm_bridge_adapter=swarm_bridge_adapter,
             _from_multi_wave=_from_multi_wave,
             _reporting_once=_reporting_once,
         )
@@ -3864,6 +3869,8 @@ def _dispatch_epic_impl(
     allow_shared_epic: bool,
     llm_proxy_enabled: bool | None,
     llm_proxy_config: Mapping[str, Any] | None,
+    use_antigravity_swarm: bool,
+    swarm_bridge_adapter: Callable[[dict[str, Any]], dict[str, Any]] | None,
     _from_multi_wave: bool,
     _reporting_once: bool | None,
 ) -> dict[str, Any]:
@@ -3913,7 +3920,13 @@ def _dispatch_epic_impl(
         repo_config=eff_rc,
         strict_permissions=False,
     )
-    runner_spec = runners.resolve_runner(runner_name, repo_root=primary_root)
+    eff_use_swarm_bridge = bool(use_antigravity_swarm) or str(runner_name or "").strip().lower() == "antigravity-swarm"
+    resolved_runner_name = (
+        ("dry-run" if dry_run else "antigravity")
+        if str(runner_name or "").strip().lower() == "antigravity-swarm"
+        else runner_name
+    )
+    runner_spec = runners.resolve_runner(resolved_runner_name, repo_root=primary_root)
 
     ks_active = is_kill_switch_active(primary_root)
     pre_sync: dict[str, Any] | None = None
@@ -3964,7 +3977,10 @@ def _dispatch_epic_impl(
             ag_name = str(rec.get("agent") or "").strip()
             if ag_name:
                 used_agent_names.add(ag_name)
-            if bool(rec.get("managed_by_autopilot", False)):
+            if (
+                bool(rec.get("managed_by_autopilot", False))
+                and str(rec.get("role") or "").strip().lower() != "autopilot"
+            ):
                 active_presence += 1
     except Exception:  # noqa: BLE001
         active_presence = 0
@@ -4151,15 +4167,21 @@ def _dispatch_epic_impl(
             master_policy=eff_mp,
         )
 
-    topo_info = cns_control_loops.detect_active_topology(
-        primary_root,
-        autopilot_enabled=mod_enabled,
-    )
-    eff_topology = str(topo_info.get("topology") or "autopilot_reflex")
     target_epic_for_gate = (
         candidates[0][0].name
         if candidates
         else (epics[0].name if epics else None)
+    )
+    topo_info = cns_control_loops.detect_active_topology(
+        primary_root,
+        autopilot_enabled=mod_enabled,
+        target_epic=target_epic_for_gate,
+    )
+    eff_topology = str(topo_info.get("topology") or "autopilot_reflex")
+    target_has_active_swarm, autopilot_supervises_target = cns_control_loops.resolve_target_swarm_supervision(
+        topo_info,
+        target_epic=target_epic_for_gate,
+        autopilot_enabled=mod_enabled,
     )
     target_cid_for_gate = candidates[0][1].id if candidates else card_id
     target_cuid_for_gate = (
@@ -4210,6 +4232,8 @@ def _dispatch_epic_impl(
         target_swarm_post_verify=target_swarm_post_verify,
         cyclic_loop_detected=cyclic_loop_detected,
         watcher_active=True,
+        target_has_active_swarm=target_has_active_swarm,
+        autopilot_supervises_target=autopilot_supervises_target,
     )
     blocking_decisions: list[str] = []
     if gate_reason == "deny_card_not_ready_or_claimed" and card_id:
@@ -4302,6 +4326,8 @@ def _dispatch_epic_impl(
         "autopilot_frozen": frozen,
         "rollback_fence_active": fence_active,
         "control_loop_topology": eff_topology,
+        "target_has_active_swarm": target_has_active_swarm,
+        "autopilot_supervises_target": autopilot_supervises_target,
         "target_swarm_post_verify": target_swarm_post_verify,
         "cyclic_loop_detected": cyclic_loop_detected,
         "blocking_decisions": blocking_decisions,
@@ -4464,6 +4490,25 @@ def _dispatch_epic_impl(
         if is_rollback_fence_active(primary_root, card_id=card.id, epic_id=ep.name, card_uid=cand_uid):
             continue
         if cns_control_loops._check_epic_post_verify_on_disk(primary_root, ep.name):
+            continue
+        cand_has_sw, cand_ap_sup = cns_control_loops.resolve_target_swarm_supervision(
+            topo_info,
+            target_epic=ep.name,
+            autopilot_enabled=mod_enabled,
+        )
+        if (
+            cns_control_loops.evaluate_control_loop_authority_gate(
+                topology=eff_topology,
+                actor="autopilot",
+                item_quarantined=False,
+                target_swarm_post_verify=False,
+                cyclic_loop_detected=False,
+                watcher_active=True,
+                target_has_active_swarm=cand_has_sw,
+                autopilot_supervises_target=cand_ap_sup,
+            )
+            != "allow_dispatch"
+        ):
             continue
         cand_hist = cns_control_loops.collect_dispatch_cycle_history(
             primary_root,
@@ -4629,6 +4674,7 @@ def _dispatch_epic_impl(
         _host = os.uname().nodename if hasattr(os, "uname") else "local"
         _holder_base = f"{_host}:{os.getpid()}"
 
+    wave_supervisor_run_id = f"ap-swarm-{uuid.uuid4().hex[:12]}" if eff_use_swarm_bridge else None
     claim_errors: list[dict[str, Any]] = []
     skipped_claim_uids: set[str] = set()
     claimed_jobs: list[dict[str, Any]] = []
@@ -4840,6 +4886,19 @@ def _dispatch_epic_impl(
                 fencing_token=fencing_token,
                 lease_ref=lease_ref,
             )
+            if wave_supervisor_run_id is not None:
+                swarm_bridge.register_supervised_swarm_presence(
+                    primary_root,
+                    supervisor_agent=worker_agent,
+                    supervisor_run_id=wave_supervisor_run_id,
+                    epic_id=ep.name,
+                    wave_card_ids=(card.id,),
+                    owns_paths=card.lst("owns_paths"),
+                    max_workers=clamped_workers,
+                    status="active",
+                    role_override="worker",
+                    session_id_override=worker_session_id,
+                )
         except Exception as exc:  # noqa: BLE001
             _compensate_remote_lease()
             skipped_claim_uids.add(card_uid)
@@ -5003,95 +5062,69 @@ def _dispatch_epic_impl(
         "llm_proxy_config": llm_proxy_config,
     }
 
-    results: list[dict[str, Any]] = []
-    if len(claimed_jobs) == 1:
-        job = claimed_jobs[0]
-        results.append(
-            _execute_claimed_card_worker(
-                primary_root=primary_root,
-                ep=job["ep"],
-                card=job["card"],
-                claim_epoch=job["claim_epoch"],
-                worktree_path=job["worktree_path"],
-                branch_name=job["branch_name"],
-                is_private=job["is_private"],
-                has_git=has_git,
-                agent_name=job["agent_name"],
-                runner_spec=runner_spec,
-                profile=job["profile"],
-                chain=chain,
-                ctx_mw=ctx_mw,
-                ledger=ledger,
-                required_capability=required_cap,
-                budget_state=budget_state,
-                master_policy=eff_mp,
-                repo_config=eff_rc,
-                timeout_seconds=timeout_seconds,
-                grace_seconds=grace_seconds,
-                poll_halt_fn=poll_halt_fn,
-                base_env=base_env,
-                exclude_private=exclude_private,
-                session_id=job["session_id"],
-                release_session_id=job["release_session_id"],
-                run_id=job["run_id"],
-                run_token=job["run_token"],
-                reservation_id=job["reservation_id"],
-                persona_spec=job["persona_spec"],
-                model_route=job["model_route"],
-                lease_holder=job["lease_holder"],
-                fencing_token=job["fencing_token"],
-                lease_ref=job["lease_ref"],
-                lease_remote=job["lease_remote"],
-                lease_ttl_seconds=job["lease_ttl_seconds"],
-                lease_require_remote=job["lease_require_remote"],
-                **worker_extra_kwargs,
-            )
+    def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
+        return _execute_claimed_card_worker(
+            primary_root=primary_root,
+            ep=job["ep"],
+            card=job["card"],
+            claim_epoch=job["claim_epoch"],
+            worktree_path=job["worktree_path"],
+            branch_name=job["branch_name"],
+            is_private=job["is_private"],
+            has_git=has_git,
+            agent_name=job["agent_name"],
+            runner_spec=runner_spec,
+            profile=job["profile"],
+            chain=chain,
+            ctx_mw=ctx_mw,
+            ledger=ledger,
+            required_capability=required_cap,
+            budget_state=budget_state,
+            master_policy=eff_mp,
+            repo_config=eff_rc,
+            timeout_seconds=timeout_seconds,
+            grace_seconds=grace_seconds,
+            poll_halt_fn=poll_halt_fn,
+            base_env=base_env,
+            exclude_private=exclude_private,
+            session_id=job["session_id"],
+            release_session_id=job["release_session_id"],
+            run_id=job["run_id"],
+            run_token=job["run_token"],
+            reservation_id=job["reservation_id"],
+            persona_spec=job["persona_spec"],
+            model_route=job["model_route"],
+            lease_holder=job["lease_holder"],
+            fencing_token=job["fencing_token"],
+            lease_ref=job["lease_ref"],
+            lease_remote=job["lease_remote"],
+            lease_ttl_seconds=job["lease_ttl_seconds"],
+            lease_require_remote=job["lease_require_remote"],
+            **worker_extra_kwargs,
         )
+
+    results: list[dict[str, Any]] = []
+    if eff_use_swarm_bridge and claimed_jobs:
+        bridge_res = swarm_bridge.run_supervised_swarm_wave(
+            primary_root,
+            claimed_jobs,
+            worker_fn=_run_claimed_job,
+            epic_id=target_epic_for_gate,
+            supervisor_run_id=wave_supervisor_run_id,
+            max_workers=clamped_workers,
+            poll_halt_fn=poll_halt_fn,
+            conversation_service_adapter=swarm_bridge_adapter,
+            respect_budget_reservations=False,
+        )
+        results = list(bridge_res.get("results") or [])
+        base_summary["swarm_bridge"] = {
+            k: v for k, v in bridge_res.items() if k != "results"
+        }
+    elif len(claimed_jobs) == 1:
+        results.append(_run_claimed_job(claimed_jobs[0]))
     elif len(claimed_jobs) > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(claimed_jobs)) as pool:
-            futs = [
-                pool.submit(
-                    _execute_claimed_card_worker,
-                    primary_root=primary_root,
-                    ep=job["ep"],
-                    card=job["card"],
-                    claim_epoch=job["claim_epoch"],
-                    worktree_path=job["worktree_path"],
-                    branch_name=job["branch_name"],
-                    is_private=job["is_private"],
-                    has_git=has_git,
-                    agent_name=job["agent_name"],
-                    runner_spec=runner_spec,
-                    profile=job["profile"],
-                    chain=chain,
-                    ctx_mw=ctx_mw,
-                    ledger=ledger,
-                    required_capability=required_cap,
-                    budget_state=budget_state,
-                    master_policy=eff_mp,
-                    repo_config=eff_rc,
-                    timeout_seconds=timeout_seconds,
-                    grace_seconds=grace_seconds,
-                    poll_halt_fn=poll_halt_fn,
-                    base_env=base_env,
-                    exclude_private=exclude_private,
-                    session_id=job["session_id"],
-                    release_session_id=job["release_session_id"],
-                    run_id=job["run_id"],
-                    run_token=job["run_token"],
-                    reservation_id=job["reservation_id"],
-                    persona_spec=job["persona_spec"],
-                    model_route=job["model_route"],
-                    lease_holder=job["lease_holder"],
-                    fencing_token=job["fencing_token"],
-                    lease_ref=job["lease_ref"],
-                    lease_remote=job["lease_remote"],
-                    lease_ttl_seconds=job["lease_ttl_seconds"],
-                    lease_require_remote=job["lease_require_remote"],
-                    **worker_extra_kwargs,
-                )
-                for job in claimed_jobs
-            ]
+            futs = [pool.submit(_run_claimed_job, job) for job in claimed_jobs]
             for fut in futs:
                 results.append(fut.result())
 

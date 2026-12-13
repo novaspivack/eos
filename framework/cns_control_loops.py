@@ -1,15 +1,19 @@
-"""End-to-End Control Loops, Single-Owner Actor Authority & Multi-Swarm Routing (EOS v1.9.0).
+"""End-to-End Control Loops, Single-Owner Actor Authority & Multi-Swarm Routing (SwarmCNS).
 
-Pure Python 3.9+ stdlib + PyYAML (via ``cns_config`` / ``epic``) + sibling core EOS
-modules only. 100% offline: zero network imports, zero ``eval``/``exec``, zero
+Pure Python 3.9+ stdlib + PyYAML (via ``cns_config`` / ``epic``) + sibling core SwarmCNS
+modules only. Zero direct network imports, zero ``eval``/``exec``, zero
 ``subprocess``, zero ``framework/ -> modules/`` imports, zero nested locks.
 
 Provides:
   1. Pure finite deterministic authority gate ``evaluate_control_loop_authority_gate``
-     (400 states: 5 topologies x 5 actors x 4 booleans, exported to Lean 4
+     (1,600 states: 5 topologies x 5 actors x 6 booleans, exported to Lean 4
      ``ControlLoopAuthorityGateMatrix.lean``):
        - Prevents CoS-vs-Autopilot-vs-Swarm-vs-Reflex double-dispatch wars via
-         strict single-owner authority per topology.
+         strict single-owner authority per ``(topology, target_has_active_swarm, autopilot_supervises_target)`` scope.
+       - Blocks uncoordinated Autopilot dispatch into an unsupervised manual ``/swarm``
+         even when ``swarm_count == 1`` (fixes the 1-swarm ``autopilot_reflex`` collision asymmetry).
+       - Allows Autopilot-supervised ``/swarm`` waves (``managed_by_autopilot=True`` +
+         valid ``supervisor_run_id``) and disjoint-epic dispatch alongside unrelated swarms.
        - Holds notices when ``watcher_active=False`` (``hold_for_human_triage``).
        - Keeps quarantined ``INB-*`` drops non-dispatchable by automated actors
          (``hold_quarantine_for_triage``).
@@ -19,8 +23,9 @@ Provides:
          (``queue_next_wave_hold`` for non-human actors; explicit human override).
   2. Topology detection (``detect_active_topology``), single-owner event
      authority resolution (``resolve_single_owner_authority``), cyclic dispatch
-     deadlock detection (``detect_cyclic_dispatch_deadlock``), and multi-swarm
-     intake/control event routing (``route_control_event``).
+     deadlock detection (``detect_cyclic_dispatch_deadlock``), multi-swarm
+     intake/control event routing (``route_control_event``), and loopback
+     Antigravity ``ConversationService`` bridge helpers (delegated via ``cns_llm_router``).
 """
 
 from __future__ import annotations
@@ -206,8 +211,30 @@ _CYCLE_REWIND_TOKENS: frozenset[str] = frozenset(
 
 
 # ---------------------------------------------------------------------------
-# 1. Pure Finite Deterministic Gate (400 states -> ControlLoopAuthorityGateMatrix.lean)
+# 1. Pure Finite Deterministic Gate (1,600 states -> ControlLoopAuthorityGateMatrix.lean)
 # ---------------------------------------------------------------------------
+
+
+def is_primary_dispatcher_for_scope(
+    topology: str,
+    actor: str,
+    target_has_active_swarm: bool = False,
+    autopilot_supervises_target: bool = False,
+) -> bool:
+    """Return True iff ``actor`` is the unique primary non-human dispatcher for this scope."""
+    if topology not in TOPOLOGIES or actor not in CONTROL_ACTORS or actor == "human":
+        return False
+    if topology in ("cos", "hybrid_cos_swarm"):
+        return actor == "cos"
+    if topology == "autopilot_reflex":
+        if bool(target_has_active_swarm) and not bool(autopilot_supervises_target):
+            return actor == "swarm_coordinator"
+        return actor == "autopilot"
+    if topology == "multi_swarm":
+        if bool(autopilot_supervises_target):
+            return actor == "autopilot"
+        return actor == "swarm_coordinator"
+    return False
 
 
 def evaluate_control_loop_authority_gate(
@@ -217,10 +244,12 @@ def evaluate_control_loop_authority_gate(
     target_swarm_post_verify: bool,
     cyclic_loop_detected: bool,
     watcher_active: bool,
+    target_has_active_swarm: bool = False,
+    autopilot_supervises_target: bool = False,
 ) -> str:
-    """Evaluate the 400-state Control-Loop Authority & Routing gate.
+    """Evaluate the 1,600-state Control-Loop Authority & Routing gate.
 
-    Finite domain: 5 topologies x 5 actors x 4 booleans = 400 states.
+    Finite domain: 5 topologies x 5 actors x 6 booleans = 1,600 states.
     100% pure, offline, side-effect-free, and fail-closed on unknown inputs.
 
     Invariants enforced (in strict precedence order):
@@ -232,9 +261,12 @@ def evaluate_control_loop_authority_gate(
          (``allow_human_override``).
       4. ``actor="human"`` -> ``allow_human_override`` when
          ``target_swarm_post_verify=True``, else ``allow_dispatch``.
-      5. Single-owner topology authority: only ``TOPOLOGY_PRIMARY_DISPATCHER[topology]``
+      5. Single-owner scope authority: only
+         ``is_primary_dispatcher_for_scope(topology, actor, target_has_active_swarm, autopilot_supervises_target)``
          may dispatch among automated actors; all other non-human actors receive
-         ``deny_non_authoritative_actor`` (zero double-dispatch wars).
+         ``deny_non_authoritative_actor``. In particular, an unsupervised manual
+         swarm (``target_has_active_swarm=True, autopilot_supervises_target=False``)
+         ALWAYS blocks ``actor="autopilot"``, even in ``autopilot_reflex``.
       6. ``watcher_active=False`` -> ``hold_for_human_triage`` (prevents silent
          dropped notices when no watcher is active).
       7. ``target_swarm_post_verify=True`` -> ``queue_next_wave_hold`` for
@@ -257,8 +289,12 @@ def evaluate_control_loop_authority_gate(
             return "allow_human_override"
         return "allow_dispatch"
 
-    primary_auto = TOPOLOGY_PRIMARY_DISPATCHER.get(topology)
-    if actor != primary_auto:
+    if not is_primary_dispatcher_for_scope(
+        topology,
+        actor,
+        target_has_active_swarm=bool(target_has_active_swarm),
+        autopilot_supervises_target=bool(autopilot_supervises_target),
+    ):
         return "deny_non_authoritative_actor"
 
     if not bool(watcher_active):
@@ -317,6 +353,16 @@ def _is_entry_post_verify(entry: Mapping[str, Any]) -> bool:
     return False
 
 
+def _has_valid_supervisor_run_id(raw: Any) -> str | None:
+    """Return normalized non-empty ``supervisor_run_id`` or ``None`` if absent/invalid."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    val = str(raw).strip()
+    if not val or val.lower() in ("none", "null", "false", "0"):
+        return None
+    return val
+
+
 def _normalize_active_swarms(
     active_swarms: Iterable[str | Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -334,6 +380,9 @@ def _normalize_active_swarms(
             agent_single = str(item.get("agent") or "").strip()
             if agent_single and agent_single not in agents:
                 agents.append(agent_single)
+            managed = bool(item.get("managed_by_autopilot"))
+            sup_run_id = _has_valid_supervisor_run_id(item.get("supervisor_run_id"))
+            is_supervised = bool(managed and sup_run_id)
             key = epic_id.casefold()
             existing = by_epic.get(key)
             if existing is None:
@@ -341,12 +390,22 @@ def _normalize_active_swarms(
                     "epic": epic_id,
                     "post_verify": post_verify,
                     "agents": agents,
+                    "managed_by_autopilot": is_supervised,
+                    "supervisor_run_id": sup_run_id if is_supervised else None,
+                    "supervised_by_autopilot": is_supervised,
+                    "has_unsupervised_swarm": not is_supervised,
                 }
             else:
                 existing["post_verify"] = bool(existing["post_verify"] or post_verify)
                 for ag in agents:
                     if ag not in existing["agents"]:
                         existing["agents"].append(ag)
+                if not is_supervised:
+                    existing["has_unsupervised_swarm"] = True
+                    existing["supervised_by_autopilot"] = False
+                    existing["managed_by_autopilot"] = False
+                elif existing.get("supervisor_run_id") is None:
+                    existing["supervisor_run_id"] = sup_run_id
         else:
             epic_id = _normalize_epic_token(str(item or ""))
             if not epic_id:
@@ -357,6 +416,10 @@ def _normalize_active_swarms(
                     "epic": epic_id,
                     "post_verify": False,
                     "agents": [],
+                    "managed_by_autopilot": False,
+                    "supervisor_run_id": None,
+                    "supervised_by_autopilot": False,
+                    "has_unsupervised_swarm": True,
                 }
     return list(by_epic.values())
 
@@ -365,7 +428,7 @@ def _probe_presence_swarms_and_roles(
     root: Path,
     warnings: list[str],
 ) -> tuple[list[dict[str, Any]], bool, bool, bool]:
-    """Read active sessions from ``.eos-board/presence.json`` offline without locks."""
+    """Read active sessions from ``.cns-board/presence.json`` offline without locks."""
     try:
         rows = cns_board.list_presence(root)
     except Exception as exc:  # noqa: BLE001
@@ -380,25 +443,35 @@ def _probe_presence_swarms_and_roles(
     for rec in rows:
         role = _normalize_token(rec.get("role"))
         agent = _normalize_token(rec.get("agent"))
+        managed = bool(rec.get("managed_by_autopilot"))
+        sup_run_id = _has_valid_supervisor_run_id(rec.get("supervisor_run_id"))
+        supervised_flag = bool(managed and sup_run_id)
         if role in ("cos", "chief_of_staff", "orchestrator", "program_lead") or agent in (
             "cos",
             "chief_of_staff",
             "program_lead",
         ):
             cos_seen = True
-        if bool(rec.get("managed_by_autopilot")) or role == "autopilot" or agent == "autopilot":
+        if managed or role == "autopilot" or agent == "autopilot":
             autopilot_seen = True
         if role in ("watcher", "watch", "reflex_watcher") or "watch" in agent:
             watcher_seen = True
 
         epic_id = _normalize_epic_token(rec.get("epic"))
         if epic_id and role not in ("cos", "chief_of_staff", "orchestrator", "program_lead"):
+            if role == "worker" and managed and not sup_run_id:
+                # Non-swarm headless Autopilot worker; avoid misclassifying it as a competing manual /swarm.
+                continue
             swarm_items.append(
                 {
                     "epic": epic_id,
                     "post_verify": _is_entry_post_verify(rec),
                     "agent": str(rec.get("agent") or "").strip(),
                     "status": str(rec.get("status") or "active"),
+                    "role": role or "standalone",
+                    "managed_by_autopilot": supervised_flag,
+                    "supervisor_run_id": sup_run_id,
+                    "supervised_by_autopilot": supervised_flag,
                 }
             )
     return _normalize_active_swarms(swarm_items), cos_seen, autopilot_seen, watcher_seen
@@ -664,6 +737,48 @@ def _classify_cycle_phase(ev: Mapping[str, Any]) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+def resolve_target_swarm_supervision(
+    active_swarms_or_topo_info: Mapping[str, Any] | Iterable[Mapping[str, Any]],
+    target_epic: str | Path | None = None,
+    *,
+    autopilot_enabled: bool = True,
+) -> tuple[bool, bool]:
+    """Compute ``(target_has_active_swarm, autopilot_supervises_target)`` for a target epic.
+
+    - If ``target_epic`` has no active swarm entry, returns ``(False, bool(autopilot_enabled))``
+      so disjoint uncontested epics can be dispatched by Autopilot even when other epics
+      hold unrelated swarms.
+    - If ``target_epic`` has an active swarm entry, returns ``(True, True)`` ONLY when every
+      active swarm entry on that epic carries ``managed_by_autopilot=True`` with a valid
+      ``supervisor_run_id``; otherwise returns ``(True, False)`` (unsupervised manual swarm
+      blocks uncoordinated Autopilot).
+    """
+    if isinstance(active_swarms_or_topo_info, Mapping):
+        raw_swarms = active_swarms_or_topo_info.get("active_swarms") or ()
+        eff_ap = bool(active_swarms_or_topo_info.get("autopilot_enabled", autopilot_enabled))
+    else:
+        raw_swarms = active_swarms_or_topo_info
+        eff_ap = bool(autopilot_enabled)
+    swarms = [dict(s) for s in raw_swarms if isinstance(s, Mapping)]
+    clean_target = _normalize_epic_token(target_epic)
+    if clean_target:
+        target_cf = clean_target.casefold()
+        for sw in swarms:
+            if str(sw.get("epic") or "").casefold() == target_cf:
+                supervised = bool(sw.get("supervised_by_autopilot")) and not bool(
+                    sw.get("has_unsupervised_swarm")
+                )
+                return True, supervised
+        return False, eff_ap
+    if not swarms:
+        return False, eff_ap
+    all_supervised = all(
+        bool(sw.get("supervised_by_autopilot")) and not bool(sw.get("has_unsupervised_swarm"))
+        for sw in swarms
+    )
+    return True, all_supervised
+
+
 def detect_active_topology(
     repo_root: Path | str,
     *,
@@ -671,8 +786,9 @@ def detect_active_topology(
     has_cos: bool = False,
     autopilot_enabled: bool = False,
     reflex_enabled: bool = False,
+    target_epic: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Detect the active EOS control topology for ``repo_root``.
+    """Detect the active SwarmCNS control topology for ``repo_root``.
 
     Precedence across the 5 canonical topologies:
       1. ``hybrid_cos_swarm``: ``has_cos=True`` and at least 1 active swarm.
@@ -711,7 +827,17 @@ def detect_active_topology(
     else:
         topology = "solo"
 
+    target_has_active_swarm, autopilot_supervises_target = resolve_target_swarm_supervision(
+        swarms,
+        target_epic=target_epic,
+        autopilot_enabled=eff_autopilot,
+    )
     primary_owner = TOPOLOGY_PRIMARY_DISPATCHER.get(topology) or "human"
+    if target_epic is not None:
+        if topology == "autopilot_reflex" and target_has_active_swarm and not autopilot_supervises_target:
+            primary_owner = "swarm_coordinator"
+        elif topology == "multi_swarm" and autopilot_supervises_target:
+            primary_owner = "autopilot"
 
     return {
         "repo_root": str(root),
@@ -722,6 +848,8 @@ def detect_active_topology(
         "active_swarms": swarms,
         "active_epic_ids": active_epic_ids,
         "swarm_count": swarm_count,
+        "target_has_active_swarm": target_has_active_swarm,
+        "autopilot_supervises_target": autopilot_supervises_target,
         "primary_owner": primary_owner,
         "watcher_active_detected": watcher_seen,
         "warnings": warnings,
@@ -1159,22 +1287,37 @@ def route_control_event(
         has_cos=has_cos,
         autopilot_enabled=autopilot_enabled,
         reflex_enabled=reflex_enabled,
+        target_epic=clean_target_epic or None,
     )
     topology = str(topo_info["topology"])
     swarm_entries: list[dict[str, Any]] = list(topo_info["active_swarms"])
     active_epic_ids: list[str] = list(topo_info["active_epic_ids"])
 
-    # Determine target swarm liveness and post-verify freeze status.
+    # Determine target swarm liveness, supervision status, and post-verify freeze status.
     target_swarm_active = False
     swarm_entry_post_verify = False
+    matched_swarm_entry: dict[str, Any] | None = None
     if clean_target_epic:
         target_cf = clean_target_epic.casefold()
         for sw in swarm_entries:
             if str(sw.get("epic") or "").casefold() == target_cf:
                 target_swarm_active = True
+                matched_swarm_entry = sw
                 if bool(sw.get("post_verify")):
                     swarm_entry_post_verify = True
                 break
+    if target_swarm_active and matched_swarm_entry is not None:
+        eff_ap_supervises = bool(matched_swarm_entry.get("supervised_by_autopilot")) and not bool(
+            matched_swarm_entry.get("has_unsupervised_swarm")
+        )
+    elif clean_target_epic:
+        eff_ap_supervises = bool(norm_actor == "autopilot" and topo_info.get("autopilot_enabled"))
+    else:
+        eff_ap_supervises = bool(
+            topo_info.get("autopilot_supervises_target")
+            if swarm_entries
+            else (norm_actor == "autopilot" and topo_info.get("autopilot_enabled"))
+        )
 
     disk_post_verify = _check_epic_post_verify_on_disk(root, clean_target_epic) if clean_target_epic else False
     eff_post_verify = bool(target_swarm_post_verify or swarm_entry_post_verify or disk_post_verify)
@@ -1198,6 +1341,8 @@ def route_control_event(
         target_swarm_post_verify=eff_post_verify,
         cyclic_loop_detected=cyclic_detected,
         watcher_active=bool(watcher_active),
+        target_has_active_swarm=target_swarm_active,
+        autopilot_supervises_target=eff_ap_supervises,
     )
 
     decision = gate_decision
@@ -1237,6 +1382,10 @@ def route_control_event(
         )
     elif decision == "deny_non_authoritative_actor":
         owner = str(authority["primary_owner"])
+        if topology == "autopilot_reflex" and target_swarm_active and not eff_ap_supervises:
+            owner = "swarm_coordinator"
+        elif topology == "multi_swarm" and eff_ap_supervises:
+            owner = "autopilot"
         route_target = "owner_inbox_hold" if owner == "human" else f"delegate_to:{owner}"
         reason = (
             f"Actor {norm_actor!r} lacks dispatch authority in topology {topology!r}; "
@@ -1288,6 +1437,8 @@ def route_control_event(
         "route_target": route_target,
         "target_epic": clean_target_epic or None,
         "target_swarm_active": target_swarm_active,
+        "target_has_active_swarm": target_swarm_active,
+        "autopilot_supervises_target": eff_ap_supervises,
         "target_swarm_post_verify": eff_post_verify,
         "item_quarantined": eff_quarantined,
         "cyclic_loop_detected": cyclic_detected,
@@ -1302,6 +1453,178 @@ def route_control_event(
     }
 
 
+# ---------------------------------------------------------------------------
+# 3. Loopback Antigravity ConversationService Helpers (via cns_llm_router)
+# ---------------------------------------------------------------------------
+
+_CONVERSATION_METHOD_RE = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def resolve_antigravity_ls_config(
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    conversation_id: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, str] | None:
+    """Resolve and strictly loopback-validate Antigravity ConversationService credentials.
+
+    Returns ``None`` if required credentials are absent or if ``ls_address`` is not
+    strictly loopback (``127.0.0.1`` / ``localhost`` / ``::1``).
+    """
+    src_env = env if env is not None else os.environ
+    raw_addr = str(ls_address if ls_address is not None else src_env.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
+    raw_csrf = str(csrf_token if csrf_token is not None else src_env.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
+    raw_cid = str(
+        conversation_id if conversation_id is not None else src_env.get("ANTIGRAVITY_CONVERSATION_ID", "")
+    ).strip()
+    if not raw_addr or not raw_csrf or not raw_cid:
+        return None
+    if "://" not in raw_addr:
+        raw_url = f"http://{raw_addr}"
+    else:
+        raw_url = raw_addr
+    try:
+        import cns_llm_router
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import cns_llm_router
+
+    try:
+        safe_base = cns_llm_router.validate_outbound_llm_url(
+            raw_url,
+            provider="openai_compat",
+            allow_loopback_http=True,
+            resolve_dns=False,
+        )
+    except cns_llm_router.LlmRouterError:
+        return None
+    # Verify host is strictly loopback (never remote HTTPS).
+    host_part = safe_base.split("://", 1)[1].split("/", 1)[0]
+    if host_part.startswith("["):
+        host_only = host_part[1:].split("]", 1)[0].lower()
+    else:
+        host_only = host_part.split(":", 1)[0].lower()
+    if host_only not in cns_llm_router.LOOPBACK_HOSTS:
+        return None
+    return {
+        "base_url": safe_base.rstrip("/"),
+        "csrf_token": raw_csrf,
+        "conversation_id": raw_cid,
+    }
+
+
+def invoke_antigravity_conversation_service(
+    method: str,
+    payload: Mapping[str, Any],
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    conversation_id: str | None = None,
+    env: Mapping[str, str] | None = None,
+    timeout_seconds: int = 5,
+) -> dict[str, Any]:
+    """Invoke a loopback ``product.v1.ConversationService/<method>`` RPC via ``cns_llm_router``."""
+    clean_method = str(method or "").strip()
+    if not _CONVERSATION_METHOD_RE.fullmatch(clean_method):
+        return {
+            "ok": False,
+            "data": None,
+            "http_status": None,
+            "error_code": "invalid_method",
+            "error": f"Invalid ConversationService method: {method!r}",
+        }
+    cfg = resolve_antigravity_ls_config(
+        ls_address=ls_address,
+        csrf_token=csrf_token,
+        conversation_id=conversation_id,
+        env=env,
+    )
+    if cfg is None:
+        return {
+            "ok": False,
+            "data": None,
+            "http_status": None,
+            "error_code": "antigravity_env_unavailable",
+            "error": "Antigravity ConversationService loopback environment is unavailable or non-loopback.",
+        }
+    try:
+        import cns_llm_router
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import cns_llm_router
+
+    endpoint = f"{cfg['base_url']}/product.v1.ConversationService/{clean_method}"
+    req_payload = dict(payload)
+    req_payload.setdefault("conversationId", cfg["conversation_id"])
+    headers = {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+        "x-antigravity-csrf-token": cfg["csrf_token"],
+    }
+    data, status, err_code, err_msg = cns_llm_router._send_http_json(
+        endpoint,
+        req_payload,
+        headers,
+        provider="openai_compat",
+        timeout_seconds=max(5, int(timeout_seconds)),
+        resolve_dns=False,
+    )
+    return {
+        "ok": err_code == "" and status is not None and 200 <= int(status) < 300,
+        "endpoint": endpoint,
+        "conversation_id": cfg["conversation_id"],
+        "data": data,
+        "http_status": status,
+        "error_code": err_code,
+        "error": err_msg,
+    }
+
+
+def probe_antigravity_conversation_service(
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    conversation_id: str | None = None,
+    env: Mapping[str, str] | None = None,
+    timeout_seconds: int = 5,
+) -> dict[str, Any]:
+    """Probe whether the Antigravity loopback ``ConversationService`` is reachable."""
+    cfg = resolve_antigravity_ls_config(
+        ls_address=ls_address,
+        csrf_token=csrf_token,
+        conversation_id=conversation_id,
+        env=env,
+    )
+    if cfg is None:
+        return {
+            "available": False,
+            "reason": "antigravity_env_unavailable",
+            "endpoint": None,
+            "http_status": None,
+        }
+    res = invoke_antigravity_conversation_service(
+        "GetConversation",
+        {"conversationId": cfg["conversation_id"]},
+        ls_address=ls_address,
+        csrf_token=csrf_token,
+        conversation_id=conversation_id,
+        env=env,
+        timeout_seconds=timeout_seconds,
+    )
+    http_st = res.get("http_status")
+    err_code = str(res.get("error_code") or "")
+    # Any HTTP response from the loopback ConversationService (200 or ConnectRPC 4xx) proves the listener is alive,
+    # whereas transport_error / connection refused means ConversationService is unavailable.
+    reachable = bool(res.get("ok")) or (http_st is not None and err_code != "transport_error")
+    return {
+        "available": reachable,
+        "reason": "reachable" if reachable else (err_code or "conversation_service_unreachable"),
+        "endpoint": res.get("endpoint"),
+        "conversation_id": cfg["conversation_id"],
+        "http_status": http_st,
+        "error": res.get("error") or "",
+    }
+
+
 __all__ = [
     "AUTHORITY_DECISIONS",
     "CONTROL_ACTORS",
@@ -1311,6 +1634,11 @@ __all__ = [
     "detect_active_topology",
     "detect_cyclic_dispatch_deadlock",
     "evaluate_control_loop_authority_gate",
+    "invoke_antigravity_conversation_service",
+    "is_primary_dispatcher_for_scope",
+    "probe_antigravity_conversation_service",
+    "resolve_antigravity_ls_config",
     "resolve_single_owner_authority",
+    "resolve_target_swarm_supervision",
     "route_control_event",
 ]

@@ -69,7 +69,7 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         assert re.search(rf"^import\s+CnsFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
         assert (LEAN_DIR / "CnsFormal" / f"{mod}.lean").is_file()
 
-    # 1. ControlLoopAuthorityGateMatrix (400 states)
+    # 1. ControlLoopAuthorityGateMatrix (1,600 states)
     cl_txt = (LEAN_DIR / "CnsFormal" / "ControlLoopAuthorityGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         cl_txt,
@@ -78,7 +78,9 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
             "cyclic_deadlock_always_halts",
             "quarantine_blocks_non_human_dispatch",
             "reflex_never_dispatches",
+            "unsupervised_swarm_blocks_autopilot",
             "non_human_allow_dispatch_implies_primary",
+            "single_owner_authority_per_scope",
             "single_owner_authority",
             "post_verify_freeze_blocks_non_human_injection",
             "watcher_inactive_holds_for_human_triage",
@@ -86,18 +88,18 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         ),
     )
     cl_arms = re.findall(
-        r"^\s*\|\s*ControlTopology\.(\w+),\s*ControlActor\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*ControlAuthorityDecision\.(\w+)\s*$",
+        r"^\s*\|\s*ControlTopology\.(\w+),\s*ControlActor\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*ControlAuthorityDecision\.(\w+)\s*$",
         cl_txt,
         flags=re.MULTILINE,
     )
-    assert len(cl_arms) == 400
+    assert len(cl_arms) == 1600
     cl_map = {
-        (topo, actor, q == "true", pv == "true", cyc == "true", w == "true"): dec
-        for topo, actor, q, pv, cyc, w, dec in cl_arms
+        (topo, actor, q == "true", pv == "true", cyc == "true", w == "true", ths == "true", aps == "true"): dec
+        for topo, actor, q, pv, cyc, w, ths, aps, dec in cl_arms
     }
     for topo in cns_control_loops.TOPOLOGIES:
         for actor in cns_control_loops.CONTROL_ACTORS:
-            for combo in itertools.product((False, True), repeat=4):
+            for combo in itertools.product((False, True), repeat=6):
                 assert cl_map[(topo, actor, *combo)] == cns_control_loops.evaluate_control_loop_authority_gate(
                     topo, actor, *combo
                 )

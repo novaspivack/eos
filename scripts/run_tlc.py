@@ -38,6 +38,7 @@ KNOWN_TLA_MODULES: tuple[str, ...] = (
     "CnsAutopilotSelfHealLoop",
     "CnsPolicyEpochDecisionBlock",
     "CnsRemoteCasLease",
+    "CnsSwarmAutopilotBridge",
 )
 
 
