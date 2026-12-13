@@ -333,7 +333,7 @@ def test_trust_and_installer_lockstep_for_v170_core_and_autopilot(
         assert fname in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
     assert set(cns_trust.CORE_REQUIRED_EOS_FILES).issubset(set(install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS))
     assert "autopilot" in install_mod.MODULE_POINTERS
-    assert "eos/modules/autopilot/AUTOPILOT_RULES.md" in install_mod.MODULE_POINTERS["autopilot"]
+    assert "cns/modules/autopilot/AUTOPILOT_RULES.md" in install_mod.MODULE_POINTERS["autopilot"]
 
     # Fresh install with --with-module autopilot
     repo, _epic = _make_git_repo(tmp_path, "inst_repo", enable_autopilot=True, use_installer=True)
