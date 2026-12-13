@@ -233,14 +233,15 @@ Model each workflow or department as its own stream or epic folder under `specs/
 
 **Least-Privilege MCP Profiles & Per-Bot Identities:**
 
-- **`readonly` (`27` tools):** Observer bots, analytics/radar readers, and read-only briefings (includes PII-masked `cns_ops_due`).
-- **`owner_readonly` (`27` tools):** Remote personal assistants over authenticated loopback HTTP MCP (`cns mcp serve --transport http`) with owner-authorized private-stream read access and zero writes.
-- **`inbox_only` (`1` tool):** Blind external alert/triage intake (`cns_intake_add` only).
-- **`cos` (`61` tools, default):** Chief of Staff and orchestration hubs (**OpenClaw**, **Claude Cowork**, **Dot**, **Duet**, personal coordinators) that create cards/bugs, post board updates, add Owner Inbox directives, and trigger checkpoints or emergency pauses.
-- **`full` (`63` tools):** Reserved for execution bots authorized to call `cns_claim` and `cns_release` (all zero-trust sandbox, quota, and dangerous-card gates remain enforced).
+- **`readonly` (`33` tools):** Observer bots, analytics/radar readers, and read-only briefings (includes PII-masked `cns_ops_due`).
+- **`owner_readonly` (`33` tools):** Remote personal assistants over authenticated loopback HTTP MCP (`cns mcp serve --transport http`) with owner-authorized private-stream read access and zero writes.
+- **`inbox_only` (`2` tools):** Blind external alert/triage intake (`cns_intake_add` + creator-scoped `cns_intake_resolve`).
+- **`core` (`20` tools, default):** Compact high-signal coding/swarm surface (`CORE_PROFILE_TOOLS`).
+- **`cos` (`68` tools):** Chief of Staff and orchestration hubs (**OpenClaw**, **Claude Cowork**, **Dot**, **Duet**, personal coordinators) that create cards/bugs, post board updates, add Owner Inbox directives, and trigger checkpoints or emergency pauses.
+- **`full` (`70` tools):** Reserved for execution bots authorized to call `cns_claim` and `cns_release` (all zero-trust sandbox, quota, and dangerous-card gates remain enforced).
 - **Per-bot identities & SSH signing keys:** Give every autonomous bot and scheduled job its own `--agent <bot-id>` handle (e.g., `cos-chief`, `gtm-prospector`, `radar-cron`, `sre-triage`). In `team.mode: multi_user`, enroll each bot in `team.members` with its own SSH key in `cns/allowed_signers` and isolated `refs/eos/users/<bot>` shard (`refs/eos/board` in `solo` mode; `refs/eos/control` for Leader) so compromised or misbehaving bots can be revoked instantly with `epic.py team kick <bot>`.
 
-See the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 63-tool matrix, MCP resources, and built-in briefing prompts.
+See the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 70-tool matrix, MCP resources, and built-in briefing prompts.
 
 ### Connecting External Databases & SaaS (Postgres, MySQL, SQLite, Salesforce, Stripe)
 

@@ -34,7 +34,7 @@ SwarmCNS solves both problems cleanly:
 
 ### Who It Is For
 
-- **Solo developers** switching between Antigravity, Claude Code, Cursor, Codex, or terminal editors who want one consistent `/eos` workflow everywhere.
+- **Solo developers** switching between Antigravity, Claude Code, Cursor, Codex, or terminal editors who want one consistent `/cns` workflow everywhere.
 - **Team leads and repository maintainers** standardizing onboarding, slash commands, and automated `Verified by SwarmCNS` pull-request gates across contributors.
 - **CI and DevOps engineers** wiring labeled GitHub Issues and PR summary checks with least-privilege GitHub Actions permissions.
 
@@ -44,7 +44,7 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 
 - **Global Trusted CLI:** Your read-only (`0444`) SwarmCNS runtime installed at `~/.cns/bin/cns` and `~/.cns/trusted/`. IDE plugins point here rather than executing untrusted scripts inside cloned repositories.
 - **Three-Layer Zero-Conflict Architecture:** Keeps per-repo SwarmCNS scripts, the Global Trusted CLI, and user-level IDE plugin files completely decoupled so upgrading one never breaks the others.
-- **Native `/eos` Slash Command Pack:** Sixteen focused slash commands (plus the core `cns-workflow` skill for `17` bundled skills) that keep everyday non-SwarmCNS chats lightweight and load SwarmCNS discipline only when invoked.
+- **Native `/cns` Slash Command Pack:** Sixteen focused slash commands (plus the core `cns-workflow` skill for `17` bundled skills) that keep everyday non-SwarmCNS chats lightweight and load SwarmCNS discipline only when invoked.
 - **`github_bridge` Module:** An opt-in, network-free domain module enabled per repository via `--with-module github_bridge` that maps GitHub Issues into `todo` cards and renders collapsible `<!-- eos-pr-summary -->` receipt tables.
 
 [↑ Back to Top](#table-of-contents)
@@ -109,7 +109,7 @@ python3 scripts/install_plugin.py --target antigravity
 python3 scripts/install_plugin.py --target antigravity --upgrade
 ```
 
-After installing for Antigravity, open Antigravity Customizations to inspect or toggle the `eos` plugin, including its three built-in starter prompts (`Check the active SwarmCNS epic status...`, `Claim the next ready SwarmCNS card...`, `Run SwarmCNS strict validation...`).
+After installing for Antigravity, open Antigravity Customizations to inspect or toggle the `cns` plugin, including its three built-in starter prompts (`Check the active SwarmCNS epic status...`, `Claim the next ready SwarmCNS card...`, `Run SwarmCNS strict validation...`).
 
 For other supported IDEs, install non-clobbering snippets and skills:
 
@@ -231,21 +231,21 @@ SwarmCNS ships a self-contained official plugin bundle under [plugins/antigravit
 | **`cursor`** | `~/.cursor` | `cns-mcp.snippet.json`, `rules/cns.mdc` (`alwaysApply: true`), `skills/cns-workflow/SKILL.md`, 16 `commands/cns*.md`, `.cns-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
 | **`codex`** | `~/.codex` | `cns-mcp.snippet.toml`, `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-agents.snippet.md`, `.cns-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
 | **`opencode`** | `~/.config/opencode` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 16 `commands/cns*.md`, `cns-opencode.snippet.md`, `.cns-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
-| **`cline`** | `~/.cline` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `eos-clinerules.snippet.md`, `.cns-plugin.json` | Existing `.clinerules` or MCP settings |
-| **`roo`** | `~/.roo` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `eos-roo-rules.snippet.md`, `.cns-plugin.json` | Existing `.roo/rules/` or MCP settings |
-| **`zed`** | `~/.config/zed` | `cns-mcp.snippet.json` (`context_servers.eos`), `skills/cns-workflow/SKILL.md`, `cns-zed.snippet.md`, `.cns-plugin.json` | Existing `settings.json`, `.rules` |
-| **`goose`** | `~/.config/goose` | `cns-mcp.snippet.yaml` (`extensions.eos`), `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-goose.snippet.md`, `.cns-plugin.json` | Existing `config.yaml`, `.goosehints` |
+| **`cline`** | `~/.cline` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-cline.snippet.md`, `.cns-plugin.json` | Existing `.clinerules` or MCP settings |
+| **`roo`** | `~/.roo` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `rules/cns.md`, `.cns-plugin.json` | Existing `.roo/rules/` or MCP settings |
+| **`zed`** | `~/.config/zed` | `cns-mcp.snippet.json` (`context_servers.cns`), `skills/cns-workflow/SKILL.md`, `cns-zed.snippet.md`, `.cns-plugin.json` | Existing `settings.json`, `.rules` |
+| **`goose`** | `~/.config/goose` | `cns-mcp.snippet.yaml` (`extensions.cns`), `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `cns-goose.snippet.md`, `.cns-plugin.json` | Existing `config.yaml`, `.goosehints` |
 | **`amp`** | `~/.amp` | `cns-mcp.snippet.json` (`amp.mcpServers.cns`), `skills/cns-workflow/SKILL.md`, `cns-amp.snippet.md`, `.cns-plugin.json` | Existing `settings.json`, `AGENTS.md` |
 
-The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `cns-workflow` skill and the 16-command `/eos` Slash Command Pack (`17` skills total) so everyday non-SwarmCNS chats stay fast.
+The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `cns-workflow` skill and the 16-command `/cns` Slash Command Pack (`17` skills total) so everyday non-SwarmCNS chats stay fast.
 
-### Native `/eos` Slash Command Pack (16 Commands, 17 Skills with `cns-workflow`)
+### Native `/cns` Slash Command Pack (16 Commands, 17 Skills with `cns-workflow`)
 
 `install_plugin.py` ships 16 focused slash commands (plus `cns-workflow` for `17` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
 
 | Command | Purpose |
 | :--- | :--- |
-| **`/eos`** | Smart SwarmCNS cockpit — onboard via `cns init` or rehydrate `specs/CNS_HOME.md`, Inbox, ready cards, and execute under SwarmCNS discipline |
+| **`/cns`** | Smart SwarmCNS cockpit — onboard via `cns init` or rehydrate `specs/CNS_HOME.md`, Inbox, ready cards, and execute under SwarmCNS discipline |
 | **`/cns-status`** | Read-only pulse — active epics `X/Y` done, remaining tasks, live worktrees (`worktree list`), Inbox, unread `.cns-board/` directives, blockers |
 | **`/cns-next`** | Pick top ready card (`ready`), claim with `owns_paths`, implement cleanly, run `epic.py verify`, release, and checkpoint |
 | **`/cns-card`** | Create a scoped work card (`depends_on`, `owns_paths`, `acceptance`, `stage`) or deferred idea card and regenerate `DAG.md` (`render`) |
@@ -282,7 +282,7 @@ Each IDE plugin records its installed SwarmCNS version (`plugin.json` for Antigr
 | :--- | :--- | :--- |
 | `--target` | *(required)* | Target client: `antigravity`, `claude`, `cursor`, `codex`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`, or `all` *(requires `--upgrade`)*. |
 | `--prefix <DIR>` | Client user dir | Override target root directory instead of `~/.gemini/config`, `~/.claude`, `~/.cursor`, or `~/.codex` *(cannot be combined with `--target all`)*. |
-| `--eos-home <DIR>` | `~/.cns` | Override Global Trusted SwarmCNS home directory when checking for `bin/eos`. |
+| `--cns-home <DIR>` | `~/.cns` | Override Global Trusted SwarmCNS home directory when checking for `bin/cns` *(legacy alias `--eos-home` also accepted)*. |
 | `--home-dir <DIR>` | `~` | Override user home directory when scanning installed plugins with `--target all`. |
 | `--dry-run` | `false` | Preview every planned file write without modifying disk. |
 | `--upgrade` | `false` | Replace existing EOS-managed plugin or snippet files cleanly. |
@@ -299,7 +299,7 @@ In addition to the local `install_plugin.py` installer, SwarmCNS ships ready-to-
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add swarmcns/swarmcns` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/cns-workflow/SKILL.md` | `npx skills add swarmcns/swarmcns` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 33 tools / `owner_readonly` 33 tools / `inbox_only` 1 tool / `cos` 67 tools / `full` 69 tools, `8` `cns://` resources) |
+| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 33 tools / `owner_readonly` 33 tools / `inbox_only` 2 tools / `core` 20 tools / `cos` 68 tools / `full` 70 tools, `8` `cns://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 

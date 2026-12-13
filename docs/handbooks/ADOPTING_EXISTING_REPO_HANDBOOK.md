@@ -214,7 +214,7 @@ Without SwarmCNS rules active in your AI tool's instructions, agents fall back t
 
 - **Antigravity / Codex:** Merge the concise summary from `AGENTS.cns.example.md` into `<repo>/AGENTS.md` and point to `cns/CNS_AGENT_RULES.md` (plus optional `cns/EPIC_DEVELOPMENT_DISCIPLINE.md`).
 - **Claude Code:** Import or summarize the localized contract in `<repo>/CLAUDE.md`.
-- **Grok Build (formerly Cursor):** Create `.cursor/rules/eos.mdc` with `alwaysApply: true` containing the lean summary and pointer to `eos/CNS_AGENT_RULES.md`.
+- **Grok Build (formerly Cursor):** Create `.cursor/rules/cns.mdc` with `alwaysApply: true` containing the lean summary and pointer to `cns/CNS_AGENT_RULES.md`.
 
 #### Watch Your Always-On Rule Context Budget
 

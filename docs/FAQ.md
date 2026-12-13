@@ -341,7 +341,7 @@ Recorded results and untested limits live in [Verification Report](VERIFICATION.
 
 A **Chief of Staff (CoS) agent** is a persistent executive-orchestrator agent sitting *above* your coding sessions — delivering morning briefings, triaging ideas and bugs ("card it"), dropping Owner Inbox directives, and steering priorities across tools rather than editing low-level code itself.
 
-SwarmCNS ships a **zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0 compatible with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Cognition Devin** (`--client devin`), **OpenCode** (`--client opencode`), **Cline** (`--client cline`), **Roo Code** (`--client roo`), **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, and custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**). Pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or daily email digests (`cos_daily_briefing`, `cns_ops_due`) with the Dashboard's **`🔔 Alerts`** desktop notification toggle for instant alerts on decisions, sentinels, pauses, and 100% epic completions.
+SwarmCNS ships a **zero-dependency local MCP server** (`cns mcp serve`) over `stdio` JSON-RPC 2.0 compatible with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Cognition Devin** (`--client devin`), **OpenCode** (`--client opencode`), **Cline** (`--client cline`), **Roo Code** (`--client roo`), **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, and custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**). Pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or daily email digests (`cos_daily_briefing`, `cns_ops_due`) with the Dashboard's **`🔔 Alerts`** desktop notification toggle for instant alerts on decisions, sentinels, pauses, and 100% epic completions.
 
 ```sh
 # OpenClaw (~/.openclaw/openclaw.json -> mcp.servers)
@@ -387,11 +387,12 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `25` tools | Status, ready queue, card/brief reads, PR Proof Gate (`cns_check_pr_proof`), bounded dirty diffs (`cns_get_card_dirty_diff`), hybrid recall (`cns_recall_related`), cross-repo links (`cns_cross_repo_status`), policy envelope checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills status, board snapshot, `verify-repo`, trust/usage/FinOps status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `cns_notify_status`, PII-redacted `cns_ops_due`, and `8` privacy-filtered `cns://` resources (excluding private streams). Zero writes. |
-| **`owner_readonly`** | `25` tools | Same `25` read-only tools plus owner-authorized read access to private streams and `cns://` resources for remote personal assistants over loopback HTTP MCP (`cns mcp serve --transport http`). Zero writes. |
-| **`inbox_only`** | `1` tool | Blind write-only `cns_intake_add` (`inbox_intake` tier) for external email bridges, Workspace Gemini flows, and intake bots; zero `read` or `resources/list` exposure. |
-| **`cos`** *(default)* | `51` tools | Adds quarantined intake (`cns_intake_add`), creating cards/bugs/comments, atomic card promotion (`cns_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, `skeptic_audit`, `cns_mandate_propose_amendment`, `cns_decision_resolve`, `cns_request_human_permission`, `cns_intake_reply_draft`, `cns_rewind_card`, `cns_worktree_gc`, and `cns_kill_switch_trigger`. Cannot claim or execute code cards. |
-| **`full`** | `53` tools | Adds `cns_claim` and `cns_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
+| **`readonly`** | `33` tools | Status, ready queue, card/brief reads, PR Proof Gate (`cns_check_pr_proof`), bounded dirty diffs (`cns_get_card_dirty_diff`), hybrid recall (`cns_recall_related`), cross-repo links (`cns_cross_repo_status`), policy envelope checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills/Models/Personas/Teams/Workflows read status, board snapshot, `verify-repo`, trust/usage/FinOps status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `cns_notify_status`, PII-redacted `cns_ops_due`, and `8` privacy-filtered `cns://` resources (excluding private streams). Zero writes. |
+| **`owner_readonly`** | `33` tools | Same `33` read-only tools plus owner-authorized read access to private streams and `cns://` resources for remote personal assistants over loopback HTTP MCP (`cns mcp serve --transport http`). Zero writes. |
+| **`inbox_only`** | `2` tools | Blind write-only `cns_intake_add` + creator-scoped `cns_intake_resolve` (`inbox_intake` tier) for external email bridges, Workspace Gemini flows, and intake bots; zero `read` or `resources/list` exposure. |
+| **`core`** *(default)* | `20` tools | Compact high-signal coding/swarm surface (`CORE_PROFILE_TOOLS`: `10` read + `2` `inbox_intake` + `6` `cos_write` + `2` `execution_claim`) for low-context-overhead day-to-day agent workflows. |
+| **`cos`** | `68` tools | Adds quarantined intake (`cns_intake_add`, `cns_intake_resolve`), creating cards/bugs/comments, atomic card promotion (`cns_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, `skeptic_audit`, `cns_mandate_propose_amendment`, `cns_decision_resolve`, `cns_request_human_permission`, `cns_intake_reply_draft`, `cns_rewind_card`, `cns_worktree_gc`, and `cns_kill_switch_trigger`. Cannot claim or execute code cards. |
+| **`full`** | `70` tools | Adds `cns_claim` and `cns_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
 
 **Human-only security escapes are never exposed over MCP:** `cns_trash_purge`, `cns_policy_activate`, `cns_mandate_steer`, `cns_decision_resolve_human`, `cns_decision_rollback`, live outbound sends (`cns_intake_reply_send`, `cns_github_reply_send`, `cns_email_send`), `trust approve --allow-protected-paths/--allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick/leave`, `accept/decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
 
@@ -742,7 +743,7 @@ python3 cns/epic.py notify test --dry-run
 
 **Yes — SwarmCNS ships an official Antigravity plugin bundle (`plugins/antigravity-swarmcns/`) plus a pure-stdlib multi-IDE installer (`scripts/install_plugin.py`).**
 
-It installs `~/.cns/bin/cns mcp serve --profile cos`, `16` native `/cns*` slash commands (`/eos`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-plan`, `/cns-design`, `/cns-flow`, `/cns-panel`, `/cns-govern`, `/cns-crucible`, `/cns-audit`, `/cns-harden`, `/cns-rewind`, `/cns-ship`, `/cns-top`) backed by `17` on-demand `Apache-2.0` skills (zero always-on context bloat), the `PreToolUse` mechanical card guard (`cns_card_guard.py`), and a lean `check-rules --strict`-clean pointer rule without ever clobbering existing IDE settings ([IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)):
+It installs `~/.cns/bin/cns mcp serve --profile cos`, `16` native `/cns*` slash commands (`/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-plan`, `/cns-design`, `/cns-flow`, `/cns-panel`, `/cns-govern`, `/cns-crucible`, `/cns-audit`, `/cns-harden`, `/cns-rewind`, `/cns-ship`, `/cns-top`) backed by `17` on-demand `Apache-2.0` skills (zero always-on context bloat), the `PreToolUse` mechanical card guard (`cns_card_guard.py`), and a lean `check-rules --strict`-clean pointer rule without ever clobbering existing IDE settings ([IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)):
 
 ```sh
 # Preview or install for Antigravity, Claude Code, Cursor, or Codex
@@ -1046,14 +1047,17 @@ python3 cns/epic.py top --portfolio --once --plain
 
 **No — Autopilot is strictly opt-in and off by default.** `modules/autopilot/` only activates if you explicitly install it (`--with-module autopilot`) and enable `autopilot` in `cns/cns_repo_config.yaml` ([Autopilot & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
 
-To halt all running Autopilot workers immediately (via CLI, MCP `cns_kill_switch_trigger`, or the Dashboard **Modules → Autopilot** **Emergency Stop** button):
+To halt all running Autopilot workers immediately (via CLI, MCP `cns_kill_switch_trigger`, or the Dashboard **Modules → Autopilot** **Emergency Stop** button), or clear the kill-switch and inspect/resume the board pause:
 
 ```sh
 # Pause the board, write .cns-local/kill_switch.json, and SIGTERM->SIGKILL managed PGIDs in <= 5s
 python3 cns/epic.py kill-switch trigger --actor owner --reason "Emergency stop" --json
+
+# Clear the kill-switch (warns if board remains paused; pass --unpause-board if authorized Leader)
+python3 cns/epic.py kill-switch clear --actor owner --reason "Issue resolved" --unpause-board --json
 ```
 
-Dirty worktrees are archived to `.cns-local/attempts/` via `cns rewind` before reset so no local progress is lost.
+Dirty worktrees are archived to `.cns-local/attempts/` via `cns rewind` before reset so no local progress is lost. To try Autopilot, breakers, and kill-switch safety at `$0` in a disposable temporary repo before touching production, run `python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json` (see [Autonomy Levels 0–5](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md#safe-verification-via-advanced-test-lab-examplesadvanced-test-lab)).
 
 ---
 
@@ -1076,7 +1080,7 @@ Dirty worktrees are archived to `.cns-local/attempts/` via `cns rewind` before r
 
 ### 65. What is the native ACP adapter (`cns acp serve`), and how does SwarmCNS work alongside SuperPlane or hosted CI pipelines?
 
-- **Native SwarmCNS ACP Adapter (`framework/cns_acp.py`):** Serves Agent Client Protocol (`stdio` JSON-RPC 2.0) alongside MCP (`eos mcp serve`) for Zed and ACP-compatible editors with least-privilege `--mode readonly|cos|full` session clamps and `--exclude-private` isolation.
+- **Native SwarmCNS ACP Adapter (`framework/cns_acp.py`):** Serves Agent Client Protocol (`stdio` JSON-RPC 2.0) alongside MCP (`cns mcp serve`) for Zed and ACP-compatible editors with least-privilege `--mode readonly|cos|full` session clamps and `--exclude-private` isolation.
 - **SuperPlane & hosted workflow integration:** SwarmCNS is local, Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge), and Git-native — it coordinates the agents you already run inside your repo without a server or database. If your team uses **SuperPlane 1.1** (or GitHub Actions) for hosted PR pipelines, you can wire **`Verified by SwarmCNS`** (`eos-pr-proof`) directly as a required check in `.superplane/main.yml` — see [SuperPlane × Verified by SwarmCNS](../examples/integrations/superplane-verified-by-cns.md).
 
 [↑ Back to Top](#table-of-contents)
@@ -1091,7 +1095,7 @@ SwarmCNS keeps high-trust human directives (`OI-*` in `OWNER_INBOX.md` via `epic
 
 - **Stream #1 `Inbox` & topbar `Attention`:** Built-in Stream #1 (`kind: triage_inbox`, `auto_dispatch: false`, `deletable: false`) owns untriaged external drops (`visibility: private`, `trust_tier: untrusted_external`), while the topbar `#topInboxBtn` button is visibly labeled **Attention** across all 14 locales.
 - **Hard quarantine across all dispatch paths:** `evaluate_inbox_quarantine_gate()` (`InboxQuarantineGateMatrix.lean`) blocks coding workers in `ready_cards`, `claim_card`, `cns_reflex`, and `autopilot` from auto-claiming or dispatching `INB-*` items until a human triages them (`promote --confirm`, `route`, or `drop` via CLI or Dashboard).
-- **Blind write-only `inbox_only` MCP profile:** Exposes **only** `cns_intake_add` (`1` tool), denying all `read`, `cos_write`, `execution_claim`, and `resources/list` access so external bots cannot read repo state or trigger `QueuePrecedenceError` DoS.
+- **Blind write-only `inbox_only` MCP profile:** Exposes **only** `cns_intake_add` and creator-scoped `cns_intake_resolve` (`2` tools), denying all `read`, `cos_write`, `execution_claim`, and `resources/list` access so external bots cannot read repo state or trigger `QueuePrecedenceError` DoS.
 
 ---
 
@@ -1368,7 +1372,7 @@ python3 cns/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 ### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
 
 - **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `cns purge` remains strictly human-only.
-- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `69` typed tools (`33` `readonly` / `33` `owner_readonly` / `1` `inbox_only` / `67` `cos` / `69` `full`) with complete `ToolAnnotations` (`openWorldHint: false` on `65` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `70` typed tools (`33` `readonly` / `33` `owner_readonly` / `2` `inbox_only` / `20` `core` / `68` `cos` / `70` `full` — `33/33/2/20/68/70`) with complete `ToolAnnotations` (`openWorldHint: false` on `66` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
 
 [↑ Back to Top](#table-of-contents)
 

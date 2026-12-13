@@ -265,7 +265,7 @@ python3 cns/epic.py panel formats --json
 python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
 ```
 
-### Optional Generic Specialist Personas (`12` Built-In Roles)
+### Optional Generic Specialist Personas (`13` Built-In Roles)
 
 Browse and enable built-in SDLC, governance, and discovery personas with `epic.py personas catalog` and `epic.py personas enable <slug>` (each persona supports optional per-card assignment via `--persona <slug>` and composable `researcher` `research_access`):
 
@@ -276,13 +276,14 @@ Browse and enable built-in SDLC, governance, and discovery personas with `epic.p
 | `breakthrough_strategist` | Discovery / reports (`docs/research/**`, `specs/**/reports/**`) | Runs multi-strategy roadblock-breaking, assumption ledgers, and dialectical panel synthesis |
 | `codebase_mapper` | `docs/REPO_MAP.md` only | Read-only repository cartographer documenting modules, entrypoints, and test suites |
 | `domain_expert` | Docs / specs only (`docs/**`, `specs/**`) | Subject-matter expert reviewing specs, terminology, edge cases, and real-world domain or regulatory constraints |
+| `product_designer` | Specs / docs only (`specs/**`, `docs/**`) | Runs multi-direction UI/UX and IA exploration (`design-direction-sprint`) without editing production code |
 | `program_manager` | Specs / docs only (`specs/**`, `docs/**`) | Coordinates cross-epic DAGs, sentinel waves, milestones, risks, bulk shifts, and digests |
 | `requirements_analyst` | Specs only (`specs/**`) | Synthesizes user journeys, constraints, non-goals, and Gherkin (`Given/When/Then`) acceptance criteria |
 | `researcher` | Docs / research notes (`research_access`) | Composable prior-art, literature, and external-evidence research capability |
 | `scientist` | Research / specs / papers / experiments | Academic, theoretical, and empirical scientist designing falsifiable hypotheses, proofs, and reproducible experiments |
 | `security_auditor` | Strictly read-only (`allowed_write_paths: []`) | Threat-model and trust-boundary audit with zero-diff verification receipt support |
 | `solutions_architect` | Docs / specs only (`specs/**`, `docs/**`) | Authors subsystem boundaries, API/data contracts, failure modes, and security posture |
-| `technical_writer` | Living docs (`docs/**`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`, `docs/i18n/**`) | Updates living documentation, handbooks, `README.md`, and `CHANGELOG.md` within doc paths |
+| `technical_writer` | Living docs & scoped evidence (`docs/**`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`, `docs/i18n/**`, `specs/**/evidence/**`, `specs/**/reports/**`) | Updates living documentation, handbooks, `README.md`, `CHANGELOG.md`, and scoped epic evidence/reports within doc paths |
 
 **Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/cns-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 

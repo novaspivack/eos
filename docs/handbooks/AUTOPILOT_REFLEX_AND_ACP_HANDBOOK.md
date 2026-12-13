@@ -41,7 +41,7 @@ Autonomous coding loops fail in predictable ways: an agent burns through a token
 | **Solo Developer Running Overnight Fixes** | Queue of ready bug/feature cards before logging off | Enables `modules/autopilot/` with `engineer` profile, isolated Git worktrees, and a strict USD daily cap | Workers stay inside `owns_paths`, downshift automatically at `60%` spend (`amber`), and halt at `>= 95%` (`red`) |
 | **Platform Lead Eliminating Idle Polling Burn** | Background watchers waking LLMs on noisy board events | Routes board, verify, and budget checks through `$0` `cns reflex` rules | Only actionable `addressed`, `failed`, or `approval` events trigger wakes; `local_noop` noise costs `$0.00` |
 | **Team Lead Curating Proven Agent Skills** | An agent discovers a faster test or lint checklist | Captures it as a quarantined Stage-1 observation, runs `epic.py verify` + `cns_bakeoff`, then admits with SHA-256 pinning | Proven skills promote safely while trap-scanning blocks any attempt to alter `framework/` or `master_policy.yaml` |
-| **Editor Integration (Zed / ACP Clients)** | Connecting an ACP-compatible editor to SwarmCNS | Launches `eos acp serve --mode readonly --exclude-private` | Enforces mode ceilings, strict stdout JSON-RPC purity, and `<untrusted_*>` peer fencing |
+| **Editor Integration (Zed / ACP Clients)** | Connecting an ACP-compatible editor to SwarmCNS | Launches `cns acp serve --mode readonly --exclude-private` | Enforces mode ceilings, strict stdout JSON-RPC purity, and `<untrusted_*>` peer fencing |
 | **Operator Emergency Intervention** | A worker behaves unexpectedly or hits external rate limits | Runs `cns kill-switch trigger` or clicks **Emergency Stop (`<= 5s`)** in the Dashboard | Board pauses immediately, dirty worktrees archive safely via `cns rewind`, and managed process groups terminate within `<= 5s` |
 
 [↑ Back to Top](#table-of-contents)
@@ -58,9 +58,9 @@ Autonomous coding loops fail in predictable ways: an agent burns through a token
 4. **Budget Downshift & Emergency Kill-Switch:** On card `S2-03`, daily spend crosses `60%` (`amber`), automatically downshifting concurrency to `1`. When an external staging endpoint begins timing out repeatedly, the operator clicks **Emergency Stop (`<= 5s`)** in Dashboard **Modules → Autopilot** (`cns kill-switch trigger`). SwarmCNS pauses the board, archives dirty worktree state via `cns rewind`, and terminates the worker process group cleanly within 5 seconds.
 
 ```text
-[eos reflex] 3 board heartbeats -> local_noop ($0.00) | BUG-14 -> addressed
+[cns reflex] 3 board heartbeats -> local_noop ($0.00) | BUG-14 -> addressed
 [ResultsLedger] BUG-14 win (worktree feat/bug-14 verified) | Budget band: green -> amber (concurrency=1)
-[eos kill-switch] owner triggered "Staging timeout" -> board paused, worktree archived, pgid terminated in 0.4s
+[cns kill-switch] owner triggered "Staging timeout" -> board paused, worktree archived, pgid terminated in 0.4s
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -117,7 +117,7 @@ python3 cns/epic.py skills context-bill --json
 python3 cns/epic.py skills revoke SKL-0001 --reason "Superseded" --json
 ```
 
-### Step 4: Connect ACP-Compatible Editors (`eos acp serve`)
+### Step 4: Connect ACP-Compatible Editors (`cns acp serve`)
 
 Launch the stdio JSON-RPC 2.0 ACP adapter with an explicit mode ceiling (`readonly`, `cos`, or `full`) and private stream exclusion:
 
@@ -167,8 +167,9 @@ python3 cns/epic.py kill-switch status --json
 # 2. Emergency stop: pause board, set kill-switch, and terminate managed Autopilot process groups (<= 5s)
 python3 cns/epic.py kill-switch trigger --actor owner --reason "Emergency halt" --grace-seconds 5.0 --json
 
-# 3. Clear the kill-switch when ready (and resume the board separately when ready to dispatch)
+# 3. Clear the kill-switch (warns with `cns board resume` if board stays paused; pass --unpause-board if authorized Leader)
 python3 cns/epic.py kill-switch clear --actor owner --reason "Issue resolved" --json
+python3 cns/epic.py kill-switch clear --actor owner --reason "Issue resolved" --unpause-board --json
 ```
 
 ### Safe Verification via Advanced Test Lab (`examples/advanced-test-lab/`)
@@ -287,7 +288,7 @@ SwarmCNS separates untrusted raw skill observations from promoted, SHA-256-pinne
 1. **Stage 1 — Quarantined Observations (`cns skills observe`):** Stored in `.cns-local/skill_observations.json` (`0o600`), tagged with origin `trust_tier`, and fenced in `<untrusted_skill_observation>` blocks when read over MCP or Dashboard.
 2. **Stage 2 — Layer-1 Immutability & Trap Scanning:** `scan_skill_content()` blocks any content or `target_paths` (including directory globs like `framework/**`, `scripts/**`, `formal/**`) attempting to alter Layer-1 safety files, `master_policy.yaml`, `protected_paths`, or smuggle BiDi/ANSI traps.
 3. **Stage 3 — Evidence-Backed Admission (`cns skills admit`):** `evaluate_admitted_skill_gate()` (`AdmittedSkillPromotionGateMatrix.lean`) requires a passing `epic.py verify` receipt, positive `cns_bakeoff` improvement (`--bakeoff-delta > 0`), clean trust scan, SHA-256 content pinning in `.cns-local/admitted_skills.json`, and explicit `--human-approved` for non-local sharing.
-4. **Opt-In External Skill Catalogs (`skills.trusted_catalogs`, off by default):** When configured by a human at `L0` using immutable 40-char Git commit SHAs, `cns skills catalog list|search` and `cns skills propose` fetch bundles via SSRF-guarded Git Trees (`api.github.com`, Markdown-only by default, `64 KiB` / `1024 B` caps, Unicode Variation-Selector trap defense, and mandatory OSI license gate overriding repo-root `LICENSE`) into quarantined `EXTPROP-*` proposals. Admission (`cns skills admit-external` or **Audit → Governance** UI) requires human approval + TOCTOU SHA-256 verification (`ExternalSkillAdmissionGateMatrix.lean`), and `verify_admitted_skills()` re-verifies catalog allowlists and hashes on every load. All 15 bundled SwarmCNS skills include Agent Skills `spec/` frontmatter with `license: Apache-2.0`.
+4. **Opt-In External Skill Catalogs (`skills.trusted_catalogs`, off by default):** When configured by a human at `L0` using immutable 40-char Git commit SHAs, `cns skills catalog list|search` and `cns skills propose` fetch bundles via SSRF-guarded Git Trees (`api.github.com`, Markdown-only by default, `64 KiB` / `1024 B` caps, Unicode Variation-Selector trap defense, and mandatory OSI license gate overriding repo-root `LICENSE`) into quarantined `EXTPROP-*` proposals. Admission (`cns skills admit-external` or **Audit → Governance** UI) requires human approval + TOCTOU SHA-256 verification (`ExternalSkillAdmissionGateMatrix.lean`), and `verify_admitted_skills()` re-verifies catalog allowlists and hashes on every load. All 17 bundled SwarmCNS skills include Agent Skills `spec/` frontmatter with `license: Apache-2.0`.
 5. **Optional Model Router Integration (`cns models`):** Both `autopilot_reflex` and `headless_worker` route optional LLM calls through `framework/cns_llm_router.py` (`$0` local default, `0o600` `.cns-local/models.json`, hard USD caps; see [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)).
 
 ### Out-of-Process Stdio JSON-RPC Middleware SPI
@@ -300,7 +301,7 @@ SwarmCNS provides a composable lifecycle hook pipeline (`on_wakeup` -> `before_t
 
 ### Native SwarmCNS ACP Adapter (`cns acp serve`)
 
-Alongside MCP (`eos mcp serve`), SwarmCNS ships a pure-stdlib JSON-RPC 2.0 **Agent Client Protocol (ACP)** stdio adapter (`framework/cns_acp.py`) for Zed and ACP-compatible editors:
+Alongside MCP (`cns mcp serve`), SwarmCNS ships a pure-stdlib JSON-RPC 2.0 **Agent Client Protocol (ACP)** stdio adapter (`framework/cns_acp.py`) for Zed and ACP-compatible editors:
 
 - **Shared framing & strict stdout purity:** Accepts both `Content-Length` and NDJSON framing on `stdin` (terminating cleanly on oversized framing errors to prevent smuggling) and writes strictly JSON-RPC to `stdout`.
 - **Least-privilege session clamps:** Sessions clamp requested modes to the server's `--mode` ceiling (`readonly` default, `cos`, or `full`), preserve `--exclude-private` isolation, delegate tool and resource gates directly to `cns_mcp`, and wrap untrusted peer data in `<untrusted_*>` fences.
@@ -325,7 +326,7 @@ Alongside MCP (`eos mcp serve`), SwarmCNS ships a pure-stdlib JSON-RPC 2.0 **Age
 ### Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees
 
 - **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the SwarmCNS Dashboard (`GET /api/autopilot/status`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the color-coded Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
-- **MCP Tools (`63` total):** `cns_autopilot_status`, `cns_reflex_status`, `cns_models_status`, `cns_skills_status`, `cns_skills_catalog_search` (`read` tier), `cns_skills_propose_external`, and `cns_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
+- **MCP Tools (`70` total across `6` profiles `33/33/2/20/68/70`):** `cns_autopilot_status`, `cns_reflex_status`, `cns_models_status`, `cns_skills_status`, `cns_skills_catalog_search` (`read` tier), `cns_skills_propose_external`, and `cns_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
 - **Doctor (`DOC-17`):** Audits `.cns-local/` permissions (`0o600`, symlink-free), active kill-switch status, `verify_admitted_skills` SHA-256 integrity, reflex hop/state health, and orphaned `managed_by_autopilot` PIDs in `presence.json`.
 - **Formal Verification & `$0` Sim-Lab:** All 5 security decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency and kill-switch termination are modeled in `formal/tla/CnsAutopilotKillSwitch.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
 

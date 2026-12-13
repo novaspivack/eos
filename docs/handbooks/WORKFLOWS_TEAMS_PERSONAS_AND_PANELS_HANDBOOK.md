@@ -15,12 +15,12 @@ An operational guide to SwarmCNS™'s four **100% opt-in** orchestration layers 
 
 ## 1. Executive Summary
 
-SwarmCNS's lightweight core (`epic.py new` → `claim` → `verify` → `release`) works out of the box with zero roles, zero teams, zero workflows, and zero configuration files. **Nothing in this handbook is required to run EOS.**
+SwarmCNS's lightweight core (`epic.py new` → `claim` → `verify` → `release`) works out of the box with zero roles, zero teams, zero workflows, and zero configuration files. **Nothing in this handbook is required to run SwarmCNS.**
 
 When a project grows beyond a single developer or simple task loop, you can selectively adopt up to four composable layers without rewriting existing cards or epics:
 
-1. **Specialist Personas (`12` built-in):** Opt-in read-only or doc-scoped roles (such as security auditing, architecture, requirements, research, or technical writing) with mechanical file-write containment.
-2. **Named Agent Teams (`4` built-in + first-class human seats):** Reusable team rosters that group specialist personas alongside live `human` or `human:<handle>` leads and members.
+1. **Specialist Personas (`13` built-in):** Opt-in read-only or doc-scoped roles (such as security auditing, architecture, product design, requirements, research, or technical writing) with mechanical file-write containment.
+2. **Named Agent Teams (`5` built-in + first-class human seats):** Reusable team rosters that group specialist personas alongside live `human` or `human:<handle>` leads and members.
 3. **Hybrid Dialectical Panels (`/cns-panel`):** Structured `3–10` round multi-perspective deliberations mixing catalog personas, ad-hoc lenses, and live human participants under explicit Moderator rules.
 4. **Composable & Bounded-Recursive Workflows (`/cns-flow`):** Pure-YAML multi-stage DAGs (`include_workflow:`) with cycle/depth caps, deterministic `loop:` exit contracts (`epic.py loop evaluate`), and `$0` methodology routing.
 
@@ -66,7 +66,7 @@ Suppose a team needs to design, stress-test, and ship a new multi-tenant rate li
 
 ## 4. Step-by-Step Setup & Implementation Guide
 
-### Step 1: Browse and Opt Into Specialist Personas (`12` Built-In)
+### Step 1: Browse and Opt Into Specialist Personas (`13` Built-In)
 
 Inspect the catalog first (100% read-only), review a persona's `allowed_write_paths` and model tier, and enable only the roles you want in `cns/cns_repo_config.yaml`:
 
@@ -188,7 +188,7 @@ All 13 built-in personas in `framework/cns_templates/personas/*.yaml` set `can_e
 | `scientist` | `scientist` | `false` | `["docs/research/**", "specs/**", "papers/**", "experiments/**"]` | `frontier` | Formulates falsifiable hypotheses, formal proof obligations, ablations, and statistical criteria |
 | `security_auditor` | `auditor` | `false` | `[]` (strictly zero writes) | `frontier` | Performs strictly read-only defensive security, trust-boundary, containment, and cross-seam P0/P1/P2 audits |
 | `solutions_architect` | `architect` | `false` | `["specs/**", "docs/**"]` | `frontier` | Authors technical specs, API/data contracts, seam boundaries, and architectural tradeoffs |
-| `technical_writer` | `writer` | `false` | `["docs/**", "README.md", "QUICKSTART.md", "CHANGELOG.md", "docs/i18n/**"]` | `standard` | Maintains living docs, handbooks, CLI references, release notes, and translations without editing code or CI |
+| `technical_writer` | `writer` | `false` | `["docs/**", "README.md", "QUICKSTART.md", "CHANGELOG.md", "docs/i18n/**", "specs/**/evidence/**", "specs/**/reports/**"]` | `standard` | Maintains living docs, handbooks, CLI references, release notes, translations, and scoped epic evidence/reports without editing code or CI |
 
 #### Hardened `is_safe_non_code_path()` Containment Guarantees
 
@@ -199,6 +199,7 @@ When `can_edit_code: false` is active on a card or configured persona:
 - **Zero-diff audit support:** Personas with `allowed_write_paths: []` (`backlog_curator`, `security_auditor`) pass PR Proof and release checks with zero changed files when paired with a valid verification receipt or audit note.
 - **Composable `researcher` + `research_access`:** Setting `--research-access` (`local_only` | `related_repos` | `web_and_apis`) scopes whether `researcher` stays strictly offline, consults configured `related_repos`, or gathers public web/API citations (always fenced as untrusted data and never transmitting private repo contents).
 - **Zero-trust `.claude/agents/*.md` import:** `epic.py personas import <path>` validates front matter and scans instructions with fail-closed checks before adding a persona to `cns/cns_repo_config.yaml`.
+- **Non-Code Persona `L1`/`L2` Envelope (`D-20261213-04`):** `_cns/**`, `_eos/**`, `mandates.yaml`, `constitution.yaml`, and `0*.md` epic specs remain strictly `L3_spec_and_backlog`-locked, while `L1`/`L2` cards with explicit `owns_paths` and matching non-code `persona.allowed_write_paths` (`docs/**`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`, `specs/**/evidence/**`, `specs/**/reports/**`) pass autonomous `claim` and `check-pr` cleanly. Meanwhile, any card marked `awaiting:` stays shielded from autonomous claim/execution until a human resolves it.
 
 #### `product-onramp` & Bounded `docs/REPO_MAP.md` Auto-Briefs
 

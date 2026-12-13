@@ -4853,8 +4853,16 @@ def clear_kill_switch(
     *,
     actor: str,
     reason: str = "",
+    unpause_board: bool = False,
+    transport: BoardTransport | None = None,
 ) -> dict[str, Any]:
-    """Atomically clear ``active: False`` in ``.eos-local/kill_switch.json`` with audit fields."""
+    """Atomically clear ``active: False`` in ``.cns-local/kill_switch.json`` with audit fields.
+
+    Always reports ``board_paused`` and ``board_pause_reason`` from the live board
+    control state. When ``unpause_board=True``, enforces ``multi_user`` Leader RBAC
+    first and lifts an active ``KILL-SWITCH`` board pause via ``resume_board()``
+    (leaving non-kill-switch manual pauses intact).
+    """
     clean_actor = str(actor or "").strip()
     if not clean_actor:
         raise ValueError("actor is required when clearing kill-switch")
@@ -4863,6 +4871,13 @@ def clear_kill_switch(
     root = resolve_primary_repo_root(repo_root)
     ks_path = kill_switch_path(root)
     _assert_safe_kill_switch_path(root, ks_path)
+
+    if unpause_board:
+        actor_handle, actor_role, _rank, team_cfg = _resolve_control_actor(root, clean_actor)
+        if team_cfg["mode"] == "multi_user" and not cns_config.can_override_pause(actor_role):
+            raise BoardPolicyError(
+                f"Only team leader can resume/override board pause (got {actor_handle!r}, role={actor_role!r})"
+            )
 
     prior = get_kill_switch_state(root)
     now_str = _utc_iso()
@@ -4883,12 +4898,38 @@ def clear_kill_switch(
         "updated_at": now_str,
     }
     _write_kill_switch_file_0600(ks_path, payload)
+
+    ctrl = get_control_state(root)
+    board_paused = bool(ctrl.get("paused", False))
+    board_pause_reason = str(ctrl.get("reason") or "").strip() if board_paused else ""
+    board_unpaused = False
+    is_ks_pause = board_paused and (
+        board_pause_reason.startswith("KILL-SWITCH:")
+        or str(ctrl.get("control_id") or "").startswith("CTRL-KILL-")
+    )
+    if unpause_board and is_ks_pause:
+        resume_note = clean_reason or "Kill-switch cleared (--unpause-board)"
+        resume_res = resume_board(
+            root,
+            message=resume_note,
+            by=clean_actor,
+            post_broadcast=True,
+            transport=transport,
+        )
+        ctrl_after = (resume_res or {}).get("control") or get_control_state(root)
+        board_paused = bool(ctrl_after.get("paused", False))
+        board_pause_reason = str(ctrl_after.get("reason") or "").strip() if board_paused else ""
+        board_unpaused = not board_paused
+
     return {
         **payload,
         "exists": True,
         "corrupted": False,
         "is_symlink": False,
         "path": str(ks_path),
+        "board_paused": board_paused,
+        "board_pause_reason": board_pause_reason,
+        "board_unpaused": board_unpaused,
     }
 
 

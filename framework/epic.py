@@ -19625,6 +19625,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ks_clr = ks_sub.add_parser("clear", help="clear an active global kill-switch with audit fields")
     ks_clr.add_argument("--actor", default=None, help="actor handle clearing the kill-switch")
     ks_clr.add_argument("--reason", default="", help="optional reason for clearing")
+    ks_clr.add_argument(
+        "--unpause-board",
+        dest="unpause_board",
+        action="store_true",
+        default=False,
+        help="also resume a KILL-SWITCH board pause if authorized (multi_user Leader only)",
+    )
     ks_clr.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     ks_clr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -24496,13 +24503,26 @@ def main(argv: list[str] | None = None) -> int:
                         repo_root,
                         actor=eff_actor,
                         reason=args.reason,
+                        unpause_board=bool(getattr(args, "unpause_board", False)),
                     )
                 except (_eos_board.BoardPolicyError, ValueError) as exc:
                     raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
-                    print(f"KILL-SWITCH CLEARED by {res.get('cleared_by')} (reason={res.get('clear_reason') or 'none'})")
+                    print(
+                        f"KILL-SWITCH CLEARED by {res.get('cleared_by')} "
+                        f"(reason={res.get('clear_reason') or 'none'}, "
+                        f"board_paused={bool(res.get('board_paused'))})"
+                    )
+                    if res.get("board_unpaused"):
+                        print("▶ Board pause (KILL-SWITCH) also resumed.")
+                    elif res.get("board_paused"):
+                        pause_reason = str(res.get("board_pause_reason") or "").strip() or "Emergency pause active"
+                        print(
+                            f"WARNING: Board remains PAUSED ({pause_reason}). "
+                            "Claims and dispatches stay blocked until you run: cns board resume"
+                        )
                 return 0
             return 2
         if args.cmd == "autopilot":

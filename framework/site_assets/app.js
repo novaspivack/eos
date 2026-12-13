@@ -871,9 +871,16 @@
   function isAutopilotSurfaced() {
     const { autopilotEnabled } = getGovernanceRuntimeSummary();
     const data = state.autopilotData;
+    const gov = state.governanceData;
     const ksActive = Boolean(data && data.kill_switch && data.kill_switch.active);
     const hasManagedAgents = Boolean(data && Array.isArray(data.agents) && data.agents.length > 0);
-    return Boolean(autopilotEnabled || ksActive || hasManagedAgents);
+    const statusStr = String((data && (data.status || data.run_state || data.state)) || "").trim().toLowerCase();
+    const hasStopState = Boolean(
+      (data && (data.why_stopped || data.stopped_breaker || data.breaker_tripped || data.paused_awaiting_human || data.awaiting_human || data.frozen || (data.freeze && data.freeze.frozen))) ||
+      ["stopped_breaker", "paused_awaiting_human", "frozen", "kill_switch_active"].includes(statusStr) ||
+      (gov && gov.freeze && gov.freeze.frozen)
+    );
+    return Boolean(autopilotEnabled || ksActive || hasManagedAgents || hasStopState);
   }
 
   function isGovernanceOptedIn() {
@@ -22626,6 +22633,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         return;
       }
       if (data.state) state.governanceData = data.state;
+      syncAutopilotControlPill();
       state.flightRecorderData = null;
       void fetchFlightRecorder(true);
       renderAudit();
@@ -22664,6 +22672,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         return;
       }
       if (data.state) state.governanceData = data.state;
+      syncAutopilotControlPill();
       state.flightRecorderData = null;
       void fetchFlightRecorder(true);
       renderAudit();
@@ -25548,21 +25557,48 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (!_HAS_DOCUMENT) return;
     const pill = document.getElementById("autopilotStatusPill");
     if (!pill) return;
+    const rt = (typeof RUNTIME !== "undefined" && RUNTIME) ? RUNTIME : null;
     if (!isAutopilotSurfaced()) {
       pill.hidden = true;
       return;
     }
     const data = state.autopilotData;
-    if (!RUNTIME || !RUNTIME.autopilot_status_api || !data) {
+    const gov = state.governanceData;
+    const statusStr = String((data && (data.status || data.run_state || data.state)) || "").trim().toLowerCase();
+    const isFrozen = Boolean(
+      (gov && gov.freeze && gov.freeze.frozen) ||
+      (data && (data.frozen || (data.freeze && data.freeze.frozen))) ||
+      statusStr === "frozen"
+    );
+    if (!rt || !rt.autopilot_status_api || (!data && !isFrozen)) {
       pill.hidden = true;
       return;
     }
-    const ks = data.kill_switch || {};
-    const budget = data.budget || {};
-    const agents = Array.isArray(data.agents) ? data.agents : [];
+    const ks = (data && data.kill_switch) || {};
+    const budget = (data && data.budget) || {};
+    const agents = (data && Array.isArray(data.agents)) ? data.agents : [];
     const band = _normalizeAutopilotBand(budget.spend_band);
     const spent = Number(budget.spent_usd || 0);
-    const isActive = Boolean(ks.active) || band !== "green" || agents.length > 0 || spent > 0;
+    const budgetAction = String(budget.action || "").trim().toLowerCase();
+    const isStoppedBreaker = Boolean(
+      statusStr === "stopped_breaker" ||
+      (data && (data.stopped_breaker || data.breaker_tripped)) ||
+      (data && data.why_stopped && !ks.active && statusStr !== "paused_awaiting_human")
+    );
+    const isPausedHuman = Boolean(
+      statusStr === "paused_awaiting_human" ||
+      (data && (data.paused_awaiting_human || data.awaiting_human))
+    );
+    const isHaltedOrPaused = Boolean(
+      ks.active ||
+      isFrozen ||
+      isStoppedBreaker ||
+      isPausedHuman ||
+      budgetAction === "hard_halt" ||
+      budgetAction === "freeze_new_launches" ||
+      budget.hard_cap_breached
+    );
+    const isActive = isHaltedOrPaused || band !== "green" || agents.length > 0 || spent > 0;
     if (!isActive) {
       pill.hidden = true;
       return;
@@ -25572,6 +25608,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (ks.active) {
       pill.classList.add("is-red");
       pill.textContent = `🛑 ${t("autopilot.pill_kill_active")}`;
+    } else if (isStoppedBreaker) {
+      pill.classList.add("is-red");
+      pill.textContent = `🛑 ${t("autopilot.action_hard_halt")}`;
+    } else if (isFrozen) {
+      pill.classList.add("is-orange");
+      pill.textContent = `⏸ ${t("alerts.freeze_title")}`;
+    } else if (isPausedHuman) {
+      pill.classList.add("is-amber");
+      pill.textContent = `⏸ ${t("human_wait.badge_needed")}`;
     } else {
       const ratioVal = Number(budget.ratio || 0);
       const pct = typeof budget.pct === "number" ? budget.pct : Math.round(Math.max(0, Math.min(100, ratioVal * 100)) * 10) / 10;

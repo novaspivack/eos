@@ -195,7 +195,7 @@ SwarmCNS replaces ad-hoc prompt rules with a **3-Choice Policy Studio** backed b
 
 1. **Choose a Preset Template:** Pick from **`9` built-in governance mandate templates** (`framework/cns_templates/mandates/`) including `solo-builder`, `full-team-engineering`, `oss-maintainer-community`, `community-support`, `docs-knowledge-factory`, `executive-private-backoffice`, `research-formal-methods`, `security-appsec`, and `sre-operations`.
 2. **Customize Rules & the 8 Operational Dials:** Tune rules using a **pure declarative predicate AST** (supporting `eq`, `ne`, `gt`, `lt`, `gte`, `lte`, `in`, `contains`, `prefix`, `glob`, and `any`/`all`/`not` combinators — **zero `eval()` and zero user-supplied regexes** to prevent ReDoS) alongside 8 monotonic dials.
-3. **Simulate in Shadow Mode, Then Activate:** Test candidate policies offline against historical scenarios (`eos mandate simulate`) or observe Shadow Mode verdicts in `.eos-local/shadow_audit.jsonl` (`0o600`) before activating live enforcement.
+3. **Simulate in Shadow Mode, Then Activate:** Test candidate policies offline against historical scenarios (`cns mandate simulate`) or observe Shadow Mode verdicts in `.cns-local/shadow_audit.jsonl` (`0o600`) before activating live enforcement.
 
 #### The 8 Monotonic Governance Dials
 
@@ -264,7 +264,7 @@ SwarmCNS governs what autonomous agents can propose or modify using a strict 5-t
 | **`L0`** | Constitutional files (`cns/constitution.yaml`), `master_policy.yaml`, `cns_v19_gates.py`, `cns_mandates.py`, `formal/lean/`, `formal/tla/`, `.git/` | **Unconditionally frozen** (`deny` — never editable by agents) |
 | **`L1`** | Application source code, tests, modules (`src/`, `app/`, `tests/`, `modules/`) | **Allowed** within active card `owns_paths` and safety gates |
 | **`L2`** | Policy proposals, templates, skill definitions (`.cns-local/policy_proposals.json`, `framework/cns_templates/`) | **Proposal-only** (`cns mandate propose-amendment`; cannot self-activate) |
-| **`L3`** | Specs, backlog cards, docs (`specs/`, `_cns/`, `docs/`, `README.md`) | **Bounded** by card ownership and `## Acceptance` immutability |
+| **`L3`** | Specs, backlog cards, docs (`specs/`, `_cns/`, `docs/`, `README.md`) | **Bounded** by card ownership and `## Acceptance` immutability (`D-20261213-04` allows `L1`/`L2` non-code persona deliverables with explicit `owns_paths` and matching `allowed_write_paths` such as `docs/**`, `specs/**/evidence/**`, `specs/**/reports/**`) |
 | **`L4`** | Live policy (`cns/mandates.yaml`, `.cns-local/policy_snapshots/`, `autopilot_freeze.json`) | **Human-only activation** (zero agent self-promotion across tiers) |
 
 When multiple supervisors coexist — such as an Antigravity `/swarm` coordinator, `cns dispatch` Autopilot, `cns reflex`, and an outer-loop Program Orchestrator — `detect_active_topology()`, `detect_cyclic_dispatch_deadlock()`, and `evaluate_control_loop_authority_gate()` (`framework/cns_control_loops.py`, `ControlLoopAuthorityGateMatrix.lean`) prevent **dual-control tug-of-war** and cyclic wake deadlocks by enforcing **single-owner authority per epic/card** with deterministic event routing.
@@ -300,10 +300,10 @@ SwarmCNS `v1.9.0` replaces risky manual file deletions with a **reversible 2-ste
 - **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — `cns models` profiles, OpenRouter slugs, anti-escalation guards, and hard USD caps.
 - **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt-in specialist personas, named teams with `human` / `human:<handle>` seats (`awaiting: human`), `autopilot.cognitive_methodologies`, and composable workflows.
 - **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Symmetric `plan_gate` / `qa_gate` (`human_review`), Remote CAS Leases, `$0` backlog hygiene, and safe bulk ops.
-- **[Autopilot Safety Kernel, Reflexes & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)** — Layer-1 capability profiles, Smart 3-Tier Model Routing, Green/Amber/Orange/Red budget pacing, `$0` reflexes, and `<= 5s` kill-switch details.
+- **[Autopilot Safety Kernel, Reflexes & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)** — Layer-1 capability profiles, Smart 3-Tier Model Routing, Green/Amber/Orange/Red budget pacing, `$0` reflexes, `<= 5s` kill-switch, and [`examples/advanced-test-lab/`](../../examples/advanced-test-lab/README.md) safe `$0` testing.
 - **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Two-Tier GitHub + `support@swarmcns.ai` back office, Owner Email-to-CoS, `launchd`, and loopback HTTP MCP.
 - **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `O(N)` GraphRAG `cns recall`, and cross-repo dependencies.
 - **[Security Model](../../SECURITY.md)** — Threat model, `Layer 0.5` Constitution, and `HUMAN_ONLY_ESCAPE_TOOLS`.
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 63 Lean 4 modules (`550` public theorems) and 10 TLA+ models (`20` configs).
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 64 Lean 4 modules (`559` public theorems) and 10 TLA+ models (`20` configs).
 
 [↑ Back to Top](#table-of-contents)

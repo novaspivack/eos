@@ -4058,7 +4058,7 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **SwarmCNS v{CNS_VERSION}** (Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; knowledge source: `framework/CNS_ASSISTANT_KNOWLEDGE.md` — **lightweight core by default**; all personas, teams, workflows, panels, gates, and model routing are 100% opt-in).\n\n"
                 "Key capabilities in this version:\n"
-                "- **Multi-Stream Intake Routing, Shipped-Card GC (`DOC-21`), Compact `core` MCP, Extension SPI & Advanced Test Lab (`v2.1.0`, `framework/cns_routing.py`, `cns_gc.py`, `cns_extensions.py`):** Declarative multi-address/multi-stream routing (`cns_routing.yaml`, `cns intake routes`, `$0` Reflex + opt-in LLM Router `surface=\"inbox_triage\"`, `cns intake render-worker`, `96`-state `IntakeRoutingGateMatrix.lean` `#64`), non-destructive Shipped-Card Closeout & GC (`cns gc --shipped`, `DOC-21`, zero file deletions) + `cns doctor --fix` (legacy v1.x pruning, managed rule refresh, FinOps repricing incl. `codex-auto-review` & `gpt-6.3-astra`), compact **20-tool default `core` MCP profile** (`CORE_PROFILE_TOOLS` alongside `readonly` `33` / `owner_readonly` `33` / `inbox_only` `2` / `cos` `68` / `full` `70` — `33/33/2/20/68/70`, adding universal creator-scoped `cns_intake_resolve`), `EXTENSION_API_VERSION = \"1.0\"` Core Extension Hook SPI (`cns_extensions.py`, non-bypassable `HUMAN_ONLY_ESCAPE_TOOLS` & Layer-1 security gates), and the shippable 7+1 **Advanced Test Lab & 20–50 Agent Swarm Scale Harness** (`examples/advanced-test-lab/run_lab.py` & `scale_sim.py`: `8/8` suites / `36/36` checks at `$0` in `~47–51s`, `50` agents + `--chaos` with `0` double-claims/corrupted cards/lost messages) backed by **`64` Lean 4 modules / `559` public theorems (`471` `decide`, `164` private, `723` total, `0 sorry`, `0 axiom`)**.\n"
+                "- **Multi-Stream Intake Routing, Shipped-Card GC (`DOC-21`), Compact `core` MCP, Extension SPI & Advanced Test Lab (`v2.1.0`, `framework/cns_routing.py`, `cns_gc.py`, `cns_extensions.py`):** Declarative multi-address/multi-stream routing (`cns_routing.yaml`, `cns intake routes`, `$0` Reflex + opt-in LLM Router `surface=\"inbox_triage\"`, `cns intake render-worker`, `96`-state `IntakeRoutingGateMatrix.lean` `#64`), non-destructive Shipped-Card Closeout & GC (`cns gc --shipped`, `DOC-21`, zero file deletions) + `cns doctor --fix` (legacy v1.x pruning, managed rule refresh, FinOps repricing incl. `codex-auto-review` & `gpt-6.3-astra`), compact **20-tool default `core` MCP profile** (`CORE_PROFILE_TOOLS` alongside `readonly` `33` / `owner_readonly` `33` / `inbox_only` `2` / `cos` `68` / `full` `70` — `33/33/2/20/68/70`, adding universal creator-scoped `cns_intake_resolve`), `EXTENSION_API_VERSION = \"1.0\"` Core Extension Hook SPI (`cns_extensions.py`, non-bypassable `HUMAN_ONLY_ESCAPE_TOOLS` & Layer-1 security gates), **Autonomy Levels 0–5** + `D-20261213-04` non-code persona `L1`/`L2` envelope + `kill-switch clear --unpause-board`, and the shippable 7+1 **Advanced Test Lab & 20–50 Agent Swarm Scale Harness** (`examples/advanced-test-lab/run_lab.py` & `scale_sim.py`: `8/8` suites / `36/36` checks at `$0` in `~47–51s`, `50` agents + `--chaos` with `0` double-claims/corrupted cards/lost messages) backed by **`64` Lean 4 modules / `559` public theorems (`471` `decide`, `164` private, `723` total, `0 sorry`, `0 axiom`)**.\n"
                 "- **Community Security, Honest FinOps Accounting, Watchdog Hardening & Neural Splat Emblem (`v2.0.1`):** Unified strict receipt integrity (`check_receipt_integrity()`) refusing same-PR mutated/forged receipts under `check-pr --strict`, diff-level test-weakening heuristic (`--fail-on-test-weakening`), opt-in `cns guard install-claim-hook`, honest `No telemetry`/`null` FinOps CLI output for unmetered & unknown models + `gpt-5.3` pricing + snapshot-bounded `prefix_fallback` (`DOC-15`), alternating `A/B/A/B` retry-loop detection, monotonic `first_acked_at` Owner Inbox watchdog anchor, structured `StaleClaimEpochError` & 4-signal `reclaim_liveness` in Card Inspector (all `14` locales), `release.yml` Discussion `GH_TOKEN` fallback, and the new coral-on-navy neural splat favicon & Dashboard brand emblem.\n"
                 "- **SwarmCNS™ Rebrand, Fair Source Licensing, `cns/` Defaults & Legacy `_eos/` Compatibility (`v2.0.0`):** Rebranded to **SwarmCNS™** (`CNS`, `github.com/swarmcns/swarmcns`, `swarmcns.ai`) under Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; see `docs/LICENSING.md`); ships `cns` / `scns` / `swarmcns` / `cns-mcp` CLIs & `cns ui` (with deprecated `eos`/`eos-mcp` aliases), creates canonical `cns/` paths on fresh installs, detects legacy paths via `DOC-20` (`cns doctor --fix-legacy-paths` / `cns migrate --apply`), ships `cns service migrate-launchd`, and preserves full dual-read compatibility for existing `_eos/` repositories.\n"
                 "- **Design Direction Sprint, `product_designer` Persona, `design_studio` Team & Silent Auto-Refresh Polling (`v1.10.4`):** `design-direction-sprint` blueprint (3 new design card templates) + `design-to-delivery` workflow compare several visual directions before building: precedent lookup and a code-grounded IA noise audit, one offline interactive HTML direction portfolio, independent Light/Dark/RTL visual QA, a **human direction pick** (no production code changes before it), then an app-wide pattern spine (`include_app_wide_spine=true`). Prefers live **Mobbin** precedent when installed (polite install tip when absent), else local `--var refs_dir=...` references, else transparent `Judgement:` first-principles calls via `--var precedent_source=auto|mobbin|refs_dir|first_principles`; opportunistically uses an installed craft skill such as `modern-web-guidance`. The read-only `product_designer` persona and 5th named team `design_studio` bring EOS to `13` personas, `5` teams, `4` starter workflows, `19` blueprints, and `28` card templates; Dashboard auto-refresh accepts `?if_none_match=<etag>` (compact unchanged reply, no Chromium `net::ERR_ABORTED`) and FinOps KPI values stay readable at 1280px and RTL.\n"
@@ -4340,14 +4340,53 @@ def _local_grounded_chat(
             "writable": writable,
         }
 
-    # --- Focused topic answers for v1.7.0 Autopilot & Safety Kernel ---
+    # --- Focused topic answers for v1.7.0+ Autopilot, Autonomy Levels, Test Lab & Non-Code Envelope ---
+    if re.search(
+        r"\b(?:autonomy\s+levels?|autonomy\s+ladder|levels?\s*0\s*[-–]\s*5|which\s+autonomy|what\s+autonomy|"
+        r"advanced[-_ ]test[-_ ]lab|test[-_ ]lab|run_lab\.py|scale_sim\.py|"
+        r"(?:start|try|test)\s+autopilot\s+safely|safe\s+autopilot)\b",
+        low,
+    ):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**SwarmCNS v{CNS_VERSION} Autonomy Levels (Levels 0–5) & Safe `$0` Test Lab (`examples/advanced-test-lab/`):**\n"
+                "- **Level 0 — Solo Git Memory:** `cns new` -> `claim` -> `verify` -> `release` (zero ceremony, `flock`, SHA-256 receipts).\n"
+                "- **Level 1 — Guided Next-Card Loop:** `/cns-next` (1 agent working prioritized queue with human review per card).\n"
+                "- **Level 2 — Coordinated Swarms, Teams, Panels & Workflows:** `/swarm` + `/cns-flow`, `/cns-panel`, `cns teams enable` (`owns_paths` locks, `can_edit_code: false` personas, `awaiting: human` shields).\n"
+                "- **Level 3 — Autopilot Canary (First Unattended Step):** `cns dispatch --epic <EPIC> --dry-run` -> `cns dispatch --epic <EPIC> --once --profile basic` (isolated worktree, Canary wave-1 lock, `<= 5s` kill-switch).\n"
+                "- **Level 4 — Bounded Multi-Wave Autopilot:** `cns dispatch --epic <EPIC> --profile engineer --max-waves 2 --budget-cap-usd 5` (Green/Amber/Orange/Red spend caps, `3A` self-heal, Cross-Model `@verifier`, Draft-only Auto-PR).\n"
+                "- **Level 5 — Reflex-Driven Continuous Autopilot:** `cns reflex eval` + `cns service install` + `/cns-govern` (Layer `0.5` Constitution, Policy Studio, `DEC-*` blocking, Causal Rollback).\n"
+                "- **Try Safely at `$0` (`examples/advanced-test-lab/`):** Run `python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json` (`8/8` suites / `36/36` checks in `< 60s`), `python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json`, or provision a disposable `--mode live` repo via `create_lab.py` (requires `--budget-cap-usd`, `--max-waves`, `--timeout`)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(
+        r"\b(?:d-20261213-04|non[-_ ]code\s+persona|persona\s+envelope|l1/l2\s+envelope|"
+        r"l3_spec_and_backlog|is_persona_non_code_deliverable_path|technical_writer)\b",
+        low,
+    ):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**SwarmCNS v{CNS_VERSION} Non-Code Persona `L1`/`L2` Envelope Boundary (`D-20261213-04`, `framework/cns_mandates.py`, `framework/cns_proof.py`):**\n"
+                "- **Strictly `L3_spec_and_backlog`-Locked:** `_cns/**`, `_eos/**`, `mandates.yaml`, `constitution.yaml`, and `0*.md` epic specs remain strictly `L3`-locked (`L0_frozen` files remain unconditionally blocked).\n"
+                "- **`L1`/`L2` Persona Deliverables Allowed (`is_persona_non_code_deliverable_path()`):** Cards with explicit YAML `owns_paths` and a matching active non-code persona (`can_edit_code: false` + `allowed_write_paths`, incl. `technical_writer` covering `docs/**`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`, `docs/i18n/**`, `specs/**/evidence/**`, `specs/**/reports/**`) pass autonomous `claim` and `check-pr` cleanly without `fail_tier_locked`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
     if re.search(r"\b(?:kill[-_ ]switch|emergency\s+stop|trigger_kill_switch|clear_kill_switch)\b", low):
         return {
             "provider": "local",
             "reply": (
-                f"**EOS v{CNS_VERSION} Global `<=5s` Kill-Switch (`framework/cns_board.py`, `POST /api/autopilot/kill-switch`):**\n"
-                "- **How It Works:** Writes `.eos-local/kill_switch.json` (`0o600`, symlink-guarded, fail-closed on corruption), immediately pauses the board, and sends `SIGTERM` followed by `SIGKILL` (within `<=5s` grace) only to managed Autopilot process groups (`managed_by_autopilot=True` with valid `pid`/`pgid`, never self/parent/system PIDs).\n"
-                "- **Dashboard & CLI:** Use the 1-click **Emergency Stop (<=5s)** / **Clear & Resume** controls in the Dashboard **Autopilot & Safety** module (requires `--writable` + CSRF) or inspect live status via `GET /api/autopilot/status`."
+                f"**SwarmCNS v{CNS_VERSION} Global `<=5s` Kill-Switch (`framework/cns_board.py`, `POST /api/autopilot/kill-switch`):**\n"
+                "- **How It Works:** Writes `.cns-local/kill_switch.json` (`0o600`, symlink-guarded, fail-closed on corruption), immediately pauses the board, and sends `SIGTERM` followed by `SIGKILL` (within `<=5s` grace) only to managed Autopilot process groups (`managed_by_autopilot=True` with valid `pid`/`pgid`, never self/parent/system PIDs).\n"
+                "- **Clearing & Board Pause Visibility:** `clear_kill_switch()` returns `board_paused` and `board_pause_reason`; `cns kill-switch clear` warns with `cns board resume` when the board remains paused, and supports opt-in `--unpause-board` respecting `multi_user` Leader RBAC (lifting `KILL-SWITCH:` pauses only for authorized Leaders).\n"
+                "- **Dashboard:** Use the 1-click **Emergency Stop (<=5s)** / **Clear & Resume** controls in the Dashboard **Autopilot & Safety** module (requires `--writable` + CSRF) or inspect live status via `GET /api/autopilot/status`."
             ),
             "proposals": [],
             "writable": writable,
@@ -4405,9 +4444,10 @@ def _local_grounded_chat(
         return {
             "provider": "local",
             "reply": (
-                f"**EOS v{CNS_VERSION} Autopilot & Safety Kernel (`v1.7.0`, `framework/cns_autopilot_kernel.py`):**\n"
-                "- **Capability Profiles & Protected Paths:** Monotonically clamps `basic` and `engineer` profiles (`clamp_capability_profile()`) against master policy, repo config, and immutable/holdout paths.\n"
-                "- **Budget Pacing & `<=5s` Kill-Switch:** Tracks Green/Amber/Orange/Red spend bands (`cns_device.get_current_budget_band()`) and supports 1-click emergency stop (`POST /api/autopilot/kill-switch`).\n"
+                f"**SwarmCNS v{CNS_VERSION} Autopilot & Safety Kernel (`v1.7.0`–`v2.1.0`, `framework/cns_autopilot_kernel.py`):**\n"
+                "- **Capability Profiles & Protected Paths:** Monotonically clamps `basic` and `engineer` profiles (`clamp_capability_profile()`) against master policy, repo config, and immutable/holdout paths (while `D-20261213-04` allows non-code persona deliverables in `L1`/`L2` when explicitly in card `owns_paths`).\n"
+                "- **Budget Pacing & `<=5s` Kill-Switch:** Tracks Green/Amber/Orange/Red spend bands (`cns_device.get_current_budget_band()`) and supports 1-click emergency stop (`POST /api/autopilot/kill-switch`) + `cns kill-switch clear [--unpause-board]`.\n"
+                "- **Autonomy Levels 0–5 & `$0` Safe Trial (`examples/advanced-test-lab/`):** Start at Levels 0–2 (`cns new`, `/cns-next`, `/swarm`), opt into Levels 3–5 (`--once` Canary -> bounded `--max-waves` -> `$0` Reflexes), and test safely at `$0` via `python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json`.\n"
                 "- **Zero-Token `$0` Reflex Tree, Admitted Skills, ACP & ResultsLedger:** Combines `$0` reflex routing (`cns_reflex.py`), SHA-256-verified admitted skills (`cns_skills.py`), local ACP transport (`cns_acp.py`), and symmetric Positive/Negative `ResultsLedger` win/loss memory in the Dashboard **Autopilot & Safety** module (`GET /api/autopilot/status`)."
             ),
             "proposals": [],
@@ -4734,6 +4774,7 @@ def _local_grounded_chat(
         "v1.9.4", "eos models", "models.json", "openrouter", "trusted_catalogs", "extprop", "card_id_prefix", "skeptic_policy", "override-skeptic", "wait-card", "wake-on-release", "push_policy", "rl-10", "evaluator-optimizer", "personas import", "openworldhint", "structuredcontent",
         "v1.10.4", "design-direction-sprint", "design-to-delivery", "product_designer", "design_studio", "mobbin", "modern-web-guidance", "v1.10.3", "finops/ingest", "import ide costs", "gate 5b", "all-repos", "no-ingest", "v1.10.2", "record_usage_events_batch", "since-hours", "v1.10.1", "v1.10.0", "personas catalog", "personas enable", "teams list", "teams enable", "named team", "human seat", "workflow list", "workflow plan", "workflow apply", "loop evaluate", "methodology list", "methodology recommend", "cns-panel", "cns-flow", "cognitive_methodologies", "product-onramp", "repo_map", "backlog hygiene", "cns_hygiene", "cns_bulk", "bulk", "dialectical-panel", "breakthrough-discovery", "breakthrough-spike", "cns_card_guard", "pretooluse", "auto-link", "gherkin", "docs_sync", "consult", "breakthrough_strategist", "technical_writer", "domain_expert", "program_manager", "scientist", "human_review", "qa_harnesses", "qa_methodologies", "remote lease", "cas lease", "fork mode",
         "cns_routing", "cns_routing.yaml", "intake routes", "render-worker", "cns_gc", "cns gc", "doc-20", "doc-21", "core profile", "core_profile_tools", "cns_extensions", "extension spi",
+        "autonomy level", "autonomy levels", "autonomy ladder", "advanced-test-lab", "run_lab.py", "scale_sim.py", "d-20261213-04", "non-code persona", "unpause-board",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()

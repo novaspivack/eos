@@ -240,7 +240,7 @@ When `enforce_cross_model_attestation` is `true` *(default)*, SwarmCNS cross-che
 
 ### Pairing Cross-Model Verification with SwarmCNS Methodologies
 
-Cross-model verification works best when combined with SwarmCNS's full engineering discipline stack (also available via the `/eos` slash command pack):
+Cross-model verification works best when combined with SwarmCNS's full engineering discipline stack (also available via the `/cns` slash command pack):
 
 | Methodology / Command | When to Run It | How Cross-Model Verification Amplifies It |
 | :--- | :--- | :--- |
