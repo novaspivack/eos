@@ -100,8 +100,8 @@ def run_extended_stress_lab(*, agents: int = 12, python_executable: str | None =
         _git(repo, "config", "user.email", "lab@example.com")
         _git(repo, "config", "commit.gpgsign", "false")
 
-        (repo / "eos").mkdir(parents=True, exist_ok=True)
-        (repo / "eos" / "cns_repo_config.yaml").write_text(
+        (repo / "cns").mkdir(parents=True, exist_ok=True)
+        (repo / "cns" / "cns_repo_config.yaml").write_text(
             "\n".join(
                 [
                     "repo_id: eos-extended-collision-lab",
@@ -158,7 +158,7 @@ def run_extended_stress_lab(*, agents: int = 12, python_executable: str | None =
             Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
             env["PYTHONPATH"] = os.pathsep.join([str(FRAMEWORK_DIR), *(p for p in sys.path if p)])
             env["CNS_AGENT"] = agent
-            env[cns_config.CONFIG_ENV_VAR] = str(repo / "eos" / "cns_repo_config.yaml")
+            env[cns_config.CONFIG_ENV_VAR] = str(repo / "cns" / "cns_repo_config.yaml")
             proc = subprocess.Popen(
                 [
                     py_exe,

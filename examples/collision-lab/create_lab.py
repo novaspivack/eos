@@ -21,6 +21,7 @@ GITIGNORE = """.eos-site/
 .eos-chat/
 .eos-board/
 **/.eos.lock
+cns/cns_local_streams.yaml
 eos/cns_local_streams.yaml
 __pycache__/
 *.py[cod]
@@ -108,7 +109,7 @@ AGENTS = ("antigravity-1", "claude-code-1", "codex-1", "cursor-1")
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [PY, "eos/epic.py", *args],
+        [PY, "cns/epic.py", *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -200,7 +201,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     (dest / "scripts" / "stress_race.py").write_text(STRESS_RACE_PY, encoding="utf-8")
 
     # Configure repo config with push_policy: no_push and streams
-    (dest / "eos" / "cns_repo_config.yaml").write_text(
+    (dest / "cns" / "cns_repo_config.yaml").write_text(
         "\n".join([
             "repo_id: eos-collision-lab",
             "approval_authority: Lab Owner",
@@ -219,7 +220,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
             "  plugins: []",
             "brief:",
             "  footer_template: portable",
-            "tool_path: eos/epic.py",
+            "tool_path: cns/epic.py",
             "streams:",
             "  - id: epics",
             "    title: Collision Lab Epics",
@@ -236,7 +237,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     header = (
         "# Repository Configuration\n\n"
         f"- **Python:** `{python_bin}`\n"
-        "- **EOS directory:** `eos/` (follow `eos/CNS_AGENT_RULES.md`)\n"
+        "- **SwarmCNS directory:** `cns/` (follow `cns/CNS_AGENT_RULES.md`)\n"
         "- **Specs root:** `specs/` (start at `specs/CNS_HOME.md`)\n\n"
         "---\n\n"
     )
@@ -251,7 +252,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
         encoding="utf-8",
     )
 
-    epic_py = str(dest / "eos" / "epic.py")
+    epic_py = str(dest / "cns" / "epic.py")
     epic_dir = "specs/EPIC_001_LAB"
     _run([python_bin, epic_py, "init", "--epic", epic_dir, "--id", "EPIC_001_LAB", "--title", "Multi-Agent Coordination Lab"], cwd=dest)
     _run([python_bin, epic_py, "new", "S1-01", "--epic", epic_dir, "--stage", "S1", "--title", "Rename compute_score to calculate_score across app/ and tests/", "--owns-paths", "app/scoring.py", "app/formatter.py", "tests/test_scoring.py"], cwd=dest)
@@ -275,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     created = create_lab(args.output)
     print(f"Created EOS collision lab at {created}")
     print(f"Run automated race test:  {sys.executable} {created / 'scripts' / 'stress_race.py'}")
-    print(f"Launch live dashboard:    {sys.executable} {created / 'eos' / 'epic.py'} site serve --repo {created} --writable --port 8769")
+    print(f"Launch live dashboard:    {sys.executable} {created / 'cns' / 'epic.py'} site serve --repo {created} --writable --port 8769")
     return 0
 
 

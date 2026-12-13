@@ -146,7 +146,7 @@ def _setup_multiuser_topology(
         "  plugins: []",
         "brief:",
         "  footer_template: portable",
-        "tool_path: eos/epic.py",
+        "tool_path: cns/epic.py",
         "team:",
         "  mode: multi_user",
         "  leader: alice",
@@ -162,9 +162,9 @@ def _setup_multiuser_topology(
         "    category: epics",
         "",
     ])
-    (clone_a / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (clone_a / "cns" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     (clone_a / ".gitignore").write_text(
-        ".eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/cns_local_streams.yaml\n",
+        ".cns-board/\n.cns-local/\n.cns-site/\n.cns-chat/\n**/.cns.lock\ncns/cns_local_streams.yaml\n.eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
 
@@ -742,8 +742,8 @@ def run_scale_bench(
             repo = tmp_root / "repo"
             repo.mkdir(parents=True, exist_ok=True)
             (repo / ".git").mkdir()
-            (repo / "eos").mkdir()
-            (repo / "eos" / "cns_repo_config.yaml").write_text(
+            (repo / "cns").mkdir()
+            (repo / "cns" / "cns_repo_config.yaml").write_text(
                 "\n".join([
                     "repo_id: scale-bench",
                     "approval_authority: Bench",

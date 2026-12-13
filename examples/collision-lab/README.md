@@ -13,8 +13,8 @@ SwarmCNS layers five lightweight, Git-native defenses without requiring Redis, e
 1. **Atomic Card Claiming (`flock` CAS):** Every `epic.py claim`, `release`, `status`, and `checkpoint` acquires an advisory POSIX `flock` on `_eos/.eos.lock` and commits edits via crash-safe atomic tempfiles (`fsync` + `os.replace`). When multiple IDEs race for the same card in the same millisecond, exactly **one** wins and every other agent receives a hard refusal (`Card S1-01 is already claimed by ...`). Cross-agent release hijacks are also refused.
 2. **Primary-Checkout Resolution Across Worktrees (`git-common-dir`):** Invoking `epic.py claim` or `release` from inside a linked `git worktree` automatically resolves the primary checkout via `git rev-parse --git-common-dir`, so every worktree and IDE synchronizes against one single lock and card file.
 3. **Static & Dynamic File-Scope Locks (`owns_paths:`):** Cards can declare `owns_paths:` (exact files, directories, or globs) at creation or claim time. On a **shared working tree**, overlapping path claims are **hard-refused by default**. When an agent discovers an extra file to edit mid-flight (for example during integration or bug fixing), it atomically expands its claim via `epic.py claim <CARD> --agent <self> --owns-paths <new_file>`—blocking any second agent on that path until release.
-4. **Isolated Worktrees + Configurable Strict Mode (`strict_path_locks`):** When parallel agents intentionally edit overlapping files in separate `git worktree`s (`--worktree` / `--branch`), SwarmCNS warns and allows parallel work by default so Git surfaces any semantic clash cleanly at merge time—or hard-refuses even across worktrees when `strict_path_locks: true` is enabled in `eos/cns_repo_config.yaml` (or `--strict-paths` is passed).
-5. **Dirty-Tree Stop Rule & Human Mid-Flight Locks (`HTTP 409`):** Shipped agent instructions (`AGENTS.md` + `eos/CNS_AGENT_RULES.md`) instruct agents to check `git status` and active claims before editing and stop rather than silently overwriting another session's uncommitted changes, while the Dashboard locks active cyan cards mid-flight (`HTTP 409`) and routes human steering through Follow-On cards or `_eos/OWNER_INBOX.md`.
+4. **Isolated Worktrees + Configurable Strict Mode (`strict_path_locks`):** When parallel agents intentionally edit overlapping files in separate `git worktree`s (`--worktree` / `--branch`), SwarmCNS warns and allows parallel work by default so Git surfaces any semantic clash cleanly at merge time—or hard-refuses even across worktrees when `strict_path_locks: true` is enabled in `cns/cns_repo_config.yaml` (or `--strict-paths` is passed).
+5. **Dirty-Tree Stop Rule & Human Mid-Flight Locks (`HTTP 409`):** Shipped agent instructions (`AGENTS.md` + `cns/CNS_AGENT_RULES.md`) instruct agents to check `git status` and active claims before editing and stop rather than silently overwriting another session's uncommitted changes, while the Dashboard locks active cyan cards mid-flight (`HTTP 409`) and routes human steering through Follow-On cards or `_eos/OWNER_INBOX.md`.
 
 ---
 
@@ -49,7 +49,7 @@ Verifies three behaviors automatically (and resets the lab cards cleanly afterwa
 *(Optional)* Watch cyan locks and auto-captured IDE session IDs update live in one terminal:
 
 ```sh
-python3 eos/epic.py site serve --writable --port 8769
+python3 cns/epic.py site serve --writable --port 8769
 ```
 
 Open `http://127.0.0.1:8769`.
@@ -85,17 +85,17 @@ When two agents hold disjoint cards on the same checkout (`S1-01` and `S1-02`) a
 
 ```sh
 # Agent 1 expands its active claim atomically before editing app/shared.py
-python3 eos/epic.py claim S1-01 --agent claude-code-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
+python3 cns/epic.py claim S1-01 --agent claude-code-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
 
 # Agent 2 tries to claim app/shared.py while S1-01 holds it -> HARD REFUSAL
-python3 eos/epic.py claim S1-02 --agent codex-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
+python3 cns/epic.py claim S1-02 --agent codex-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
 ```
 
 Agent 2 waits until Agent 1 releases `S1-01` (or isolates into a `git worktree`), preventing silent mid-flight clobbering without any external lock daemon.
 
 ### Test D — DAG Serialization (`S3-01` → `S3-02`) & Dashboard `HTTP 409` Lock
 
-- Run `python3 eos/epic.py ready --epic specs/EPIC_001_LAB`: `S3-02` is automatically hidden until `S3-01` finishes.
+- Run `python3 cns/epic.py ready --epic specs/EPIC_001_LAB`: `S3-02` is automatically hidden until `S3-01` finishes.
 - While any card is `in_progress`, try editing or dragging it in the live Dashboard (`http://127.0.0.1:8769`) to confirm the `HTTP 409` lock and Follow-On / Owner Inbox guidance.
 
 ---

@@ -135,7 +135,7 @@ def _setup_demo_topology(tmp_root: Path) -> tuple[Path, Path, Path]:
         "  plugins: []",
         "brief:",
         "  footer_template: portable",
-        "tool_path: eos/epic.py",
+        "tool_path: cns/epic.py",
         "team:",
         "  mode: multi_user",
         "  leader: alice",
@@ -162,9 +162,9 @@ def _setup_demo_topology(tmp_root: Path) -> tuple[Path, Path, Path]:
         "    category: epics",
         "",
     ])
-    (primary / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (primary / "cns" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     (primary / ".gitignore").write_text(
-        ".eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/cns_local_streams.yaml\n",
+        ".cns-board/\n.cns-local/\n.cns-site/\n.cns-chat/\n**/.cns.lock\ncns/cns_local_streams.yaml\n.eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
 
