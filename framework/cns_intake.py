@@ -216,6 +216,13 @@ def _import_sibling(name: str) -> Any:
         except ImportError:  # pragma: no cover
             from . import cns_control_loops as _mod  # type: ignore[no-redef]
             return _mod
+    if name == "cns_routing":
+        try:
+            import cns_routing as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_routing as _mod  # type: ignore[no-redef]
+            return _mod
     raise ImportError(f"Unsupported sibling module: {name!r}")
 
 
@@ -609,6 +616,134 @@ def _ensure_triage_inbox_scaffold(epic_dir: Path, root: Path) -> None:
         atomic_write_text(state_md, "# Inbox State\n", mode=0o600)
 
 
+def _ensure_intake_stream_scaffold(epic_dir: Path, root: Path, *, stream_id: str = "inbox") -> None:
+    """Create minimal quarantined ``_cns/`` scaffolding for ``inbox`` or a specialized intake stream."""
+    clean_sid = str(stream_id or "inbox").strip().lower() or "inbox"
+    if clean_sid == "inbox":
+        _ensure_triage_inbox_scaffold(epic_dir, root)
+        return
+    _assert_safe_repo_subpath(root, epic_dir, label=f"intake stream {clean_sid} epic_dir")
+    cns_dir = cns_config.resolve_epic_meta_dir(epic_dir)
+    work_dir = cns_dir / "work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    _assert_safe_repo_subpath(root, work_dir, label=f"intake stream {clean_sid} work_dir")
+
+    today = _utc_date()
+    epic_md = cns_dir / "EPIC.md"
+    if not epic_md.exists():
+        safe_tag = re.sub(r"[^A-Z0-9]", "", clean_sid.upper())[:6] or "STR"
+        fm = yaml.safe_dump(
+            {
+                "id": f"EPIC_000_{safe_tag}",
+                "title": f"Intake Stream ({clean_sid})",
+                "status": "active",
+                "kind": "non_code_stream",
+                "stream": clean_sid,
+                "private": True,
+                "visibility": "private",
+                "auto_dispatch": False,
+                "created": today,
+                "updated": today,
+            },
+            sort_keys=False,
+            allow_unicode=True,
+        )
+        atomic_write_text(
+            epic_md,
+            f"---\n{fm}---\n\n# EPIC_000_{safe_tag} — Intake Stream ({clean_sid})\n\nQuarantined non-code intake stream.\n",
+            mode=0o600,
+        )
+    decisions_md = cns_dir / "DECISIONS.md"
+    if not decisions_md.exists():
+        atomic_write_text(decisions_md, f"# {clean_sid} Decisions\n", mode=0o600)
+    state_md = cns_dir / "STATE.md"
+    if not state_md.exists():
+        atomic_write_text(state_md, f"# {clean_sid} State\n", mode=0o600)
+
+
+def _resolve_intake_stream_destination(
+    root: Path,
+    stream_id: str,
+    *,
+    probe_card_id: str,
+    clean_channel: str,
+    eff_src_vis: str | None,
+    clean_dept: str | None,
+    tags: Sequence[str] | None,
+) -> tuple[Path, str]:
+    """Resolve verified gitignored private destination directory for ``stream_id``."""
+    clean_sid = str(stream_id or "inbox").strip().lower() or "inbox"
+    if clean_sid == "inbox":
+        inbox_dir = resolve_triage_inbox_epic_dir(root)
+        privacy_res = cns_privacy.enforce_card_write_privacy(
+            root,
+            epic_root=inbox_dir,
+            card_id=probe_card_id,
+            visibility="private",
+            stream_id="inbox",
+            department=clean_dept,
+            source_visibility=eff_src_vis,
+            tags=["intake", clean_channel, *(tags or ())],
+        )
+        if privacy_res.get("decision") != "allow_private_gitignored":
+            raise cns_privacy.PrivacyPolicyError(
+                f"Refusing intake drop outside verified gitignored private triage_inbox ({privacy_res.get('decision')})",
+                decision=str(privacy_res.get("decision") or "block_private_in_tracked_path"),
+                details={"epic_dir": str(inbox_dir)},
+            )
+        return inbox_dir, "inbox"
+
+    configured = cns_privacy._load_all_configured_streams(root)
+    for st in configured:
+        sid = str(st.get("id") or "").strip().lower()
+        stitle = str(st.get("title") or "").strip().lower()
+        if clean_sid in (sid, stitle):
+            raw_p = str(st.get("path") or "").strip()
+            if raw_p and "\x00" not in raw_p and not raw_p.startswith("/") and not raw_p.startswith("~") and ".." not in Path(raw_p).parts:
+                cand_dir = _assert_safe_repo_subpath(root, Path(raw_p), label=f"intake stream {clean_sid}")
+                try:
+                    priv_res = cns_privacy.enforce_card_write_privacy(
+                        root,
+                        epic_root=cand_dir,
+                        card_id=probe_card_id,
+                        visibility="private",
+                        stream_id=clean_sid,
+                        department=clean_dept,
+                        source_visibility=eff_src_vis,
+                        tags=["intake", clean_channel, clean_sid, *(tags or ())],
+                    )
+                except cns_privacy.PrivacyPolicyError:
+                    priv_res = {"decision": "redirect_to_private_stream"}
+                if priv_res.get("decision") == "allow_private_gitignored":
+                    return cand_dir, clean_sid
+                # Never write private intake data to a tracked stream path; fall through to .cns-local/streams/<sid>.
+                break
+
+    local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+    priv_dir = _assert_safe_repo_subpath(
+        root,
+        local_dir / "streams" / clean_sid,
+        label=f"intake stream {clean_sid}",
+    )
+    priv_res = cns_privacy.enforce_card_write_privacy(
+        root,
+        epic_root=priv_dir,
+        card_id=probe_card_id,
+        visibility="private",
+        stream_id=clean_sid,
+        department=clean_dept,
+        source_visibility=eff_src_vis,
+        tags=["intake", clean_channel, clean_sid, *(tags or ())],
+    )
+    if priv_res.get("decision") != "allow_private_gitignored":
+        raise cns_privacy.PrivacyPolicyError(
+            f"Refusing intake drop outside verified gitignored private stream ({priv_res.get('decision')})",
+            decision=str(priv_res.get("decision") or "block_private_in_tracked_path"),
+            details={"epic_dir": str(priv_dir), "stream_id": clean_sid},
+        )
+    return priv_dir, clean_sid
+
+
 # ---------------------------------------------------------------------------
 # 4. Rate Limiting (`.eos-local/intake_rate.json`, `0o600`)
 # ---------------------------------------------------------------------------
@@ -752,13 +887,30 @@ def _best_effort_post_board_intake_notice(
 # ---------------------------------------------------------------------------
 
 
-def _next_intake_sequence(work_dir: Path, date_compact: str) -> int:
+def _next_intake_sequence(work_dir: Path, date_compact: str, *, root: Path | None = None) -> int:
     max_seq = 0
-    if work_dir.is_dir():
-        for entry in work_dir.iterdir():
-            m = _INB_CARD_FILENAME_RE.match(entry.name)
-            if m and m.group(1) == date_compact:
-                max_seq = max(max_seq, int(m.group(2)))
+    dirs_to_scan: list[Path] = [work_dir]
+    if root is not None:
+        inbox_dir = resolve_triage_inbox_epic_dir(root)
+        inbox_work = cns_config.resolve_epic_meta_dir(inbox_dir) / "work"
+        if inbox_work not in dirs_to_scan:
+            dirs_to_scan.append(inbox_work)
+        for state_name in (".cns-local", ".eos-local"):
+            streams_dir = root / state_name / "streams"
+            if streams_dir.is_dir() and not streams_dir.is_symlink():
+                for child in streams_dir.iterdir():
+                    if child.is_symlink() or not child.is_dir():
+                        continue
+                    for meta_name in ("_cns", "_eos"):
+                        cand_work = child / meta_name / "work"
+                        if cand_work.is_dir() and cand_work not in dirs_to_scan:
+                            dirs_to_scan.append(cand_work)
+    for wdir in dirs_to_scan:
+        if wdir.is_dir():
+            for entry in wdir.iterdir():
+                m = _INB_CARD_FILENAME_RE.match(entry.name)
+                if m and m.group(1) == date_compact:
+                    max_seq = max(max_seq, int(m.group(2)))
     return max_seq + 1
 
 
@@ -775,6 +927,11 @@ def _render_intake_card_markdown(
     department: str | None = None,
     source_ref: str = "",
     suggested_stream: str | None = None,
+    target_stream: str | None = None,
+    route_id: str | None = None,
+    routing_method: str | None = None,
+    routing_gate_decision: str | None = None,
+    routing_confidence: float | None = None,
     attachments: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     now_date: str | None = None,
@@ -791,6 +948,9 @@ def _render_intake_card_markdown(
         if clean_t and clean_t not in merged_tags:
             merged_tags.append(clean_t)
 
+    eff_stream = str(target_stream or "").strip().lower()
+    hold_reason = f"quarantine:{eff_stream}" if eff_stream and eff_stream != "inbox" else "quarantine:triage_inbox"
+
     # Immutable security/quarantine frontmatter built strictly from a typed dict.
     frontmatter: dict[str, Any] = {
         "id": card_id,
@@ -800,7 +960,7 @@ def _render_intake_card_markdown(
         "gate": None,
         "status": "todo",
         "hold": True,
-        "hold_reason": "quarantine:triage_inbox",
+        "hold_reason": hold_reason,
         "quarantine": True,
         "auto_dispatch": False,
         "trust_tier": "untrusted_external",
@@ -830,6 +990,16 @@ def _render_intake_card_markdown(
         frontmatter["source_ref"] = source_ref
     if suggested_stream:
         frontmatter["suggested_stream"] = suggested_stream
+    if eff_stream:
+        frontmatter["target_stream"] = eff_stream
+    if route_id:
+        frontmatter["route_id"] = route_id
+    if routing_method:
+        frontmatter["routing_method"] = routing_method
+    if routing_gate_decision:
+        frontmatter["routing_gate_decision"] = routing_gate_decision
+    if routing_confidence is not None:
+        frontmatter["routing_confidence"] = round(float(routing_confidence), 4)
     if attachments:
         frontmatter["attachments"] = attachments
 
@@ -864,6 +1034,10 @@ def _render_intake_card_markdown(
         lines.append(f"- sender: `{sender}`")
     if source_ref:
         lines.append(f"- source_ref: `{source_ref}`")
+    if eff_stream:
+        lines.append(f"- target_stream: `{eff_stream}`")
+    if routing_gate_decision:
+        lines.append(f"- routing_gate_decision: `{routing_gate_decision}`")
     if suggested_stream:
         lines.append(f"- suggested_stream: `{suggested_stream}`")
     if attachments:
@@ -878,7 +1052,7 @@ def _render_intake_card_markdown(
         "",
         "## History",
         "",
-        f"- {updated_hm} UTC — created via `{source_channel}` (quarantined in `triage_inbox`).",
+        f"- {updated_hm} UTC — created via `{source_channel}` (quarantined in `{eff_stream or 'triage_inbox'}`).",
         "",
         "## Remaining",
         "",
@@ -902,6 +1076,13 @@ def create_intake_drop(
     department: str | None = None,
     source_ref: str = "",
     suggested_stream: str | None = None,
+    route: str | None = None,
+    target_stream: str | None = None,
+    mcp_token: str | None = None,
+    recipients: Sequence[str] | None = None,
+    headers: Mapping[str, Any] | None = None,
+    routing_config: Mapping[str, Any] | None = None,
+    classify: bool = False,
     attachments: Sequence[Mapping[str, Any]] | None = None,
     tags: Sequence[str] | None = None,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
@@ -916,8 +1097,11 @@ def create_intake_drop(
     Enforces:
       - Valid ``source_channel`` in ``VALID_INTAKE_CHANNELS``.
       - Zero symlink components on repo/inbox ancestors.
+      - Declarative multi-address / multi-stream routing & formal
+        ``evaluate_intake_routing_gate()`` enforcement (never auto-entering
+        executable coding epics without explicit human promotion).
       - ``cns_privacy.enforce_card_write_privacy`` BEFORE any disk write.
-      - Rolling hourly rate limit in ``0o600`` ``.eos-local/intake_rate.json``.
+      - Rolling hourly rate limit in ``0o600`` ``.cns-local/intake_rate.json``.
       - Monotonic ``INB-YYYYMMDD-NNN.md`` allocation under ``epic_lock`` with
         atomic ``os.open(..., O_CREAT | O_EXCL | O_WRONLY, 0o600)``.
       - HTML/tracking-pixel/``data:``/beacon stripping, ``<= 32 KiB`` body cap,
@@ -974,7 +1158,35 @@ def create_intake_drop(
         trust_tier="untrusted_external",
     )
 
-    inbox_epic_dir = resolve_triage_inbox_epic_dir(root)
+    routing_res: dict[str, Any] | None = None
+    cns_routing_mod: Any = None
+    eff_stream = "inbox"
+    eff_tags = list(tags or ())
+    if any(x is not None for x in (route, target_stream, mcp_token, recipients, routing_config)) or classify:
+        cns_routing_mod = _import_sibling("cns_routing")
+        routing_res = cns_routing_mod.resolve_intake_route(
+            root,
+            recipients=list(recipients or ()),
+            sender=clean_sender_email or clean_sender,
+            title=clean_title,
+            body=sanitized_body,
+            headers=headers,
+            source_channel=clean_channel,
+            route=route,
+            target_stream=target_stream,
+            mcp_token=mcp_token,
+            has_human_promotion=False,
+            trust_tier="untrusted_external",
+            routing_config=routing_config,
+            now_ts=now_ts,
+        )
+        eff_stream = str(routing_res.get("effective_stream") or "inbox").strip().lower() or "inbox"
+        for rt_tag in routing_res.get("tags") or ():
+            if rt_tag not in eff_tags:
+                eff_tags.append(rt_tag)
+        if clean_suggested is None and routing_res.get("suggested_stream"):
+            clean_suggested = str(routing_res["suggested_stream"])
+
     date_compact = (
         datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y%m%d")
         if now_ts is not None
@@ -983,22 +1195,15 @@ def create_intake_drop(
     probe_card_id = f"INB-{date_compact}-001"
 
     # Enforce write privacy BEFORE touching disk or creating scaffolding directories.
-    privacy_res = cns_privacy.enforce_card_write_privacy(
+    dest_epic_dir, eff_stream = _resolve_intake_stream_destination(
         root,
-        epic_root=inbox_epic_dir,
-        card_id=probe_card_id,
-        visibility="private",
-        stream_id="inbox",
-        department=clean_dept,
-        source_visibility=eff_src_vis,
-        tags=["intake", clean_channel, *(tags or ())],
+        eff_stream,
+        probe_card_id=probe_card_id,
+        clean_channel=clean_channel,
+        eff_src_vis=eff_src_vis,
+        clean_dept=clean_dept,
+        tags=eff_tags,
     )
-    if privacy_res.get("decision") != "allow_private_gitignored":
-        raise cns_privacy.PrivacyPolicyError(
-            f"Refusing intake drop outside verified gitignored private triage_inbox ({privacy_res.get('decision')})",
-            decision=str(privacy_res.get("decision") or "block_private_in_tracked_path"),
-            details={"epic_dir": str(inbox_epic_dir)},
-        )
 
     if enforce_rate_limit:
         _check_and_record_rate_limit(
@@ -1008,15 +1213,15 @@ def create_intake_drop(
             now_ts=now_ts,
         )
 
-    _ensure_triage_inbox_scaffold(inbox_epic_dir, root)
+    _ensure_intake_stream_scaffold(dest_epic_dir, root, stream_id=eff_stream)
     epic_mod = _import_sibling("epic")
-    inbox_ep = epic_mod.Epic(inbox_epic_dir)
+    dest_ep = epic_mod.Epic(dest_epic_dir)
 
     written_path: Path | None = None
     allocated_id = ""
-    with epic_mod.epic_lock(inbox_ep):
-        work_dir = _assert_safe_repo_subpath(root, inbox_ep.work, label="triage_inbox work_dir")
-        seq = _next_intake_sequence(work_dir, date_compact)
+    with epic_mod.epic_lock(dest_ep):
+        work_dir = _assert_safe_repo_subpath(root, dest_ep.work, label="intake stream work_dir")
+        seq = _next_intake_sequence(work_dir, date_compact, root=root)
         for attempt in range(512):
             cand_id = f"INB-{date_compact}-{seq + attempt:03d}"
             cand_path = work_dir / f"{cand_id}.md"
@@ -1025,13 +1230,13 @@ def create_intake_drop(
             # Double-check privacy for exact allocated filename
             cns_privacy.enforce_card_write_privacy(
                 root,
-                epic_root=inbox_epic_dir,
+                epic_root=dest_epic_dir,
                 card_id=cand_id,
                 visibility="private",
-                stream_id="inbox",
+                stream_id=eff_stream,
                 department=clean_dept,
                 source_visibility=eff_src_vis,
-                tags=["intake", clean_channel, *(tags or ())],
+                tags=["intake", clean_channel, *eff_tags],
             )
             card_md = _render_intake_card_markdown(
                 card_id=cand_id,
@@ -1045,8 +1250,13 @@ def create_intake_drop(
                 department=clean_dept,
                 source_ref=clean_ref,
                 suggested_stream=clean_suggested,
+                target_stream=eff_stream if routing_res is not None else None,
+                route_id=routing_res.get("route_id") if routing_res is not None else None,
+                routing_method=routing_res.get("method") if routing_res is not None else None,
+                routing_gate_decision=routing_res.get("gate_decision") if routing_res is not None else None,
+                routing_confidence=routing_res.get("confidence") if routing_res is not None else None,
                 attachments=norm_attachments,
-                tags=list(tags or ()),
+                tags=eff_tags,
                 now_date=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d") if now_ts is not None else None,
                 now_hm=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M") if now_ts is not None else None,
             )
@@ -1081,11 +1291,18 @@ def create_intake_drop(
     if written_path is None or not allocated_id:
         raise IntakeError("Failed to allocate unique INB card ID after 512 attempts")
 
+    if routing_res is not None and cns_routing_mod is not None:
+        cns_routing_mod.record_routing_audit_event(
+            root,
+            routing_res["audit_record"],
+            card_id=allocated_id,
+        )
+
     notice_text = format_intake_board_notice(
         allocated_id,
         clean_channel,
         clean_title,
-        suggested_stream=clean_suggested,
+        suggested_stream=clean_suggested or (eff_stream if eff_stream != "inbox" else None),
     )
     board_info: dict[str, Any] = {"board_notified": False, "reason": "skipped"}
     if notify_board:
@@ -1095,7 +1312,7 @@ def create_intake_drop(
             title=clean_title,
             source_channel=clean_channel,
             target_epic=target_epic_hint,
-            suggested_stream=clean_suggested,
+            suggested_stream=clean_suggested or (eff_stream if eff_stream != "inbox" else None),
         )
 
     rel_card = written_path.resolve().relative_to(root).as_posix()
@@ -1104,7 +1321,7 @@ def create_intake_drop(
         "card_id": allocated_id,
         "path": str(written_path),
         "rel_path": rel_card,
-        "epic_dir": str(inbox_epic_dir),
+        "epic_dir": str(dest_epic_dir),
         "title": clean_title,
         "source_channel": clean_channel,
         "source_visibility": eff_src_vis,
@@ -1113,6 +1330,14 @@ def create_intake_drop(
         "hold": True,
         "auto_dispatch": False,
         "visibility": "private",
+        "target_stream": eff_stream,
+        "target_stream_kind": routing_res.get("candidate_stream_kind") if routing_res is not None else "triage_inbox",
+        "route_id": routing_res.get("route_id") if routing_res is not None else None,
+        "routing_method": routing_res.get("method") if routing_res is not None else "default_inbox",
+        "routing_gate_decision": routing_res.get("gate_decision") if routing_res is not None else "quarantine_triage_inbox",
+        "routing_confidence": routing_res.get("confidence") if routing_res is not None else 0.0,
+        "quarantined_to_inbox": bool(routing_res.get("quarantined_to_inbox", True)) if routing_res is not None else True,
+        "suggested_stream": clean_suggested,
         "truncated": truncated,
         "attachments": norm_attachments,
         "board_notice": notice_text,
@@ -1244,6 +1469,10 @@ def load_inbox_bridge_config(
         "replay_window_seconds": DEFAULT_REPLAY_WINDOW_SECONDS,
         "rate_limit_per_hour": DEFAULT_RATE_LIMIT_PER_HOUR,
         "pull_command_argv": [],
+        "routes": [],
+        "mcp_bindings": {},
+        "classifier": {},
+        "cloudflare": {},
     }
 
     checked = _assert_safe_bridge_config_path(selected, repo_root=root, require_0600=require_0600)
@@ -1354,6 +1583,10 @@ def load_inbox_bridge_config(
         "replay_window_seconds": replay_window,
         "rate_limit_per_hour": min(raw_rate, 1000),
         "pull_command_argv": list(pull_argv),
+        "routes": loaded.get("routes") if loaded.get("routes") is not None else [],
+        "mcp_bindings": loaded.get("mcp_bindings") if isinstance(loaded.get("mcp_bindings"), Mapping) else {},
+        "classifier": loaded.get("classifier") if isinstance(loaded.get("classifier"), Mapping) else {},
+        "cloudflare": loaded.get("cloudflare") if isinstance(loaded.get("cloudflare"), Mapping) else {},
     }
 
 
@@ -1596,6 +1829,15 @@ def _extract_email_message_record(msg: email.message.Message) -> dict[str, Any]:
         else:
             text_parts.append(decoded)
 
+    safe_headers: dict[str, str] = {}
+    for hdr_key in msg.keys()[:32]:
+        k_low = str(hdr_key or "").strip().lower()
+        if not k_low or k_low in ("authentication-results", "received", "dkim-signature", "arc-seal", "arc-message-signature"):
+            continue
+        raw_hval = str(msg.get(hdr_key) or "").strip()
+        if raw_hval:
+            safe_headers[k_low] = " ".join(cns_security.sanitize_untrusted_text(raw_hval).splitlines()).strip()[:256]
+
     return {
         "sender": sender_clean,
         "sender_email": sender_clean,
@@ -1608,6 +1850,7 @@ def _extract_email_message_record(msg: email.message.Message) -> dict[str, Any]:
         "body": "\n".join(text_parts),
         "html_body": "\n".join(html_parts),
         "attachments": attachments,
+        "headers": safe_headers,
         "source_channel": "email_gmail",
         "source_visibility": "private_email",
     }
@@ -1683,6 +1926,13 @@ def _normalize_json_email_record(item: Mapping[str, Any]) -> dict[str, Any]:
                 "nonce": nonce_h,
             }
 
+    safe_headers: dict[str, str] = {}
+    for k, v in list(headers_map.items())[:32]:
+        k_low = str(k or "").strip().lower()
+        if not k_low or k_low.startswith("x-swarmcns-signature") or k_low.startswith("x-eos-signature"):
+            continue
+        safe_headers[k_low] = " ".join(cns_security.sanitize_untrusted_text(str(v or "")).splitlines()).strip()[:256]
+
     return {
         "sender": sender_clean,
         "sender_email": sender_clean,
@@ -1696,6 +1946,9 @@ def _normalize_json_email_record(item: Mapping[str, Any]) -> dict[str, Any]:
         "html_body": str(item.get("html_body") or item.get("html") or ""),
         "attachments": list(item.get("attachments") or []),
         "suggested_stream": item.get("suggested_stream"),
+        "route_id": item.get("route_id"),
+        "target_stream": item.get("target_stream"),
+        "headers": safe_headers,
         "account_profile": str(item.get("account_profile") or "").strip(),
         "source_channel": raw_chan,
         "source_visibility": src_vis,
@@ -1899,6 +2152,16 @@ def sync_email_inbox(
     dest_ok = _check_triage_dest_gitignored_private(root)
     max_body = int(cfg["max_body_bytes"])
 
+    cns_routing_mod = _import_sibling("cns_routing")
+    try:
+        routing_cfg = cns_routing_mod.load_routing_config(
+            root,
+            bridge_config_path=config_path,
+            require_0600_bridge=require_0600_config,
+        )
+    except cns_routing_mod.RoutingError as exc:
+        raise IntakeConfigError(str(exc)) from exc
+
     ingested: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
 
@@ -1937,6 +2200,13 @@ def sync_email_inbox(
         )
         eff_support_mode = str(cfg.get("support_mode") or "support_public_quarantined").strip().lower()
         is_support_public = False
+        matched_route = cns_routing_mod.match_email_route(
+            rec.get("recipients") or [],
+            routing_cfg,
+            expected_repo_slug=cfg["expected_repo_slug"],
+            account_profile=cfg["account_profile"],
+            msg_account_profile=str(rec.get("account_profile") or ""),
+        )
         if not acct_ok and support_addr_match is not None:
             prof_ok = (
                 not cfg["account_profile"]
@@ -1952,6 +2222,18 @@ def sync_email_inbox(
                     and "@" in sender
                     and not (blocked_list and _sender_is_allowlisted(sender, blocked_list))
                 )
+        elif matched_route is not None:
+            # Explicit declarative route match in cns_routing.yaml / inbox_bridge.yaml routes
+            acct_ok = True
+            combined_blocked = list(cfg.get("blocked_senders") or []) + list(matched_route.get("blocked_senders") or [])
+            if combined_blocked and _sender_is_allowlisted(sender, combined_blocked):
+                sender_ok = False
+            elif matched_route.get("allow_public_senders") and eff_support_mode == "support_public_quarantined":
+                is_support_public = True
+                sender_ok = bool(sender and "@" in sender)
+            elif matched_route.get("sender_allowlist"):
+                sender_ok = _sender_is_allowlisted(sender, matched_route["sender_allowlist"])
+
         not_replayed = dedup_key not in dedup_set
         size_ok = primary_body_bytes <= max_body
 
@@ -1973,6 +2255,22 @@ def sync_email_inbox(
             })
             continue
 
+        use_routing = bool(
+            matched_route is not None
+            or rec.get("route_id")
+            or rec.get("target_stream")
+        )
+        drop_kwargs: dict[str, Any] = {}
+        if use_routing:
+            drop_kwargs = {
+                "recipients": rec.get("recipients"),
+                "headers": rec.get("headers"),
+                "route": rec.get("route_id") or (matched_route or {}).get("id"),
+                "target_stream": rec.get("target_stream"),
+                "routing_config": routing_cfg,
+                "classify": bool(matched_route and matched_route.get("catch_all")),
+            }
+
         drop = create_intake_drop(
             root,
             title=subject,
@@ -1990,6 +2288,7 @@ def sync_email_inbox(
             max_body_bytes=max_body,
             rate_limit_per_hour=int(cfg["rate_limit_per_hour"]),
             now_ts=now_ts,
+            **drop_kwargs,
         )
         dedup_ids.append(dedup_key)
         dedup_set.add(dedup_key)
@@ -2000,8 +2299,11 @@ def sync_email_inbox(
             "index": idx,
             "card_id": drop["card_id"],
             "path": drop["path"],
-            "alias": (matched_alias or {}).get("address", "") or (support_addr_match or ""),
+            "alias": (matched_alias or {}).get("address", "") or (support_addr_match or "") or (matched_route or {}).get("matched_address", ""),
             "support_public_quarantined": is_support_public,
+            "target_stream": drop.get("target_stream", "inbox"),
+            "route_id": drop.get("route_id"),
+            "routing_gate_decision": drop.get("routing_gate_decision"),
             "decision": gate_decision,
         })
 
@@ -2034,6 +2336,39 @@ def _extract_section_text(body: str, heading: str) -> str:
     return chunk.strip()
 
 
+def _find_intake_card_location(root: Path, card_id: str) -> tuple[Path, Path] | None:
+    """Locate ``INB-*`` card in ``#1 Inbox`` or specialized private intake stream directories."""
+    inbox_dir = resolve_triage_inbox_epic_dir(root)
+    inbox_meta = cns_config.resolve_epic_meta_dir(inbox_dir)
+    if (inbox_meta / "work").is_dir():
+        cand = _assert_safe_repo_subpath(root, inbox_meta / "work" / f"{card_id}.md", label=f"intake card {card_id}")
+        if cand.is_file():
+            return inbox_dir, cand
+
+    for state_name in (".cns-local", ".eos-local"):
+        streams_dir = root / state_name / "streams"
+        if streams_dir.is_dir() and not streams_dir.is_symlink():
+            for child in sorted(streams_dir.iterdir()):
+                if child.is_symlink() or not child.is_dir():
+                    continue
+                meta_dir = cns_config.resolve_epic_meta_dir(child)
+                cand = _assert_safe_repo_subpath(root, meta_dir / "work" / f"{card_id}.md", label=f"intake card {card_id}")
+                if cand.is_file():
+                    return child, cand
+
+    for st in cns_privacy._load_all_configured_streams(root):
+        raw_p = str(st.get("path") or "").strip()
+        if not raw_p or "\x00" in raw_p or raw_p.startswith("/") or raw_p.startswith("~") or ".." in Path(raw_p).parts:
+            continue
+        ep_dir = _assert_safe_repo_subpath(root, Path(raw_p), label=f"stream {st.get('id')}")
+        meta_dir = cns_config.resolve_epic_meta_dir(ep_dir)
+        if (meta_dir / "work").is_dir():
+            cand = _assert_safe_repo_subpath(root, meta_dir / "work" / f"{card_id}.md", label=f"intake card {card_id}")
+            if cand.is_file():
+                return ep_dir, cand
+    return None
+
+
 def _load_inbox_card_for_triage(root: Path, card_id: str, actor: str) -> tuple[Any, Any, Any, Path]:
     clean_actor = str(actor or "").strip()
     if clean_actor not in VALID_INTAKE_ACTORS or clean_actor != "human_triage":
@@ -2045,14 +2380,15 @@ def _load_inbox_card_for_triage(root: Path, card_id: str, actor: str) -> tuple[A
         raise IntakeValidationError(f"Invalid intake card ID {card_id!r}")
 
     epic_mod = _import_sibling("epic")
-    inbox_dir = resolve_triage_inbox_epic_dir(root)
-    inbox_meta = cns_config.resolve_epic_meta_dir(inbox_dir)
-    if not (inbox_meta / "work").is_dir():
-        raise IntakeValidationError(f"Triage inbox epic not initialized at {inbox_dir}")
-    inbox_ep = epic_mod.Epic(inbox_dir)
-    card_path = _assert_safe_repo_subpath(root, inbox_ep.work / f"{clean_id}.md", label=f"intake card {clean_id}")
-    if not card_path.is_file():
-        raise IntakeValidationError(f"Intake card {clean_id!r} not found at {card_path}")
+    found = _find_intake_card_location(root, clean_id)
+    if found is None:
+        inbox_dir = resolve_triage_inbox_epic_dir(root)
+        inbox_meta = cns_config.resolve_epic_meta_dir(inbox_dir)
+        if not (inbox_meta / "work").is_dir():
+            raise IntakeValidationError(f"Triage inbox epic not initialized at {inbox_dir}")
+        raise IntakeValidationError(f"Intake card {clean_id!r} not found at {inbox_meta / 'work' / f'{clean_id}.md'}")
+    stream_dir, card_path = found
+    inbox_ep = epic_mod.Epic(stream_dir)
     card = epic_mod.parse_card(card_path)
     if card.error:
         raise IntakeValidationError(f"{card_path.name}: {card.error}")
@@ -2848,13 +3184,9 @@ def _resolve_card_meta_and_body(root: Path, card_or_ref: Any) -> tuple[dict[str,
         ep_hint, sub_id = None, raw_id
 
     if sub_id.startswith("INB-"):
-        inbox_dir = resolve_triage_inbox_epic_dir(root)
-        cand_inb = _assert_safe_repo_subpath(
-            root,
-            cns_config.resolve_epic_meta_dir(inbox_dir) / "work" / f"{sub_id}.md",
-            label=f"intake card {sub_id}",
-        )
-        if cand_inb.is_file():
+        found = _find_intake_card_location(root, sub_id)
+        if found is not None:
+            _, cand_inb = found
             c = epic_mod.parse_card(cand_inb)
             if c.error:
                 raise IntakeValidationError(f"{cand_inb.name}: {c.error}")
@@ -2918,13 +3250,8 @@ def resolve_ship_notify_targets(
             "targets": [],
         }
 
-    inbox_dir = resolve_triage_inbox_epic_dir(root)
-    inb_path = _assert_safe_repo_subpath(
-        root,
-        cns_config.resolve_epic_meta_dir(inbox_dir) / "work" / f"{inb_id}.md",
-        label=f"private intake card {inb_id}",
-    )
-    if not inb_path.is_file():
+    found_inb = _find_intake_card_location(root, inb_id)
+    if found_inb is None:
         return {
             "ok": True,
             "has_targets": False,
@@ -2936,6 +3263,7 @@ def resolve_ship_notify_targets(
             "targets": [],
             "reason": "private_intake_card_not_found",
         }
+    _, inb_path = found_inb
 
     epic_mod = _import_sibling("epic")
     inb_card = epic_mod.parse_card(inb_path)
