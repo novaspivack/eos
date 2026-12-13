@@ -935,6 +935,7 @@ def test_slash_command_pack_exists_and_valid_across_plugins() -> None:
 
     # Claude Code plugin.json cleanly declares commands/ and keeps skills/
     cl_manifest = json.loads((cl_dir / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert cl_manifest["version"] == CNS_VERSION
     assert cl_manifest["commands"] == "./commands"
     assert (cl_dir / cl_manifest["commands"]).is_dir()
     assert cl_manifest["skills"] == ["./skills/cns-workflow"]

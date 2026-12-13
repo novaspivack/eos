@@ -12,6 +12,7 @@ Ships **SwarmCNS v2.2.1** (surgical reliability & polish dot release):
 - **Lock-Order AST Ratchet Deduplication (`scripts/check_cns_invariants.py`):** Registered `autopilot_quarantine_lock` and `autopilot_fuse_lock` in both lock-ordering AST maps and removed the duplicate `autopilot_status_lock` entry.
 - **Localized Reporting Cadence Schedule Pill (`framework/site_assets/app.js`):** Renders the localized `cadenceOpts` label (`autopilot.cadence_*` across all 14 Dashboard locales, including Arabic/Hebrew RTL) in `#apCadenceCard` instead of raw schedule keys.
 - **v2.x Release Discussion Routing (`.github/workflows/release.yml`, `docs/RELEASE_PLAYBOOK.md`):** Updated `DISCUSSION_NUMBER = 8` and release announcement documentation to target pinned SwarmCNS v2 Discussion `#8`.
+- **GraphRAG & Card Search Lazy-Refresh Completeness (`framework/cns_recall.py`):** Unified `_CORPUS_CONFIG_RELS` across both GraphRAG (`_compute_corpus_stat_signature()`) and `cns find` (`_CARD_INDEX_CFG_RELS`) to include all canonical and dual-read legacy config/stream/privacy files, well-known watchlists (`notes/WATCHLIST.md`, `internal/notes/STANDARDS_AND_TECH_WATCHLIST.md`), dual `.cns-local`/`.eos-local` dirs, and nested `internal/` subdirs inside configured streams — keeping batched writes zero-thrash while guaranteeing fresh incremental updates on the very next read without manual `--rebuild`.
 
 ## 2.2.0 — 2026-12-13
 

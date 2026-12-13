@@ -1816,13 +1816,52 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     return docs_list, edge_list
 
 
+_CORPUS_CONFIG_RELS: tuple[str, ...] = (
+    "cns/cns_repo_config.yaml",
+    "eos/cns_repo_config.yaml",
+    "framework/cns_repo_config.yaml",
+    "cns_repo_config.yaml",
+    ".cns-local/cns_repo_config.yaml",
+    ".eos-local/cns_repo_config.yaml",
+    # Dual-read legacy v1.x config paths
+    "cns/eos_repo_config.yaml",
+    "eos/eos_repo_config.yaml",
+    "framework/eos_repo_config.yaml",
+    "eos_repo_config.yaml",
+    ".cns-local/eos_repo_config.yaml",
+    ".eos-local/eos_repo_config.yaml",
+    "streams.yaml",
+    "cns/cns_local_streams.yaml",
+    "eos/cns_local_streams.yaml",
+    ".cns-local/cns_local_streams.yaml",
+    ".eos-local/cns_local_streams.yaml",
+    # Dual-read legacy v1.x local stream paths
+    "cns/eos_local_streams.yaml",
+    "eos/eos_local_streams.yaml",
+    ".cns-local/eos_local_streams.yaml",
+    ".eos-local/eos_local_streams.yaml",
+    ".cns-local/privacy_policy.yaml",
+    ".eos-local/privacy_policy.yaml",
+)
+
+_CORPUS_WELL_KNOWN_FILES: tuple[str, ...] = (
+    "DECISIONS.md",
+    "README.md",
+    "PROVENANCE.md",
+    "specs/WATCHLIST.md",
+    "notes/WATCHLIST.md",
+    "WATCHLIST.md",
+    "internal/notes/STANDARDS_AND_TECH_WATCHLIST.md",
+)
+
+
 def _compute_corpus_stat_signature(repo_root: Path) -> str:
-    """Compute a fast stat-only SHA-256 signature of all EOS corpus/policy files without reading contents."""
+    """Compute a fast stat-only SHA-256 signature of all SwarmCNS corpus/policy files without reading contents."""
     root = _resolve_repo_root(repo_root)
     real_root = Path(os.path.realpath(str(root)))
     entries: list[str] = []
     seen_paths: set[str] = set()
-    skip_dirs = {".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules", ".venv", "venv", "dist", "build", "internal"}
+    skip_dirs = {".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules", ".venv", "venv", "dist", "build"}
     doc_suffixes = (".md", ".yaml", ".yml", ".json", ".jsonl")
 
     def _record_file(fp: Path) -> None:
@@ -1851,7 +1890,7 @@ def _compute_corpus_stat_signature(repo_root: Path) -> str:
                 if fn.lower().endswith(doc_suffixes):
                     _record_file(dp / fn)
 
-    for fn in ("cns_repo_config.yaml", "streams.yaml", "DECISIONS.md", "README.md", "PROVENANCE.md"):
+    for fn in (*_CORPUS_CONFIG_RELS, *_CORPUS_WELL_KNOWN_FILES):
         _record_file(root / fn)
     try:
         with os.scandir(root) as it:
@@ -1861,8 +1900,11 @@ def _compute_corpus_stat_signature(repo_root: Path) -> str:
     except OSError:
         pass
 
-    local_dir = recall_local_dir(root)
-    if not local_dir.is_symlink() and local_dir.is_dir():
+    seen_local_dirs: set[Path] = set()
+    for local_dir in (recall_local_dir(root), root / ".cns-local", root / ".eos-local"):
+        if local_dir in seen_local_dirs or local_dir.is_symlink() or not local_dir.is_dir():
+            continue
+        seen_local_dirs.add(local_dir)
         try:
             with os.scandir(local_dir) as it:
                 for de in it:
@@ -1882,7 +1924,15 @@ def _compute_corpus_stat_signature(repo_root: Path) -> str:
 
     _walk_dir(root / "specs")
     for ep in _discover_all_epics(root):
-        _walk_dir(ep.root)
+        try:
+            ep_real = Path(os.path.realpath(str(ep.root)))
+        except OSError:
+            ep_real = ep.root
+        if ep_real == real_root:
+            _walk_dir(ep.eos)
+            _walk_dir(ep.root / "specs")
+        else:
+            _walk_dir(ep.root)
     try:
         for st_def in cns_privacy._load_all_configured_streams(root):
             for rel_s in cns_privacy._stream_paths(st_def, root):
@@ -3865,21 +3915,7 @@ _CARD_INDEX_TABLES: tuple[str, ...] = (
     "epic_index",
     "card_index_meta",
 )
-_CARD_INDEX_CFG_RELS: tuple[str, ...] = (
-    "cns/cns_repo_config.yaml",
-    "eos/cns_repo_config.yaml",
-    "framework/cns_repo_config.yaml",
-    "cns_repo_config.yaml",
-    ".cns-local/cns_repo_config.yaml",
-    ".eos-local/cns_repo_config.yaml",
-    "streams.yaml",
-    "cns/cns_local_streams.yaml",
-    "eos/cns_local_streams.yaml",
-    ".cns-local/cns_local_streams.yaml",
-    ".eos-local/cns_local_streams.yaml",
-    ".cns-local/privacy_policy.yaml",
-    ".eos-local/privacy_policy.yaml",
-)
+_CARD_INDEX_CFG_RELS: tuple[str, ...] = _CORPUS_CONFIG_RELS
 _EPIC_DIR_NAME_RE = re.compile(r"^EPIC_\d+(?:_|$)", re.IGNORECASE)
 _CARD_INDEX_SKIP_DIRS: frozenset[str] = frozenset(cns_board._SCAN_SKIP_DIRS) | {"examples", "_cns", "_eos"}
 

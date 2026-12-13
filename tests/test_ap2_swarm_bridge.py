@@ -745,10 +745,71 @@ def test_first_class_presence_fields_preserved_across_heartbeats_and_validated(t
     assert hb["wave_card_ids"] == ["S1-01", "S1-02"]
     assert hb["max_workers"] == 3
 
-    # 3. Invalid bool/int types fail loudly
+    # 3. Invalid bool/int types fail loudly, and None elements in wave_card_ids are dropped
     with pytest.raises(ValueError, match="supervised_by_autopilot"):
         cns_board.record_presence(repo, agent="bad", supervised_by_autopilot="yes")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="max_workers"):
         cns_board.record_presence(repo, agent="bad", max_workers=0)
     with pytest.raises(ValueError, match="max_workers"):
         cns_board.record_presence(repo, agent="bad", max_workers=True)  # type: ignore[arg-type]
+    cleaned_wave = cns_board.record_presence(
+        repo,
+        agent="wave-clean",
+        role="autopilot",
+        wave_card_ids=[None, "S1-01", "  "],  # type: ignore[list-item]
+    )
+    assert cleaned_wave["wave_card_ids"] == ["S1-01"]
+
+    # 4. CLI argparse accepts --role autopilot on board subcommands
+    cli_res = subprocess.run(
+        [
+            sys.executable,
+            str(FRAMEWORK / "epic.py"),
+            "board",
+            "heartbeat",
+            "--agent",
+            "ap-cli-test",
+            "--role",
+            "autopilot",
+            "--epic",
+            "EPIC_001_A",
+            "--repo",
+            str(repo),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_res.returncode == 0, cli_res.stderr
+    assert any(
+        p.get("agent") == "ap-cli-test" and p.get("role") == "autopilot"
+        for p in cns_board.list_presence(repo)
+    )
+
+    # 5. post_message with role="autopilot" on non-autopilot- handle classifies actor as autopilot
+    captured_actors: list[str] = []
+    import cns_control_loops as _cl
+
+    orig_route = _cl.route_control_event
+
+    def _spy_route(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        captured_actors.append(str(kwargs.get("actor") or ""))
+        return orig_route(*args, **kwargs)
+
+    cns_board.record_presence(repo, agent="manual-coord", role="coordinator", epic="EPIC_001_A")
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(_cl, "route_control_event", _spy_route)
+        try:
+            cns_board.post_message(
+                repo,
+                from_agent="ap-sup-custom",
+                role="autopilot",
+                to_epic="EPIC_001_A",
+                message="Status check",
+            )
+        except Exception:
+            pass
+    finally:
+        mp.undo()
+    assert captured_actors == ["autopilot"]

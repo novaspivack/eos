@@ -506,3 +506,31 @@ def test_configured_public_stream_outside_specs_is_indexed(tmp_path: Path) -> No
     epics = cns_recall.list_epics_index(r)
     assert any(e["epic_id"] == "EPIC_010_DOC" for e in epics["epics"])
 
+
+def test_legacy_eos_config_edit_invalidates_card_index_scope(tmp_path: Path) -> None:
+    r = tmp_path / "legacy_cfg_scope_repo"
+    ep0 = _make_epic(r, "specs/EPIC_001_BAS", title="Base Epic")
+    _make_card(ep0, "S1-01", title="Base card")
+
+    # Warm index before legacy eos_repo_config.yaml registers an external stream
+    warm = cns_recall.search_cards_index(r)
+    assert _uids(warm) == {"EPIC_001_BAS/S1-01"}
+
+    # Add external stream via legacy eos/eos_repo_config.yaml -> cfg_sig must invalidate cached scope_json
+    ep_ext = _make_epic(r, "ext_work/EPIC_020_EXT", title="External Legacy Stream")
+    _make_card(ep_ext, "S2-01", title="Discovered after legacy config edit", severity="P1")
+    _write(
+        r / "eos/eos_repo_config.yaml",
+        yaml.safe_dump(
+            {
+                "streams": [
+                    {"id": "ext_stream", "label": "Ext Stream", "path": "ext_work/EPIC_020_EXT", "visibility": "public"},
+                ]
+            }
+        ),
+    )
+
+    after = cns_recall.search_cards_index(r, query="legacy config edit")
+    assert _uids(after) == {"EPIC_020_EXT/S2-01"}
+
+

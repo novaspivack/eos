@@ -2090,10 +2090,14 @@ def _upsert_presence_unlocked(
     if wave_card_ids is not None:
         if not isinstance(wave_card_ids, (list, tuple)):
             raise ValueError("wave_card_ids must be a list of card IDs")
-        eff_wave_card_ids = [str(cid).strip() for cid in wave_card_ids if str(cid).strip()]
+        eff_wave_card_ids = [str(cid).strip() for cid in wave_card_ids if cid is not None and str(cid).strip()]
     else:
         ex_wave = (existing or {}).get("wave_card_ids")
-        eff_wave_card_ids = [str(cid).strip() for cid in ex_wave if str(cid).strip()] if isinstance(ex_wave, list) else []
+        eff_wave_card_ids = (
+            [str(cid).strip() for cid in ex_wave if cid is not None and str(cid).strip()]
+            if isinstance(ex_wave, list)
+            else []
+        )
     eff_max_workers = (
         _normalize_optional_positive_int(max_workers, "max_workers")
         if max_workers is not None
@@ -2926,7 +2930,7 @@ def post_message(
                     except ImportError:
                         from . import cns_control_loops as _eos_control_loops
                     from_low = clean_from.lower()
-                    if from_low == "autopilot" or from_low.startswith("autopilot-"):
+                    if from_low == "autopilot" or from_low.startswith("autopilot-") or norm_role == "autopilot":
                         ctrl_actor = "autopilot"
                     elif from_low == "reflex":
                         ctrl_actor = "reflex"

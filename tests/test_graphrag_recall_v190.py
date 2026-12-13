@@ -489,3 +489,43 @@ def test_doc_chunks_graceful_table_fallback_when_fts5_unavailable(
 
     res = cns_recall.query_recall(repo, "fallback_chunk_probe_abc", exclude_private=True, refresh=False)
     assert [a["card_id"] for a in res["anchors"]] == ["S2-01"]
+
+
+def test_graphrag_lazy_refresh_catches_watchlist_internal_stream_and_batches_writes(tmp_path: Path) -> None:
+    repo = tmp_path / "refresh_sync_repo"
+    ep = _make_epic(repo, "specs/EPIC_061_SYN")
+    _make_card(ep, "S1-01", title="Seed Card", body="initial_seed_token_alpha")
+    watchlist = repo / "notes" / "WATCHLIST.md"
+    watchlist.parent.mkdir(parents=True, exist_ok=True)
+    watchlist.write_text("# Watchlist\n\ninitial_watch_token_one\n", encoding="utf-8")
+
+    # Initial warm build
+    res0 = cns_recall.query_recall(repo, "initial_watch_token_one", exclude_private=True)
+    assert any(a["kind"] == "watchlist" for a in res0["anchors"])
+
+    # Edit notes/WATCHLIST.md (outside specs/) -> must bust corpus_stat_sig without --rebuild
+    watchlist.write_text("# Watchlist\n\nupdated_watch_token_two_xyz\n", encoding="utf-8")
+    res1 = cns_recall.query_recall(repo, "updated_watch_token_two_xyz", exclude_private=True)
+    assert any(a["kind"] == "watchlist" for a in res1["anchors"])
+
+    # Batch 5 rapid card writes -> single incremental refresh on next read, 0 work on subsequent warm read
+    for i in range(2, 7):
+        _make_card(ep, f"S1-0{i}", title=f"Batch Card {i}", body=f"batch_wave_token_{i}")
+    idx_batch = cns_recall.build_or_refresh_recall_index(repo)
+    assert idx_batch["indexed"] == 5 and idx_batch["updated"] == 0
+    idx_warm = cns_recall.build_or_refresh_recall_index(repo)
+    assert idx_warm["indexed"] == 0 and idx_warm["updated"] == 0
+
+    # Add a legacy-config-declared stream with a nested internal/ subdir -> must bust corpus_stat_sig
+    legacy_cfg = repo / "eos" / "eos_repo_config.yaml"
+    legacy_cfg.parent.mkdir(parents=True, exist_ok=True)
+    nested_note = repo / "custom_streams" / "internal" / "deep_note.md"
+    nested_note.parent.mkdir(parents=True, exist_ok=True)
+    nested_note.write_text("# Deep Note\n\nnested_internal_stream_token_v221\n", encoding="utf-8")
+    legacy_cfg.write_text(
+        "streams:\n  - id: deep_notes\n    kind: markdown_dir\n    path: custom_streams\n    private: false\n",
+        encoding="utf-8",
+    )
+    res2 = cns_recall.query_recall(repo, "nested_internal_stream_token_v221", exclude_private=True)
+    assert any("deep_note.md" in str(a.get("rel_path") or "") for a in res2["anchors"])
+
