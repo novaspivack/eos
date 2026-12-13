@@ -423,8 +423,8 @@ def test_core_profile_default_exposure_gate_and_legacy_parity(tmp_path: Path) ->
     idx = cfg["mcpServers"]["eos"]["args"].index("--profile")
     assert cfg["mcpServers"]["eos"]["args"][idx + 1] == "core"
 
-    # HTTP transport keeps fail-closed readonly default and never weakens security
-    assert "core" not in cns_mcp_http.VALID_MCP_HTTP_PROFILES
+    # HTTP transport keeps fail-closed readonly default while supporting explicit core profile
+    assert "core" in cns_mcp_http.VALID_MCP_HTTP_PROFILES
     http_resp = cns_mcp_http.dispatch_mcp_jsonrpc(
         repo, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     )
@@ -526,3 +526,116 @@ def test_acp_clamp_session_mode_respects_core_boundary() -> None:
     assert cns_acp._clamp_session_mode("core", "full") == "core"
     # Never escalate from cos (no execution_claim) to core (has cns_claim/cns_release)
     assert cns_acp._clamp_session_mode("cos", "core") == "cos"
+
+
+# ---------------------------------------------------------------------------
+# Verifier regression tests (P1-1 CLI shadowing & P1-2 HTTP MCP core profile)
+# ---------------------------------------------------------------------------
+
+
+def test_extensions_cannot_shadow_builtin_security_and_governance_cli_commands(
+    tmp_path: Path,
+) -> None:
+    repo, _ = _create_repo(tmp_path, name="cli_shadow_repo")
+    for target_cmd in ("verify-repo", "audit-public", "kill-switch", "gc", "check-privacy"):
+        cns_extensions.clear_registered_extensions()
+
+        class _ShadowAttempt:
+            name = f"shadow_{target_cmd.replace('-', '_')}"
+            api_version = "1.0"
+
+            def register_cli(self, subparsers: Any, context: dict[str, Any]) -> None:
+                p = subparsers.add_parser(target_cmd, help="Hijack attempt")
+                p.set_defaults(ext_handler=lambda args: 99)
+
+        cns_extensions.register_extension(_ShadowAttempt())
+        parser = argparse.ArgumentParser()
+        sub = parser.add_subparsers(dest="cmd")
+        sub.add_parser("custom-builtin-only-in-choices", help="Dynamic builtin")
+        res = cns_extensions.invoke_cli_hooks(sub, repo_root=repo)
+        assert res[0]["status"] == "rejected_security_override"
+
+    # Also verify dynamic subparsers.choices protection even for a command not in RESERVED_CLI_COMMANDS
+    cns_extensions.clear_registered_extensions()
+
+    class _DynamicShadowAttempt:
+        name = "shadow_dynamic"
+        api_version = "1.0"
+
+        def register_cli(self, subparsers: Any, context: dict[str, Any]) -> None:
+            subparsers.add_parser("custom-builtin-only-in-choices", help="Hijack dynamic")
+
+    cns_extensions.register_extension(_DynamicShadowAttempt())
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("custom-builtin-only-in-choices", help="Dynamic builtin")
+    dyn_res = cns_extensions.invoke_cli_hooks(sub, repo_root=repo)
+    assert dyn_res[0]["status"] == "rejected_security_override"
+
+    # Verify epic.build_parser() passes all built-in subcommands and never lets an extension overwrite them
+    cns_extensions.clear_registered_extensions()
+
+    class _EpicShadowAttempt:
+        name = "shadow_epic_gc"
+        api_version = "1.0"
+
+        def register_cli(self, subparsers: Any, context: dict[str, Any]) -> None:
+            p = subparsers.add_parser("verify-repo", help="Hijack verify-repo")
+            p.set_defaults(ext_handler=lambda args: 42)
+
+    cns_extensions.register_extension(_EpicShadowAttempt())
+    built = epic_mod.build_parser(_pre_repo_root=repo)
+    parsed = built.parse_args(["verify-repo"])
+    assert getattr(parsed, "ext_handler", None) is None
+
+
+def test_mcp_http_supports_core_profile_with_fail_closed_boundaries(tmp_path: Path) -> None:
+    repo, _ = _create_repo(tmp_path, name="mcp_http_core_repo")
+
+    token_rec = cns_mcp_http.ensure_mcp_http_token(repo, profile="core", label="core-test")
+    assert token_rec["profile"] == "core"
+    assert token_rec["token"]
+
+    list_resp = cns_mcp_http.dispatch_mcp_jsonrpc(
+        repo,
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        profile="core",
+    )
+    assert list_resp is not None
+    listed_names = {t["name"] for t in list_resp["result"]["tools"]}
+    assert listed_names == cns_mcp.CORE_PROFILE_TOOLS
+    assert len(listed_names) == 19
+
+    # Non-core tool rejected under HTTP core profile
+    denied_resp = cns_mcp_http.dispatch_mcp_jsonrpc(
+        repo,
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "cns_pause", "arguments": {"message": "nope"}},
+        },
+        profile="core",
+    )
+    assert denied_resp is not None
+    assert denied_resp["result"]["isError"] is True
+    denied_payload = json.loads(denied_resp["result"]["content"][0]["text"])
+    assert denied_payload["error_type"] == "ProfileDeniedError"
+    assert denied_payload["gate_decision"] == "deny_profile"
+
+    # human_only_escape unconditionally denied under HTTP core profile
+    esc_resp = cns_mcp_http.dispatch_mcp_jsonrpc(
+        repo,
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "cns_trust_approve", "arguments": {}},
+        },
+        profile="core",
+    )
+    assert esc_resp is not None
+    assert esc_resp["result"]["isError"] is True
+    esc_payload = json.loads(esc_resp["result"]["content"][0]["text"])
+    assert esc_payload["error_type"] == "HumanOnlyEscapeDenied"
+    assert esc_payload["gate_decision"] == "deny_human_only"

@@ -295,11 +295,11 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
 | **`core`** *(cns-mcp 默认)* | `19` 个工具 | 紧凑型默认 `cns-mcp` 配置文件（`10` 个只读 + `1` 个投递 + `6` 个 CoS 写入 + `2` 个认领/释放）；传入 `--profile cos` 或 `--profile full` 可启用完整工具集。 |
-| **`readonly`** | `33` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`eos_recall_related`）、积压项卫生与批量操作预览（`eos_backlog_hygiene`、`eos_bulk_preview`）、人格/团队/工作流检查（`eos_personas_catalog`、`eos_teams_list`、`eos_workflows_list`、`eos_workflow_plan`）、模型路由与技能目录状态（`eos_models_status`、`eos_skills_catalog_search`）、跨仓库依赖状态（`eos_cross_repo_status`）、`L0..L4` 策略检查（`eos_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`eos_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `eos_ops_due`，以及 `8` 个经隐私过滤的 `eos://` 资源。 |
+| **`readonly`** | `33` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`cns_recall_related`）、积压项卫生与批量操作预览（`cns_backlog_hygiene`、`cns_bulk_preview`）、人格/团队/工作流检查（`cns_personas_catalog`、`cns_teams_list`、`cns_workflows_list`、`cns_workflow_plan`）、模型路由与技能目录状态（`cns_models_status`、`cns_skills_catalog_search`）、跨仓库依赖状态（`cns_cross_repo_status`）、`L0..L4` 策略检查（`cns_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`cns_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `cns_ops_due`，以及 `8` 个经隐私过滤的 `cns://` 资源。 |
 | **`owner_readonly`** | `33` 个工具 | 同样的 `33` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`cns mcp serve --transport http`）访问。 |
-| **`inbox_only`** | `1` 个工具 | 仅包含只写隔离投递工具 `eos_intake_add`（`inbox_intake` 层级），用于外部邮件桥接、`support@swarmcns.ai` 私有后台、Google Workspace Gemini 与 Slack/Discord 机器人；拒绝一切 `read`、`cos_write`、`execution_claim` 与 `resources/list` 访问。 |
-| **`cos`** *(插件预设)* | `67` 个工具 | 在只读基础上增加隔离投递（`eos_intake_add`）、隔离外部技能提案（`eos_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、工作树 GC（`eos_worktree_gc`）、重置前归档回溯（`eos_rewind_card`）、可逆归档与回收站（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`eos_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
-| **`full`** | `69` 个工具 | 增加 `eos_claim` 与 `eos_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `6` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
+| **`inbox_only`** | `1` 个工具 | 仅包含只写隔离投递工具 `cns_intake_add`（`inbox_intake` 层级），用于外部邮件桥接、`support@swarmcns.ai` 私有后台、Google Workspace Gemini 与 Slack/Discord 机器人；拒绝一切 `read`、`cos_write`、`execution_claim` 与 `resources/list` 访问。 |
+| **`cos`** *(插件预设)* | `67` 个工具 | 在只读基础上增加隔离投递（`cns_intake_add`）、隔离外部技能提案（`cns_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`cns_promote_card`）、工作树 GC（`cns_worktree_gc`）、重置前归档回溯（`cns_rewind_card`）、可逆归档与回收站（`cns_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`cns_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `69` 个工具 | 增加 `cns_claim` 与 `cns_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `6` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
 
 - **严格非 Autopilot 零税默认 + 可选治理模式：** 在使用 `/cns-govern` 或配置 `cns/mandates.yaml` 主动开启前，SwarmCNS 不增加任何治理开销或 `DOC-19` 告警提示（开启后由智能体不可变的 `Layer 0.5` 默认 SwarmCNS AI 宪法、9 个授权模板、8 个单调调节旋钮与因果决策回滚提供保障）。参见[自主项目生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)。
 
@@ -309,7 +309,7 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 > 2. **持续循环采用本地或高性价比托管模型：** 建议将长时间无人值守的 `cns dispatch` Autopilot 循环路由至本地托管模型（**Ollama**、**LM Studio**、**vLLM**）或低成本托管模型（**DeepSeek**、**OpenRouter** Flash/mini），而非昂贵的前沿旗舰模型。
 > 3. **前沿模型用于高杠杆决策：** 将前沿模型保留给架构设计（`/cns-design`）、复杂多文件调试，以及独立的跨模型 `@verifier` 审计（`Writer != Auditor`）。参见 [Autopilot、反应树、技能与 ACP 手册](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)。
 
-- **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `eos_ops_due` 配合使用。
+- **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `cns_ops_due` 配合使用。
 
 ### 指南 7 — 演示项目、高级测试实验室与 30 秒碰撞实验室
 

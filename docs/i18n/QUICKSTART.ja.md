@@ -295,11 +295,11 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | MCP プロファイル | 工具数 / ツール数 | 機能と安全境界 |
 | :--- | :--- | :--- |
 | **`core`** *（cns-mcp デフォルト）* | `19` ツール | コンパクトなデフォルト `cns-mcp` プロファイル（読み取り `10` + 受信 `1` + CoS 書き込み `6` + claim/release `2`）；完全なツールセットを使うには `--profile cos` または `--profile full` を指定してください。 |
-| **`readonly`** | `33` ツール | ステータス、着手可能キュー、カード読み取り、`O(N)` GraphRAG メモリ検索（`eos_recall_related`）、バックログ整理＆一括プレビュー（`eos_backlog_hygiene`、`eos_bulk_preview`）、ペルソナ／チーム／ワークフロー確認（`eos_personas_catalog`、`eos_teams_list`、`eos_workflows_list`、`eos_workflow_plan`）、モデルルーター＆スキルカタログ状態（`eos_models_status`、`eos_skills_catalog_search`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` チェック（`eos_mandate_check_change`）、Autopilot／反応ツリー／スキル状態、PR 証明ゲート（`eos_check_pr_proof`）、リンクされた worktree 検査、FinOps リーダーボード、ダーティ worktree 差分、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`、および `8` つのプライバシーフィルタ済み `eos://` リソース。 |
+| **`readonly`** | `33` ツール | ステータス、着手可能キュー、カード読み取り、`O(N)` GraphRAG メモリ検索（`cns_recall_related`）、バックログ整理＆一括プレビュー（`cns_backlog_hygiene`、`cns_bulk_preview`）、ペルソナ／チーム／ワークフロー確認（`cns_personas_catalog`、`cns_teams_list`、`cns_workflows_list`、`cns_workflow_plan`）、モデルルーター＆スキルカタログ状態（`cns_models_status`、`cns_skills_catalog_search`）、クロスリポジトリ状態（`cns_cross_repo_status`）、`L0..L4` チェック（`cns_mandate_check_change`）、Autopilot／反応ツリー／スキル状態、PR 証明ゲート（`cns_check_pr_proof`）、リンクされた worktree 検査、FinOps リーダーボード、ダーティ worktree 差分、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `cns_ops_due`、および `8` つのプライバシーフィルタ済み `cns://` リソース。 |
 | **`owner_readonly`** | `33` ツール | 同じ `33` 個の読み取り専用ツールに加え、ループバック HTTP MCP（`cns mcp serve --transport http`）経由のリモート個人アシスタント向けオーナー承認済みプライベートストリーム読み取りアクセスを提供。 |
-| **`inbox_only`** | `1` ツール | 書き込み専用ブラインド受信 `eos_intake_add`（`inbox_intake` 階層）。外部メールブリッジ、`support@swarmcns.ai` バックオフィス、Google Workspace Gemini、Slack/Discord ボット向けで、すべての `read`・`cos_write`・`execution_claim`・`resources/list` を拒否します。 |
-| **`cos`** *（プラグインプリセット）* | `67` ツール | 隔離受信（`eos_intake_add`）、隔離された外部スキル提案（`eos_skills_propose_external`）、カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、可逆カードアーカイブ／ゴミ箱（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` グローバルキルスイッチ（`eos_kill_switch_trigger`）、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト＆メールアクション、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
-| **`full`** | `69` ツール | `eos_claim` と `eos_release` を追加。型付き `effect_class`・`outcome_state` メタデータを備え、すべての安全・憲法・クオータゲートを強制し、`HUMAN_ONLY_ESCAPE_TOOLS` を全 `6` プロファイルで拒否します。 |
+| **`inbox_only`** | `1` ツール | 書き込み専用ブラインド受信 `cns_intake_add`（`inbox_intake` 階層）。外部メールブリッジ、`support@swarmcns.ai` バックオフィス、Google Workspace Gemini、Slack/Discord ボット向けで、すべての `read`・`cos_write`・`execution_claim`・`resources/list` を拒否します。 |
+| **`cos`** *（プラグインプリセット）* | `67` ツール | 隔離受信（`cns_intake_add`）、隔離された外部スキル提案（`cns_skills_propose_external`）、カード／バグ／コメント追加、アトミックなバックログ昇格（`cns_promote_card`）、worktree GC（`cns_worktree_gc`）、リセット前アーカイブによるリワインド（`cns_rewind_card`）、可逆カードアーカイブ／ゴミ箱（`cns_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` グローバルキルスイッチ（`cns_kill_switch_trigger`）、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト＆メールアクション、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
+| **`full`** | `69` ツール | `cns_claim` と `cns_release` を追加。型付き `effect_class`・`outcome_state` メタデータを備え、すべての安全・憲法・クオータゲートを強制し、`HUMAN_ONLY_ESCAPE_TOOLS` を全 `6` プロファイルで拒否します。 |
 
 - **厳格な非 Autopilot ゼロ税デフォルト + オプトイン・ガバナンス：** `/cns-govern` または `cns/mandates.yaml` で有効化するまで、SwarmCNS はガバナンス負荷や `DOC-19` 警告を一切発生させません（有効化後はエージェント不変の `Layer 0.5` デフォルト SwarmCNS AI 憲法、9 つのマンデートテンプレート、8 つの単調ダイヤル、因果意思決定ロールバックが保護します）。[自律プロジェクトライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)をご覧ください。
 
@@ -309,7 +309,7 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 > 2. **連続ループ向けローカル／低コストホストモデル：** 長時間の無人 `cns dispatch` Autopilot ループは、高価なフロンティアモデルではなくローカルホストモデル（**Ollama**、**LM Studio**、**vLLM**）や低コストのホストモデル（**DeepSeek**、**OpenRouter** Flash/mini）へルーティングすることを推奨します。
 > 3. **高度な判断にフロンティアモデル：** フロンティアモデルは設計（`/cns-design`）、複雑な複数ファイルデバッグ、独立したクロスモデル `@verifier` 監査（`Writer != Auditor`）に温存します。[Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)をご覧ください。
 
-- **リアルタイムアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** をクリックすると、新規判断依頼、センチネル、一時停止、100% エピック完了時にブラウザデスクトップ通知を受け取れます。OpenClaw のチャットリレー（Telegram、WhatsApp、Slack、Discord）や定期メールダイジェストと `cos_daily_briefing`・`eos_ops_due` を組み合わせることもできます。
+- **リアルタイムアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** をクリックすると、新規判断依頼、センチネル、一時停止、100% エピック完了時にブラウザデスクトップ通知を受け取れます。OpenClaw のチャットリレー（Telegram、WhatsApp、Slack、Discord）や定期メールダイジェストと `cos_daily_briefing`・`cns_ops_due` を組み合わせることもできます。
 
 ### ランブック 7 — Demo Project、Advanced Test Lab & 30 秒衝突ラボ
 

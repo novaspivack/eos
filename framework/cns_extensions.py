@@ -137,6 +137,29 @@ RESERVED_CLI_COMMANDS: frozenset[str] = frozenset(
         "reflex",
         "skills",
         "worktree",
+        "gc",
+        "verify-repo",
+        "audit-public",
+        "check-pr",
+        "check-privacy",
+        "check-rules",
+        "kill-switch",
+        "autopilot",
+        "govern",
+        "decide",
+        "purge",
+        "trash",
+        "stale",
+        "sandbox",
+        "reclaim",
+        "rewind",
+        "promote",
+        "team",
+        "personas",
+        "teams",
+        "workflow",
+        "panel",
+        "lease",
     }
 )
 
@@ -917,7 +940,13 @@ class _GuardedSubparsersProxy:
 
     def __init__(self, subparsers: Any, reserved: AbstractSet[str]) -> None:
         self._subparsers = subparsers
-        self._reserved = frozenset(str(c).strip().lower() for c in reserved)
+        existing_choices = getattr(subparsers, "choices", None)
+        dyn_reserved = (
+            {str(k).strip().lower() for k in existing_choices.keys()}
+            if isinstance(existing_choices, Mapping)
+            else set()
+        )
+        self._reserved = frozenset({str(c).strip().lower() for c in reserved} | dyn_reserved)
         self.registered_commands: list[str] = []
 
     def add_parser(self, name: str, *args: Any, **kwargs: Any) -> Any:

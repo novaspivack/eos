@@ -295,11 +295,11 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | MCP 프로필 | 도구 수 | 역량 및 안전 경계 |
 | :--- | :--- | :--- |
 | **`core`** *(cns-mcp 기본값)* | `19`개 도구 | 컴팩트 기본 `cns-mcp` 프로필(읽기 `10` + 수신 `1` + CoS 쓰기 `6` + claim/release `2`); 전체 도구 세트를 사용하려면 `--profile cos` 또는 `--profile full`을 전달하세요. |
-| **`readonly`** | `33`개 도구 | 상태, 준비 대기열, 카드 읽기, `O(N)` GraphRAG 메모리 검색(`eos_recall_related`), 백로그 정리 및 일괄 미리보기(`eos_backlog_hygiene`, `eos_bulk_preview`), 페르소나/팀/워크플로 점검(`eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`), 모델 라우터 및 스킬 카탈로그 상태(`eos_models_status`, `eos_skills_catalog_search`), 교차 저장소 상태(`eos_cross_repo_status`), `L0..L4` 점검(`eos_mandate_check_change`), Autopilot/반응 트리/스킬 상태, PR 증명 게이트(`eos_check_pr_proof`), 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `eos_ops_due` 및 프라이버시 필터링된 `8`개의 `eos://` 리소스. |
+| **`readonly`** | `33`개 도구 | 상태, 준비 대기열, 카드 읽기, `O(N)` GraphRAG 메모리 검색(`cns_recall_related`), 백로그 정리 및 일괄 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 및 스킬 카탈로그 상태(`cns_models_status`, `cns_skills_catalog_search`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬 상태, PR 증명 게이트(`cns_check_pr_proof`), 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `cns_ops_due` 및 프라이버시 필터링된 `8`개의 `cns://` 리소스. |
 | **`owner_readonly`** | `33`개 도구 | 동일한 `33`개 읽기 전용 도구에 더해 루프백 HTTP MCP(`cns mcp serve --transport http`)를 통한 원격 개인 비서용 소유자 승인 프라이빗 스트림 읽기 접근을 제공합니다. |
-| **`inbox_only`** | `1`개 도구 | 블라인드 쓰기 전용 수신(`eos_intake_add`, `inbox_intake` 계층) — 외부 이메일 브리지, `support@swarmcns.ai` 백오피스, Google Workspace Gemini, Slack/Discord 봇 전용이며 모든 `read`, `cos_write`, `execution_claim` 및 `resources/list` 접근을 거부합니다. |
-| **`cos`** *(플러그인 프리셋)* | `67`개 도구 | 격리 수신(`eos_intake_add`), 격리된 외부 스킬 제안(`eos_skills_propose_external`), 카드/버그/코멘트, 원자적 백로그 승격(`eos_promote_card`), 워크트리 GC(`eos_worktree_gc`), 초기화 전 보관 되감기(`eos_rewind_card`), 가역적 카드 보관함/휴지통(`eos_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` 전역 킬 스위치(`eos_kill_switch_trigger`), 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안 및 이메일 작업, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
-| **`full`** | `69`개 도구 | `eos_claim`과 `eos_release` 추가; 형식화된 `effect_class` 및 `outcome_state` 메타데이터와 함께 모든 안전·헌법·할당량 게이트를 적용하며, `HUMAN_ONLY_ESCAPE_TOOLS`는 `6`개 프로필 모두에서 거부됩니다. |
+| **`inbox_only`** | `1`개 도구 | 블라인드 쓰기 전용 수신(`cns_intake_add`, `inbox_intake` 계층) — 외부 이메일 브리지, `support@swarmcns.ai` 백오피스, Google Workspace Gemini, Slack/Discord 봇 전용이며 모든 `read`, `cos_write`, `execution_claim` 및 `resources/list` 접근을 거부합니다. |
+| **`cos`** *(플러그인 프리셋)* | `67`개 도구 | 격리 수신(`cns_intake_add`), 격리된 외부 스킬 제안(`cns_skills_propose_external`), 카드/버그/코멘트, 원자적 백로그 승격(`cns_promote_card`), 워크트리 GC(`cns_worktree_gc`), 초기화 전 보관 되감기(`cns_rewind_card`), 가역적 카드 보관함/휴지통(`cns_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` 전역 킬 스위치(`cns_kill_switch_trigger`), 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안 및 이메일 작업, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
+| **`full`** | `69`개 도구 | `cns_claim`과 `cns_release` 추가; 형식화된 `effect_class` 및 `outcome_state` 메타데이터와 함께 모든 안전·헌법·할당량 게이트를 적용하며, `HUMAN_ONLY_ESCAPE_TOOLS`는 `6`개 프로필 모두에서 거부됩니다. |
 
 - **엄격한 비-Autopilot 제로-택스(Zero-Tax) 기본값 + 선택적 거버넌스:** `/cns-govern` 또는 `cns/mandates.yaml`로 활성화하기 전까지 SwarmCNS는 거버넌스 부담이나 `DOC-19` 알림을 전혀 발생시키지 않습니다(활성화 시 에이전트 불변 `Layer 0.5` 기본 SwarmCNS AI 헌법, 9개 위임 템플릿, 8개 단조 다이얼 및 인과적 의사결정 롤백이 적용됨). [자율 프로젝트 수명 주기 핸드북](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)을 참조하세요.
 
@@ -309,7 +309,7 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 > 2. **연속 루프용 로컬 또는 비용 최적화 호스팅 모델:** 장시간 무인 `cns dispatch` Autopilot 루프는 값비싼 프론티어 모델 대신 로컬 호스팅 모델(**Ollama**, **LM Studio**, **vLLM**)이나 저비용 호스팅 모델(**DeepSeek**, **OpenRouter** Flash/mini)로 라우팅하는 것을 권장합니다.
 > 3. **고레버리지 판단용 프론티어 모델:** 프론티어 모델은 아키텍처 설계(`/cns-design`), 복잡한 다중 파일 디버깅, 독립 교차 모델 `@verifier` 감사(`Writer != Auditor`)에 아껴 쓰세요. [Autopilot, 반응 트리, 스킬 및 ACP 핸드북](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) 참고.
 
-- **실시간 알림:** 대시보드 헤더에서 **`🔔 알림` (`🔔 Alerts`)**을 클릭하면 새 결정 사항, 센티널, 일시정지 및 100% 에픽 완료 시 브라우저 데스크톱 알림을 받을 수 있습니다. OpenClaw 채팅 릴레이(Telegram, WhatsApp, Slack, Discord) 또는 예약된 이메일 다이제스트를 `cos_daily_briefing` 및 `eos_ops_due`와 연동해 보세요.
+- **실시간 알림:** 대시보드 헤더에서 **`🔔 알림` (`🔔 Alerts`)**을 클릭하면 새 결정 사항, 센티널, 일시정지 및 100% 에픽 완료 시 브라우저 데스크톱 알림을 받을 수 있습니다. OpenClaw 채팅 릴레이(Telegram, WhatsApp, Slack, Discord) 또는 예약된 이메일 다이제스트를 `cos_daily_briefing` 및 `cns_ops_due`와 연동해 보세요.
 
 ### 런북 7 — 데모 프로젝트, 고급 테스트 랩(Advanced Test Lab) 및 30초 충돌 실험실
 

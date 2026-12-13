@@ -1038,3 +1038,130 @@ def test_seeded_chaos_hostile_intake_routing_invariants(tmp_path: Path) -> None:
         assert parsed.meta["auto_dispatch"] is False
         assert parsed.meta["trust_tier"] == "untrusted_external"
         assert parsed.meta["quarantine"] is True
+
+
+# ---------------------------------------------------------------------------
+# 10. Verifier Regression Tests (P2-1 MCP routing_decision, P2-2 extension hook
+#     contract & audit sync, P2-3 render-worker --delivery-mode CLI validation)
+# ---------------------------------------------------------------------------
+
+
+def test_mcp_intake_add_returns_exact_routing_gate_decision(tmp_path: Path) -> None:
+    import cns_mcp  # noqa: PLC0415
+
+    repo = _init_repo(tmp_path, name="mcp-intake-decision")
+    _create_epic(repo, "specs/EPIC_001_DEV", "EPIC_001_DEV")
+    _write_routing_yaml(
+        repo,
+        {
+            "routes": [
+                {
+                    "id": "support",
+                    "target_stream": "support",
+                    "mcp_routes": ["support"],
+                    "tags": ["support-mcp"],
+                }
+            ]
+        },
+        local=True,
+    )
+
+    srv = cns_mcp.EosMcpServer(repo, profile="core")
+
+    def _call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        resp = srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            }
+        )
+        assert resp["result"]["isError"] is False
+        return json.loads(resp["result"]["content"][0]["text"])
+
+    allowed = _call("cns_intake_add", {"title": "Support question", "route": "support"})
+    assert allowed["target_stream"] == "support"
+    assert allowed["routing_decision"] == "allow_non_code_stream"
+    assert allowed["routing_gate_decision"] == "allow_non_code_stream"
+
+    blocked = _call("cns_intake_add", {"title": "Exec hijack", "target_stream": "EPIC_001_DEV"})
+    assert blocked["target_stream"] == "inbox"
+    assert blocked["routing_decision"] == "quarantine_executable_unpromoted"
+    assert blocked["routing_gate_decision"] == "quarantine_executable_unpromoted"
+
+
+def test_resolve_intake_route_syncs_extension_hooks_tags_quarantine_and_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.metadata  # noqa: PLC0415
+    import cns_extensions  # noqa: PLC0415
+
+    repo = _init_repo(tmp_path, name="ext-route-audit")
+    _write_routing_yaml(
+        repo,
+        {
+            "routes": [
+                {
+                    "id": "support",
+                    "addresses": ["support@acme.example"],
+                    "target_stream": "support",
+                    "tags": ["base-support"],
+                }
+            ]
+        },
+        local=True,
+    )
+
+    cns_extensions.clear_registered_extensions()
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda *args, **kwargs: ())
+    cns_extensions.clear_extension_cache()
+
+    class _QuarantineTaggerExt:
+        name = "quarantine_tagger"
+        api_version = "1.0"
+
+        def on_intake_route(self, payload: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "quarantined": True,
+                "tags": ["ext-flagged", "priority-review"],
+            }
+
+    try:
+        cns_extensions.register_extension(_QuarantineTaggerExt())
+        dec = cns_routing.resolve_intake_route(
+            repo,
+            source_channel="email",
+            recipients=["support@acme.example"],
+            sender="customer@external.example",
+            title="Suspicious attachment",
+            body="Please inspect",
+        )
+        assert dec["effective_stream"] == "inbox"
+        assert dec["quarantined_to_inbox"] is True
+        assert dec["gate_decision"] == "quarantine_extension_hook"
+        assert "base-support" in dec["tags"]
+        assert "ext-flagged" in dec["tags"]
+        assert "priority-review" in dec["tags"]
+        assert len(dec["extension_hooks"]) == 1
+        assert dec["extension_hooks"][0]["extension"] == "quarantine_tagger"
+        assert dec["extension_hooks"][0]["status"] == "ok"
+        # audit_record must match final post-hook decision in lockstep
+        audit = dec["audit_record"]
+        assert audit["effective_stream"] == "inbox"
+        assert audit["quarantined_to_inbox"] is True
+        assert audit["gate_decision"] == "quarantine_extension_hook"
+    finally:
+        cns_extensions.clear_registered_extensions()
+
+
+def test_intake_render_worker_cli_delivery_mode_choices() -> None:
+    parser = epic_mod.build_parser()
+    ns_gh = parser.parse_args(["intake", "render-worker", "--delivery-mode", "github_dispatch"])
+    assert ns_gh.delivery_mode == "github_dispatch"
+    ns_gm = parser.parse_args(["intake", "render-worker", "--delivery-mode", "gmail"])
+    assert ns_gm.delivery_mode == "gmail"
+    for invalid in ("gmail_forward", "both"):
+        with pytest.raises(SystemExit) as exc_info:
+            parser.parse_args(["intake", "render-worker", "--delivery-mode", invalid])
+        assert exc_info.value.code == 2

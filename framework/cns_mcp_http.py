@@ -63,6 +63,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
 
 
 VALID_MCP_HTTP_PROFILES: tuple[str, ...] = (
+    "core",
     "readonly",
     "owner_readonly",
     "inbox_only",

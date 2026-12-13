@@ -262,6 +262,13 @@ def _import_sibling(name: str) -> Any:
         except ImportError:  # pragma: no cover
             from . import cns_llm_router as _mod  # type: ignore[no-redef]
             return _mod
+    if name == "cns_extensions":
+        try:
+            import cns_extensions as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_extensions as _mod  # type: ignore[no-redef]
+            return _mod
     raise ImportError(f"Unsupported sibling module: {name!r}")
 
 
@@ -1728,9 +1735,8 @@ def resolve_intake_route(
         "audit_record": audit_record,
     }
     try:
-        import cns_extensions as _cns_ext  # noqa: PLC0415
-
-        if _cns_ext.has_installed_extensions():
+        _cns_ext = _import_sibling("cns_extensions")
+        if _cns_ext is not None and _cns_ext.has_installed_extensions():
             ext_out = _cns_ext.run_intake_route_hooks(
                 {
                     "source_channel": str(source_channel or "cli"),
@@ -1742,12 +1748,29 @@ def resolve_intake_route(
                 repo_root=root,
             )
             if isinstance(ext_out, Mapping):
-                decision_out["extension_hooks"] = ext_out.get("hooks", [])
+                decision_out["extension_hooks"] = list(
+                    ext_out.get("extension_hooks") or ext_out.get("hooks") or []
+                )
+                extra_tags = ext_out.get("tags")
+                if isinstance(extra_tags, (list, tuple)):
+                    merged_tags = list(decision_out.get("tags") or [])
+                    for t in extra_tags:
+                        ts = str(t or "").strip()
+                        if ts and ts not in merged_tags:
+                            merged_tags.append(ts)
+                    decision_out["tags"] = merged_tags
                 # Extensions may add tags or force quarantine, never bypass executable_code quarantine.
-                if ext_out.get("force_quarantine") is True:
+                if (
+                    ext_out.get("force_quarantine") is True
+                    or ext_out.get("quarantined") is True
+                    or ext_out.get("allow") is False
+                ):
                     decision_out["effective_stream"] = "inbox"
                     decision_out["quarantined_to_inbox"] = True
                     decision_out["gate_decision"] = "quarantine_extension_hook"
+                    audit_record["effective_stream"] = "inbox"
+                    audit_record["quarantined_to_inbox"] = True
+                    audit_record["gate_decision"] = "quarantine_extension_hook"
     except (ImportError, OSError):
         pass
     return decision_out

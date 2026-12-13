@@ -18454,7 +18454,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_rw.add_argument("--domain", default=None, help="override email routing domain")
     it_rw.add_argument("--repo-slug", dest="repo_slug", default=None, help="override repo slug for scoped aliases")
     it_rw.add_argument("--worker-name", dest="worker_name", default=None, help="override Cloudflare Worker name")
-    it_rw.add_argument("--delivery-mode", dest="delivery_mode", default=None, help="override delivery mode (gmail_forward|github_dispatch|both)")
+    it_rw.add_argument("--delivery-mode", dest="delivery_mode", default=None, choices=("github_dispatch", "gmail"), help="override delivery mode (github_dispatch|gmail)")
     it_rw.add_argument("--gmail-forward-to", dest="gmail_forward_to", default=None, help="override Gmail forwarding destination")
     it_rw.add_argument("--github-private-repo", dest="github_private_repo", default=None, help="override private GitHub dispatch repo")
     it_rw.add_argument("--out-dir", dest="out_dir", type=Path, default=None, help="optional directory to write worker.js and wrangler.toml")
@@ -20283,6 +20283,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
                 sub,
                 {"common": common, "repo_root": _pre_repo_root},
                 repo_root=_pre_repo_root,
+                reserved_commands=set(sub.choices.keys()),
             )
     except (ImportError, OSError, cns_config.SwarmCNSConfigError):
         pass

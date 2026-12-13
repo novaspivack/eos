@@ -31,7 +31,7 @@
           "type": "named",
           "name": "--profile",
           "description": "Least-privilege MCP profile: core (19 tools, cns-mcp default), readonly (33 tools), owner_readonly (33 tools), inbox_only (1 blind intake tool), cos (67 tools), or full (69 tools).",
-          "default": "cos",
+          "default": "core",
           "choices": [
             "core",
             "readonly",
@@ -48,7 +48,7 @@
           "mcp",
           "serve",
           "--profile",
-          "cos"
+          "core"
         ],
         "profiles": {
           "core": {
