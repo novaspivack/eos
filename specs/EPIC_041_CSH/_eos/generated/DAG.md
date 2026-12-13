@@ -15,6 +15,7 @@
 - [S1-05](../work/S1-05.md) — Add diff-level test-weakening heuristic to check-pr and PR Proof Packet
 - [S1-06](../work/S1-06.md) — Document claim-lock scope clearly and add opt-in pre-commit/pre-push owns_paths & epoch git hook
 - [S1-07](../work/S1-07.md) — Surface structured StaleClaimEpochError diagnostics and persist 4-signal reclaim liveness telemetry
+- [S2-02](../work/S2-02.md) — Dashboard brand-mark/tab-strip CSS polish & release.yml Discussion PAT fallback
 
 ## In progress
 
@@ -30,7 +31,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-1 cards: S1-01 (todo)
+2 cards: S1-01 (todo) → S2-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,5 +51,9 @@ graph TD
   end
   subgraph stage_S2 [S2]
     S1_07["S1-07 · Surface structured StaleClaimEpochError diagnostics and per…"]:::todo
+    S2_02["S2-02 · Dashboard brand-mark/tab-strip CSS polish & release.yml Dis…"]:::todo
+    S2_03["S2-03 · Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and…"]:::todo
   end
+  S1_01 --> S2_03
+  S1_04 --> S2_03
 ```
