@@ -8,6 +8,7 @@ Run bounded, human-governed Autopilot dispatching (`cns dispatch`) with mechanic
 2. [2. Real-World Use Cases](#2-real-world-use-cases)
 3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
 4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+   - [Safe Verification via Advanced Test Lab (`examples/advanced-test-lab/`)](#safe-verification-via-advanced-test-lab-examplesadvanced-test-lab)
 5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
 6. [Related Documentation](#related-documentation)
 
@@ -170,6 +171,49 @@ python3 cns/epic.py kill-switch trigger --actor owner --reason "Emergency halt" 
 python3 cns/epic.py kill-switch clear --actor owner --reason "Issue resolved" --json
 ```
 
+### Safe Verification via Advanced Test Lab (`examples/advanced-test-lab/`)
+
+Before enabling `modules/autopilot/` on a production repository, verify your capability profiles, `3A` self-heal retries, circuit breakers, and `<= 5s` kill-switch safely inside a clean-room disposable Git repository using [`examples/advanced-test-lab/`](../../examples/advanced-test-lab/README.md). *(Note: [`scripts/install.py`](../../scripts/install.py) skips `examples/`, so none of the test-lab harnesses are ever copied into consumer repositories.)*
+
+#### 1. Run the `$0` Deterministic Autopilot Verification Suite (`< 60s`)
+
+The offline deterministic runner exercises `basic` vs. `engineer` capability profiles, Canary Wave-1 clamps, `3A` self-heal on a seeded failing test, all 6 circuit breakers (oscillation, 3-wave inverse-patch churn, `owns_paths` rejection + `cns rewind`, Green/Amber/Orange/Red budget bands, cyclic deadlock halt, and `<= 5s` kill-switch termination), plus multi-process claim races and Remote Git CAS Leases:
+
+```sh
+# 1. Run all 7+1 suites (Autopilot + Orchestration + cross-seam check) at $0 in < 60s
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+
+# 2. Run only the Autopilot bench (Suites 1-5) in a disposable temp repository
+python3 examples/advanced-test-lab/run_lab.py --bench autopilot --mode deterministic --json
+
+# 3. Stress-test 50 concurrent OS processes with chaos recovery (0 double-claims/corruption/lost msgs)
+python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
+```
+
+#### 2. Run a Hard-Capped `--mode live` Trial in a Disposable Repo
+
+When you are ready to test a real LLM runner (`codex`, `claude-code`, `antigravity`, `opencode`, or `custom-local`) before pointing it at production code, create a persistent disposable lab repo and run `--mode live`. Live mode fails closed with exit code `2` unless you supply `--budget-cap-usd`, `--max-waves`, and `--timeout` (plus `--allow-high-budget` for budgets over `$10.00`):
+
+```sh
+# 1. Provision a persistent disposable lab repo for the Autopilot bench
+python3 examples/advanced-test-lab/create_lab.py --output /tmp/cns-advanced-test-lab --bench autopilot
+
+# 2. Run a strictly bounded live trial on Suite 1 and save the Scorecard
+python3 examples/advanced-test-lab/run_lab.py \
+  --repo /tmp/cns-advanced-test-lab \
+  --bench autopilot \
+  --suite s1_engineering_selfheal \
+  --mode live \
+  --runner codex \
+  --budget-cap-usd 1.00 \
+  --max-waves 2 \
+  --max-cards 3 \
+  --timeout 180 \
+  --max-wall-minutes 10 \
+  --scorecard-json /tmp/scorecard.json \
+  --scorecard-md /tmp/scorecard.md
+```
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -291,6 +335,8 @@ Alongside MCP (`eos mcp serve`), SwarmCNS ships a pure-stdlib JSON-RPC 2.0 **Age
 
 ## Related Documentation
 
+- **[Demo Project, Collision Lab, and Advanced Test Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md)** — Offline `$0` 7+1 Autopilot & Orchestration test lab, 20–50 agent chaos scale harness, and 16-epic playground.
+- **[Advanced Test Lab README](../../examples/advanced-test-lab/README.md)** — Suite inventory, hard stopping bounds, and scorecard flags.
 - **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — `autopilot_reflex` and `headless_worker` per-task routing, OpenRouter, and hard USD caps.
 - **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, `cns guard` / `/freeze`, and Causal Rollback.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `cns_autopilot_status`, `cns_reflex_status`, `cns_skills_status`, and `cns_kill_switch_trigger`.

@@ -1,8 +1,8 @@
-# Demo Project and Collision Lab Handbook: Explore and Stress-Test SwarmCNS™ in 5 Minutes
+# Demo Project, Collision Lab, and Advanced Test Lab Handbook: Explore and Stress-Test SwarmCNS™
 
-Explore SwarmCNS on a realistic 16-epic project and stress-test its anti-collision locks with concurrent OS processes and live AI chats—without touching any of your own repositories. This hands-on handbook guides first-time users, team leads, and platform engineers through the **16-Epic Demo Project** and the disposable **Multi-Agent Collision Lab**.
+Explore SwarmCNS on a realistic 16-epic project, stress-test its anti-collision locks with concurrent OS processes and live AI chats, and verify Autopilot safety profiles, Dialectical Panels, and 50-agent swarm scale in a disposable repo—without touching any of your own repositories. This hands-on handbook guides first-time users, team leads, and platform engineers through the **16-Epic Demo Project**, the **Multi-Agent Collision Lab**, and the **Advanced Test Lab**.
 
-*(Nothing under `examples/` is ever copied into your own repositories by [`scripts/install.py`](../../scripts/install.py).)*
+*(Nothing under `examples/` is ever copied into consumer repositories by [`scripts/install.py`](../../scripts/install.py).)*
 
 ## Table of Contents
 
@@ -19,22 +19,23 @@ Explore SwarmCNS on a realistic 16-epic project and stress-test its anti-collisi
 
 ### What It Is
 
-SwarmCNS ships two self-contained playgrounds inside its repository:
+SwarmCNS ships three self-contained playgrounds inside its repository:
 
 - **The 16-Epic Demo Project** ([`examples/showcase-demo/`](../../examples/showcase-demo/README.md)): A 100% synthetic, multi-stream project containing **16 epics**, **152 cards**, **38 append-only decisions**, **4 streams**, and **353 Knowledge Graph nodes across 947 edges**.
 - **The Multi-Agent Collision Lab** ([`examples/collision-lab/`](../../examples/collision-lab/README.md)): A generator that creates a fresh, disposable Git repository with standard shipped agent instructions, a small Python codebase, a 7-card epic, and automated multi-process race harnesses.
+- **The Advanced Test Lab** ([`examples/advanced-test-lab/`](../../examples/advanced-test-lab/README.md)): A clean-room verification lab that runs **7+1 Autopilot and Orchestration suites** in under 60 seconds at `$0` (plus hard-capped `--mode live` bake-offs) alongside a **20–50 Agent Swarm Scale Simulation & Chaos Harness** (`scale_sim.py`).
 
 ### What Problem It Solves
 
-Adopting a multi-agent control plane directly on an active production repository feels risky before you have seen it in action. Conversely, reading documentation alone does not prove that concurrent AI agents will not overwrite each other's work or corrupt shared tracking state.
+Adopting autonomous workers or a multi-agent control plane directly on an active production repository feels risky before you have seen it in action. Conversely, reading documentation alone does not prove that concurrent AI agents will obey claim locks, stay inside `owns_paths`, or halt cleanly when a circuit breaker trips.
 
-Together, these two playgrounds let you click through a rich multi-epic Mission Control Dashboard, test read-only **Chief of Staff MCP** briefings (the Model Context Protocol interface for assistants like Claude Desktop or OpenClaw), and verify real OS-level lock races in under five minutes.
+Together, these three playgrounds let you click through a rich multi-epic Mission Control Dashboard, test read-only **Chief of Staff MCP** briefings, verify real OS-level lock races, and validate Autopilot profiles, circuit breakers, Dialectical Panels, and 50-agent chaos recovery in a disposable checkout.
 
 ### Who It Is For
 
 - **First-time evaluators and team leads** who want a visual tour of SwarmCNS dashboards, dependency graphs, and audit logs before installing anything into a real repo.
 - **Assistant and MCP builders** who want a safe target repository for testing read-only briefings and queue queries.
-- **Multi-agent engineers** who want empirical proof that parallel processes and concurrent IDE chats obey atomic card claims and file-ownership boundaries.
+- **Multi-agent and Autopilot engineers** who want empirical proof that parallel processes, concurrent IDE chats, capability profiles, circuit breakers, and 20–50 agent swarms obey atomic card claims and file-ownership boundaries.
 
 ### Key Mental Model & Core Terms
 
@@ -58,6 +59,9 @@ Think of the two playgrounds as **touring a furnished model city, then crash-tes
 | **Multi-Agent Infra Engineer** | Wants to verify POSIX claim locks under true millisecond contention | Runs the Collision Lab race harness with 4 barrier-launched OS processes and observes 1 winner, 3 hard refusals, and 0 state corruption |
 | **Multi-IDE Power User** | Plans to run Antigravity, Claude Code, and Codex chats on one repo simultaneously | Launches 3 uncoached chats against a disposable Collision Lab repo and watches each pick up a distinct card cleanly |
 | **Platform / Scale Architect** | Needs p95 latency and chaos resilience data at high epic and card volume | Runs the 6-coordinator Metaswarm chaos simulator (600+ ops) and the 50-epic, 1,500-card scale benchmark |
+| **Autopilot & Governance Evaluator** | Wants to verify `3A` self-heal, autonomy profiles, 6 circuit breakers, and `<= 5s` kill-switch before enabling Autopilot | Runs the Advanced Test Lab (`run_lab.py`) across all 7+1 suites in `< 60s` at `$0` deterministic cost |
+| **Swarm Scale Engineer** | Needs empirical proof of POSIX `flock` claim safety and board integrity at 20–50 concurrent agents | Runs `scale_sim.py` with 50 OS processes and `--chaos`, verifying `0` double-claims, `0` corrupted cards, and `0` lost board messages |
+| **Live Runner Bake-Off Operator** | Wants to compare live LLM runners (`codex`, `claude-code`, `antigravity`, `opencode`, `custom-local`) safely | Runs bounded `--mode live` trials in a disposable lab repo guarded by mandatory budget, wave, and timeout caps |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -71,7 +75,8 @@ Suppose you just cloned `eos` and want to evaluate both the visual experience an
 2. **Test Claimed-Card Immutability:** On **Kanban**, you click a cyan-highlighted claimed card (`in_progress`), see its auto-captured IDE session badge (such as `claude-code` or `antigravity`) and redacted activity tail, and try to edit its fields directly. SwarmCNS blocks the overwrite (`HTTP 409`) and offers **Follow-On Task** or **Message @\<agent\>** instead.
 3. **Inspect graphs, rules, and the board:** You press `⌘K` to jump to the **Knowledge Graph** (`353` nodes and `947` edges), verify rule health under **Audit & Rules**, and inspect the **Direct to You (`@owner`)** rail on **Board & Swarms**.
 4. **Crash-test real OS races in the Collision Lab:** You generate a disposable repo at `/tmp/eos-collision-lab`, start its writable Dashboard on port `8769`, and run `scripts/stress_race.py`. Four barrier-synchronized OS processes (`antigravity-1`, `claude-code-1`, `codex-1`, and `cursor-1`) race to claim `S1-01` in the exact same millisecond—one wins cleanly, three receive hard refusals, and shared-tree path overlaps on `S2-01` vs. `S2-02` are blocked automatically.
-5. **Reset cleanly:** When done, you discard any `--writable` demo edits with a single command and leave your real repositories completely untouched.
+5. **Verify Autopilot, Orchestration, and 50-agent chaos scale in the Advanced Test Lab:** From the SwarmCNS repo root, you run `run_lab.py` in `$0` deterministic mode to verify all 7+1 Autopilot and Orchestration suites (self-heal, research derivation, autonomy dials, 6 circuit breakers, multi-user leases, Dialectical Panels, 13 personas, 5 Named Teams, 4 Composable Workflows, and bounded loops) in under 60 seconds, then run `scale_sim.py` with 50 concurrent OS processes and `--chaos` to confirm `0` double-claims, `0` corrupted cards, and `0` lost board messages.
+6. **Reset cleanly:** When done, you discard any `--writable` demo edits with a single command and leave your real repositories completely untouched.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -197,7 +202,67 @@ python3 cns/epic.py claim S1-01 --agent claude-code-1 --owns-paths app/shared.py
 python3 cns/epic.py claim S1-02 --agent codex-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
 ```
 
-### Step 7: Reset or Dispose of Your Playground Safely
+### Step 7: Run the Advanced Test Lab (`7+1` Suites in Under 60 Seconds at `$0`)
+
+Run the full offline deterministic benchmark directly from the SwarmCNS repository root. It provisions a clean-room temporary Git repo, executes all 7 Autopilot and Orchestration suites plus the cross-seam integration check, and prints a Telemetry Scorecard in `< 60s` at `$0`:
+
+```sh
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+```
+
+You can also create a persistent disposable lab repository to run individual benches, inspect the epics in the writable Dashboard, or run a bounded `--mode live` LLM trial:
+
+```sh
+# 1. Create a persistent disposable lab repo (with optional bare remote for lease tests)
+python3 examples/advanced-test-lab/create_lab.py --output /tmp/cns-advanced-test-lab --bench all --with-bare-remote
+
+# 2. Run only the Autopilot bench (Suites 1-5) at $0
+python3 examples/advanced-test-lab/run_lab.py --repo /tmp/cns-advanced-test-lab --bench autopilot --mode deterministic
+
+# 3. Run only the Orchestration bench (Suites 6-7) at $0
+python3 examples/advanced-test-lab/run_lab.py --repo /tmp/cns-advanced-test-lab --bench orchestration --mode deterministic
+
+# 4. Inspect lab epics and Autopilot state in the writable Dashboard
+cd /tmp/cns-advanced-test-lab
+python3 cns/epic.py validate --strict --all
+python3 cns/epic.py site serve --writable --port 8770
+```
+
+Live LLM trials (`--mode live`) are strictly fail-closed and refuse to start unless you specify explicit `--budget-cap-usd`, `--max-waves`, and `--timeout` bounds (plus `--allow-high-budget` if exceeding `$10.00`):
+
+```sh
+# Bounded live LLM run on Suite 1 (supports codex, claude-code, antigravity, opencode, custom-local)
+python3 examples/advanced-test-lab/run_lab.py \
+  --repo /tmp/cns-advanced-test-lab \
+  --bench autopilot \
+  --suite s1_engineering_selfheal \
+  --mode live \
+  --runner codex \
+  --budget-cap-usd 1.00 \
+  --max-waves 2 \
+  --max-cards 3 \
+  --timeout 180 \
+  --max-wall-minutes 10 \
+  --scorecard-json /tmp/scorecard.json \
+  --scorecard-md /tmp/scorecard.md
+```
+
+### Step 8: Run the 20–50 Agent Swarm Scale Simulation & Chaos Harness
+
+Benchmark real POSIX `flock` claim contention, `claim_epoch` fencing, `strict_path_locks`, high-throughput `.cns-board/` messaging, and chaos fault recovery across 20 to 50 concurrent OS processes at `$0`:
+
+```sh
+# 1. Default 20-agent scale simulation (40 contended cards)
+python3 examples/advanced-test-lab/scale_sim.py --agents 20 --cards 40 --seed 42 --json
+
+# 2. 50-agent stress + chaos fault-injection benchmark (verifies 0 double-claims/corruption/lost msgs)
+python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
+
+# 3. Run the offline Advanced Test Lab & Scale Simulation pytest suites
+python3 -m pytest -q tests/test_advanced_test_lab.py tests/test_swarm_scale_sim_v21.py
+```
+
+### Step 9: Reset or Dispose of Your Playground Safely
 
 Restore `examples/showcase-demo/` if you ran in `--writable` mode inside your `eos` clone:
 
@@ -222,7 +287,36 @@ Because `/tmp/eos-collision-lab` lives in a throwaway directory outside your rea
 - **Location:** [`examples/showcase-demo/`](../../examples/showcase-demo/README.md)
 - **Synthetic scale:** **16 epics**, **152 cards**, **38 append-only decisions**, **4 streams**, and **353 Knowledge Graph nodes across 947 edges**.
 - **Deterministic generator:** `examples/showcase-demo/generate_demo.py --as-of 2026-12-03` regenerates all 16 demo epics deterministically.
-- **Installer isolation:** [`scripts/install.py`](../../scripts/install.py) never copies any files under `examples/` into consuming repositories.
+- **Installer isolation:** [`scripts/install.py`](../../scripts/install.py) skips `"examples"` in `_SCAN_SKIP_DIRS`, so nothing under `examples/showcase-demo/`, `examples/collision-lab/`, or `examples/advanced-test-lab/` is ever copied into consumer repositories.
+
+### Advanced Test Lab Architecture & `7+1` Suites
+
+[`examples/advanced-test-lab/`](../../examples/advanced-test-lab/README.md) separates verification into two independent benches (`--bench autopilot` and `--bench orchestration`) plus a cross-seam integration check (`--bench all`):
+
+| Suite ID | Bench | Lab Epic | What It Verifies |
+| :--- | :--- | :--- | :--- |
+| `s1_engineering_selfheal` | `autopilot` | `EPIC_001_ENG` | Multi-wave worktree edits, seeded test failure -> `3A` self-heal, `ResultsLedger`, Cross-Model Verifier |
+| `s2_research_breakthrough` | `autopilot` | `EPIC_002_RES` | Weighted multi-queue allocation derivation, 200-trial counterexample check, read-only personas, `DEC-*` gate |
+| `s3_autonomy_dials` | `autopilot` | `EPIC_003_AUT` | `basic` vs. `engineer` profiles, Canary Wave-1 clamp & unlock, Policy Studio `shadow` vs. `enforced`, `wait-human` |
+| `s4_breakers_chaos` | `autopilot` | `EPIC_004_BRK` | All 6 circuit breakers: oscillation, inverse-patch churn, `owns_paths` + `cns rewind`, budget bands, deadlock, `<= 5s` kill-switch |
+| `s5_multi_user_coord` | `autopilot` | `EPIC_005_CRD` | Two-process race on `S1-01`, Remote Git CAS Leases, board `--kind consult`, `/swarm` topology authority gating |
+| `s6_panels_personas` | `orchestration` | `EPIC_006_PNL` | All 6 Dialectical Panel archetypes x 7 formats, `human:<handle>` shielding, 13-persona containment, trap rejection |
+| `s7_workflows_teams` | `orchestration` | `EPIC_007_WFT` | All 5 Named Teams, all 4 Composable Workflows, bounded `loop evaluate` pass & panel escalation |
+| `cross_seam_autopilot_orchestration` | `all` | `EPIC_007_WFT` | Autopilot honors read-only persona routing and `awaiting: owner` human gates inside team workflows |
+
+- **Fail-closed `--mode live` gates:** Refuses execution with exit code `2` unless `--budget-cap-usd`, `--max-waves`, and `--timeout` are all positive, requires `--allow-high-budget` above `$10.00`, and restricts `--runner` to `codex`, `claude-code`, `antigravity`, `opencode`, or `custom-local`.
+
+### 20–50 Agent Swarm Scale Simulation & Chaos Harness (`scale_sim.py`)
+
+`examples/advanced-test-lab/scale_sim.py` spawns 20–50 real OS worker processes at `$0` across five planes:
+
+1. **Plane 1 — High-Contention CAS Claim Storm:** Barrier-synchronized workers race on overlapping ready cards under POSIX `flock`, reporting `claim_ops/sec` and p50/p95/p99 latencies.
+2. **Plane 2 — `claim_epoch` Monotonic Fencing:** Verifies stale claim holders and stale releases are rejected with `0` stolen claims.
+3. **Plane 3 — `strict_path_locks` Disjointness:** Verifies overlapping `owns_paths` claims refuse cleanly with `0` active lock overlaps.
+4. **Plane 4 — `.cns-board/` Message & Presence Storm:** Verifies high-throughput board writes, rollover archiving, and monotonic `ack` with `0` lost or corrupted messages.
+5. **Plane 5 — Seeded Chaos Fault Injection (`--chaos`):** Tests secret-redacted `cns diff` in dirty linked worktrees, `cns rewind` Negative Memory recovery, stale `.git/index.lock` detection, and final `epic.py validate --strict` integrity.
+
+Verified invariants across 20-agent and 50-agent `--chaos` runs: **`0` double-claims, `0` corrupted cards, and `0` lost `.cns-board/` messages**.
 
 ### Collision Lab Repository Anatomy
 
@@ -264,6 +358,8 @@ Verify SwarmCNS's POSIX locking, multi-coordinator concurrency, and scale latenc
 
 - [Demo Project README](../../examples/showcase-demo/README.md)
 - [Collision Lab README](../../examples/collision-lab/README.md)
+- [Advanced Test Lab README](../../examples/advanced-test-lab/README.md)
+- [Autopilot Safety Kernel, Reflexes, Admitted Skills & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
 - [SwarmCNS User Guide](../USER_GUIDE.md)
 - [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
 - [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)
