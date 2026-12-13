@@ -115,7 +115,9 @@ def run_deterministic(
     del cns_root
     started = time.monotonic()
     cns_config, cns_board, _epic_mod = ensure_repo_cns_imports(repo_root, include_autopilot=True)
-    from autopilot import autopilot  # noqa: PLC0415
+    from suites import import_autopilot_module  # noqa: PLC0415
+
+    autopilot = import_autopilot_module()
     import cns_control_loops  # noqa: PLC0415
 
     # (a) Two concurrent local OS processes racing on S1-01 (simulating 2 separate IDE chats)

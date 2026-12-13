@@ -103,8 +103,8 @@ def _init_git_repo(
 def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 63
-    assert len(exporter.generate_lean_files()) == 63
+    assert len(all_mods) == 64
+    assert len(exporter.generate_lean_files()) == 64
 
     for mod in (
         "RemoteCasLeaseGateMatrix",

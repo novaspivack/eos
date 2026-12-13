@@ -242,6 +242,7 @@ def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -
     assert est_snap["matched_model"] == "gpt-6"
     assert est_snap["cost_usd"] > 0.0
 
+    # Explicit v2.1.0 fallback table entry prices codex-auto-review cleanly
     est_rev = cns_finops.estimate_event_cost(
         repo,
         model="codex-auto-review",
@@ -249,9 +250,22 @@ def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -
         input_tokens=1_000_000,
         output_tokens=100_000,
     )
-    assert est_rev["cost_source"] == "unattributed"
-    assert est_rev["unpriced"] is True
-    assert est_rev["cost_usd"] is None
+    assert est_rev["cost_source"] == "estimated_fallback"
+    assert est_rev["matched_model"] == "codex-auto-review"
+    assert est_rev["unpriced"] is False
+    assert est_rev["cost_usd"] is not None and est_rev["cost_usd"] > 0.0
+
+    # Arbitrary non-snapshot codex-auto suffix still stays honestly unattributed/unpriced
+    est_rev_unknown = cns_finops.estimate_event_cost(
+        repo,
+        model="codex-auto-experimental-v99",
+        tool="codex",
+        input_tokens=1_000_000,
+        output_tokens=100_000,
+    )
+    assert est_rev_unknown["cost_source"] == "unattributed"
+    assert est_rev_unknown["unpriced"] is True
+    assert est_rev_unknown["cost_usd"] is None
 
     # Unknown model on codex still stays honestly unattributed/unpriced
     est_unk = cns_finops.estimate_event_cost(

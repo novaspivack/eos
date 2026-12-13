@@ -325,7 +325,9 @@ def run_deterministic(
     started = time.monotonic()
     reset_lab_budget_state(repo_root, python_bin)
     cns_config, _cns_board, epic_mod = ensure_repo_cns_imports(repo_root, include_autopilot=True)
-    from autopilot import autopilot  # noqa: PLC0415
+    from suites import import_autopilot_module  # noqa: PLC0415
+
+    autopilot = import_autopilot_module()
     import cns_autopilot_kernel  # noqa: PLC0415
 
     # Unlock canary if active from config bootstrap so multi-wave runs 2 waves

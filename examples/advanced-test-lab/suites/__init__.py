@@ -251,6 +251,20 @@ def ensure_repo_cns_imports(repo_root: Path, *, include_autopilot: bool = False)
     return cns_config, cns_board, epic_mod
 
 
+def import_autopilot_module() -> Any:
+    """Import ``modules/autopilot/autopilot.py`` safely regardless of ``sys.modules['autopilot']``."""
+    existing = sys.modules.get("autopilot")
+    if existing is not None and hasattr(existing, "dispatch_epic"):
+        return existing
+    cns_source_root = Path(__file__).resolve().parents[3]
+    root_str = str(cns_source_root.resolve())
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+    from modules.autopilot import autopilot  # noqa: PLC0415
+
+    return autopilot
+
+
 def reset_cns_caches() -> None:
     """Clear in-process SwarmCNS module caches if already imported."""
     if "cns_config" in sys.modules:

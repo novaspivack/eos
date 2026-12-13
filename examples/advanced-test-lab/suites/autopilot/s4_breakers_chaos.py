@@ -214,7 +214,9 @@ def run_deterministic(
     started = time.monotonic()
     reset_lab_budget_state(repo_root, python_bin)
     ensure_repo_cns_imports(repo_root, include_autopilot=True)
-    from autopilot import autopilot  # noqa: PLC0415
+    from suites import import_autopilot_module  # noqa: PLC0415
+
+    autopilot = import_autopilot_module()
     import cns_autopilot_kernel  # noqa: PLC0415
     import cns_control_loops  # noqa: PLC0415
 

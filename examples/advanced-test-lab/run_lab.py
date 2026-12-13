@@ -36,6 +36,7 @@ from create_lab import VALID_BENCHES, create_lab, load_bench_suites  # noqa: E40
 from suites import (  # noqa: E402
     check_record,
     ensure_repo_cns_imports,
+    import_autopilot_module,
     reset_cns_caches,
     restore_process_cns_state,
     run_epic,
@@ -79,7 +80,7 @@ def _run_cross_seam_check(repo_root: Path, python_bin: str) -> dict[str, Any]:
     """Verify `--bench all` integration seam: Autopilot driving a research_lab epic with human-gate shielding."""
     started = time.monotonic()
     _cfg, _board, epic_mod = ensure_repo_cns_imports(repo_root, include_autopilot=True)
-    from autopilot import autopilot  # noqa: PLC0415
+    autopilot = import_autopilot_module()
 
     # Check EPIC_007_WFT awaiting: owner human-gate shielding vs EPIC_002_RES read-only persona routing
     ep_wft = epic_mod.Epic(repo_root / "specs" / "EPIC_007_WFT")
