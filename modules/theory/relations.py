@@ -57,9 +57,9 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
         break
 
 import epic as epic_mod  # noqa: E402
-import eos_config  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_v19_gates  # noqa: E402
+import cns_config  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_v19_gates  # noqa: E402
 
 RELATIONS = ("supersedes", "supports", "derives_from", "refutes", "contradicts", "governs")
 CARD_KEYS = RELATIONS
@@ -339,18 +339,19 @@ def _add(lst: list[str], x: str) -> None:
 def find_epics(repo_root: Path) -> dict[str, Path]:
     """Every epic folder with an ``_eos/`` under the repo root, keyed by its EOS display name."""
     out: dict[str, Path] = {}
-    for eos_dir in sorted(repo_root.glob("**/_eos")):
-        if any(part.startswith(".") or part in ("node_modules", "__pycache__") for part in eos_dir.relative_to(repo_root).parts[:-1]):
-            continue
-        if not (eos_dir / "work").is_dir():
-            continue
-        root = eos_dir.parent
-        out.setdefault(epic_mod.Epic(root).name, root)
+    for meta_name in ("_cns", "_eos"):
+        for cns_dir in sorted(repo_root.glob(f"**/{meta_name}")):
+            if any(part.startswith(".") or part in ("node_modules", "__pycache__") for part in cns_dir.relative_to(repo_root).parts[:-1]):
+                continue
+            if not (cns_dir / "work").is_dir():
+                continue
+            root = cns_dir.parent
+            out.setdefault(epic_mod.Epic(root).name, root)
     return out
 
 
 def _load_claims(root: Path) -> list[dict[str, Any]]:
-    if not (root / "_eos" / "audit" / "claims.yaml").is_file():
+    if not any((root / m / "audit" / "claims.yaml").is_file() for m in ("_cns", "_eos")):
         return []
     try:
         import claim_store
@@ -478,8 +479,8 @@ def _resolve_governs_target(
 def load_graph(repo_root: Path | None = None, *, exclude_private: bool = False) -> Graph:
     repo_root = (repo_root or epic_mod.find_repo_root(Path.cwd().resolve()) or Path.cwd()).resolve()
     all_epics = find_epics(repo_root)
-    policy = eos_privacy.load_privacy_policy(repo_root) if exclude_private else {}
-    configured_streams = eos_privacy._load_all_configured_streams(repo_root) if exclude_private else []
+    policy = cns_privacy.load_privacy_policy(repo_root) if exclude_private else {}
+    configured_streams = cns_privacy._load_all_configured_streams(repo_root) if exclude_private else []
     priv_epic_names: set[str] = set()
     priv_stream_ids: set[str] = set()
     if exclude_private:
@@ -490,7 +491,7 @@ def load_graph(repo_root: Path | None = None, *, exclude_private: bool = False) 
         }
         filtered_epics: dict[str, Path] = {}
         for ep_name, ep_path in all_epics.items():
-            if eos_privacy.is_epic_in_private_stream(
+            if cns_privacy.is_epic_in_private_stream(
                 repo_root,
                 ep_path,
                 policy=policy,
@@ -513,7 +514,7 @@ def load_graph(repo_root: Path | None = None, *, exclude_private: bool = False) 
             if c.error:
                 continue
             key = f"card/{ep_name}/{c.id}"
-            if exclude_private and eos_privacy.card_matches_private_policy(
+            if exclude_private and cns_privacy.card_matches_private_policy(
                 card_meta=c.meta,
                 policy=policy,
                 repo_root=repo_root,
@@ -614,7 +615,9 @@ def _cycles(adj: dict[str, list[str]]) -> list[list[str]]:
 
 
 def _epic_meta(root: Path) -> dict[str, Any]:
-    path = root / "_eos" / "EPIC.md"
+    path = root / "_cns" / "EPIC.md"
+    if not path.is_file():
+        path = root / "_eos" / "EPIC.md"
     try:
         fm, _body, _n = epic_mod.split_front_matter(path.read_text(encoding="utf-8"))
         meta = epic_mod.yaml.safe_load(fm) if fm else None
@@ -1005,7 +1008,7 @@ def evaluate_knowledge_card_curation(
     no_layer1_target: bool | None = None,
     repo_root: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Evaluate a Knowledge Factory card through ``eos_v19_gates.evaluate_knowledge_curation_gate``."""
+    """Evaluate a Knowledge Factory card through ``cns_v19_gates.evaluate_knowledge_curation_gate``."""
     meta = _card_mapping(card)
     priv = normalize_knowledge_card_privacy(meta)
     kind = priv["knowledge_kind"]
@@ -1026,10 +1029,10 @@ def evaluate_knowledge_card_curation(
 
     if no_layer1_target is None:
         try:
-            import eos_skills  # noqa: E402
+            import cns_skills  # noqa: E402
             targets = _string_list(meta.get("target_paths")) + _string_list(meta.get("owns_paths")) + _string_list(meta.get("governs"))
             body_text = str(meta.get("body") or meta.get("scope") or "")
-            scan = eos_skills.scan_skill_content(body_text, target_paths=targets, repo_root=repo_root)
+            scan = cns_skills.scan_skill_content(body_text, target_paths=targets, repo_root=repo_root)
             eff_no_l1 = not bool(scan.get("touches_layer1_or_policy"))
             scan_clean = bool(scan.get("trust_scan_clean"))
         except Exception:  # noqa: BLE001
@@ -1053,7 +1056,7 @@ def evaluate_knowledge_card_curation(
         or bool(meta.get("has_evidence_citation"))
     )
 
-    decision = eos_v19_gates.evaluate_knowledge_curation_gate(
+    decision = cns_v19_gates.evaluate_knowledge_curation_gate(
         privacy_policy_ok=bool(priv["privacy_policy_ok"]),
         evidence_present=evidence_present,
         no_layer1_target=eff_no_l1,
@@ -1283,15 +1286,15 @@ def impact(
 
 def relate(epic_path: str, card_id: str, rel: str, target: str, note: str) -> Path:
     if rel not in RELATIONS:
-        raise epic_mod.EosError(f"unknown relation {rel!r} (use one of {', '.join(RELATIONS)})")
+        raise epic_mod.CnsError(f"unknown relation {rel!r} (use one of {', '.join(RELATIONS)})")
     ep = epic_mod.load_epic(epic_path)
     with epic_mod.epic_lock(ep):
         path = ep.work / f"{card_id}.md"
         if not path.is_file():
-            raise epic_mod.EosError(f"no card {card_id} in {ep.display(ep.work)}")
+            raise epic_mod.CnsError(f"no card {card_id} in {ep.display(ep.work)}")
         card = epic_mod.parse_card(path)
         if card.error:
-            raise epic_mod.EosError(f"{path.name}: {card.error}")
+            raise epic_mod.CnsError(f"{path.name}: {card.error}")
         current = card.lst(rel)
         if target in current:
             return path
@@ -1488,6 +1491,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except epic_mod.EosError as exc:
+    except epic_mod.CnsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)

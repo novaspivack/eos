@@ -21,21 +21,21 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_autopilot_kernel as kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_device  # noqa: E402
-import eos_reflex  # noqa: E402
+import cns_autopilot_kernel as kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_device  # noqa: E402
+import cns_reflex  # noqa: E402
 
 
 def _make_repo(tmp_path: Path, name: str = "repo", *, config_yaml: str = "") -> Path:
     repo = tmp_path / name
     repo.mkdir(parents=True, exist_ok=True)
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     if config_yaml:
-        (eos_dir / "eos_repo_config.yaml").write_text(config_yaml, encoding="utf-8")
+        (cns_dir / "cns_repo_config.yaml").write_text(config_yaml, encoding="utf-8")
     else:
-        (eos_dir / "eos_repo_config.yaml").write_text("repo_id: test-killswitch\n", encoding="utf-8")
+        (cns_dir / "cns_repo_config.yaml").write_text("repo_id: test-killswitch\n", encoding="utf-8")
     return repo
 
 
@@ -115,7 +115,7 @@ def test_board_and_device_stdlib_purity_and_no_nested_locks() -> None:
         "pickle",
         "marshal",
     }
-    for fname in ("eos_board.py", "eos_device.py"):
+    for fname in ("cns_board.py", "cns_device.py"):
         fpath = FRAMEWORK / fname
         src = fpath.read_text(encoding="utf-8")
         assert "from __future__ import annotations" in src
@@ -141,7 +141,7 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
     repo = _make_repo(tmp_path, "reg_repo")
 
     # Legacy caller without additive fields still works cleanly
-    legacy = eos_board.record_presence(
+    legacy = cns_board.record_presence(
         repo,
         agent="legacy-coord",
         role="coordinator",
@@ -154,7 +154,7 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
     assert legacy["pgid"] is None
 
     # Autopilot worker registers full additive registry metadata
-    rec = eos_board.record_presence(
+    rec = cns_board.record_presence(
         repo,
         agent="auto-worker-1",
         role="worker",
@@ -162,7 +162,7 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
         session_id="sess-auto-1",
         epic="EPIC_028_V17",
         card="S1-06",
-        owns_paths=["framework/eos_board.py"],
+        owns_paths=["framework/cns_board.py"],
         worktree="/tmp/wt-auto-1",
         branch="feat/s1-06",
         pid=43210,
@@ -183,7 +183,7 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
     assert rec["kill_switch_ack"] == "none"
 
     # Subsequent heartbeat / post_message without additive kwargs must preserve them
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="auto-worker-1",
         session_id="sess-auto-1",
@@ -193,7 +193,7 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
         epic="EPIC_028_V17",
         card="S1-06",
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="auto-worker-1",
         session_id="sess-auto-1",
@@ -201,7 +201,7 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
         kill_switch_ack="2026-12-09T16:25:00Z",
     )
 
-    reg = {r["agent"]: r for r in eos_board.list_agent_registry(repo)}
+    reg = {r["agent"]: r for r in cns_board.list_agent_registry(repo)}
     worker = reg["auto-worker-1"]
     assert worker["pid"] == 43210
     assert worker["pgid"] == 43210
@@ -214,13 +214,13 @@ def test_additive_agent_registry_fields_preserve_backward_compat_and_heartbeats(
 
     # Validation checks
     with pytest.raises(ValueError, match="pid"):
-        eos_board.record_presence(repo, agent="bad", pid=0)
+        cns_board.record_presence(repo, agent="bad", pid=0)
     with pytest.raises(ValueError, match="pgid"):
-        eos_board.record_presence(repo, agent="bad", pgid=-1)
+        cns_board.record_presence(repo, agent="bad", pgid=-1)
     with pytest.raises(ValueError, match="budget_band"):
-        eos_board.record_presence(repo, agent="bad", budget_band="purple")
+        cns_board.record_presence(repo, agent="bad", budget_band="purple")
     with pytest.raises(ValueError, match="managed_by_autopilot"):
-        eos_board.record_presence(repo, agent="bad", managed_by_autopilot="true")  # type: ignore[arg-type]
+        cns_board.record_presence(repo, agent="bad", managed_by_autopilot="true")  # type: ignore[arg-type]
 
 
 def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -> None:
@@ -236,7 +236,7 @@ def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -
     priv_ep = _write_epic(repo, ".eos-local/private/EPIC_099_PRIV", "EPIC_099_PRIV", private=True)
     _write_card(priv_ep, "P1-01", status="todo")
 
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="pub-worker",
         epic="EPIC_001_PUB",
@@ -246,7 +246,7 @@ def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -
         runner="local",
         managed_by_autopilot=True,
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="priv-epic-worker",
         epic="EPIC_099_PRIV",
@@ -254,7 +254,7 @@ def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -
         owns_paths=[".eos-local/private/EPIC_099_PRIV/secret.py"],
         managed_by_autopilot=True,
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="priv-card-worker",
         epic="EPIC_001_PUB",
@@ -262,7 +262,7 @@ def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -
         owns_paths=["framework/hidden.py"],
         managed_by_autopilot=True,
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="priv-tag-worker",
         epic="EPIC_001_PUB",
@@ -271,7 +271,7 @@ def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -
         managed_by_autopilot=True,
     )
 
-    all_reg = eos_board.list_agent_registry(repo, exclude_private=False)
+    all_reg = cns_board.list_agent_registry(repo, exclude_private=False)
     assert {r["agent"] for r in all_reg} == {
         "pub-worker",
         "priv-epic-worker",
@@ -279,8 +279,8 @@ def test_presence_and_agent_registry_exclude_private_filtering(tmp_path: Path) -
         "priv-tag-worker",
     }
 
-    pub_pres = eos_board.list_presence(repo, exclude_private=True)
-    pub_reg = eos_board.list_agent_registry(repo, exclude_private=True)
+    pub_pres = cns_board.list_presence(repo, exclude_private=True)
+    pub_reg = cns_board.list_agent_registry(repo, exclude_private=True)
     assert [r["agent"] for r in pub_pres] == ["pub-worker"]
     assert [r["agent"] for r in pub_reg] == ["pub-worker"]
 
@@ -300,17 +300,17 @@ def test_kill_switch_missing_corrupt_symlink_fail_closed(tmp_path: Path) -> None
     repo = _make_repo(tmp_path, "ks_safety")
 
     # Missing kill_switch.json -> safe inactive
-    ks0 = eos_board.get_kill_switch_state(repo)
+    ks0 = cns_board.get_kill_switch_state(repo)
     assert ks0["active"] is False
     assert ks0["exists"] is False
     assert ks0["corrupted"] is False
-    assert eos_board.kill_switch_path(repo) == repo.resolve() / ".eos-local" / "kill_switch.json"
+    assert cns_board.kill_switch_path(repo) == repo.resolve() / ".cns-local" / "kill_switch.json"
 
     # Corrupt JSON -> fail-closed active
-    ks_path = eos_board.kill_switch_path(repo)
+    ks_path = cns_board.kill_switch_path(repo)
     ks_path.parent.mkdir(parents=True, exist_ok=True)
     ks_path.write_text("{corrupt-json", encoding="utf-8")
-    ks_corrupt = eos_board.get_kill_switch_state(repo)
+    ks_corrupt = cns_board.get_kill_switch_state(repo)
     assert ks_corrupt["active"] is True
     assert ks_corrupt["corrupted"] is True
 
@@ -319,15 +319,15 @@ def test_kill_switch_missing_corrupt_symlink_fail_closed(tmp_path: Path) -> None
     outside = tmp_path / "outside.json"
     outside.write_text('{"active": false}', encoding="utf-8")
     ks_path.symlink_to(outside)
-    ks_sym = eos_board.get_kill_switch_state(repo)
+    ks_sym = cns_board.get_kill_switch_state(repo)
     assert ks_sym["active"] is True
     assert ks_sym["corrupted"] is True
     assert ks_sym["is_symlink"] is True
 
-    with pytest.raises(eos_board.BoardPolicyError, match="symlink"):
-        eos_board.trigger_kill_switch(repo, actor="owner", reason="test")
-    with pytest.raises(eos_board.BoardPolicyError, match="symlink"):
-        eos_board.clear_kill_switch(repo, actor="owner", reason="test")
+    with pytest.raises(cns_board.BoardPolicyError, match="symlink"):
+        cns_board.trigger_kill_switch(repo, actor="owner", reason="test")
+    with pytest.raises(cns_board.BoardPolicyError, match="symlink"):
+        cns_board.clear_kill_switch(repo, actor="owner", reason="test")
 
 
 def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spares_unmanaged_self(
@@ -343,7 +343,7 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
         stubborn_pgid = os.getpgid(stubborn_child.pid)
         unmanaged_pgid = os.getpgid(unmanaged_child.pid)
 
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="managed-normal",
             role="worker",
@@ -353,7 +353,7 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
             runner="local",
             managed_by_autopilot=True,
         )
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="managed-stubborn",
             role="worker",
@@ -364,7 +364,7 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
             managed_by_autopilot=True,
         )
         # Unmanaged child must NEVER be killed
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="unmanaged-peer",
             role="standalone",
@@ -373,21 +373,21 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
             managed_by_autopilot=False,
         )
         # Protected PID 1 / self / parent / self-PGID entries must NEVER be signaled even if managed=True
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="bad-pid1",
             pid=1,
             pgid=1,
             managed_by_autopilot=True,
         )
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="bad-self",
             pid=os.getpid(),
             pgid=os.getpgrp(),
             managed_by_autopilot=True,
         )
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="bad-parent",
             pid=os.getppid(),
@@ -396,7 +396,7 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
         )
 
         t0 = time.monotonic()
-        res = eos_board.trigger_kill_switch(
+        res = cns_board.trigger_kill_switch(
             repo,
             actor="owner",
             reason="Runaway budget halt",
@@ -413,13 +413,13 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
         assert wall_elapsed < 5.0
 
         # File exists with 0o600 permissions
-        ks_file = eos_board.kill_switch_path(repo)
+        ks_file = cns_board.kill_switch_path(repo)
         assert ks_file.is_file()
         if os.name != "nt":
             assert stat.S_IMODE(ks_file.stat().st_mode) == 0o600
 
         # Board paused cleanly without nested locks
-        ctrl = eos_board.get_control_state(repo)
+        ctrl = cns_board.get_control_state(repo)
         assert ctrl["paused"] is True
         assert "Runaway budget halt" in ctrl["reason"]
 
@@ -438,7 +438,7 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
         assert unmanaged_child.poll() is None
 
         # Reflex tree sees active kill-switch on disk and fails closed
-        reflex_res = eos_reflex.evaluate_reflexes(
+        reflex_res = cns_reflex.evaluate_reflexes(
             repo,
             dry_run=True,
             event_overrides=[{"event_id": "e1", "event_type": "verify_failed"}],
@@ -447,13 +447,13 @@ def test_trigger_kill_switch_terminates_managed_pgids_escalates_sigkill_and_spar
         assert reflex_res["wake_recommendations"] == []
 
         # Clear kill-switch atomically with audit trail
-        cleared = eos_board.clear_kill_switch(repo, actor="owner", reason="Verified safe")
+        cleared = cns_board.clear_kill_switch(repo, actor="owner", reason="Verified safe")
         assert cleared["active"] is False
         assert cleared["cleared_by"] == "owner"
         assert cleared["clear_reason"] == "Verified safe"
         if os.name != "nt":
             assert stat.S_IMODE(ks_file.stat().st_mode) == 0o600
-        assert eos_board.get_kill_switch_state(repo)["active"] is False
+        assert cns_board.get_kill_switch_state(repo)["active"] is False
     finally:
         for proc in (normal_child, stubborn_child, unmanaged_child):
             if proc.poll() is None:
@@ -468,14 +468,14 @@ def test_trigger_kill_switch_terminate_processes_false(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, "ks_noterm")
     child = _spawn_sleep_child(ignore_sigterm=False)
     try:
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="managed-paused-only",
             pid=child.pid,
             pgid=os.getpgid(child.pid),
             managed_by_autopilot=True,
         )
-        res = eos_board.trigger_kill_switch(
+        res = cns_board.trigger_kill_switch(
             repo,
             actor="owner",
             reason="Soft halt",
@@ -493,7 +493,7 @@ def test_trigger_kill_switch_terminate_processes_false(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Canonical Budget-Band Telemetry Hook (eos_device.py)
+# 4. Canonical Budget-Band Telemetry Hook (cns_device.py)
 # ---------------------------------------------------------------------------
 
 
@@ -504,13 +504,13 @@ def test_get_current_budget_band_all_thresholds_and_live_ledger(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
 
     repo = _make_repo(tmp_path, "budget_repo")
 
     # Unlimited / no cap configured -> green / allow_full
-    unlim = eos_device.get_current_budget_band(repo)
+    unlim = cns_device.get_current_budget_band(repo)
     assert unlim["cap_usd"] is None
     assert unlim["spent_usd"] == 0.0
     assert unlim["spend_band"] == "green"
@@ -519,49 +519,49 @@ def test_get_current_budget_band_all_thresholds_and_live_ledger(
     assert unlim["hard_cap_breached"] is False
 
     # Explicit spent_usd across Green / Amber / Orange / Red bands
-    green = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=2.0)
+    green = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=2.0)
     assert green["spend_band"] == "green"
     assert green["action"] == "allow_full"
     assert green["ratio"] == 0.2
     assert green["hard_cap_breached"] is False
 
-    amber = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=6.0)
+    amber = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=6.0)
     assert amber["spend_band"] == "amber"
     assert amber["action"] == "downshift_worker"
     assert amber["ratio"] == 0.6
 
-    orange_new = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=8.0, is_new_launch=True)
+    orange_new = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=8.0, is_new_launch=True)
     assert orange_new["spend_band"] == "orange"
     assert orange_new["action"] == "freeze_new_launches"
 
-    orange_cont = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=8.0, is_new_launch=False)
+    orange_cont = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=8.0, is_new_launch=False)
     assert orange_cont["spend_band"] == "orange"
     assert orange_cont["action"] == "downshift_worker"
 
-    red_warn = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=9.5)
+    red_warn = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=9.5)
     assert red_warn["spend_band"] == "red"
     assert red_warn["action"] == "hard_halt"
     assert red_warn["reason"] == "spend_band_red"
     assert red_warn["hard_cap_breached"] is False
 
-    red_hard = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=10.5)
+    red_hard = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=10.5)
     assert red_hard["spend_band"] == "red"
     assert red_hard["action"] == "hard_halt"
     assert red_hard["reason"] == "hard_cap_breached"
     assert red_hard["hard_cap_breached"] is True
 
     # Live FinOps/device spend counter + .eos-local/device_profile.json cap_usd
-    eos_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 10.0})
-    eos_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_028_V17/S1-06", cost_usd=6.5)
-    live_amber = eos_device.get_current_budget_band(repo)
+    cns_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 10.0})
+    cns_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_028_V17/S1-06", cost_usd=6.5)
+    live_amber = cns_device.get_current_budget_band(repo)
     assert live_amber["spent_usd"] == 6.5
     assert live_amber["cap_usd"] == 10.0
     assert live_amber["spend_band"] == "amber"
     assert live_amber["action"] == "downshift_worker"
 
     # Active kill-switch overrides even Green spend to hard_halt
-    eos_board.trigger_kill_switch(repo, actor="owner", reason="Manual emergency halt", terminate_processes=False)
-    halted = eos_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=1.0)
+    cns_board.trigger_kill_switch(repo, actor="owner", reason="Manual emergency halt", terminate_processes=False)
+    halted = cns_device.get_current_budget_band(repo, cap_usd=10.0, spent_usd=1.0)
     assert halted["kill_switch_active"] is True
     assert halted["spend_band"] == "green"
     assert halted["action"] == "hard_halt"
@@ -577,11 +577,11 @@ def test_get_current_budget_band_all_thresholds_and_live_ledger(
     ) == (halted["action"], halted["reason"])
 
     # Master policy daily_cap_usd monotonically tightens local device_profile max_daily_cost_usd
-    eos_board.clear_kill_switch(repo, actor="owner", reason="reset")
+    cns_board.clear_kill_switch(repo, actor="owner", reason="reset")
     mp_path = fake_home / ".eos" / "master_policy.yaml"
     mp_path.parent.mkdir(parents=True, exist_ok=True)
     mp_path.write_text("autopilot:\n  daily_cap_usd: 8.0\n", encoding="utf-8")
-    tight = eos_device.get_current_budget_band(repo)
+    tight = cns_device.get_current_budget_band(repo)
     assert tight["cap_usd"] == 8.0
     assert tight["spend_band"] == "orange"
     assert tight["action"] == "freeze_new_launches"
@@ -591,7 +591,7 @@ def test_get_current_budget_band_all_thresholds_and_live_ledger(
     outside_mp.write_text("autopilot:\n  daily_cap_usd: 9999.0\n", encoding="utf-8")
     mp_path.unlink()
     mp_path.symlink_to(outside_mp)
-    fail_mp = eos_device.get_current_budget_band(repo)
+    fail_mp = cns_device.get_current_budget_band(repo)
     assert fail_mp["spend_band"] == "red"
     assert fail_mp["action"] == "hard_halt"
     assert fail_mp["hard_cap_breached"] is True
@@ -599,9 +599,9 @@ def test_get_current_budget_band_all_thresholds_and_live_ledger(
 
 def test_legacy_presence_schema_and_released_worker_spared_by_kill_switch(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, "legacy_repo")
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
-    now_iso = eos_board._utc_iso()
+    now_iso = cns_board._utc_iso()
     legacy_payload = {
         "schema_version": 1,
         "updated_at": now_iso,
@@ -619,7 +619,7 @@ def test_legacy_presence_schema_and_released_worker_spared_by_kill_switch(tmp_pa
     }
     (bdir / "presence.json").write_text(json.dumps(legacy_payload), encoding="utf-8")
 
-    reg = eos_board.list_agent_registry(repo)
+    reg = cns_board.list_agent_registry(repo)
     assert len(reg) == 1
     assert reg[0]["agent"] == "legacy"
     assert reg[0]["pid"] is None
@@ -629,7 +629,7 @@ def test_legacy_presence_schema_and_released_worker_spared_by_kill_switch(tmp_pa
     # Released Autopilot child with stale PID must NOT be signaled by kill-switch
     child = _spawn_sleep_child(ignore_sigterm=False)
     try:
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="released-worker",
             status="released",
@@ -637,7 +637,7 @@ def test_legacy_presence_schema_and_released_worker_spared_by_kill_switch(tmp_pa
             pgid=os.getpgid(child.pid),
             managed_by_autopilot=True,
         )
-        res = eos_board.trigger_kill_switch(
+        res = cns_board.trigger_kill_switch(
             repo,
             actor="owner",
             reason="Check released ignored",

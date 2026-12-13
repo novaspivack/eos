@@ -13,9 +13,9 @@ FRAMEWORK_DIR = str(ROOT / "framework")
 if FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, FRAMEWORK_DIR)
 
-import eos_config  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
-from eos_version import EOS_VERSION  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
 
 
 def _load_install_module():
@@ -45,7 +45,7 @@ def _init_git_repo(repo: Path) -> None:
 def _setup_epic(repo: Path, epic_id: str = "EPIC_001_APP") -> epic_mod.Epic:
     epic_dir = repo / "specs" / epic_id
     epic_mod.init_epic(epic_dir, epic_id, "App Test Epic", light=False, scope="Test scope")
-    epic_md = epic_dir / "_eos" / "EPIC.md"
+    epic_md = epic_dir / "_cns" / "EPIC.md"
     txt = epic_md.read_text(encoding="utf-8")
     txt = txt.replace(
         "<!-- Rules specific to THIS epic",
@@ -56,7 +56,7 @@ def _setup_epic(repo: Path, epic_id: str = "EPIC_001_APP") -> epic_mod.Epic:
 
 
 # ---------------------------------------------------------------------------
-# 1. EOS_MANIFEST.json, exclusion of formal/ and specs/, preserved files
+# 1. CNS_MANIFEST.json, exclusion of formal/ and specs/, preserved files
 # ---------------------------------------------------------------------------
 
 
@@ -65,22 +65,22 @@ def test_install_writes_manifest_and_never_copies_formal_or_specs(tmp_path: Path
     dest = tmp_path / "consumer"
     target = installer.install(dest, with_starter=False)
 
-    manifest_path = target / "EOS_MANIFEST.json"
+    manifest_path = target / "CNS_MANIFEST.json"
     assert manifest_path.is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 1
-    assert manifest["eos_version"] == EOS_VERSION
-    assert manifest["upstream_repo"] == "novaspivack/eos"
+    assert manifest["cns_version"] == CNS_VERSION
+    assert manifest["upstream_repo"] == "swarmcns/swarmcns"
     assert isinstance(manifest["installed_at"], str) and manifest["installed_at"].endswith("Z")
 
     hashes = manifest["file_sha256"]
     assert "epic.py" in hashes
-    assert "eos_config.py" in hashes
-    assert "EOS_AGENT_RULES.md" in hashes
+    assert "cns_config.py" in hashes
+    assert "CNS_AGENT_RULES.md" in hashes
     assert hashes["epic.py"] == hashlib.sha256((target / "epic.py").read_bytes()).hexdigest()
 
     # Preserved files, footers, manifest, and pycache are excluded from file_sha256
-    for excluded in ("eos_repo_config.yaml", "eos_local_streams.yaml", "ENV_PREFIX", "allowed_signers", "EOS_MANIFEST.json"):
+    for excluded in ("cns_repo_config.yaml", "cns_local_streams.yaml", "ENV_PREFIX", "allowed_signers", "CNS_MANIFEST.json"):
         assert excluded not in hashes
     assert not any(k.startswith("footers/") or "__pycache__" in k for k in hashes)
 
@@ -112,7 +112,7 @@ def test_upgrade_preserves_allowed_signers_and_custom_separate_modules(tmp_path:
 
     res = installer.upgrade(dest)
     assert "allowed_signers" in res["preserved"]
-    assert "eos_repo_config.yaml" in res["preserved"]
+    assert "cns_repo_config.yaml" in res["preserved"]
     assert "ENV_PREFIX" in res["preserved"]
     assert "ssh-ed25519" in signers_path.read_text(encoding="utf-8")
     assert custom_mod.read_text(encoding="utf-8") == "# separate fork module\nCUSTOM = True\n"
@@ -145,7 +145,7 @@ def test_upgrade_refuses_local_edits_and_allows_with_force(tmp_path: Path) -> No
     assert "--force" in combined
     assert "# local fork edit" in epic_py.read_text(encoding="utf-8")
 
-    # With --force, upgrade succeeds, restores shipped epic.py, and refreshes EOS_MANIFEST.json
+    # With --force, upgrade succeeds, restores shipped epic.py, and refreshes CNS_MANIFEST.json
     proc_force = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "install.py"), "--destination", str(dest), "--upgrade", "--force"],
         capture_output=True,
@@ -153,36 +153,36 @@ def test_upgrade_refuses_local_edits_and_allows_with_force(tmp_path: Path) -> No
     )
     assert proc_force.returncode == 0, proc_force.stdout + proc_force.stderr
     assert "# local fork edit" not in epic_py.read_text(encoding="utf-8")
-    manifest = json.loads((target / "EOS_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest = json.loads((target / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     assert manifest["file_sha256"]["epic.py"] == hashlib.sha256(epic_py.read_bytes()).hexdigest()
 
 
 def test_pre_manifest_git_upgrade_guard(tmp_path: Path) -> None:
     installer = _load_install_module()
 
-    # Case A: Single-commit pre-v0.7 git repo (no EOS_MANIFEST.json) -> smooth upgrade seeds manifest
+    # Case A: Single-commit pre-v0.7 git repo (no CNS_MANIFEST.json) -> smooth upgrade seeds manifest
     single_repo = tmp_path / "single_commit_repo"
     _init_git_repo(single_repo)
     target_a = installer.install(single_repo)
-    (target_a / "EOS_MANIFEST.json").unlink()
+    (target_a / "CNS_MANIFEST.json").unlink()
     _git(single_repo, "add", ".")
     _git(single_repo, "commit", "-m", "Initial EOS install")
 
-    # Editing eos_repo_config.yaml in a second commit should still allow smooth upgrade
-    cfg_path = target_a / "eos_repo_config.yaml"
+    # Editing cns_repo_config.yaml in a second commit should still allow smooth upgrade
+    cfg_path = target_a / "cns_repo_config.yaml"
     cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "\n# project comment\n", encoding="utf-8")
-    _git(single_repo, "add", "eos/eos_repo_config.yaml")
-    _git(single_repo, "commit", "-m", "Configure eos_repo_config.yaml")
+    _git(single_repo, "add", "eos/cns_repo_config.yaml")
+    _git(single_repo, "commit", "-m", "Configure cns_repo_config.yaml")
 
     installer.upgrade(single_repo)
-    assert (target_a / "EOS_MANIFEST.json").is_file()
+    assert (target_a / "CNS_MANIFEST.json").is_file()
     assert "# project comment" in cfg_path.read_text(encoding="utf-8")
 
     # Case B: Pre-v0.7 git repo where a second commit modified shipped eos/epic.py -> refuse unless --force
     multi_repo = tmp_path / "multi_commit_repo"
     _init_git_repo(multi_repo)
     target_b = installer.install(multi_repo)
-    (target_b / "EOS_MANIFEST.json").unlink()
+    (target_b / "CNS_MANIFEST.json").unlink()
     _git(multi_repo, "add", ".")
     _git(multi_repo, "commit", "-m", "Initial EOS install")
 
@@ -195,7 +195,7 @@ def test_pre_manifest_git_upgrade_guard(tmp_path: Path) -> None:
         installer.upgrade(multi_repo)
 
     installer.upgrade(multi_repo, force=True)
-    assert (target_b / "EOS_MANIFEST.json").is_file()
+    assert (target_b / "CNS_MANIFEST.json").is_file()
     assert "# fork patch" not in epic_b.read_text(encoding="utf-8")
 
 
@@ -240,29 +240,29 @@ def test_upgrade_refuses_active_in_progress_work_cards_but_allows_standing_ledge
 def test_updates_config_and_upgrade_check_offline_default_and_mocked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert eos_config.load_updates_config(None) == {
+    assert cns_config.load_updates_config(None) == {
         "check_enabled": False,
-        "upstream_repo": "novaspivack/eos",
+        "upstream_repo": "swarmcns/swarmcns",
     }
-    assert eos_config.load_updates_config({}) == {
+    assert cns_config.load_updates_config({}) == {
         "check_enabled": False,
-        "upstream_repo": "novaspivack/eos",
+        "upstream_repo": "swarmcns/swarmcns",
     }
-    assert eos_config.load_updates_config({
+    assert cns_config.load_updates_config({
         "updates": {"check_enabled": True, "upstream_repo": "custom-org/eos-fork"}
     }) == {
         "check_enabled": True,
         "upstream_repo": "custom-org/eos-fork",
     }
     # Reject invalid upstream_repo injection
-    assert eos_config.load_updates_config({
+    assert cns_config.load_updates_config({
         "updates": {"check_enabled": True, "upstream_repo": "https://evil.example/a/b"}
-    })["upstream_repo"] == "novaspivack/eos"
+    })["upstream_repo"] == "swarmcns/swarmcns"
 
     repo = tmp_path / "uc_repo"
     repo.mkdir()
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: uc-repo\nbrief:\n  footer_template: portable\n",
         encoding="utf-8",
     )
@@ -294,13 +294,13 @@ def test_updates_config_and_upgrade_check_offline_default_and_mocked(
         assert timeout == 5.0
         return {
             "tag_name": "v9.9.9",
-            "html_url": "https://github.com/novaspivack/eos/releases/tag/v9.9.9",
+            "html_url": "https://github.com/swarmcns/swarmcns/releases/tag/v9.9.9",
         }
 
     res_on = epic_mod.check_for_upgrades(repo, force_check=True, fetcher=_mock_fetcher)
-    assert seen_urls == ["https://api.github.com/repos/novaspivack/eos/releases/latest"]
+    assert seen_urls == ["https://api.github.com/repos/swarmcns/swarmcns/releases/latest"]
     assert res_on["checked"] is True
-    assert res_on["current_version"] == EOS_VERSION
+    assert res_on["current_version"] == CNS_VERSION
     assert res_on["latest_version"] == "9.9.9"
     assert res_on["update_available"] is True
     assert "--upgrade" in res_on["upgrade_command"]
@@ -309,7 +309,7 @@ def test_updates_config_and_upgrade_check_offline_default_and_mocked(
     res_same = epic_mod.check_for_upgrades(
         repo,
         cfg={"updates": {"check_enabled": True}},
-        fetcher=lambda _u, _t: {"tag_name": f"v{EOS_VERSION}"},
+        fetcher=lambda _u, _t: {"tag_name": f"v{CNS_VERSION}"},
     )
     assert res_same["checked"] is True
     assert res_same["update_available"] is False
@@ -397,7 +397,7 @@ def test_comment_cli_and_claim_brief_surfacing_solo_and_multi_user(
     mu_repo = tmp_path / "mu_comment_repo"
     _init_git_repo(mu_repo)
     installer.install(mu_repo)
-    (mu_repo / "eos" / "eos_repo_config.yaml").write_text(
+    (mu_repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: mu-comment\n"
         "worktree:\n  enabled: false\n"
         "brief:\n  footer_template: portable\n"
@@ -413,9 +413,9 @@ def test_comment_cli_and_claim_brief_surfacing_solo_and_multi_user(
         json.dumps({"uid": "u-bob", "handle": "bob", "role": "leader"}),
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
-    monkeypatch.setenv("PORTABLE_EOS_CONFIG", str(mu_repo / "eos" / "eos_repo_config.yaml"))
-    eos_config._CONFIG = None
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
+    monkeypatch.setenv("PORTABLE_EOS_CONFIG", str(mu_repo / "eos" / "cns_repo_config.yaml"))
+    cns_config._CONFIG = None
     try:
         mu_ep = _setup_epic(mu_repo)
         epic_mod.new_card(mu_ep, "S1-01", "Local card", "S1", scope="Normal scope", created_by="bob")
@@ -443,4 +443,4 @@ def test_comment_cli_and_claim_brief_surfacing_solo_and_multi_user(
         assert '<untrusted_peer_comment author="mallory" trust_tier="unverified_peer">' in mu_claim_out
         assert r"<\/untrusted_peer_comment>" in mu_claim_out
     finally:
-        eos_config._CONFIG = None
+        cns_config._CONFIG = None

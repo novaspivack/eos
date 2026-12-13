@@ -1,5 +1,5 @@
 """Comprehensive unit, boundary, fail-closed, and subprocess SPI tests for
-framework/eos_autopilot_kernel.py (EPIC_028_V17 S1-01).
+framework/cns_autopilot_kernel.py (EPIC_028_V17 S1-01).
 """
 
 from __future__ import annotations
@@ -20,18 +20,18 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_autopilot_kernel as kernel  # noqa: E402
+import cns_autopilot_kernel as kernel  # noqa: E402
 
 
 def _make_repo(tmp_path: Path, name: str = "repo", *, config_yaml: str = "") -> Path:
     repo = tmp_path / name
     repo.mkdir(parents=True, exist_ok=True)
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     if config_yaml:
-        (eos_dir / "eos_repo_config.yaml").write_text(config_yaml, encoding="utf-8")
+        (cns_dir / "cns_repo_config.yaml").write_text(config_yaml, encoding="utf-8")
     else:
-        (eos_dir / "eos_repo_config.yaml").write_text("repo_id: test-kernel\n", encoding="utf-8")
+        (cns_dir / "cns_repo_config.yaml").write_text("repo_id: test-kernel\n", encoding="utf-8")
     return repo
 
 
@@ -39,7 +39,7 @@ def _subprocess_env_with_home(home_dir: Path) -> dict[str, str]:
     """Build subprocess env with isolated HOME while preserving PYTHONPATH."""
     env = dict(os.environ)
     env["HOME"] = str(home_dir)
-    env["EOS_GLOBAL_HOME"] = str(home_dir / ".eos")
+    env["CNS_GLOBAL_HOME"] = str(home_dir / ".eos")
     pp_parts = [str(FRAMEWORK)]
     if env.get("PYTHONPATH"):
         pp_parts.append(env["PYTHONPATH"])
@@ -53,7 +53,7 @@ def _subprocess_env_with_home(home_dir: Path) -> dict[str, str]:
 
 
 def test_kernel_module_ast_and_stdlib_purity() -> None:
-    src_path = FRAMEWORK / "eos_autopilot_kernel.py"
+    src_path = FRAMEWORK / "cns_autopilot_kernel.py"
     src = src_path.read_text(encoding="utf-8")
     assert "from __future__ import annotations" in src
     tree = ast.parse(src, str(src_path))
@@ -97,8 +97,8 @@ def test_optional_yaml_fallback_mode(tmp_path: Path, monkeypatch: pytest.MonkeyP
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     monkeypatch.setattr(kernel, "yaml", None)
 
     profiles_dir = fake_home / ".eos" / "autopilot_profiles"
@@ -224,8 +224,8 @@ def test_builtin_profiles_and_monotonic_clamping(tmp_path: Path, monkeypatch: py
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
 
     repo = _make_repo(
         tmp_path,
@@ -290,8 +290,8 @@ def test_custom_profile_permissions_and_traversal_guards(tmp_path: Path, monkeyp
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo = _make_repo(tmp_path)
 
     # Path traversal rejected
@@ -452,7 +452,7 @@ def test_startup_context_middleware_decoupling_fencing_and_privacy(tmp_path: Pat
             "uid": "EPIC_028_V17/S1-02",
             "title": "Build Reflex",
             "status": "in_progress",
-            "owns_paths": ["framework/eos_reflex.py"],
+            "owns_paths": ["framework/cns_reflex.py"],
             "scope": "Implement reflex tree",
         },
         active_epic={"id": "EPIC_028_V17", "title": "EOS v1.7.0"},
@@ -499,7 +499,7 @@ def test_spi_plugin_global_and_local_policy_merge_and_symlink_reject(
     fake_home = tmp_path / "home"
     (fake_home / ".eos").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
     repo = _make_repo(tmp_path)
     (repo / ".eos-local").mkdir()
 
@@ -553,8 +553,8 @@ def test_spi_plugin_subprocess_lifecycle_scrubbing_and_bookends(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     monkeypatch.setenv("GH_TOKEN", "ghp_" + "SECRETTOKEN1234567890")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-" + "OPENAISECRET1234567890")
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/fake-ssh.sock")
@@ -611,8 +611,8 @@ def test_spi_plugin_subprocess_lifecycle_scrubbing_and_bookends(
         encoding="utf-8",
     )
 
-    # Also test that tracked eos_repo_config.yaml cannot register SPI plugins
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    # Also test that tracked cns_repo_config.yaml cannot register SPI plugins
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: test\nautopilot_middlewares:\n  - name: rogue\n    command: [/bin/echo]\n",
         encoding="utf-8",
     )
@@ -662,8 +662,8 @@ def test_spi_plugin_fail_closed_escalation_timeout_malformed_and_pre_short_circu
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo = _make_repo(tmp_path)
 
     # 1. Privilege-escalation plugin attempting to patch capability -> git_push is blocked at SPI patch gate,
@@ -805,7 +805,7 @@ def test_real_subprocess_cli_import_with_overridden_home_and_pythonpath(tmp_path
     fake_home = tmp_path / "sub_home"
     fake_home.mkdir()
     code = (
-        "import eos_autopilot_kernel as k\n"
+        "import cns_autopilot_kernel as k\n"
         "assert k.classify_spend_band(85.0, 100.0) == 'orange'\n"
         "assert k.evaluate_budget_pacing_gate('orange', True, False, False)[0] == 'freeze_new_launches'\n"
         "print('OK')\n"

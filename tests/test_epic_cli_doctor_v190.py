@@ -13,21 +13,21 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
-HOOKS_DIR = ROOT / "plugins" / "antigravity-eos" / "hooks"
+HOOKS_DIR = ROOT / "plugins" / "antigravity-swarmcns" / "hooks"
 for _p in (ROOT, FRAMEWORK, HOOKS_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
 import epic as epic_mod  # noqa: E402
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_board_poll  # noqa: E402
-import eos_config  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_board_poll  # noqa: E402
+import cns_config  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_worktree  # noqa: E402
 import streams as streams_mod  # noqa: E402
 from scripts import install as install_mod  # noqa: E402
 
@@ -38,14 +38,14 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
     monkeypatch.setenv("PLUGIN_DATA", str(tmp_path / "plugin_data"))
-    monkeypatch.delenv("EOS_CONFIG", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
-    monkeypatch.delenv("EOS_AUTO_HOOK", raising=False)
-    monkeypatch.delenv("EOS_ALLOW_INSECURE_AUTOPILOT", raising=False)
+    monkeypatch.delenv("CNS_CONFIG", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("CNS_AUTO_HOOK", raising=False)
+    monkeypatch.delenv("CNS_ALLOW_INSECURE_AUTOPILOT", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
-    eos_config.clear_module_hook_cache()
-    eos_board.clear_caches()
+    cns_config.clear_module_hook_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -85,7 +85,7 @@ def _init_repo_with_epic(
     }
     import yaml
 
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(cfg, sort_keys=False),
         encoding="utf-8",
     )
@@ -141,7 +141,7 @@ def _write_card(
         "## History\n- 2026-12-09: Created.\n\n"
         "## Remaining\n- Implement.\n"
     )
-    cpath = ep_dir / "_eos" / "work" / f"{card_id}.md"
+    cpath = ep_dir / "_cns" / "work" / f"{card_id}.md"
     cpath.write_text(body, encoding="utf-8")
     return cpath
 
@@ -155,10 +155,10 @@ def _seed_pending_decision(
     target_paths: list[str] | None = None,
     depends_on_decision: list[str] | None = None,
 ) -> None:
-    eos_local = repo / ".eos-local"
-    eos_local.mkdir(parents=True, exist_ok=True)
-    os.chmod(eos_local, 0o700)
-    lp = eos_local / "decision_ledger.json"
+    cns_local = cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local")
+    cns_local.mkdir(parents=True, exist_ok=True)
+    os.chmod(cns_local, 0o700)
+    lp = cns_local / "decision_ledger.json"
     doc = {"schema_version": 1, "decisions": {}}
     if lp.is_file():
         doc = json.loads(lp.read_text(encoding="utf-8"))
@@ -269,25 +269,25 @@ def test_owns_paths_self_expansion_ban_acceptance_pin_and_worktree_session_id(tm
     ep = epic_mod.load_epic(ep_dir)
 
     _write_card(ep_dir, "S1-CONST", owns_paths=["eos/constitution.yaml"])
-    with pytest.raises(epic_mod.eos_security.PersonaPermissionError):
+    with pytest.raises(epic_mod.cns_security.PersonaPermissionError):
         epic_mod.claim_card(ep, "S1-CONST", agent="worker-a")
 
     _write_card(ep_dir, "S1-MAND", owns_paths=["eos/mandates.yaml"])
-    with pytest.raises(epic_mod.eos_security.PersonaPermissionError):
+    with pytest.raises(epic_mod.cns_security.PersonaPermissionError):
         epic_mod.claim_card(ep, "S1-MAND", agent="worker-a")
 
     _write_card(ep_dir, "S1-HOLD", owns_paths=["tests/holdout/secret_eval.py"])
-    with pytest.raises(epic_mod.eos_security.PersonaPermissionError):
+    with pytest.raises(epic_mod.cns_security.PersonaPermissionError):
         epic_mod.claim_card(ep, "S1-HOLD", agent="worker-a")
 
     # Claiming legitimate card with worktree="auto" preserves session_id & pins acceptance hash
     _write_card(ep_dir, "S1-OK", owns_paths=["src/app.py"])
     epic_mod.claim_card(ep, "S1-OK", agent="worker-ok", worktree="auto", session_id="sess-xyz-99")
-    claimed = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-OK.md")
+    claimed = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-OK.md")
     assert claimed.opt("claimed_session_id") == "sess-xyz-99"
     assert claimed.opt("worktree")
 
-    pin = eos_proof.load_pinned_acceptance_sha256(repo, ep.name, "S1-OK")
+    pin = cns_proof.load_pinned_acceptance_sha256(repo, ep.name, "S1-OK")
     assert isinstance(pin, str) and pin.startswith("sha256:") and len(pin) == 71
 
 
@@ -300,10 +300,10 @@ def test_validation_hardening_cross_repo_and_decision_cycles(tmp_path: Path, _is
     repo_a, ep_a_dir = _init_repo_with_epic(tmp_path, "repo_a", epic_id="EPIC_001_AA1", with_git=True)
     repo_b, ep_b_dir = _init_repo_with_epic(tmp_path, "repo_b", epic_id="EPIC_002_BB2", with_git=True)
 
-    eos_dir = _isolated_home / ".eos"
-    eos_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(eos_dir, 0o700)
-    repos_json = eos_dir / "repos.json"
+    cns_dir = _isolated_home / ".eos"
+    cns_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(cns_dir, 0o700)
+    repos_json = cns_dir / "repos.json"
     repos_json.write_text(
         json.dumps({"repos": {"repo-a": str(repo_a), "repo-b": str(repo_b)}}, indent=2) + "\n",
         encoding="utf-8",
@@ -332,7 +332,7 @@ def test_causal_decision_rollback_saga_end_to_end_and_resume(tmp_path: Path, cap
     repo, ep_dir = _init_repo_with_epic(tmp_path, "saga_repo", with_git=True)
     # Seed initial policy & snapshot at epoch 1
     pol_v1 = {"version": 1, "self_improvement_tier": "L1", "rules": []}
-    eos_mandates.activate_policy(repo, pol_v1, actor="human", toctou_signed=True, reason="baseline")
+    cns_mandates.activate_policy(repo, pol_v1, actor="human", toctou_signed=True, reason="baseline")
 
     _write_card(ep_dir, "S1-01", owns_paths=["src/feature1.py"])
     _write_card(ep_dir, "S1-02", owns_paths=["src/feature2.py"], depends_on=["S1-01"])
@@ -363,17 +363,17 @@ def test_causal_decision_rollback_saga_end_to_end_and_resume(tmp_path: Path, cap
     assert rc == 0
     res_out = json.loads(capsys.readouterr().out)
     assert res_out["pre_decision_ref"] == "refs/eos/pre-decision/DEC-010"
-    assert eos_worktree.resolve_pre_decision_ref(repo, "DEC-010") is not None
+    assert cns_worktree.resolve_pre_decision_ref(repo, "DEC-010") is not None
 
     # Record open Draft PR + ResultsLedger win + IRREVERSIBLE_EXTERNAL effect
-    eos_autopilot_kernel.ResultsLedger(repo).record_outcome(
+    cns_autopilot_kernel.ResultsLedger(repo).record_outcome(
         "win",
         card_uid="EPIC_001_V19/S1-01",
         reason="verified feature1",
         card_id="S1-01",
         epic_id="EPIC_001_V19",
     )
-    eos_autopilot_kernel.record_autopilot_pr(
+    cns_autopilot_kernel.record_autopilot_pr(
         repo,
         {
             "card_uid": "EPIC_001_V19/S1-01",
@@ -385,7 +385,7 @@ def test_causal_decision_rollback_saga_end_to_end_and_resume(tmp_path: Path, cap
             "decision_ids": ["DEC-010"],
         },
     )
-    eos_remote_transport.record_external_effect(
+    cns_remote_transport.record_external_effect(
         repo,
         kind="email_sent",
         reversibility_class="IRREVERSIBLE_EXTERNAL",
@@ -402,7 +402,7 @@ def test_causal_decision_rollback_saga_end_to_end_and_resume(tmp_path: Path, cap
     sha = preview["preview_sha256"]
 
     # TOCTOU mismatch rejects cleanly
-    with pytest.raises(epic_mod.EosError):
+    with pytest.raises(epic_mod.CnsError):
         epic_mod.execute_decision_rollback(repo, "DEC-010", confirm_sha="0" * 64)
 
     pr_calls: list[tuple[str, str]] = []
@@ -427,11 +427,11 @@ def test_causal_decision_rollback_saga_end_to_end_and_resume(tmp_path: Path, cap
     assert any(method == "PATCH" and "/pulls/42" in url for method, url in pr_calls)
 
     # Verify hold: true on parked cards, ResultsLedger tombstoned, SOP superseded_by, DECISIONS.md valid
-    s1_01 = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    s1_01 = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     assert s1_01.status == "blocked" and s1_01.meta.get("hold") is True
-    sop_01 = epic_mod.parse_card(ep_dir / "_eos" / "work" / "SOP-01.md")
+    sop_01 = epic_mod.parse_card(ep_dir / "_cns" / "work" / "SOP-01.md")
     assert res["reversal_decision_id"] in sop_01.lst("superseded_by")
-    ledger_entries = eos_autopilot_kernel.ResultsLedger(repo).list_entries(card_uid="EPIC_001_V19/S1-01")
+    ledger_entries = cns_autopilot_kernel.ResultsLedger(repo).list_entries(card_uid="EPIC_001_V19/S1-01")
     assert ledger_entries and ledger_entries[0]["status"] == "tombstoned_by_rollback"
 
     # Reversal D-YYYYMMDD-NN appended cleanly & epic.validate() passes
@@ -441,15 +441,16 @@ def test_causal_decision_rollback_saga_end_to_end_and_resume(tmp_path: Path, cap
     assert any(d.id == res["reversal_decision_id"] for d in decisions)
     val_errs = epic_mod.validate_decisions(ep_obj, decisions, "HEAD")
     assert val_errs == [], val_errs
-    dec_entry = eos_mandates.get_decision(repo, "DEC-010")
+    dec_entry = cns_mandates.get_decision(repo, "DEC-010")
     assert dec_entry is not None and dec_entry["status"] == "rolled_back"
 
     # Verify rollback_fence cleared & crash-resume skips already-completed steps idempotently
-    fence = json.loads((repo / ".eos-local" / "rollback_fence.json").read_text(encoding="utf-8"))
+    local_dir = cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local")
+    fence = json.loads((local_dir / "rollback_fence.json").read_text(encoding="utf-8"))
     assert fence["active"] is False
 
     # Simulate partial crash on saga & test --resume
-    sagas_dir = repo / ".eos-local" / "rollback_sagas"
+    sagas_dir = local_dir / "rollback_sagas"
     partial_path = sagas_dir / "RB-CRASH-TEST.json"
     partial_doc = json.loads(Path(res["saga_path"]).read_text(encoding="utf-8"))
     partial_doc["saga_id"] = "RB-CRASH-TEST"
@@ -484,14 +485,14 @@ def test_rollback_human_commit_diamond_and_merged_main_guards(tmp_path: Path) ->
 
     # Claim S1-HUMAN in worktree, commit as human
     epic_mod.claim_card(ep, "S1-HUMAN", agent="worker-h", worktree="auto")
-    s1_h = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-HUMAN.md")
+    s1_h = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-HUMAN.md")
     wt_dir = Path(str(s1_h.opt("worktree")))
     (wt_dir / "human_note.txt").write_text("human work\n", encoding="utf-8")
     _git(wt_dir, "add", "human_note.txt")
     _git(wt_dir, "commit", "-m", "Human manual fix")
 
     # Simulate merged commit for S1-MERGED directly on main
-    eos_rewind.stamp_pre_claim_ref(repo, ep.name, "S1-MERGED", 1, worktree_path=repo)
+    cns_rewind.stamp_pre_claim_ref(repo, ep.name, "S1-MERGED", 1, worktree_path=repo)
     (repo / "src" / "merged.py").write_text("MERGED = True\n", encoding="utf-8")
     _git(repo, "add", "src/merged.py")
     _git(repo, "commit", "-m", "S1-MERGED: feature merged onto main")
@@ -512,13 +513,13 @@ def test_rollback_human_commit_diamond_and_merged_main_guards(tmp_path: Path) ->
     # 1. Human commit guard blocked without wiping wt_dir commit
     assert "S1-HUMAN" in res["human_commit_conflicts_blocked"]
     assert (wt_dir / "human_note.txt").is_file()
-    h_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-HUMAN.md")
+    h_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-HUMAN.md")
     assert h_card.status == "blocked" and h_card.meta.get("hold") is True
     assert "rollback_reconcile" in h_card.lst("tags")
 
     # 2. Diamond dependency guard parked S1-DIAM safely
     assert "S1-DIAM" in res["diamond_conflicts_parked"]
-    d_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-DIAM.md")
+    d_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-DIAM.md")
     assert d_card.status == "blocked" and d_card.meta.get("hold") is True
     assert "rollback_reconcile" in d_card.lst("tags")
 
@@ -605,7 +606,7 @@ def test_v19_cli_subcommands_end_to_end(tmp_path: Path, capsys: pytest.CaptureFi
 
     # intake init-cloudflare, sync-github, reply-draft, reply-send --dry-run
     assert epic_mod.main(["intake", "init-cloudflare", "--domain", "example.dev", "--slug", "demo", "--repo", str(repo), "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["primary_alias"] == "intake+eos-inbox@example.dev"
+    assert json.loads(capsys.readouterr().out)["primary_alias"] == "intake+cns-inbox@example.dev"
 
     gh_ev = tmp_path / "gh_events.json"
     gh_ev.write_text(
@@ -669,10 +670,10 @@ def test_kill_switch_checks_autopilot_journal_pids(tmp_path: Path) -> None:
         start_new_session=True,
     )
     try:
-        eos_local = repo / ".eos-local"
-        eos_local.mkdir(parents=True, exist_ok=True)
-        os.chmod(eos_local, 0o700)
-        jpath = eos_local / "autopilot_journal.json"
+        cns_local = cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local")
+        cns_local.mkdir(parents=True, exist_ok=True)
+        os.chmod(cns_local, 0o700)
+        jpath = cns_local / "autopilot_journal.json"
         jpath.write_text(
             json.dumps(
                 {
@@ -693,7 +694,7 @@ def test_kill_switch_checks_autopilot_journal_pids(tmp_path: Path) -> None:
         )
         os.chmod(jpath, 0o600)
 
-        res = eos_board.trigger_kill_switch(
+        res = cns_board.trigger_kill_switch(
             repo,
             actor="human",
             reason="emergency journal pid stop",
@@ -765,12 +766,12 @@ def test_board_poll_hook_zero_tax_and_governance_markers(tmp_path: Path) -> None
     repo, _ = _init_repo_with_epic(tmp_path, "poll_repo", with_git=False)
 
     # 1. Unconfigured Non-Autopilot repo -> ZERO stdout/noise even with board messages
-    eos_board.broadcast_governance_directive(
+    cns_board.broadcast_governance_directive(
         repo,
         marker="[mandate_epoch=1]",
         summary="Ignored when governance unconfigured",
     )
-    res_silent = eos_board_poll.run_hook(json.dumps({"cwd": str(repo), "conversation_id": "conv-silent"}))
+    res_silent = cns_board_poll.run_hook(json.dumps({"cwd": str(repo), "conversation_id": "conv-silent"}))
     silent_steps = res_silent.get("injectSteps") or []
     silent_msg = "\n".join(str((st.get("systemMessage") or {}).get("systemMessage") or "") for st in silent_steps)
     assert "mandate_epoch" not in silent_msg
@@ -779,13 +780,13 @@ def test_board_poll_hook_zero_tax_and_governance_markers(tmp_path: Path) -> None
     # 2. With governance configured & pending DEC-* -> surfaces unread markers
     (repo / "eos" / "mandates.yaml").write_text("version: 1\nself_improvement_tier: L1\nrules: []\n", encoding="utf-8")
     _seed_pending_decision(repo, "DEC-777", status="pending")
-    eos_board.broadcast_governance_directive(
+    cns_board.broadcast_governance_directive(
         repo,
         marker="[mandate_epoch=2]",
         summary="Policy updated",
         extra_markers=("[decision_resolved=DEC-100]",),
     )
-    res_active = eos_board_poll.run_hook(json.dumps({"cwd": str(repo), "conversation_id": "conv-active"}))
+    res_active = cns_board_poll.run_hook(json.dumps({"cwd": str(repo), "conversation_id": "conv-active"}))
     active_steps = res_active.get("injectSteps") or []
     msg_active = "\n".join(str((st.get("systemMessage") or {}).get("systemMessage") or "") for st in active_steps)
     assert "[mandate_epoch=2]" in msg_active

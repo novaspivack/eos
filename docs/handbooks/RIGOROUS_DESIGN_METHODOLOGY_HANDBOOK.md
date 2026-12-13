@@ -1,6 +1,6 @@
-# EOS Rigorous Design Methodology (`/eos-design`) Handbook
+# SwarmCNS™ Rigorous Design Methodology (`/cns-design`) Handbook
 
-Design clean, accessible user interfaces, developer workflows, APIs, and schema simplifications without ceremony bloat using EOS's **`/eos-design` native slash command** (one of **14 `/eos*` slash commands** and **15 skills** including `eos-workflow`) alongside its companion YAML templates and blueprints.
+Design clean, accessible user interfaces, developer workflows, APIs, and schema simplifications without ceremony bloat using SwarmCNS's **`/cns-design` native slash command** (one of **14 `/eos*` slash commands** and **15 skills** including `cns-workflow`) alongside its companion YAML templates and blueprints.
 
 ## Table of Contents
 
@@ -17,11 +17,11 @@ Design clean, accessible user interfaces, developer workflows, APIs, and schema 
 
 ### What It Is
 
-**`/eos-design`** is a lightweight, evidence-backed design workflow built into EOS across Antigravity, Portable Agent Plugin, Claude Code, Cursor, and OpenCode. It pairs a fast size gate (**Step 0a Anti-Bloat Triage**) with four design modes, at least two role-matched read-only **cold critics**, a single synthesized **Design Contract**, and multi-viewport live Visual QA when user interfaces change.
+**`/cns-design`** is a lightweight, evidence-backed design workflow built into SwarmCNS across Antigravity, Portable Agent Plugin, Claude Code, Cursor, and OpenCode. It pairs a fast size gate (**Step 0a Anti-Bloat Triage**) with four design modes, at least two role-matched read-only **cold critics**, a single synthesized **Design Contract**, and multi-viewport live Visual QA when user interfaces change.
 
 ### What Problem It Solves
 
-Design reviews typically fail in two opposite ways: either teams ship cluttered, inconsistent interfaces with zero upfront critique, or they force a heavy multi-agent ceremony onto a trivial 10-line copy fix. `/eos-design` solves both—trivial tweaks bypass review completely (`< 30 LOC`), while real product, UI, or API surfaces get independent cold critique that cuts bloat *before* code is written.
+Design reviews typically fail in two opposite ways: either teams ship cluttered, inconsistent interfaces with zero upfront critique, or they force a heavy multi-agent ceremony onto a trivial 10-line copy fix. `/cns-design` solves both—trivial tweaks bypass review completely (`< 30 LOC`), while real product, UI, or API surfaces get independent cold critique that cuts bloat *before* code is written.
 
 ### Who It Is For
 
@@ -44,7 +44,7 @@ Design reviews typically fail in two opposite ways: either teams ship cluttered,
 
 | Role / Scenario | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
-| **Small Copy or Padding Fix** | Button label typo or 2 px spacing tweak (`< 30 LOC`, zero new surface) | **Step 0a Skip** — bypasses `/eos-design` and ships immediately as a standard scoped card |
+| **Small Copy or Padding Fix** | Button label typo or 2 px spacing tweak (`< 30 LOC`, zero new surface) | **Step 0a Skip** — bypasses `/cns-design` and ships immediately as a standard scoped card |
 | **New Dashboard Drawer or Page** | Adding an interactive UI panel (`>= 30 LOC`, `visual_ui`) | `rigorous-design-loop` runs UI/UX Designer + First-Time User critics, enforces `1440×900` Light/Dark, `390×844`, and `ar`/`he` RTL QA |
 | **New CLI Workflow or Onboarding** | Designing multi-step commands, flags, or guided setup (`product_workflow`) | Critics catch hidden flags, opaque jargon, and unactionable error states before CLI code locks |
 | **New API, Schema, or MCP Tool** | Defining state transitions, storage fields, or contracts (`system_api_data`) | Principal Systems Architect + Operator *(+ optional Security Critic)* check backward compatibility and single-owner state |
@@ -56,9 +56,9 @@ Design reviews typically fail in two opposite ways: either teams ship cluttered,
 
 ## 3. Concrete High-Level Worked Example
 
-Suppose your team wants to add live API-key status feedback and policy-simulation verdicts to the EOS Dashboard Settings and Policy Studio (`specs/EPIC_001_UX`):
+Suppose your team wants to add live API-key status feedback and policy-simulation verdicts to the SwarmCNS Dashboard Settings and Policy Studio (`specs/EPIC_001_UX`):
 
-1. **Step 0a Triage & Mode Classification:** Touching Settings UI feedback and validation states exceeds 30 lines and introduces new UI behavior, so `/eos-design` activates in `visual_ui` + `product_workflow` mode.
+1. **Step 0a Triage & Mode Classification:** Touching Settings UI feedback and validation states exceeds 30 lines and introduces new UI behavior, so `/cns-design` activates in `visual_ui` + `product_workflow` mode.
 2. **Materialize the Design Loop:** You apply the `rigorous-design-loop` blueprint (`epic.py blueprint apply rigorous-design-loop --epic specs/EPIC_001_UX --var feature="Settings Key-Status & Policy Simulation" --var mode="visual_ui" --var surface="Settings & Policy Studio" --var has_ui="true"`), creating the `design-brief`, `design-multi-critic`, build, `design-visual-review`, `cold-eye-align`, and `human-gate` cards atomically.
 3. **Dispatch Role-Matched Cold Critics (`>= 2`):** Two read-only subagents inspect the exact `app.js` and `index.html` lines without seeing each other's output:
    - *Principal UI/UX Designer* insists on keeping env-var-only API key security and cutting any multi-step wizard modal.
@@ -73,7 +73,7 @@ Suppose your team wants to add live API-key status feedback and policy-simulatio
 
 ### Step 1: Run the Step 0a Anti-Bloat Triage Gate
 
-Check whether the change is `< 30 LOC` with zero new UI surface, CLI flag, API endpoint, or schema. If it is small and self-contained, skip `/eos-design` and execute it as a normal card; otherwise continue to Step 2.
+Check whether the change is `< 30 LOC` with zero new UI surface, CLI flag, API endpoint, or schema. If it is small and self-contained, skip `/cns-design` and execute it as a normal card; otherwise continue to Step 2.
 
 ### Step 2: Classify the Mode and Apply a Design Blueprint
 
@@ -127,10 +127,10 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 | Change Example | Estimated Scope | Gate Verdict |
 | :--- | :--- | :--- |
 | Fix typo in button label or adjust padding by 2 px | `< 30 LOC`, zero new surface | **Skip** — run directly as a standard card |
-| Add a new Policy Studio drawer, CLI workflow, or REST endpoint | `>= 30 LOC` or new surface/API | **Run `/eos-design`** (`visual_ui` / `product_workflow` / `system_api_data`) |
+| Add a new Policy Studio drawer, CLI workflow, or REST endpoint | `>= 30 LOC` or new surface/API | **Run `/cns-design`** (`visual_ui` / `product_workflow` / `system_api_data`) |
 | Untangle cluttered settings screen or duplicate governance modals | Existing multi-surface friction | **Run `system-redesign-audit`** (`redesign_audit` mode) |
 
-- **Native plugin paths:** `/eos-design` ships across Antigravity (`plugins/antigravity-eos/skills/eos-design/SKILL.md`), Portable Agent Plugin (`plugins/agent-plugin/skills/eos-design/SKILL.md`), Claude Code, Cursor, and OpenCode (`plugins/claude-eos/commands/eos-design.md`, installed via `scripts/install_plugin.py`).
+- **Native plugin paths:** `/cns-design` ships across Antigravity (`plugins/antigravity-swarmcns/skills/cns-design/SKILL.md`), Portable Agent Plugin (`plugins/agent-plugin/skills/cns-design/SKILL.md`), Claude Code, Cursor, and OpenCode (`plugins/claude-swarmcns/commands/cns-design.md`, installed via `scripts/install_plugin.py`).
 
 ### 4-Mode Design Classification
 
@@ -145,8 +145,8 @@ Every non-trivial design task is classified into one primary mode so critics foc
 
 ### Optional Host Design Skill Integration
 
-- When your active IDE or agent harness exposes a complementary visual/frontend skill (for example, `modern-web-guidance` or a design-system style guide), `/eos-design` offers or loads it opportunistically for `visual_ui` and `redesign_audit` work.
-- **Zero hard coupling:** `/eos-design` has zero external runtime or skill dependencies and works 100% standalone in any CLI, IDE, or headless CI environment.
+- When your active IDE or agent harness exposes a complementary visual/frontend skill (for example, `modern-web-guidance` or a design-system style guide), `/cns-design` offers or loads it opportunistically for `visual_ui` and `redesign_audit` work.
+- **Zero hard coupling:** `/cns-design` has zero external runtime or skill dependencies and works 100% standalone in any CLI, IDE, or headless CI environment.
 
 ### Role-Matched Cold Critics (`>= 2`) & Prompt Templates
 
@@ -243,7 +243,7 @@ python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_00
 
 #### Opportunistic Craft Skills (`modern-web-guidance`)
 
-EOS detects locally installed craft skills (for example `modern-web-guidance`) across IDE skill roots (`.agents/skills`, `.claude/skills`, `~/.gemini/config/skills`, `~/.codex/skills`, `~/.cursor/skills`) and surfaces them in methodology recommendations so the portfolio and pattern spine can use them. They are never a hard dependency: the sprint works identically without them.
+SwarmCNS detects locally installed craft skills (for example `modern-web-guidance`) across IDE skill roots (`.agents/skills`, `.claude/skills`, `~/.gemini/config/skills`, `~/.codex/skills`, `~/.cursor/skills`) and surfaces them in methodology recommendations so the portfolio and pattern spine can use them. They are never a hard dependency: the sprint works identically without them.
 
 ```bash
 python3 eos/epic.py methodology recommend --epic specs/EPIC_001_UX "compare visual directions for the orders dashboard"
@@ -281,7 +281,7 @@ python3 eos/epic.py teams enable design_studio
 
 - **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `28` templates, `19` blueprints (including `design-direction-sprint`), and `9` mandates.
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `14` native `/eos*` slash commands (`15` skills) across IDEs.
-- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye/Align audits, and phased handoffs.
+- **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye/Align audits, and phased handoffs.
 - **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `product_designer`, the `design_studio` team, and the `design-to-delivery` workflow.
 
 [↑ Back to Top](#table-of-contents)

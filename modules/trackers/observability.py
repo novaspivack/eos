@@ -23,8 +23,8 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
-import eos_secret_patterns  # noqa: E402
-import eos_security  # noqa: E402
+import cns_secret_patterns  # noqa: E402
+import cns_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 OBSERVABILITY_PROVIDERS: tuple[str, ...] = ("sentry", "datadog", "ci-log")
@@ -139,7 +139,7 @@ def _luhn_ok(raw_digits: str) -> bool:
             total += val
     return total % 10 == 0
 _GENERIC_SECRET_RES: tuple[re.Pattern[str], ...] = tuple(
-    pat for _label, pat in eos_secret_patterns.SECRET_PATTERNS
+    pat for _label, pat in cns_secret_patterns.SECRET_PATTERNS
 )
 
 # Patterns exported for fail-closed detection in bridge.scan_text_for_pii / _mask_pii_text.
@@ -251,7 +251,7 @@ _CI_ACCEPTANCE_SIGNAL_RE = re.compile(
 
 
 def _sanitize_text(text: str | None) -> str:
-    cleaned = eos_security.sanitize_untrusted_text(text)
+    cleaned = cns_security.sanitize_untrusted_text(text)
     if not cleaned:
         return ""
     return re.sub(
@@ -515,7 +515,7 @@ def normalize_sentry_item(raw: dict[str, Any], raw_unscrubbed: dict[str, Any] | 
     )
     title = " ".join(_sanitize_text(raw_title).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Sentry payload requires an issue/event ID and title/exception")
+        raise epic_mod.CnsError("Sentry payload requires an issue/event ID and title/exception")
 
     level = str(scrubbed.get("level") or "").strip().lower()
     prio = str(scrubbed.get("priority") or "").strip()
@@ -609,7 +609,7 @@ def normalize_datadog_item(raw: dict[str, Any], raw_unscrubbed: dict[str, Any] |
     first_title_line = raw_title.splitlines()[0] if raw_title.splitlines() else raw_title
     title = " ".join(_sanitize_text(first_title_line).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Datadog payload requires an id/aggregation_key/alert_id and title/message")
+        raise epic_mod.CnsError("Datadog payload requires an id/aggregation_key/alert_id and title/message")
 
     ext_status = str(
         scrubbed.get("status")
@@ -755,7 +755,7 @@ def _normalize_ci_log_json_item(
             digest_src = "\n".join(sig_lines) if sig_lines else title
             ext_id = f"sig-{hashlib.sha256(digest_src.encode('utf-8')).hexdigest()[:12]}"
     if not ext_id or not title:
-        raise epic_mod.EosError("CI log JSON payload requires 'id'/'run_id' and 'title'/'workflow'/'log_excerpt'")
+        raise epic_mod.CnsError("CI log JSON payload requires 'id'/'run_id' and 'title'/'workflow'/'log_excerpt'")
 
     ext_status = str(scrubbed.get("conclusion") or scrubbed.get("status") or "failure").strip() or "failure"
     is_closed = ext_status.lower() in ("success", "passed", "resolved", "closed", "done", "skipped")
@@ -804,16 +804,16 @@ def _normalize_ci_log_json_item(
 def _normalize_ci_log_text(raw_text: str) -> list[dict[str, Any]]:
     stripped = str(raw_text or "").strip()
     if not stripped:
-        raise epic_mod.EosError("CI log input is empty")
+        raise epic_mod.CnsError("CI log input is empty")
     if "\n" not in stripped and not _CI_ACCEPTANCE_SIGNAL_RE.search(stripped):
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             "CI log input must be a JSON object/array or multi-line/failing CI log text"
         )
 
     scrubbed_text = scrub_observability_text(raw_text, scrub_pii=False)
     sig_lines = _extract_ci_failure_lines(scrubbed_text)
     if not sig_lines:
-        raise epic_mod.EosError("CI log input contains no extractable lines")
+        raise epic_mod.CnsError("CI log input contains no extractable lines")
 
     # Hash the scrubbed signature (with PII scrubbed) so IDs remain stable across redactions.
     hash_input = scrub_observability_text("\n".join(sig_lines), scrub_pii=True)
@@ -900,11 +900,11 @@ def extract_observability_items(provider: str, payload: Any) -> list[dict[str, A
             else:
                 items = [payload]
     else:
-        raise epic_mod.EosError(f"Tracker payload for {provider!r} must be a JSON object or array")
+        raise epic_mod.CnsError(f"Tracker payload for {provider!r} must be a JSON object or array")
 
     for idx, entry in enumerate(items):
         if not isinstance(entry, dict):
-            raise epic_mod.EosError(f"Tracker item [{idx}] for {provider!r} must be a JSON object")
+            raise epic_mod.CnsError(f"Tracker item [{idx}] for {provider!r} must be a JSON object")
     return items
 
 
@@ -912,7 +912,7 @@ def normalize_observability_items(provider: str, payload: Any) -> list[dict[str,
     """Normalize ``sentry``, ``datadog``, or ``ci-log`` payloads into thin bug items."""
     clean_provider = str(provider or "").strip().lower()
     if clean_provider not in OBSERVABILITY_PROVIDERS:
-        raise epic_mod.EosError(f"Unsupported observability provider {provider!r}")
+        raise epic_mod.CnsError(f"Unsupported observability provider {provider!r}")
 
     if clean_provider == "ci-log" and isinstance(payload, str):
         return _normalize_ci_log_text(payload)

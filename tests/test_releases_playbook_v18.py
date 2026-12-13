@@ -21,7 +21,7 @@ for _p in (FRAMEWORK, SCRIPTS, MODULES_RELEASES):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_config  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 import releases as rel_mod  # noqa: E402
@@ -45,7 +45,7 @@ def _run_py(
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("PORTABLE_EOS_CONFIG", "EXAMPLE_EOS_CONFIG", "EOS_TRUSTED_RUNTIME")
+        if k not in ("PORTABLE_EOS_CONFIG", "EXAMPLE_EOS_CONFIG", "CNS_TRUSTED_RUNTIME")
     }
     if extra_env:
         env.update(extra_env)
@@ -61,6 +61,7 @@ def _init_git_releases_repo(tmp_path: Path, name: str) -> tuple[Path, str]:
     _git(repo, "init", "-q")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
+    (repo / ".gitignore").write_text("__pycache__/\n*.py[cod]\n.cns-local/\n.eos-local/\n.cns-board/\n.eos-board/\n", encoding="utf-8")
     (repo / "src").mkdir()
     (repo / "src" / "app.py").write_text("def version():\n    return '1.0.0'\n", encoding="utf-8")
     installer.install(repo, modules=("releases",))
@@ -160,12 +161,12 @@ def test_evaluate_release_formal_qa_gate_all_64_states() -> None:
 
 
 def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, _ep_rel = _init_git_releases_repo(tmp_path, "pb_init")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     original_cfg_text = cfg_path.read_text(encoding="utf-8")
 
-    # Preview without --write leaves eos_repo_config.yaml untouched.
+    # Preview without --write leaves cns_repo_config.yaml untouched.
     preview_min = json.loads(
         _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "minimal", "--json").stdout
     )
@@ -215,14 +216,14 @@ def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> N
     outside_target.write_text("do_not_overwrite: true\n", encoding="utf-8")
     cfg_path.unlink()
     cfg_path.symlink_to(outside_target)
-    with pytest.raises(epic_mod.EosError, match="symlink"):
+    with pytest.raises(epic_mod.CnsError, match="symlink"):
         rel_mod.init_release_playbook(repo, profile="standard", write=True)
     assert outside_target.read_text(encoding="utf-8") == "do_not_overwrite: true\n"
 
     # Dangling symlink rejected as well.
     cfg_path.unlink()
     cfg_path.symlink_to(tmp_path / "nonexistent_target.yaml")
-    with pytest.raises(epic_mod.EosError, match="symlink"):
+    with pytest.raises(epic_mod.CnsError, match="symlink"):
         rel_mod.init_release_playbook(repo, profile="minimal", write=True)
 
 
@@ -234,13 +235,13 @@ def test_init_playbook_profiles_merge_and_symlink_rejection(tmp_path: Path) -> N
 def test_rel_gate_check_fresh_pass_and_all_failure_modes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_config.clear_module_hook_cache()
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "absent_master_policy.yaml"))
+    cns_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "absent_master_policy.yaml"))
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_gates_v18")
 
     # Enable high-assurance playbook via CLI.
     _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write")
-    _git(repo, "add", "eos/eos_repo_config.yaml")
+    _git(repo, "add", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable high-assurance release_playbook")
 
     # 1. Clean verified HEAD with distinct cross-model Writer != Auditor passes!
@@ -306,14 +307,14 @@ def test_rel_gate_check_fresh_pass_and_all_failure_modes(
 def test_cross_model_enforcement_and_master_policy_monotonic_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     mp_absent = tmp_path / "absent_mp.yaml"
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_absent))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_absent))
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_master_lock")
 
     # Standard profile does NOT require cross-model verifier by default.
     _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "standard", "--write")
-    _git(repo, "add", "eos/eos_repo_config.yaml")
+    _git(repo, "add", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable standard release_playbook")
 
     _create_verified_rel_card(
@@ -334,7 +335,7 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
     # Master policy locking skeptic.require_different_model_family=true forces denial even with require_cross_model=False!
     mp_file = tmp_path / "master_policy.yaml"
     mp_file.write_text("skeptic:\n  require_different_model_family: true\n", encoding="utf-8")
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_file))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_file))
 
     locked_fail = rel_mod.run_release_gate_check(
         repo, epic_path=ep_rel, card_id="REL-01", require_cross_model=False
@@ -342,7 +343,7 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
     assert locked_fail["ready"] is False
     assert locked_fail["gate_decision"] == "deny_missing_cross_model_signoff"
 
-    # CLI subprocess also respects EOS_MASTER_POLICY_PATH lock and exits non-zero.
+    # CLI subprocess also respects CNS_MASTER_POLICY_PATH lock and exits non-zero.
     cli_locked = _run_py(
         repo,
         "eos/epic.py",
@@ -354,13 +355,13 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
         "REL-01",
         "--json",
         ok=False,
-        extra_env={"EOS_MASTER_POLICY_PATH": str(mp_file)},
+        extra_env={"CNS_MASTER_POLICY_PATH": str(mp_file)},
     )
     assert cli_locked.returncode == 1
     assert json.loads(cli_locked.stdout)["gate_decision"] == "deny_missing_cross_model_signoff"
 
     # Master policy locking clean tree + head-pinned receipts cannot be weakened by repo config.
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["release_playbook"]["require_clean_tree"] = False
     cfg_data["release_playbook"]["require_head_pinned_receipts"] = False
@@ -375,9 +376,9 @@ def test_cross_model_enforcement_and_master_policy_monotonic_lock(
 
 
 def test_releases_validate_rejects_malformed_playbook_and_hooks_exports(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_validate_pb")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["release_playbook"] = {"profile": "unknown_tier"}
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
@@ -386,8 +387,8 @@ def test_releases_validate_rejects_malformed_playbook_and_hooks_exports(tmp_path
     assert bad_val.returncode != 0
     assert "Unsupported release_playbook profile" in bad_val.stdout + bad_val.stderr
 
-    # hooks.py exposes the new v1.8.0 helpers cleanly and releases.py uses ZERO private eos_proof helpers.
-    hooks_mod = dict(eos_config.module_hooks_by_name(config={"modules": ["releases"]}))["releases"]
+    # hooks.py exposes the new v1.8.0 helpers cleanly and releases.py uses ZERO private cns_proof helpers.
+    hooks_mod = dict(cns_config.module_hooks_by_name(config={"modules": ["releases"]}))["releases"]
     assert hasattr(hooks_mod, "evaluate_release_formal_qa_gate")
     assert hasattr(hooks_mod, "init_release_playbook")
     assert hasattr(hooks_mod, "run_release_gate_check")
@@ -395,17 +396,17 @@ def test_releases_validate_rejects_malformed_playbook_and_hooks_exports(tmp_path
     src = (MODULES_RELEASES / "releases.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "eos_proof":
-            assert not node.attr.startswith("_"), f"Private eos_proof helper accessed: eos_proof.{node.attr}"
-        if isinstance(node, ast.ImportFrom) and node.module == "eos_proof":
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "cns_proof":
+            assert not node.attr.startswith("_"), f"Private cns_proof helper accessed: cns_proof.{node.attr}"
+        if isinstance(node, ast.ImportFrom) and node.module == "cns_proof":
             for alias in node.names:
-                assert not alias.name.startswith("_"), f"Private eos_proof helper imported: {alias.name}"
+                assert not alias.name.startswith("_"), f"Private cns_proof helper imported: {alias.name}"
 
 
 def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_priv_snap")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["streams"] = [
         {"id": "epics", "kind": "epics_dir", "path": "specs"},
@@ -415,7 +416,7 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
 
     # Add a public release card + a visibility: private SEV0 incident card in the public epic
     pub_ep_name = Path(ep_rel).name
-    pub_work = repo / ep_rel / "_eos" / "work"
+    pub_work = repo / ep_rel / "_cns" / "work"
     (pub_work / "PRIV-DONE.md").write_text(
         "---\nid: PRIV-DONE\ntitle: \"PRIVATE_DONE_DEP\"\nstage: S1\nvisibility: private\nstatus: done\n---\n\n# PRIV-DONE\n",
         encoding="utf-8",
@@ -440,7 +441,7 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
     # Add a private-stream epic with a SEV0 incident card
     priv_ep = repo / ".eos-local" / "streams" / "priv_vault" / "EPIC_900_PRV"
     _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Vault")
-    (priv_ep / "_eos" / "work" / "INC-77.md").write_text(
+    (priv_ep / "_cns" / "work" / "INC-77.md").write_text(
         "---\nid: INC-77\ntitle: \"PRIVATE_EPIC_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nincident_severity: SEV0\nstatus: todo\n---\n\n# INC-77\n",
         encoding="utf-8",
     )
@@ -448,12 +449,12 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
     # Add a specs/ epic whose EPIC.md itself sets visibility: private with an open P0 bug
     priv_meta_ep = repo / "specs" / "EPIC_901_SEC"
     _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_meta_ep), "--id", "EPIC_901_SEC", "--title", "Secret Epic")
-    ep_md = priv_meta_ep / "_eos" / "EPIC.md"
+    ep_md = priv_meta_ep / "_cns" / "EPIC.md"
     ep_md.write_text(
         ep_md.read_text(encoding="utf-8").replace("status: active", "status: active\nvisibility: private"),
         encoding="utf-8",
     )
-    (priv_meta_ep / "_eos" / "work" / "BUG-88.md").write_text(
+    (priv_meta_ep / "_cns" / "work" / "BUG-88.md").write_text(
         "---\nid: BUG-88\ntitle: \"PRIVATE_META_EPIC_P0_BUG\"\nstage: S1\nkind: bug\nseverity: P0\nstatus: todo\n---\n\n# BUG-88\n",
         encoding="utf-8",
     )

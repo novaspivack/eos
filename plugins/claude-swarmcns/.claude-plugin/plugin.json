@@ -1,0 +1,28 @@
+{
+  "name": "cns",
+  "displayName": "SwarmCNS",
+  "version": "2.0.0",
+  "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer for AI agents and swarms across chats, IDEs, and machines with zero cloud servers or lock-in.",
+  "author": {
+    "name": "Nova Spivack",
+    "url": "https://github.com/novaspivack"
+  },
+  "homepage": "https://swarmcns.ai",
+  "documentationUrl": "https://github.com/swarmcns/swarmcns/tree/main/docs",
+  "supportUrl": "https://github.com/swarmcns/swarmcns/issues",
+  "repository": "https://github.com/swarmcns/swarmcns",
+  "license": "Apache-2.0",
+  "icon": ".claude-plugin/icon.png",
+  "keywords": [
+    "cns",
+    "eos",
+    "metaswarm",
+    "orchestration",
+    "verification",
+    "multi-agent"
+  ],
+  "commands": "./commands",
+  "skills": [
+    "./skills/cns-workflow"
+  ]
+}

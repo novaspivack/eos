@@ -22,11 +22,11 @@ import install as installer  # noqa: E402
 
 
 WORKFLOW_PATHS: tuple[Path, ...] = (
-    ROOT / "actions" / "eos-proof-check" / "action.yml",
-    ROOT / ".github" / "workflows" / "eos-pr-proof-reusable.yml",
-    ROOT / "examples" / "ci" / "eos-pr-proof.yml",
-    ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml",
-    ROOT / "examples" / "ci" / "eos-github-bridge.yml",
+    ROOT / "actions" / "cns-proof-check" / "action.yml",
+    ROOT / ".github" / "workflows" / "cns-pr-proof-reusable.yml",
+    ROOT / "examples" / "ci" / "cns-pr-proof.yml",
+    ROOT / "examples" / "ci" / "cns-pr-proof-fork-comment.yml",
+    ROOT / "examples" / "ci" / "cns-github-bridge.yml",
 )
 
 
@@ -79,12 +79,12 @@ def test_all_pr_proof_workflows_and_action_yaml_security_invariants() -> None:
             assert "${{ inputs." not in run_body, f"Unsafe inputs interpolation in action run: of {path}"
 
     # 1. Composite action schema checks
-    action_doc = yaml.safe_load((ROOT / "actions" / "eos-proof-check" / "action.yml").read_text(encoding="utf-8"))
+    action_doc = yaml.safe_load((ROOT / "actions" / "cns-proof-check" / "action.yml").read_text(encoding="utf-8"))
     for req_in in ("epic", "cards", "strict", "strict-scope", "require-cross-model", "fail-on-unlinked", "eos-version", "upsert-comment"):
         assert req_in in action_doc["inputs"]
     for req_out in ("verdict", "proof-json-path", "proof-md-path"):
         assert req_out in action_doc["outputs"]
-    action_raw = (ROOT / "actions" / "eos-proof-check" / "action.yml").read_text(encoding="utf-8")
+    action_raw = (ROOT / "actions" / "cns-proof-check" / "action.yml").read_text(encoding="utf-8")
     assert "git rev-parse --is-shallow-repository" in action_raw
     assert "GITHUB_STEP_SUMMARY" in action_raw
     assert "eos-proof-packet" in action_raw
@@ -92,7 +92,7 @@ def test_all_pr_proof_workflows_and_action_yaml_security_invariants() -> None:
     assert '"check-pr"' in action_raw
 
     # 2. Reusable workflow checks
-    reusable_doc = yaml.safe_load((ROOT / ".github" / "workflows" / "eos-pr-proof-reusable.yml").read_text(encoding="utf-8"))
+    reusable_doc = yaml.safe_load((ROOT / ".github" / "workflows" / "cns-pr-proof-reusable.yml").read_text(encoding="utf-8"))
     reusable_on = reusable_doc.get("on", reusable_doc.get(True))
     assert "workflow_call" in reusable_on
     assert reusable_doc["permissions"] == {}
@@ -102,32 +102,32 @@ def test_all_pr_proof_workflows_and_action_yaml_security_invariants() -> None:
     assert pr_job["steps"][0]["with"]["fetch-depth"] == 0
 
     # 3. 5-line caller template checks (covers both pull_request AND direct push to main)
-    caller_doc = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof.yml").read_text(encoding="utf-8"))
+    caller_doc = yaml.safe_load((ROOT / "examples" / "ci" / "cns-pr-proof.yml").read_text(encoding="utf-8"))
     caller_on = caller_doc.get("on", caller_doc.get(True))
     assert "pull_request" in caller_on
     assert "push" in caller_on
     assert caller_on["push"]["branches"] == ["main"]
     assert caller_doc["permissions"]["contents"] == "read"
-    assert "eos-pr-proof-reusable.yml@" in caller_doc["jobs"]["eos-proof"]["uses"]
+    assert "cns-pr-proof-reusable.yml@" in caller_doc["jobs"]["eos-proof"]["uses"]
 
     # 4. Fork-PR safe workflow_run commenter checks
-    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
+    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "cns-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
     fork_on = fork_doc.get("on", fork_doc.get(True))
     assert "workflow_run" in fork_on
     assert fork_doc["permissions"] == {}
     fork_job = fork_doc["jobs"]["comment-fork-pr"]
     assert "contents" not in fork_job["permissions"]
     assert fork_job["permissions"]["pull-requests"] == "write"
-    assert "actions/checkout" not in (ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml").read_text(encoding="utf-8")
+    assert "actions/checkout" not in (ROOT / "examples" / "ci" / "cns-pr-proof-fork-comment.yml").read_text(encoding="utf-8")
 
-    # 5. Upgraded eos-github-bridge.yml includes check-pr opt-in flag
-    bridge_raw = (ROOT / "examples" / "ci" / "eos-github-bridge.yml").read_text(encoding="utf-8")
-    assert "EOS_PR_PROOF_STRICT" in bridge_raw
+    # 5. Upgraded cns-github-bridge.yml includes check-pr opt-in flag
+    bridge_raw = (ROOT / "examples" / "ci" / "cns-github-bridge.yml").read_text(encoding="utf-8")
+    assert "CNS_PR_PROOF_STRICT" in bridge_raw
     assert "check-pr" in bridge_raw
 
 
 def test_fork_commenter_sanitizer_strips_xss_comments_bidi_and_truncates() -> None:
-    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
+    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "cns-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
     script_src = _extract_embedded_python(fork_doc["jobs"]["comment-fork-pr"]["steps"][1]["run"])
 
     ns: dict[str, object] = {}
@@ -162,7 +162,11 @@ def test_action_embedded_runner_passes_on_verified_pr_and_blocks_shallow_clone(t
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(
+        ".cns-local/\n.cns-board/\n.cns-site/\n**/.cns.lock\n"
+        ".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n",
+        encoding="utf-8",
+    )
     installer.install(repo, modules=["github_bridge"])
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Action Test Epic", light=True)
@@ -194,7 +198,7 @@ def test_action_embedded_runner_passes_on_verified_pr_and_blocks_shallow_clone(t
     _git(repo, "commit", "-qm", "mark done")
     head_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    action_doc = yaml.safe_load((ROOT / "actions" / "eos-proof-check" / "action.yml").read_text(encoding="utf-8"))
+    action_doc = yaml.safe_load((ROOT / "actions" / "cns-proof-check" / "action.yml").read_text(encoding="utf-8"))
     script_src = _extract_embedded_python(action_doc["runs"]["steps"][1]["run"])
     runner = tmp_path / "run_action.py"
     runner.write_text(script_src, encoding="utf-8")
@@ -257,7 +261,7 @@ def test_action_embedded_runner_passes_on_verified_pr_and_blocks_shallow_clone(t
 def test_fork_commenter_rejects_spoofed_pr_number_and_mismatched_sha() -> None:
     import pytest
 
-    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
+    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "cns-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
     script_src = _extract_embedded_python(fork_doc["jobs"]["comment-fork-pr"]["steps"][1]["run"])
 
     fn_match = re.search(
@@ -296,7 +300,11 @@ def test_action_embedded_runner_verifies_direct_push_events_and_fails_closed(tmp
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(
+        ".cns-local/\n.cns-board/\n.cns-site/\n**/.cns.lock\n"
+        ".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n",
+        encoding="utf-8",
+    )
     installer.install(repo, modules=["github_bridge"])
     ep_dir = repo / "specs" / "EPIC_001_PSH"
     epic_mod.init_epic(ep_dir, "EPIC_001_PSH", "Push Action Test Epic", light=True)
@@ -326,7 +334,7 @@ def test_action_embedded_runner_verifies_direct_push_events_and_fails_closed(tmp
     _git(repo, "commit", "-qm", "feat: S1-01 verified direct push")
     push_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    action_doc = yaml.safe_load((ROOT / "actions" / "eos-proof-check" / "action.yml").read_text(encoding="utf-8"))
+    action_doc = yaml.safe_load((ROOT / "actions" / "cns-proof-check" / "action.yml").read_text(encoding="utf-8"))
     script_src = _extract_embedded_python(action_doc["runs"]["steps"][1]["run"])
     runner = tmp_path / "run_push_action.py"
     runner.write_text(script_src, encoding="utf-8")

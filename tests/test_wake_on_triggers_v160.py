@@ -21,8 +21,8 @@ for _p in (ROOT, FRAMEWORK):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_sentinel  # noqa: E402
-import eos_triggers  # noqa: E402
+import cns_sentinel  # noqa: E402
+import cns_triggers  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -103,7 +103,7 @@ def test_evaluate_wake_on_gate_all_32_states_and_sovereignty() -> None:
     for schema_valid, card_is_waiting, condition_met, is_snoozed, human_confirmed in itertools.product(
         [False, True], repeat=5
     ):
-        dec = eos_triggers.evaluate_wake_on_gate(
+        dec = cns_triggers.evaluate_wake_on_gate(
             schema_valid=schema_valid,
             card_is_waiting=card_is_waiting,
             condition_met=condition_met,
@@ -111,11 +111,11 @@ def test_evaluate_wake_on_gate_all_32_states_and_sovereignty() -> None:
             human_confirmed=human_confirmed,
         )
         # Positional invocation must behave identically to keyword invocation.
-        dec_pos = eos_triggers.evaluate_wake_on_gate(
+        dec_pos = cns_triggers.evaluate_wake_on_gate(
             schema_valid, card_is_waiting, condition_met, is_snoozed, human_confirmed
         )
         assert dec == dec_pos
-        assert dec in eos_triggers.WAKE_ON_GATE_DECISIONS
+        assert dec in cns_triggers.WAKE_ON_GATE_DECISIONS
         seen_decisions.add(dec)
 
         # Sovereignty invariant: never allow wake without human_confirmed=True
@@ -135,7 +135,7 @@ def test_evaluate_wake_on_gate_all_32_states_and_sovereignty() -> None:
         else:
             assert dec == "surface_ready_to_wake"
 
-    assert seen_decisions == set(eos_triggers.WAKE_ON_GATE_DECISIONS)
+    assert seen_decisions == set(cns_triggers.WAKE_ON_GATE_DECISIONS)
 
 
 # ---------------------------------------------------------------------------
@@ -144,10 +144,10 @@ def test_evaluate_wake_on_gate_all_32_states_and_sovereignty() -> None:
 
 
 def test_validate_wake_on_schema_accepts_valid_shapes_and_empty() -> None:
-    assert eos_triggers.validate_wake_on_schema(None) == ([], [])
-    assert eos_triggers.validate_wake_on_schema({}) == ([], [])
+    assert cns_triggers.validate_wake_on_schema(None) == ([], [])
+    assert cns_triggers.validate_wake_on_schema({}) == ([], [])
 
-    errs, warns = eos_triggers.validate_wake_on_schema(
+    errs, warns = cns_triggers.validate_wake_on_schema(
         {
             "mode": "all",
             "snoozed_until": "2026-12-25",
@@ -163,7 +163,7 @@ def test_validate_wake_on_schema_accepts_valid_shapes_and_empty() -> None:
     assert warns == []
 
     # Unquoted YAML date (datetime.date) is accepted cleanly
-    errs2, warns2 = eos_triggers.validate_wake_on_schema(
+    errs2, warns2 = cns_triggers.validate_wake_on_schema(
         {"date": date(2026, 12, 20)},
         card_status="todo",
         hold=True,
@@ -207,7 +207,7 @@ def test_validate_wake_on_schema_accepts_valid_shapes_and_empty() -> None:
     ],
 )
 def test_validate_wake_on_schema_rejects_invalid_and_non_mapping(bad_wake_on: Any) -> None:
-    errs, _warns = eos_triggers.validate_wake_on_schema(bad_wake_on, card_status="deferred")
+    errs, _warns = cns_triggers.validate_wake_on_schema(bad_wake_on, card_status="deferred")
     assert errs, f"Expected schema error for {bad_wake_on!r}"
 
 
@@ -231,7 +231,7 @@ def test_validate_wake_on_schema_rejects_invalid_and_non_mapping(bad_wake_on: An
     ],
 )
 def test_validate_wake_on_schema_rejects_hostile_git_tag(hostile_tag: Any) -> None:
-    errs, _ = eos_triggers.validate_wake_on_schema({"git_tag": hostile_tag}, card_status="deferred")
+    errs, _ = cns_triggers.validate_wake_on_schema({"git_tag": hostile_tag}, card_status="deferred")
     assert errs, f"Expected git_tag rejection for {hostile_tag!r}"
 
 
@@ -252,33 +252,33 @@ def test_validate_wake_on_schema_rejects_hostile_git_tag(hostile_tag: Any) -> No
     ],
 )
 def test_validate_wake_on_schema_rejects_hostile_sentinel_ready(hostile_slug: Any) -> None:
-    errs, _ = eos_triggers.validate_wake_on_schema({"sentinel_ready": hostile_slug}, card_status="deferred")
+    errs, _ = cns_triggers.validate_wake_on_schema({"sentinel_ready": hostile_slug}, card_status="deferred")
     assert errs, f"Expected sentinel_ready rejection for {hostile_slug!r}"
 
 
 def test_validate_wake_on_schema_status_placement_rules() -> None:
     for closed in ("done", "dropped", "moved"):
-        errs, _ = eos_triggers.validate_wake_on_schema({"date": "2026-12-20"}, card_status=closed)
+        errs, _ = cns_triggers.validate_wake_on_schema({"date": "2026-12-20"}, card_status=closed)
         assert errs
-        errs_held, _ = eos_triggers.validate_wake_on_schema(
+        errs_held, _ = cns_triggers.validate_wake_on_schema(
             {"date": "2026-12-20"}, card_status=closed, hold=True
         )
         assert errs_held
 
     for active in ("todo", "in_progress", "blocked"):
-        errs, warns = eos_triggers.validate_wake_on_schema(
+        errs, warns = cns_triggers.validate_wake_on_schema(
             {"date": "2026-12-20"}, card_status=active, hold=False
         )
         assert errs == []
         assert len(warns) == 1
 
-        errs_h, warns_h = eos_triggers.validate_wake_on_schema(
+        errs_h, warns_h = cns_triggers.validate_wake_on_schema(
             {"date": "2026-12-20"}, card_status=active, hold=True
         )
         assert errs_h == []
         assert warns_h == []
 
-    errs_def, warns_def = eos_triggers.validate_wake_on_schema(
+    errs_def, warns_def = cns_triggers.validate_wake_on_schema(
         {"date": "2026-12-20"}, card_status="deferred", hold=False
     )
     assert errs_def == []
@@ -291,15 +291,15 @@ def test_validate_wake_on_schema_status_placement_rules() -> None:
 
 
 def test_normalize_wake_on_for_hash_excludes_snoozed_until_and_sorts() -> None:
-    assert eos_triggers.normalize_wake_on_for_hash(None) is None
-    assert eos_triggers.normalize_wake_on_for_hash({}) is None
-    assert eos_triggers.normalize_wake_on_for_hash({"snoozed_until": "2026-12-20"}) is None
-    assert eos_triggers.normalize_wake_on_for_hash("invalid") is None
+    assert cns_triggers.normalize_wake_on_for_hash(None) is None
+    assert cns_triggers.normalize_wake_on_for_hash({}) is None
+    assert cns_triggers.normalize_wake_on_for_hash({"snoozed_until": "2026-12-20"}) is None
+    assert cns_triggers.normalize_wake_on_for_hash("invalid") is None
 
-    base = eos_triggers.normalize_wake_on_for_hash(
+    base = cns_triggers.normalize_wake_on_for_hash(
         {"git_tag": "v1.6.0", "date": date(2026, 12, 20), "mode": "all"}
     )
-    snoozed = eos_triggers.normalize_wake_on_for_hash(
+    snoozed = cns_triggers.normalize_wake_on_for_hash(
         {
             "snoozed_until": "2026-12-30",
             "mode": "all",
@@ -311,7 +311,7 @@ def test_normalize_wake_on_for_hash_excludes_snoozed_until_and_sorts() -> None:
     assert list(base.keys()) == ["date", "git_tag", "mode"]
     assert snoozed == base
 
-    edited = eos_triggers.normalize_wake_on_for_hash(
+    edited = cns_triggers.normalize_wake_on_for_hash(
         {"snoozed_until": "2026-12-30", "mode": "any", "date": "2026-12-20", "git_tag": "v1.6.0"}
     )
     assert edited != base
@@ -319,11 +319,11 @@ def test_normalize_wake_on_for_hash_excludes_snoozed_until_and_sorts() -> None:
 
 def test_compute_snooze_until() -> None:
     base = date(2026, 12, 9)
-    assert eos_triggers.compute_snooze_until(today=base) == "2026-12-16"
-    assert eos_triggers.compute_snooze_until(14, today=base) == "2026-12-23"
+    assert cns_triggers.compute_snooze_until(today=base) == "2026-12-16"
+    assert cns_triggers.compute_snooze_until(14, today=base) == "2026-12-23"
     for bad in (0, -3, True, "7", 5000):
         with pytest.raises(ValueError):
-            eos_triggers.compute_snooze_until(bad, today=base)  # type: ignore[arg-type]
+            cns_triggers.compute_snooze_until(bad, today=base)  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -335,14 +335,14 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     repo = _init_git_repo(tmp_path)
     _git(repo, "tag", "v1.6.0")
 
-    eos_sentinel.set_sentinel(
+    cns_sentinel.set_sentinel(
         repo,
         "wave1-done",
         status="READY",
         ci_verified_green=False,
         by_agent="coordinator",
     )
-    eos_sentinel.set_sentinel(
+    cns_sentinel.set_sentinel(
         repo,
         "wave2-pending",
         status="PENDING",
@@ -359,7 +359,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     today = date(2026, 12, 9)
 
     # 1) date trigger
-    res_date_met = eos_triggers.evaluate_wake_on(
+    res_date_met = cns_triggers.evaluate_wake_on(
         {"id": "S1-10", "status": "deferred", "wake_on": {"date": date(2026, 12, 9)}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -370,7 +370,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_date_met["condition_met"] is True
     assert res_date_met["matched_conditions"] == ["date"]
 
-    res_date_wait = eos_triggers.evaluate_wake_on(
+    res_date_wait = cns_triggers.evaluate_wake_on(
         {"id": "S1-11", "status": "deferred", "wake_on": {"date": "2026-12-10"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -381,7 +381,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_date_wait["unmet_conditions"] == ["date"]
 
     # 2) epic_complete trigger (requires >=1 card and all done/dropped/moved)
-    res_ep_met = eos_triggers.evaluate_wake_on(
+    res_ep_met = cns_triggers.evaluate_wake_on(
         {"id": "S1-12", "status": "deferred", "wake_on": {"epic_complete": "EPIC_002_DEP"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -391,7 +391,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_ep_met["decision"] == "surface_ready_to_wake"
 
     for non_complete in ("EPIC_003_WIP", "EPIC_004_EMPTY", "EPIC_999_MISSING"):
-        r = eos_triggers.evaluate_wake_on(
+        r = cns_triggers.evaluate_wake_on(
             {"id": "S1-13", "status": "deferred", "wake_on": {"epic_complete": non_complete}},
             repo_root=repo,
             epic_id="EPIC_001_CUR",
@@ -401,7 +401,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
         assert r["decision"] == "waiting_condition_unmet"
 
     # 3) card_done (same-epic and cross-epic)
-    res_cd_same = eos_triggers.evaluate_wake_on(
+    res_cd_same = cns_triggers.evaluate_wake_on(
         {"id": "S1-14", "status": "deferred", "wake_on": {"card_done": "S1-01"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -410,7 +410,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     )
     assert res_cd_same["decision"] == "surface_ready_to_wake"
 
-    res_cd_cross_not_done = eos_triggers.evaluate_wake_on(
+    res_cd_cross_not_done = cns_triggers.evaluate_wake_on(
         {"id": "S1-15", "status": "deferred", "wake_on": {"card_done": "EPIC_002_DEP/S1-02"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -420,7 +420,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_cd_cross_not_done["decision"] == "waiting_condition_unmet"
 
     # 4) git_tag
-    res_tag_met = eos_triggers.evaluate_wake_on(
+    res_tag_met = cns_triggers.evaluate_wake_on(
         {"id": "S1-16", "status": "deferred", "wake_on": {"git_tag": "v1.6.0"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -428,7 +428,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     )
     assert res_tag_met["decision"] == "surface_ready_to_wake"
 
-    res_tag_miss = eos_triggers.evaluate_wake_on(
+    res_tag_miss = cns_triggers.evaluate_wake_on(
         {"id": "S1-17", "status": "deferred", "wake_on": {"git_tag": "v9.9.9"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -437,7 +437,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_tag_miss["decision"] == "waiting_condition_unmet"
 
     # 5) sentinel_ready (require_ci=False)
-    res_sent_met = eos_triggers.evaluate_wake_on(
+    res_sent_met = cns_triggers.evaluate_wake_on(
         {"id": "S1-18", "status": "deferred", "wake_on": {"sentinel_ready": "wave1-done"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -445,7 +445,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     )
     assert res_sent_met["decision"] == "surface_ready_to_wake"
 
-    res_sent_pend = eos_triggers.evaluate_wake_on(
+    res_sent_pend = cns_triggers.evaluate_wake_on(
         {"id": "S1-19", "status": "deferred", "wake_on": {"sentinel_ready": "wave2-pending"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -461,7 +461,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
         "card_done": "S1-01",
         "sentinel_ready": "wave1-done",
     }
-    res_any = eos_triggers.evaluate_wake_on(
+    res_any = cns_triggers.evaluate_wake_on(
         {"id": "S1-20", "status": "deferred", "wake_on": {"mode": "any", **combo}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -473,7 +473,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert set(res_any["matched_conditions"]) == {"card_done", "epic_complete", "git_tag", "sentinel_ready"}
     assert res_any["unmet_conditions"] == ["date"]
 
-    res_all_unmet = eos_triggers.evaluate_wake_on(
+    res_all_unmet = cns_triggers.evaluate_wake_on(
         {"id": "S1-21", "status": "deferred", "wake_on": {"mode": "all", **combo}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -483,7 +483,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_all_unmet["decision"] == "waiting_condition_unmet"
     assert res_all_unmet["condition_met"] is False
 
-    res_all_met = eos_triggers.evaluate_wake_on(
+    res_all_met = cns_triggers.evaluate_wake_on(
         {"id": "S1-22", "status": "todo", "hold": True, "wake_on": {"mode": "all", **combo, "date": "2026-12-01"}},
         repo_root=repo,
         epic_id="EPIC_001_CUR",
@@ -494,7 +494,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_all_met["condition_met"] is True
 
     # snoozed_until overrides satisfied condition until snooze date arrives
-    res_snoozed = eos_triggers.evaluate_wake_on(
+    res_snoozed = cns_triggers.evaluate_wake_on(
         {
             "id": "S1-23",
             "status": "deferred",
@@ -508,7 +508,7 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
     assert res_snoozed["is_snoozed"] is True
     assert res_snoozed["condition_met"] is True
 
-    res_unsnoozed = eos_triggers.evaluate_wake_on(
+    res_unsnoozed = cns_triggers.evaluate_wake_on(
         {
             "id": "S1-23",
             "status": "deferred",
@@ -524,13 +524,13 @@ def test_evaluate_all_five_triggers_any_and_all_and_snooze(tmp_path: Path) -> No
 
 def test_sentinel_symlink_fails_closed(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
-    sdir = eos_sentinel.sentinels_dir(repo)
+    sdir = cns_sentinel.sentinels_dir(repo)
     sdir.mkdir(parents=True, exist_ok=True)
     outside = tmp_path / "outside.json"
     outside.write_text(json.dumps({"status": "READY", "ci_verified_green": True}), encoding="utf-8")
     (sdir / "evil-link.json").symlink_to(outside)
 
-    res = eos_triggers.evaluate_wake_on(
+    res = cns_triggers.evaluate_wake_on(
         {"id": "S1-01", "status": "deferred", "wake_on": {"sentinel_ready": "evil-link"}},
         repo_root=repo,
         epic_id="EPIC_001_TST",
@@ -563,7 +563,7 @@ def test_scan_repo_wake_triggers_privacy_and_readonly(tmp_path: Path) -> None:
     # Configure local private stream + privacy policy
     local_dir = repo / ".eos-local"
     local_dir.mkdir(parents=True, exist_ok=True)
-    (local_dir / "eos_local_streams.yaml").write_text(
+    (local_dir / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: founder-private\n    kind: epic_stream\n    path: .eos-local/private/EPIC_900_PRV\n    private: true\n",
         encoding="utf-8",
     )
@@ -633,7 +633,7 @@ def test_scan_repo_wake_triggers_privacy_and_readonly(tmp_path: Path) -> None:
     before_hashes = _snapshot_tree_hashes(repo)
 
     # Public scan (exclude_private=True)
-    pub_scan = eos_triggers.scan_repo_wake_triggers(
+    pub_scan = cns_triggers.scan_repo_wake_triggers(
         repo,
         exclude_private=True,
         today=date(2026, 12, 9),
@@ -659,7 +659,7 @@ def test_scan_repo_wake_triggers_privacy_and_readonly(tmp_path: Path) -> None:
     assert "S1-06" not in serialized
 
     # Local scan (exclude_private=False) includes private cards & private epic
-    full_scan = eos_triggers.scan_repo_wake_triggers(
+    full_scan = cns_triggers.scan_repo_wake_triggers(
         repo,
         exclude_private=False,
         today=date(2026, 12, 9),
@@ -673,7 +673,7 @@ def test_scan_repo_wake_triggers_privacy_and_readonly(tmp_path: Path) -> None:
     }
 
     # epic_filter still evaluates cross-epic conditions cleanly
-    filtered = eos_triggers.scan_repo_wake_triggers(
+    filtered = cns_triggers.scan_repo_wake_triggers(
         repo,
         epic_filter="EPIC_002_PUB",
         exclude_private=True,
@@ -686,8 +686,8 @@ def test_scan_repo_wake_triggers_privacy_and_readonly(tmp_path: Path) -> None:
     assert after_hashes == before_hashes
 
 
-def test_eos_triggers_has_no_network_imports_or_shell_true() -> None:
-    src_path = FRAMEWORK / "eos_triggers.py"
+def test_cns_triggers_has_no_network_imports_or_shell_true() -> None:
+    src_path = FRAMEWORK / "cns_triggers.py"
     tree = ast.parse(src_path.read_text(encoding="utf-8"), str(src_path))
     forbidden_modules = {"urllib", "http", "socket", "requests", "httpx", "aiohttp", "ftplib", "smtplib"}
     for node in ast.walk(tree):

@@ -1,4 +1,4 @@
-"""Comprehensive unit and integration tests for framework/eos_worktree.py (EPIC_024_WKT / S1-01)."""
+"""Comprehensive unit and integration tests for framework/cns_worktree.py (EPIC_024_WKT / S1-01)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_worktree  # noqa: E402
+import cns_worktree  # noqa: E402
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -48,7 +48,7 @@ def _init_repo(repo_dir: Path, *, default_branch: str = "main") -> Path:
 
 
 def test_module_static_hygiene_zero_network_zero_shell_true() -> None:
-    src_path = FRAMEWORK / "eos_worktree.py"
+    src_path = FRAMEWORK / "cns_worktree.py"
     tree = ast.parse(src_path.read_text(encoding="utf-8"), str(src_path))
     banned_net = {"urllib", "http", "socket", "ssl", "ftplib", "smtplib", "xmlrpc", "requests", "httpx", "aiohttp"}
 
@@ -70,10 +70,10 @@ def test_evaluate_worktree_release_gate_all_32_states() -> None:
     assert len(states) == 32
 
     for configured, exists, dirty, merged, override in states:
-        decision = eos_worktree.evaluate_worktree_release_gate(
+        decision = cns_worktree.evaluate_worktree_release_gate(
             configured, exists, dirty, merged, override
         )
-        assert decision in eos_worktree.WORKTREE_RELEASE_GATE_DECISIONS
+        assert decision in cns_worktree.WORKTREE_RELEASE_GATE_DECISIONS
         seen_decisions.add(decision)
 
         if not configured:
@@ -96,7 +96,7 @@ def test_evaluate_worktree_release_gate_all_32_states() -> None:
         if not exists and not override and configured:
             assert decision != "allow_clean_merged"
 
-    assert seen_decisions == set(eos_worktree.WORKTREE_RELEASE_GATE_DECISIONS)
+    assert seen_decisions == set(cns_worktree.WORKTREE_RELEASE_GATE_DECISIONS)
 
 
 def test_ide_worktree_discovery_and_boundary_validation(tmp_path: Path) -> None:
@@ -121,11 +121,11 @@ def test_ide_worktree_discovery_and_boundary_validation(tmp_path: Path) -> None:
     # Resolving primary root from deep inside a linked worktree collapses to primary checkout.
     ag_sub = ag_wt / "subdir"
     ag_sub.mkdir(parents=True, exist_ok=True)
-    assert eos_worktree.resolve_primary_repo_root(ag_sub) == Path(os.path.realpath(repo))
-    assert eos_worktree.resolve_primary_repo_root(sibling_wt) == Path(os.path.realpath(repo))
+    assert cns_worktree.resolve_primary_repo_root(ag_sub) == Path(os.path.realpath(repo))
+    assert cns_worktree.resolve_primary_repo_root(sibling_wt) == Path(os.path.realpath(repo))
 
     # Discovery from inside a linked worktree returns all 7 worktrees with accurate providers & metadata.
-    discovered = eos_worktree.discover_worktrees(ag_wt)
+    discovered = cns_worktree.discover_worktrees(ag_wt)
     by_path = {Path(w["path"]): w for w in discovered}
     assert len(discovered) == 7
 
@@ -152,25 +152,25 @@ def test_ide_worktree_discovery_and_boundary_validation(tmp_path: Path) -> None:
         assert rec["provider"] == expected_prov
 
     # Auto-detect & auto-bind when invoked inside an IDE worktree (even from a subdirectory).
-    assert eos_worktree.classify_worktree_provider("/tmp/custom-wt", "swarm-w1-worker-abc123") == "antigravity"
-    detected = eos_worktree.detect_current_linked_worktree(ag_sub, primary_root=repo)
+    assert cns_worktree.classify_worktree_provider("/tmp/custom-wt", "swarm-w1-worker-abc123") == "antigravity"
+    detected = cns_worktree.detect_current_linked_worktree(ag_sub, primary_root=repo)
     assert detected is not None
     assert Path(detected["path"]) == Path(os.path.realpath(ag_wt))
     assert detected["provider"] == "antigravity"
 
-    bound = eos_worktree.bind_current_worktree(ag_sub)
+    bound = cns_worktree.bind_current_worktree(ag_sub)
     assert bound is not None
     assert bound["worktree"] == str(Path(os.path.realpath(ag_wt)))
     assert bound["branch"] == "antigravity/feat-a"
     assert bound["provider"] == "antigravity"
 
     # Primary checkout should NOT auto-detect as a linked worktree.
-    assert eos_worktree.detect_current_linked_worktree(repo) is None
-    assert eos_worktree.bind_current_worktree(repo) is None
+    assert cns_worktree.detect_current_linked_worktree(repo) is None
+    assert cns_worktree.bind_current_worktree(repo) is None
 
     # Validate boundary acceptance across linked worktrees (even when repo_root arg is another linked wt).
     for valid_wt in (sibling_wt, ag_wt, claude_wt, cursor_wt, spaced_wt):
-        assert eos_worktree.validate_worktree_path(claude_wt, valid_wt) == Path(os.path.realpath(valid_wt))
+        assert cns_worktree.validate_worktree_path(claude_wt, valid_wt) == Path(os.path.realpath(valid_wt))
 
     # Reject traversal, tilde, control chars, and unregistered external paths (including another git repo!).
     unregistered_dir = tmp_path / "unregistered"
@@ -187,8 +187,8 @@ def test_ide_worktree_discovery_and_boundary_validation(tmp_path: Path) -> None:
         str(unregistered_dir),
         str(foreign_repo),
     ):
-        with pytest.raises(eos_worktree.WorktreeError):
-            eos_worktree.validate_worktree_path(repo, bad_path)
+        with pytest.raises(cns_worktree.WorktreeError):
+            cns_worktree.validate_worktree_path(repo, bad_path)
 
 
 def test_detached_head_active_git_ops_and_split_brain_eos_diff(tmp_path: Path) -> None:
@@ -197,10 +197,10 @@ def test_detached_head_active_git_ops_and_split_brain_eos_diff(tmp_path: Path) -
     _git(repo, "worktree", "add", "--detach", str(wt), "main")
 
     # Detached HEAD cleanly detected and ancestor-verified when clean.
-    info = eos_worktree.bind_worktree(repo, wt)
+    info = cns_worktree.bind_worktree(repo, wt)
     assert info["detached"] is True
     assert info["branch"] is None
-    merged_clean = eos_worktree.verify_branch_merged(repo, wt, target_branch="main")
+    merged_clean = cns_worktree.verify_branch_merged(repo, wt, target_branch="main")
     assert merged_clean["merged"] is True
     assert merged_clean["method"] == "ancestor"
 
@@ -208,7 +208,7 @@ def test_detached_head_active_git_ops_and_split_brain_eos_diff(tmp_path: Path) -
     (wt / "feature.txt").write_text("work\n", encoding="utf-8")
     _git(wt, "add", "feature.txt")
     _git(wt, "commit", "-m", "detached commit")
-    unmerged = eos_worktree.verify_branch_merged(repo, wt, target_branch="main")
+    unmerged = cns_worktree.verify_branch_merged(repo, wt, target_branch="main")
     assert unmerged["merged"] is False
     assert unmerged["method"] == "unmerged"
     assert unmerged["ahead_commits"] == 1
@@ -219,7 +219,7 @@ def test_detached_head_active_git_ops_and_split_brain_eos_diff(tmp_path: Path) -
     (repo / "_eos" / "work").mkdir(parents=True, exist_ok=True)
     (repo / "_eos" / "work" / "S1-01.md").write_text("primary edit\n", encoding="utf-8")
 
-    wts = {Path(w["path"]): w for w in eos_worktree.discover_worktrees(repo)}
+    wts = {Path(w["path"]): w for w in cns_worktree.discover_worktrees(repo)}
     linked_rec = wts[Path(os.path.realpath(wt))]
     primary_rec = wts[Path(os.path.realpath(repo))]
     assert linked_rec["split_brain_eos_diff"] is True
@@ -228,22 +228,22 @@ def test_detached_head_active_git_ops_and_split_brain_eos_diff(tmp_path: Path) -
 
     # Clean up dirty _eos before checking active Git op markers.
     shutil.rmtree(wt / "_eos")
-    chk_unmerged = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    chk_unmerged = cns_worktree.check_worktree(repo, wt, target_branch="main")
     assert chk_unmerged["decision"] == "block_unmerged_worktree"
 
     # Simulate active Git operations (MERGE_HEAD, rebase-merge, CHERRY_PICK_HEAD, BISECT_LOG).
-    git_dir = eos_worktree.resolve_git_dir(wt)
+    git_dir = cns_worktree.resolve_git_dir(wt)
     assert git_dir is not None and git_dir != (repo / ".git")
     for marker in ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "BISECT_LOG"):
         marker_path = git_dir / marker
         marker_path.write_text("deadbeef\n", encoding="utf-8")
         try:
-            assert eos_worktree.detect_active_git_op(wt) == marker
-            res = eos_worktree.verify_branch_merged(repo, wt, target_branch="main")
+            assert cns_worktree.detect_active_git_op(wt) == marker
+            res = cns_worktree.verify_branch_merged(repo, wt, target_branch="main")
             assert res["merged"] is False
             assert res["method"] == "in_progress_git_op"
             assert res["active_git_op"] == marker
-            chk = eos_worktree.check_worktree(repo, wt, target_branch="main")
+            chk = cns_worktree.check_worktree(repo, wt, target_branch="main")
             assert chk["decision"] == "block_dirty_worktree"
         finally:
             marker_path.unlink()
@@ -251,8 +251,8 @@ def test_detached_head_active_git_ops_and_split_brain_eos_diff(tmp_path: Path) -
     rebase_dir = git_dir / "rebase-merge"
     rebase_dir.mkdir()
     try:
-        assert eos_worktree.detect_active_git_op(wt) == "rebase-merge"
-        chk = eos_worktree.check_worktree(repo, wt, target_branch="main")
+        assert cns_worktree.detect_active_git_op(wt) == "rebase-merge"
+        chk = cns_worktree.check_worktree(repo, wt, target_branch="main")
         assert chk["decision"] == "block_dirty_worktree"
     finally:
         rebase_dir.rmdir()
@@ -274,10 +274,10 @@ def test_squash_merge_equivalence_and_lt_238_fallback(
     _git(wt_squash, "commit", "-m", "feat part 2")
 
     # Before squash-merge: must fail closed as unmerged (both paths).
-    pre = eos_worktree.verify_branch_merged(repo, wt_squash, target_branch="main")
+    pre = cns_worktree.verify_branch_merged(repo, wt_squash, target_branch="main")
     assert pre["merged"] is False
     assert pre["method"] == "unmerged"
-    pre_lt238 = eos_worktree.verify_branch_merged(
+    pre_lt238 = cns_worktree.verify_branch_merged(
         repo, wt_squash, target_branch="main", _force_merge_tree_unsupported=True
     )
     assert pre_lt238["merged"] is False
@@ -288,13 +288,13 @@ def test_squash_merge_equivalence_and_lt_238_fallback(
     _git(repo, "commit", "-m", "squash merge S1-01")
 
     # 1. Git >= 2.38 merge-tree --write-tree path.
-    res_modern = eos_worktree.verify_branch_merged(repo, wt_squash, target_branch="main")
+    res_modern = cns_worktree.verify_branch_merged(repo, wt_squash, target_branch="main")
     assert res_modern["merged"] is True
     assert res_modern["method"] == "tree_equivalent"
     assert res_modern["equivalence_detail"] == "merge_tree_write_tree"
 
     # 2. Forced Git < 2.38 fallback path (patch-id / identical tree).
-    res_lt238 = eos_worktree.verify_branch_merged(
+    res_lt238 = cns_worktree.verify_branch_merged(
         repo, wt_squash, target_branch="main", _force_merge_tree_unsupported=True
     )
     assert res_lt238["merged"] is True
@@ -305,7 +305,7 @@ def test_squash_merge_equivalence_and_lt_238_fallback(
     _git(repo, "add", "feat.py")
     _git(repo, "commit", "-m", "post-squash edit on main")
 
-    res_post_edit = eos_worktree.verify_branch_merged(
+    res_post_edit = cns_worktree.verify_branch_merged(
         repo, wt_squash, target_branch="main", _force_merge_tree_unsupported=True
     )
     assert res_post_edit["merged"] is True
@@ -322,12 +322,12 @@ def test_squash_merge_equivalence_and_lt_238_fallback(
     _git(repo, "add", "app.py")
     _git(repo, "commit", "-m", "conflicting main change")
 
-    div_res = eos_worktree.verify_branch_merged(repo, wt_div, target_branch="main")
+    div_res = cns_worktree.verify_branch_merged(repo, wt_div, target_branch="main")
     assert div_res["merged"] is False
     assert div_res["method"] == "unmerged"
 
     # 5. Automatic fallback when `git merge-tree --write-tree` returns exit 129 (old Git).
-    orig_run_git = eos_worktree._run_git
+    orig_run_git = cns_worktree._run_git
 
     def _mock_old_git(cwd: Path | str, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if len(args) >= 2 and args[0] == "merge-tree" and args[1] == "--write-tree":
@@ -336,25 +336,25 @@ def test_squash_merge_equivalence_and_lt_238_fallback(
             )
         return orig_run_git(cwd, args, **kwargs)
 
-    monkeypatch.setattr(eos_worktree, "_run_git", _mock_old_git)
-    res_auto_fallback = eos_worktree.verify_branch_merged(repo, wt_squash, target_branch="main")
+    monkeypatch.setattr(cns_worktree, "_run_git", _mock_old_git)
+    res_auto_fallback = cns_worktree.verify_branch_merged(repo, wt_squash, target_branch="main")
     assert res_auto_fallback["merged"] is True
     assert res_auto_fallback["method"] == "tree_equivalent"
 
 
 def test_spawn_worktree_and_allowlist_symlink_traversal_refusal(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path / "alpha-repo")
-    eos_local = repo / ".eos-local"
-    eos_local.mkdir(parents=True)
+    cns_local = repo / ".eos-local"
+    cns_local.mkdir(parents=True)
     (repo / ".env.local").write_text("LOCAL_FLAG=1\n", encoding="utf-8")
     (repo / "cfg").mkdir()
     (repo / "cfg" / "settings.json").write_text('{"mode":"dev"}\n', encoding="utf-8")
-    (eos_local / "worktree_env_allowlist").write_text(
+    (cns_local / "worktree_env_allowlist").write_text(
         "# Local bootstrap files\n.env.local\ncfg\nmissing_optional.txt\n",
         encoding="utf-8",
     )
 
-    spawned = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-01", epoch=1, base_ref="main")
+    spawned = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-01", epoch=1, base_ref="main")
     wt_path = Path(spawned["worktree"])
     assert wt_path.name == "alpha-repo-wt-S1-01-e1"
     assert wt_path.parent == Path(os.path.realpath(tmp_path))
@@ -366,7 +366,7 @@ def test_spawn_worktree_and_allowlist_symlink_traversal_refusal(tmp_path: Path) 
 
     # Existing files in destination must NOT be overwritten.
     (wt_path / ".env.local").write_text("LOCAL_FLAG=custom\n", encoding="utf-8")
-    resync = eos_worktree.sync_worktree_env_allowlist(repo, wt_path)
+    resync = cns_worktree.sync_worktree_env_allowlist(repo, wt_path)
     assert (wt_path / ".env.local").read_text(encoding="utf-8") == "LOCAL_FLAG=custom\n"
     assert {"entry": ".env.local", "reason": "exists"} in resync["skipped"]
 
@@ -387,31 +387,31 @@ def test_spawn_worktree_and_allowlist_symlink_traversal_refusal(tmp_path: Path) 
         ".eos-local/usage_ledger.json",
         "bad\x00name",
     ):
-        (eos_local / "worktree_env_allowlist").write_text(f"{bad_entry}\n", encoding="utf-8")
-        with pytest.raises(eos_worktree.WorktreeError):
-            eos_worktree.sync_worktree_env_allowlist(repo, wt_path)
+        (cns_local / "worktree_env_allowlist").write_text(f"{bad_entry}\n", encoding="utf-8")
+        with pytest.raises(cns_worktree.WorktreeError):
+            cns_worktree.sync_worktree_env_allowlist(repo, wt_path)
 
     # Reject symlinked file directly listed in allowlist.
     (repo / "link_secret").symlink_to(outside_secret)
-    (eos_local / "worktree_env_allowlist").write_text("link_secret\n", encoding="utf-8")
-    with pytest.raises(eos_worktree.WorktreeError):
-        eos_worktree.sync_worktree_env_allowlist(repo, wt_path)
+    (cns_local / "worktree_env_allowlist").write_text("link_secret\n", encoding="utf-8")
+    with pytest.raises(cns_worktree.WorktreeError):
+        cns_worktree.sync_worktree_env_allowlist(repo, wt_path)
     assert not (wt_path / "link_secret").exists()
 
     # Reject symlink planted inside an allowlisted directory.
     (repo / "cfg" / "nested_link").symlink_to(outside_secret)
-    (eos_local / "worktree_env_allowlist").write_text("cfg\n", encoding="utf-8")
-    with pytest.raises(eos_worktree.WorktreeError):
-        eos_worktree.sync_worktree_env_allowlist(repo, wt_path)
+    (cns_local / "worktree_env_allowlist").write_text("cfg\n", encoding="utf-8")
+    with pytest.raises(cns_worktree.WorktreeError):
+        cns_worktree.sync_worktree_env_allowlist(repo, wt_path)
     assert not (wt_path / "cfg" / "nested_link").exists()
 
     # Reject symlinked worktree_env_allowlist file itself.
     real_list = tmp_path / "external_allowlist"
     real_list.write_text(".env.local\n", encoding="utf-8")
-    (eos_local / "worktree_env_allowlist").unlink()
-    (eos_local / "worktree_env_allowlist").symlink_to(real_list)
-    with pytest.raises(eos_worktree.WorktreeError):
-        eos_worktree.sync_worktree_env_allowlist(repo, wt_path)
+    (cns_local / "worktree_env_allowlist").unlink()
+    (cns_local / "worktree_env_allowlist").symlink_to(real_list)
+    with pytest.raises(cns_worktree.WorktreeError):
+        cns_worktree.sync_worktree_env_allowlist(repo, wt_path)
 
 
 def test_gc_worktrees_non_destructive_dry_run_and_confirm(tmp_path: Path) -> None:
@@ -455,7 +455,7 @@ def test_gc_worktrees_non_destructive_dry_run_and_confirm(tmp_path: Path) -> Non
     }
 
     # Dry run (default): removes nothing.
-    dry = eos_worktree.gc_worktrees(
+    dry = cns_worktree.gc_worktrees(
         repo,
         card_statuses=card_statuses,
         active_presence_worktrees={str(wt_presence)},
@@ -468,7 +468,7 @@ def test_gc_worktrees_non_destructive_dry_run_and_confirm(tmp_path: Path) -> Non
     assert wt_done.is_dir()
 
     # Confirm run: removes ONLY wt_done; all others remain intact.
-    confirmed = eos_worktree.gc_worktrees(
+    confirmed = cns_worktree.gc_worktrees(
         repo,
         card_statuses=card_statuses,
         active_presence_worktrees={str(wt_presence)},
@@ -498,20 +498,20 @@ def test_verify_commit_signature_and_commits_touching_paths(
     notes_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
     # commits_touching_paths returns only commits touching DECISIONS.md.
-    touched = eos_worktree.commits_touching_paths(repo, ["DECISIONS.md"])
+    touched = cns_worktree.commits_touching_paths(repo, ["DECISIONS.md"])
     assert touched == [dec_sha]
     assert notes_sha not in touched
 
-    with pytest.raises(eos_worktree.WorktreeError):
-        eos_worktree.commits_touching_paths(repo, ["--evil-flag"])
+    with pytest.raises(cns_worktree.WorktreeError):
+        cns_worktree.commits_touching_paths(repo, ["--evil-flag"])
 
     # Real unsigned commit fails closed.
-    unsigned_res = eos_worktree.verify_commit_signature(repo, dec_sha)
+    unsigned_res = cns_worktree.verify_commit_signature(repo, dec_sha)
     assert unsigned_res["signed"] is False
     assert unsigned_res["valid"] is False
     assert unsigned_res["reason"] == "no_signature"
 
-    batch_unsigned = eos_worktree.verify_commits_signed(repo, [dec_sha, notes_sha])
+    batch_unsigned = cns_worktree.verify_commits_signed(repo, [dec_sha, notes_sha])
     assert batch_unsigned["ok"] is False
     assert batch_unsigned["checked"] == 2
     assert len(batch_unsigned["failed"]) == 2
@@ -536,7 +536,7 @@ def test_verify_commit_signature_and_commits_touching_paths(
         _git(repo, "commit", "-S", "-m", "signed decision commit")
         signed_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-        ssh_res = eos_worktree.verify_commit_signature(repo, signed_sha)
+        ssh_res = cns_worktree.verify_commit_signature(repo, signed_sha)
         assert ssh_res["signed"] is True
         assert ssh_res["valid"] is True
         assert ssh_res["format"] == "ssh"
@@ -551,7 +551,7 @@ def test_verify_commit_signature_and_commits_touching_paths(
         return _fake_run_git
 
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "_run_git",
         _mock_run_git_factory(
             "",
@@ -559,13 +559,13 @@ def test_verify_commit_signature_and_commits_touching_paths(
             0,
         ),
     )
-    gpg_ok = eos_worktree.verify_commits_signed(repo, [dec_sha])
+    gpg_ok = cns_worktree.verify_commits_signed(repo, [dec_sha])
     assert gpg_ok["ok"] is True
     assert gpg_ok["results"][0]["format"] == "gpg"
     assert gpg_ok["results"][0]["valid"] is True
 
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "_run_git",
         _mock_run_git_factory(
             "",
@@ -573,18 +573,18 @@ def test_verify_commit_signature_and_commits_touching_paths(
             1,
         ),
     )
-    gpg_bad = eos_worktree.verify_commit_signature(repo, dec_sha)
+    gpg_bad = cns_worktree.verify_commit_signature(repo, dec_sha)
     assert gpg_bad["signed"] is True
     assert gpg_bad["valid"] is False
     assert gpg_bad["format"] == "gpg"
     assert gpg_bad["reason"] == "bad_or_untrusted_signature"
 
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "_run_git",
         _mock_run_git_factory("", "", 0),
     )
-    silent_exit = eos_worktree.verify_commit_signature(repo, dec_sha)
+    silent_exit = cns_worktree.verify_commit_signature(repo, dec_sha)
     assert silent_exit["valid"] is False
     assert silent_exit["reason"] == "empty_verification_output"
 
@@ -592,12 +592,12 @@ def test_verify_commit_signature_and_commits_touching_paths(
 def test_spawn_worktree_epoch_2_after_epoch_1_avoids_branch_collision(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path / "epoch-repo")
 
-    sp1 = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
+    sp1 = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
     assert sp1["branch"] == "eos/EPIC_024_WKT/S1-05"
     assert Path(sp1["worktree"]).name == "epoch-repo-wt-S1-05-e1"
 
     # Respawning for epoch=2 after rewind/reclaim must succeed without branch-already-exists failure
-    sp2 = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=2, base_ref="main")
+    sp2 = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=2, base_ref="main")
     assert sp2["branch"] == "eos/EPIC_024_WKT/S1-05-e2"
     assert Path(sp2["worktree"]).name == "epoch-repo-wt-S1-05-e2"
     assert Path(sp2["worktree"]).is_dir()
@@ -605,7 +605,7 @@ def test_spawn_worktree_epoch_2_after_epoch_1_avoids_branch_collision(tmp_path: 
     # If base branch already exists even at epoch=1 (e.g. reused card directory removed but branch kept),
     # spawn_worktree appends -e1 instead of failing on branch collision.
     _git(repo, "worktree", "remove", "--force", sp1["worktree"])
-    sp1_retry = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
+    sp1_retry = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
     assert sp1_retry["branch"] == "eos/EPIC_024_WKT/S1-05-e1"
     assert Path(sp1_retry["worktree"]).is_dir()
 
@@ -627,7 +627,7 @@ def test_untracked_eos_pycache_ignored_while_real_dirty_files_still_block(tmp_pa
     nested_pycache.mkdir(parents=True)
     (nested_pycache / "hooks.cpython-312.pyo").write_bytes(b"\x00pyo")
 
-    chk = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    chk = cns_worktree.check_worktree(repo, wt, target_branch="main")
     assert chk["is_dirty"] is False
     assert chk["merge_verified"] is True
     assert chk["decision"] == "allow_clean_merged"
@@ -636,13 +636,13 @@ def test_untracked_eos_pycache_ignored_while_real_dirty_files_still_block(tmp_pa
     user_cache = wt / "src" / "__pycache__"
     user_cache.mkdir(parents=True)
     (user_cache / "app.cpython-312.pyc").write_bytes(b"\x00pyc")
-    chk_user = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    chk_user = cns_worktree.check_worktree(repo, wt, target_branch="main")
     assert chk_user["is_dirty"] is True
     assert chk_user["decision"] == "block_dirty_worktree"
 
     # Staged/tracked eos/__pycache__ file MUST also still count as dirty.
     (user_cache / "app.cpython-312.pyc").unlink()
     _git(wt, "add", "eos/__pycache__/epic.cpython-312.pyc")
-    chk_staged = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    chk_staged = cns_worktree.check_worktree(repo, wt, target_branch="main")
     assert chk_staged["is_dirty"] is True
     assert chk_staged["decision"] == "block_dirty_worktree"

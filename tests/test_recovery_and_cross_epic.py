@@ -19,8 +19,8 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic as epic_mod  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -51,7 +51,7 @@ def _init_repo(
     (repo / "src").mkdir()
     (repo / "src" / "core.py").write_text("VALUE = 1\n", encoding="utf-8")
     cfg_text = "worktree:\n  enabled: false\n" + reclaim_yaml
-    (repo / "eos" / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     ep1_dir = repo / "specs" / "EPIC_001_REC"
     ep2_dir = repo / "specs" / "EPIC_002_OTH"
     epic_mod.init_epic(ep1_dir, "EPIC_001_REC", "Recovery Epic", scope="Test recovery.")
@@ -68,8 +68,8 @@ def _clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
 
 
@@ -120,7 +120,7 @@ def test_four_signal_reclaim_dirty_vs_clean_transcript_and_force(
 
     # 1. Healthy card (live owner_pid) refuses non-force reclaim, accepts --force
     epic_mod.claim_card(ep1, "S1-01", agent="live-worker", owner_pid=os.getpid(), ack_precedence="run S1-01")
-    with pytest.raises(epic_mod.EosError, match="healthy"):
+    with pytest.raises(epic_mod.CnsError, match="healthy"):
         epic_mod.reclaim_card(ep1, "S1-01", by_handle="owner", reason="test")
     epic_mod.reclaim_card(ep1, "S1-01", by_handle="owner", reason="forced check", force=True, to_status="todo")
     assert epic_mod.parse_card(ep1.work / "S1-01.md").status == "todo"
@@ -154,7 +154,7 @@ def test_four_signal_reclaim_dirty_vs_clean_transcript_and_force(
 
     res = epic_mod.reclaim_card(ep1, "S1-01", by_handle="owner", reason="crashed mid-edit")
     assert res["new_status"] == "blocked"
-    esc = eos_board.read_messages(repo, kind="escalation")
+    esc = cns_board.read_messages(repo, kind="escalation")
     assert any("stalled dirty card S1-01" in m.get("message", "") for m in esc)
 
 
@@ -188,7 +188,7 @@ def test_auto_reclaim_policy_long_lock_and_remote_offline_sweep(tmp_path: Path) 
 
     # Remote offline host exceeding blocking_timeout_minutes (15m) triggers remote_offline auto-reclaim
     epic_mod.claim_card(ep1, "S1-01", agent="remote-worker")
-    pres_path = repo / ".eos-board" / "presence.json"
+    pres_path = cns_config.resolve_repo_state_dir(repo, ".cns-board") / "presence.json"
     pres_data = json.loads(pres_path.read_text(encoding="utf-8"))
     old_seen = (datetime.now(timezone.utc) - timedelta(minutes=25)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for srec in pres_data["sessions"].values():

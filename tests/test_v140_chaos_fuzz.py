@@ -22,14 +22,14 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_backlog  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_sandbox  # noqa: E402
-import eos_trust  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_sandbox  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -55,34 +55,34 @@ def _init_git_repo(repo: Path) -> Path:
 
 
 def test_lean_4_17_modules_exported_zero_sorry_and_in_root_module() -> None:
-    mismatches = export_eos_tables_to_lean.check_lean_files()
+    mismatches = export_cns_tables_to_lean.check_lean_files()
     assert mismatches == []
 
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    imports = re.findall(r"^import\s+(EOSFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    imports = re.findall(r"^import\s+(CnsFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
     assert len(imports) == 63
     for expected_mod in (
-        "EOSFormal.CardPrivacyGateMatrix",
-        "EOSFormal.DirtyDiffGateMatrix",
-        "EOSFormal.BacklogPromotionGateMatrix",
-        "EOSFormal.CrossModelAuditGateMatrix",
-        "EOSFormal.PrProofGateMatrix",
-        "EOSFormal.InitSafetyGateMatrix",
-        "EOSFormal.ReplayExportFilterMatrix",
-        "EOSFormal.McpResourcePrivacyMatrix",
-        "EOSFormal.WorktreeReleaseGateMatrix",
-        "EOSFormal.RewindGateMatrix",
-        "EOSFormal.TopControlGateMatrix",
-        "EOSFormal.FinopsAttributionGateMatrix",
-        "EOSFormal.RecallPrivacyBridgeMatrix",
-        "EOSFormal.RecallEmbeddingSsrfMatrix",
-        "EOSFormal.WakeOnTriggerGateMatrix",
-        "EOSFormal.BakeoffDispatchGateMatrix",
-        "EOSFormal.OtlpReceiverGateMatrix",
+        "CnsFormal.CardPrivacyGateMatrix",
+        "CnsFormal.DirtyDiffGateMatrix",
+        "CnsFormal.BacklogPromotionGateMatrix",
+        "CnsFormal.CrossModelAuditGateMatrix",
+        "CnsFormal.PrProofGateMatrix",
+        "CnsFormal.InitSafetyGateMatrix",
+        "CnsFormal.ReplayExportFilterMatrix",
+        "CnsFormal.McpResourcePrivacyMatrix",
+        "CnsFormal.WorktreeReleaseGateMatrix",
+        "CnsFormal.RewindGateMatrix",
+        "CnsFormal.TopControlGateMatrix",
+        "CnsFormal.FinopsAttributionGateMatrix",
+        "CnsFormal.RecallPrivacyBridgeMatrix",
+        "CnsFormal.RecallEmbeddingSsrfMatrix",
+        "CnsFormal.WakeOnTriggerGateMatrix",
+        "CnsFormal.BakeoffDispatchGateMatrix",
+        "CnsFormal.OtlpReceiverGateMatrix",
     ):
         assert expected_mod in imports
 
-    lean_dir = ROOT / "formal" / "lean" / "EOSFormal"
+    lean_dir = ROOT / "formal" / "lean" / "CnsFormal"
     lean_files = sorted(lean_dir.glob("*.lean"))
     assert len(lean_files) == 63
     for lf in lean_files:
@@ -92,7 +92,7 @@ def test_lean_4_17_modules_exported_zero_sorry_and_in_root_module() -> None:
 
 
 def test_card_privacy_gate_matrix_lean_parity_and_theorems() -> None:
-    txt = (ROOT / "formal" / "lean" / "EOSFormal" / "CardPrivacyGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (ROOT / "formal" / "lean" / "CnsFormal" / "CardPrivacyGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "staged_or_tracked_private_always_blocks",
         "private_policy_in_non_private_stream_never_allowed",
@@ -120,12 +120,12 @@ def test_card_privacy_gate_matrix_lean_parity_and_theorems() -> None:
             for gi in (False, True):
                 for st in (False, True):
                     for ar in (False, True):
-                        expected = eos_privacy.evaluate_card_privacy_gate(mp, ps, gi, st, ar)
+                        expected = cns_privacy.evaluate_card_privacy_gate(mp, ps, gi, st, ar)
                         assert parsed[(mp, ps, gi, st, ar)] == expected
 
 
 def test_dirty_diff_gate_matrix_lean_parity_and_theorems() -> None:
-    txt = (ROOT / "formal" / "lean" / "EOSFormal" / "DirtyDiffGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (ROOT / "formal" / "lean" / "CnsFormal" / "DirtyDiffGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "public_export_always_denies",
         "remote_worktree_never_allows_live_diff",
@@ -153,12 +153,12 @@ def test_dirty_diff_gate_matrix_lean_parity_and_theorems() -> None:
             for wt in (False, True):
                 for bd in (False, True):
                     for sn in (False, True):
-                        expected = eos_diff.evaluate_dirty_diff_gate(pub, rem, wt, bd, sn)
+                        expected = cns_diff.evaluate_dirty_diff_gate(pub, rem, wt, bd, sn)
                         assert parsed[(pub, rem, wt, bd, sn)] == expected
 
 
 def test_backlog_promotion_gate_matrix_lean_parity_and_theorems() -> None:
-    txt = (ROOT / "formal" / "lean" / "EOSFormal" / "BacklogPromotionGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (ROOT / "formal" / "lean" / "CnsFormal" / "BacklogPromotionGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "unclosed_promoted_source_always_errors",
         "mismatched_promotion_link_never_ok",
@@ -187,7 +187,7 @@ def test_backlog_promotion_gate_matrix_lean_parity_and_theorems() -> None:
                 for d in (False, True):
                     for e in (False, True):
                         for f in (False, True):
-                            expected = eos_backlog.evaluate_backlog_promotion_gate(a, b, c, d, e, f)
+                            expected = cns_backlog.evaluate_backlog_promotion_gate(a, b, c, d, e, f)
                             assert parsed[(a, b, c, d, e, f)] == expected
 
 
@@ -219,7 +219,7 @@ def test_fuzz_privacy_gate_and_policy_matching_600_trials() -> None:
         cat = rng.choice(categories)
         tags = rng.sample(tag_pool, k=rng.randint(0, 3))
 
-        matched = eos_privacy.card_matches_private_policy(
+        matched = cns_privacy.card_matches_private_policy(
             visibility=vis,
             stream_id=sid,
             stream_category=cat,
@@ -233,7 +233,7 @@ def test_fuzz_privacy_gate_and_policy_matching_600_trials() -> None:
                 for pat in force_streams
             )
             or cat in force_cats
-            or any(t in force_tags or t in eos_privacy._LOCAL_PRIVATE_ONLY_CATEGORIES for t in tags)
+            or any(t in force_tags or t in cns_privacy._LOCAL_PRIVATE_ONLY_CATEGORIES for t in tags)
         )
         assert matched is expected_match
 
@@ -242,14 +242,14 @@ def test_fuzz_privacy_gate_and_policy_matching_600_trials() -> None:
         staged_or_tracked = rng.choice([False, True])
         auto_redir = bool(policy["auto_redirect_enabled"])
 
-        dec = eos_privacy.evaluate_card_privacy_gate(
+        dec = cns_privacy.evaluate_card_privacy_gate(
             matched,
             target_is_priv,
             target_is_ignored,
             staged_or_tracked,
             auto_redir,
         )
-        assert dec in eos_privacy.PRIVACY_GATE_DECISIONS
+        assert dec in cns_privacy.PRIVACY_GATE_DECISIONS
 
         if staged_or_tracked and (matched or target_is_priv):
             assert dec == "block_private_staged_or_tracked"
@@ -279,7 +279,7 @@ def test_fuzz_check_privacy_catches_every_leak_in_temp_git_repos(tmp_path: Path)
         else:
             (repo / ".gitignore").write_text("*.tmp\n", encoding="utf-8")
 
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             "repo_id: priv-fuzz\n"
             "streams:\n"
             "  - id: crm-priv\n"
@@ -291,7 +291,7 @@ def test_fuzz_check_privacy_catches_every_leak_in_temp_git_repos(tmp_path: Path)
             "  force_private_categories: [crm]\n",
             encoding="utf-8",
         )
-        _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml")
+        _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml")
         _git(repo, "commit", "-m", "init")
 
         ep_dir = repo / priv_stream_rel / "EPIC_001_CRM"
@@ -312,7 +312,7 @@ def test_fuzz_check_privacy_catches_every_leak_in_temp_git_repos(tmp_path: Path)
             if commit_card:
                 _git(repo, "commit", "-m", "accidentally track private card")
 
-        report = eos_privacy.check_privacy(repo, strict=True)
+        report = cns_privacy.check_privacy(repo, strict=True)
         codes = {f["code"] for f in report["findings"]}
 
         if stage_card or not gitignored:
@@ -399,15 +399,15 @@ def test_fuzz_hostile_dirty_diff_redaction_sensitivity_and_boundaries_250_trials
     for trial in range(250):
         # 1. Sensitive path classification
         sens_p = rng.choice(sensitive_names)
-        assert eos_diff.is_sensitive_path(sens_p) is True
-        assert eos_diff.is_sensitive_path(f"src/module_{trial}.py") is False
+        assert cns_diff.is_sensitive_path(sens_p) is True
+        assert cns_diff.is_sensitive_path(f"src/module_{trial}.py") is False
 
         # 2. Traversal / boundary rejection
         trav = rng.choice(traversal_paths)
-        assert eos_diff.is_path_inside_worktree_boundary(repo, trav) is False
+        assert cns_diff.is_path_inside_worktree_boundary(repo, trav) is False
 
         # 3. Public export gate always denies
-        pub_res = eos_diff.collect_card_dirty_diff(
+        pub_res = cns_diff.collect_card_dirty_diff(
             repo,
             epic_id="EPIC_020_GRD",
             card_id="S2-02",
@@ -421,14 +421,14 @@ def test_fuzz_hostile_dirty_diff_redaction_sensitivity_and_boundaries_250_trials
 
         # 4. Inline secret token redaction + save_reclaim_diff_snapshot enforcement
         raw_secret, snippet = _synth_hostile_secret(rng)
-        redacted_txt, red_count = eos_diff.redact_diff_text(f"+{snippet}\n-normal line\n")
+        redacted_txt, red_count = cns_diff.redact_diff_text(f"+{snippet}\n-normal line\n")
         assert red_count >= 1
         assert raw_secret not in redacted_txt
-        assert eos_diff.REDACTED_SECRET_MARKER in redacted_txt
+        assert cns_diff.REDACTED_SECRET_MARKER in redacted_txt
 
         if trial < 25:
             oversized_lines = [f"+line {i} {snippet}" for i in range(260)]
-            snap_info = eos_diff.save_reclaim_diff_snapshot(
+            snap_info = cns_diff.save_reclaim_diff_snapshot(
                 repo,
                 epic_id="EPIC_020_GRD",
                 card_id="S2-02",
@@ -447,13 +447,13 @@ def test_fuzz_hostile_dirty_diff_redaction_sensitivity_and_boundaries_250_trials
                 },
             )
             saved_data = json.loads((repo / snap_info["rel_path"]).read_text(encoding="utf-8"))
-            assert len(saved_data["files"]) <= eos_diff.MAX_DIFF_FILES
-            assert saved_data["shown_lines"] <= eos_diff.MAX_DIFF_LINES
-            assert len(saved_data["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+            assert len(saved_data["files"]) <= cns_diff.MAX_DIFF_FILES
+            assert saved_data["shown_lines"] <= cns_diff.MAX_DIFF_LINES
+            assert len(saved_data["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
             assert saved_data["truncated"] is True
             assert raw_secret not in saved_data["diff_text"]
             if trial % 2 == 0:
-                assert saved_data["files"][0]["diff_lines"] == [eos_diff.SENSITIVE_FILE_MARKER]
+                assert saved_data["files"][0]["diff_lines"] == [cns_diff.SENSITIVE_FILE_MARKER]
 
 
 def test_hostile_dirty_diff_live_git_symlink_binary_bidi_sensitive_and_caps(tmp_path: Path) -> None:
@@ -477,7 +477,7 @@ def test_hostile_dirty_diff_live_git_symlink_binary_bidi_sensitive_and_caps(tmp_
             encoding="utf-8",
         )
 
-    payload = eos_diff.collect_card_dirty_diff(
+    payload = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id="EPIC_020_GRD",
         card_id="S2-02",
@@ -486,9 +486,9 @@ def test_hostile_dirty_diff_live_git_symlink_binary_bidi_sensitive_and_caps(tmp_
     )
     assert payload["ok"] is True
     assert payload["total_files"] == 34
-    assert payload["shown_files"] <= eos_diff.MAX_DIFF_FILES
-    assert payload["shown_lines"] <= eos_diff.MAX_DIFF_LINES
-    assert len(payload["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+    assert payload["shown_files"] <= cns_diff.MAX_DIFF_FILES
+    assert payload["shown_lines"] <= cns_diff.MAX_DIFF_LINES
+    assert len(payload["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
     assert payload["truncated"] is True
     assert "TOP_SECRET_OUTSIDE_WORKTREE" not in payload["diff_text"]
     assert "super-secret-value-12345" not in payload["diff_text"]
@@ -498,14 +498,14 @@ def test_hostile_dirty_diff_live_git_symlink_binary_bidi_sensitive_and_caps(tmp_
     by_path = {f["path"]: f for f in payload["files"]}
     if ".env.prod" in by_path:
         assert by_path[".env.prod"]["sensitive"] is True
-        assert by_path[".env.prod"]["diff_lines"] == [eos_diff.SENSITIVE_FILE_MARKER]
+        assert by_path[".env.prod"]["diff_lines"] == [cns_diff.SENSITIVE_FILE_MARKER]
     if "blob.bin" in by_path:
         assert by_path["blob.bin"]["binary"] is True
     if "escape_link.txt" in by_path:
-        assert by_path["escape_link.txt"]["diff_lines"] == [eos_diff.SYMLINK_FILE_MARKER]
+        assert by_path["escape_link.txt"]["diff_lines"] == [cns_diff.SYMLINK_FILE_MARKER]
 
     # Traversal worktree fails closed
-    trav_res = eos_diff.collect_card_dirty_diff(
+    trav_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id="EPIC_020_GRD",
         card_id="S2-02",
@@ -542,7 +542,7 @@ def test_fuzz_devin_and_cloud_env_spoofing_never_bypasses_sandbox_220_trials(
     ]
 
     # Mock kernel/root-owned container markers absent (simulating bare-metal host)
-    monkeypatch.setattr(eos_trust, "_is_root_owned_file", lambda _p: False)
+    monkeypatch.setattr(cns_trust, "_is_root_owned_file", lambda _p: False)
     if sys.platform.startswith("linux"):
         orig_read_text = Path.read_text
 
@@ -556,7 +556,7 @@ def test_fuzz_devin_and_cloud_env_spoofing_never_bypasses_sandbox_220_trials(
     # Set up one multi-user joined repo to assert SandboxRequiredError on claim_card()
     repo = _init_git_repo(tmp_path / "spoof_joiner_repo")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: spoof-repo\n"
         "approval_authority: Alice\n"
         "team:\n"
@@ -585,7 +585,7 @@ def test_fuzz_devin_and_cloud_env_spoofing_never_bypasses_sandbox_220_trials(
     )
     _git(repo, "add", "eos", "specs")
     _git(repo, "commit", "-m", "init")
-    eos_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
+    cns_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
 
     for trial in range(220):
         chosen = rng.sample(spoof_vars, k=rng.randint(1, len(spoof_vars)))
@@ -594,16 +594,16 @@ def test_fuzz_devin_and_cloud_env_spoofing_never_bypasses_sandbox_220_trials(
         for k in chosen:
             monkeypatch.setenv(k, rng.choice(["1", "true", f"devin-sess-{trial}"]))
 
-        sb = eos_trust.detect_sandbox_environment()
+        sb = cns_trust.detect_sandbox_environment()
         assert sb["is_sandboxed"] is False
         assert sb["reasons"] == []
 
-        status = eos_sandbox.sandbox_status(repo)
+        status = cns_sandbox.sandbox_status(repo)
         assert status["is_sandboxed"] is False
         assert status["cloud_agent_hints"] == []
 
         if trial < 20:
-            with pytest.raises(eos_trust.SandboxRequiredError):
+            with pytest.raises(cns_trust.SandboxRequiredError):
                 epic_mod.claim_card(ep, "S1-01", agent="bob", note=f"spoof attempt {trial}")
 
 
@@ -622,7 +622,7 @@ def test_fuzz_backlog_promotion_gate_550_trials() -> None:
         links_match = rng.choice([False, True])
         wl_stale = rng.choice([False, True])
 
-        verdict = eos_backlog.evaluate_backlog_promotion_gate(
+        verdict = cns_backlog.evaluate_backlog_promotion_gate(
             src_open,
             has_moved,
             dest_promoted,
@@ -630,7 +630,7 @@ def test_fuzz_backlog_promotion_gate_550_trials() -> None:
             links_match,
             wl_stale,
         )
-        assert verdict in eos_backlog.BACKLOG_PROMOTION_GATE_VERDICTS
+        assert verdict in cns_backlog.BACKLOG_PROMOTION_GATE_VERDICTS
 
         if dest_promoted and src_open:
             assert verdict == "error_unclosed_promoted_source"
@@ -649,7 +649,7 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
     for trial in range(8):
         repo = _init_git_repo(tmp_path / f"backlog_repo_{trial}")
         (repo / "eos").mkdir(exist_ok=True)
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             "repo_id: backlog-fuzz\n"
             "worktree:\n  enabled: false\n"
             "validate:\n  worktree_check: false\n",
@@ -673,7 +673,7 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
         )
 
         # dry_run=True must leave zero filesystem changes
-        dry = eos_backlog.promote_card(
+        dry = cns_backlog.promote_card(
             repo,
             src_card_id="IDE-01",
             from_epic="EPIC_002_IDE",
@@ -685,7 +685,7 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
         assert not (dst_ep.work / f"{dry['dest_card_id']}.md").exists()
 
         # Real promotion
-        res = eos_backlog.promote_card(
+        res = cns_backlog.promote_card(
             repo,
             src_card_id="IDE-01",
             from_epic="EPIC_002_IDE",
@@ -694,7 +694,7 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
             epic_mod=epic_mod,
         )
         dest_id = res["dest_card_id"]
-        clean_audit = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+        clean_audit = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
         assert clean_audit["ok"] is True
         assert clean_audit["verdict"] == "ok"
 
@@ -704,13 +704,13 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
         if fault == "unclosed_source":
             txt = src_card_path.read_text(encoding="utf-8").replace("status: moved", "status: todo", 1)
             src_card_path.write_text(txt, encoding="utf-8")
-            rep = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+            rep = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
             assert rep["ok"] is False
             assert rep["verdict"] == "error_unclosed_promoted_source"
         elif fault == "mismatched_link":
             txt = src_card_path.read_text(encoding="utf-8").replace(f"EPIC_010_DST/{dest_id}", "EPIC_010_DST/S1-99", 1)
             src_card_path.write_text(txt, encoding="utf-8")
-            rep = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+            rep = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
             assert rep["ok"] is False
             assert rep["verdict"] == "error_mismatched_promotion_link"
         else:
@@ -724,7 +724,7 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
                 "| Deferred item (`IDE-01`) | backlog | Core | Watch |\n",
                 encoding="utf-8",
             )
-            rep = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+            rep = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
             assert rep["ok"] is False
             assert rep["verdict"] == "error_stale_watchlist_reference"
 
@@ -737,23 +737,23 @@ def test_chaos_backlog_promote_and_reconcile_temp_repos(tmp_path: Path) -> None:
 def test_v140_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     # Live repository must pass all 3 new ratchets with zero errors
     real_errs: list[str] = []
-    check_eos_invariants.check_v140_zero_network_modules(real_errs, repo_root=ROOT)
-    check_eos_invariants.check_v140_diff_leakage_ratchets(real_errs, repo_root=ROOT)
-    check_eos_invariants.check_v140_devin_anti_spoof_ratchet(real_errs, repo_root=ROOT)
+    check_cns_invariants.check_v140_zero_network_modules(real_errs, repo_root=ROOT)
+    check_cns_invariants.check_v140_diff_leakage_ratchets(real_errs, repo_root=ROOT)
+    check_cns_invariants.check_v140_devin_anti_spoof_ratchet(real_errs, repo_root=ROOT)
     assert real_errs == []
 
-    # 1. Negative: network import in eos_privacy.py / eos_diff.py / eos_backlog.py
-    for rel in ("framework/eos_privacy.py", "framework/eos_diff.py", "framework/eos_backlog.py"):
+    # 1. Negative: network import in cns_privacy.py / cns_diff.py / cns_backlog.py
+    for rel in ("framework/cns_privacy.py", "framework/cns_diff.py", "framework/cns_backlog.py"):
         for bad_imp in ("import urllib.request", "from http.client import HTTPSConnection", "import socket", "import ssl"):
             r = tmp_path / f"net_{Path(rel).stem}_{abs(hash(bad_imp))}"
             (r / "framework").mkdir(parents=True)
             (r / rel).write_text(f"{bad_imp}\n", encoding="utf-8")
             errs: list[str] = []
-            check_eos_invariants.check_v140_zero_network_modules(errs, repo_root=r)
+            check_cns_invariants.check_v140_zero_network_modules(errs, repo_root=r)
             assert len(errs) == 1
             assert "Offline ratchet violation" in errs[0]
 
-    # 2. Negative: DEVIN_SESSION_ID / devin-cloud / os.environ inside eos_trust.detect_sandbox_environment()
+    # 2. Negative: DEVIN_SESSION_ID / devin-cloud / os.environ inside cns_trust.detect_sandbox_environment()
     for bad_line in (
         '    if os.environ.get("DEVIN_SESSION_ID"):\n        reasons.append("devin-cloud")\n',
         '    if "DEVIN_WORKSPACE" in os.environ:\n        return {"is_sandboxed": True}\n',
@@ -761,23 +761,23 @@ def test_v140_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     ):
         r = tmp_path / f"devin_{abs(hash(bad_line))}"
         (r / "framework").mkdir(parents=True)
-        (r / "framework" / "eos_trust.py").write_text(
+        (r / "framework" / "cns_trust.py").write_text(
             "import os\ndef detect_sandbox_environment():\n    reasons = []\n" + bad_line + "    return {'is_sandboxed': False}\n",
             encoding="utf-8",
         )
         errs = []
-        check_eos_invariants.check_v140_devin_anti_spoof_ratchet(errs, repo_root=r)
+        check_cns_invariants.check_v140_devin_anti_spoof_ratchet(errs, repo_root=r)
         assert len(errs) >= 1
         assert all("Sandbox anti-spoofing ratchet violation" in e for e in errs)
 
-    # 3. Negative: collect_card_dirty_diff in eos_community.py, build_site/export_public_progress, and diff_text in reclaim_card
+    # 3. Negative: collect_card_dirty_diff in cns_community.py, build_site/export_public_progress, and diff_text in reclaim_card
     r_leak = tmp_path / "diff_leak"
     (r_leak / "framework").mkdir(parents=True)
-    (r_leak / "framework" / "eos_community.py").write_text(
-        "import eos_diff\ndef publish():\n    return eos_diff.collect_card_dirty_diff('.')\n",
+    (r_leak / "framework" / "cns_community.py").write_text(
+        "import cns_diff\ndef publish():\n    return cns_diff.collect_card_dirty_diff('.')\n",
         encoding="utf-8",
     )
-    (r_leak / "framework" / "eos_site.py").write_text(
+    (r_leak / "framework" / "cns_site.py").write_text(
         "def build_site(repo, out):\n    return collect_card_dirty_diff(repo)\n"
         "def export_public_progress(repo, out):\n    return {'diff_text': 'secret'}\n",
         encoding="utf-8",
@@ -787,8 +787,8 @@ def test_v140_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     errs = []
-    check_eos_invariants.check_v140_diff_leakage_ratchets(errs, repo_root=r_leak)
-    assert any("eos_community.py" in e for e in errs)
+    check_cns_invariants.check_v140_diff_leakage_ratchets(errs, repo_root=r_leak)
+    assert any("cns_community.py" in e for e in errs)
     assert any("build_site()" in e for e in errs)
     assert any("export_public_progress()" in e for e in errs)
     assert any("reclaim_card()" in e for e in errs)
@@ -796,8 +796,8 @@ def test_v140_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     # 4. Positive S2-01 compatibility: live HTTP handler /api/card/dirty-diff + render_site_html route key MUST pass
     r_s201 = tmp_path / "s201_live_ok"
     (r_s201 / "framework").mkdir(parents=True)
-    (r_s201 / "framework" / "eos_site.py").write_text(
-        "import eos_diff\n"
+    (r_s201 / "framework" / "cns_site.py").write_text(
+        "import cns_diff\n"
         "def render_site_html(snap, api_base=''):\n"
         "    cfg = {'card_dirty_diff_api': f'{api_base}/card/dirty-diff'}\n"
         "    return str(cfg)\n"
@@ -805,10 +805,10 @@ def test_v140_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
         "    return {'ok': True}\n"
         "def create_live_server(repo):\n"
         "    def _handle_get():\n"
-        "        return eos_diff.collect_card_dirty_diff(repo, epic_id='E', card_id='C', is_public_export=False)\n"
+        "        return cns_diff.collect_card_dirty_diff(repo, epic_id='E', card_id='C', is_public_export=False)\n"
         "    return _handle_get\n",
         encoding="utf-8",
     )
     errs_s201: list[str] = []
-    check_eos_invariants.check_v140_diff_leakage_ratchets(errs_s201, repo_root=r_s201)
+    check_cns_invariants.check_v140_diff_leakage_ratchets(errs_s201, repo_root=r_s201)
     assert errs_s201 == []

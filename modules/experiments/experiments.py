@@ -30,10 +30,10 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
-import eos_config  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_security  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_config  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_security  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "experiments"
@@ -80,11 +80,11 @@ def _safe_resolve_under_root(repo_root: Path, raw_path: str) -> Path:
     root = repo_root.resolve()
     clean = str(raw_path or "").strip()
     if not clean or clean.startswith("~"):
-        raise epic_mod.EosError(f"Path {raw_path!r} escapes repository root {root}")
+        raise epic_mod.CnsError(f"Path {raw_path!r} escapes repository root {root}")
     cand = Path(clean)
     resolved = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
     if not resolved.is_relative_to(root):
-        raise epic_mod.EosError(f"Path {raw_path!r} resolves outside repository root {root}")
+        raise epic_mod.CnsError(f"Path {raw_path!r} resolves outside repository root {root}")
     return resolved
 
 
@@ -96,7 +96,7 @@ def resolve_eval_script(eval_cmd: str, repo_root: Path, epic_root: Path | None =
     try:
         tokens = shlex.split(raw)
     except ValueError as exc:
-        raise epic_mod.EosError(f"invalid eval_cmd syntax: {exc}") from exc
+        raise epic_mod.CnsError(f"invalid eval_cmd syntax: {exc}") from exc
     if not tokens:
         return None
     root = repo_root.resolve()
@@ -104,12 +104,12 @@ def resolve_eval_script(eval_cmd: str, repo_root: Path, epic_root: Path | None =
 
     for idx, tok in enumerate(tokens):
         if _ENV_ASSIGN_RE.fullmatch(tok):
-            raise epic_mod.EosError(f"Environment variable override {tok!r} is forbidden in eval_cmd")
+            raise epic_mod.CnsError(f"Environment variable override {tok!r} is forbidden in eval_cmd")
         base_name = Path(tok).name
         if base_name == "env":
-            raise epic_mod.EosError("env wrapper is forbidden in eval_cmd")
+            raise epic_mod.CnsError("env wrapper is forbidden in eval_cmd")
         if tok in ("-c", "-m", "--command", "--module") or _INLINE_EXEC_FLAG_RE.fullmatch(tok):
-            raise epic_mod.EosError(f"Inline interpreter flag {tok!r} is forbidden in eval_cmd")
+            raise epic_mod.CnsError(f"Inline interpreter flag {tok!r} is forbidden in eval_cmd")
         if tok.startswith("-"):
             continue
         if idx == 0 and base_name in _INTERPRETERS:
@@ -118,12 +118,12 @@ def resolve_eval_script(eval_cmd: str, repo_root: Path, epic_root: Path | None =
         for base in (root, ep_root):
             try:
                 resolved = _safe_resolve_under_root(base, tok)
-            except epic_mod.EosError:
+            except epic_mod.CnsError:
                 if looks_like_script:
                     raise
                 continue
             if not resolved.is_relative_to(root):
-                raise epic_mod.EosError(f"Eval script {tok!r} escapes repository root {root}")
+                raise epic_mod.CnsError(f"Eval script {tok!r} escapes repository root {root}")
             if resolved.is_file():
                 return resolved
         if looks_like_script:
@@ -150,7 +150,7 @@ def verify_locked_oracle(card_meta: dict[str, Any], repo_root: Path, epic_root: 
 
     try:
         script_path = resolve_eval_script(eval_cmd, repo_root, epic_root)
-    except epic_mod.EosError as exc:
+    except epic_mod.CnsError as exc:
         return None, None, str(exc)
 
     if script_path is None:
@@ -185,7 +185,7 @@ def _check_editable_vs_oracle(editable_paths: list[str], script_path: Path | Non
     for raw in editable_paths:
         try:
             resolved_edits.append(_safe_resolve_under_root(root, raw))
-        except epic_mod.EosError as exc:
+        except epic_mod.CnsError as exc:
             return str(exc)
     if script_path is not None:
         for ep in resolved_edits:
@@ -276,7 +276,7 @@ def read_ledger(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
 def append_ledger_entry(path: Path, entry: dict[str, Any]) -> None:
     """Atomically append a single JSON line to ``_eos/experiments/ledger.jsonl``."""
     if path.is_symlink() or path.parent.is_symlink():
-        raise epic_mod.EosError(f"Refusing symlinked experiment ledger path: {path}")
+        raise epic_mod.CnsError(f"Refusing symlinked experiment ledger path: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     line = (json.dumps(entry, sort_keys=True) + "\n").encode("utf-8")
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
@@ -456,7 +456,7 @@ def snapshot_editable_paths(repo_root: Path, editable_paths: list[str]) -> dict[
         elif not resolved.exists():
             snap[rel] = None
         else:
-            raise epic_mod.EosError(f"editable_paths entry {raw!r} must be a file path, not a directory")
+            raise epic_mod.CnsError(f"editable_paths entry {raw!r} must be a file path, not a directory")
     return snap
 
 
@@ -494,10 +494,10 @@ def safe_discard_restore(
     protected, branch = is_protected_checkout(root)
     ref = (baseline_sha or "").strip()
     if ref and not _GIT_SHA_RE.fullmatch(ref):
-        raise epic_mod.EosError(f"Invalid baseline_sha {ref!r}; expected 7-40 hex commit SHA")
+        raise epic_mod.CnsError(f"Invalid baseline_sha {ref!r}; expected 7-40 hex commit SHA")
 
     if ref and protected and snapshot is None:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Refusing git checkout on protected checkout ({branch!r}); "
             "run experiments in a disposable exp/* branch/worktree or pass an in-memory snapshot"
         )
@@ -539,7 +539,7 @@ def safe_discard_restore(
 def _parse_metric_stdout(stdout: str, metric_name: str) -> float:
     text = (stdout or "").strip()
     if not text:
-        raise epic_mod.EosError("eval_cmd produced empty stdout; expected JSON or numeric metric output")
+        raise epic_mod.CnsError("eval_cmd produced empty stdout; expected JSON or numeric metric output")
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     for cand in (text, lines[-1]):
         if cand.startswith("{"):
@@ -560,7 +560,7 @@ def _parse_metric_stdout(stdout: str, metric_name: str) -> float:
     m_num = re.fullmatch(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", last)
     if m_num:
         return float(last)
-    raise epic_mod.EosError(f"Could not parse numeric metric {metric_name!r} from eval_cmd output: {last!r}")
+    raise epic_mod.CnsError(f"Could not parse numeric metric {metric_name!r} from eval_cmd output: {last!r}")
 
 
 def _run_eval_cmd(eval_cmd: str, repo_root: Path, timeout_sec: int, metric_name: str) -> tuple[float | None, float, str | None]:
@@ -591,7 +591,7 @@ def _run_eval_cmd(eval_cmd: str, repo_root: Path, timeout_sec: int, metric_name:
         return None, elapsed, f"eval_cmd exited {proc.returncode}: {detail[0]}"
     try:
         val = _parse_metric_stdout(proc.stdout, metric_name)
-    except epic_mod.EosError as exc:
+    except epic_mod.CnsError as exc:
         return None, elapsed, str(exc)
     return val, elapsed, None
 
@@ -611,24 +611,24 @@ def _enforce_eval_cmd_trust_gate(
 ) -> None:
     """Enforce zero-trust sandbox + peer-card approval gates before running ``eval_cmd`` in ``multi_user`` mode."""
     repo_cfg = epic_mod._effective_repo_config(repo_root)
-    if not eos_config.is_multi_user_mode(repo_cfg):
+    if not cns_config.is_multi_user_mode(repo_cfg):
         return
 
-    team_cfg = eos_config.load_team_config(repo_cfg)
-    local_identity = eos_config.resolve_local_identity(repo_root, repo_cfg)
+    team_cfg = cns_config.load_team_config(repo_cfg)
+    local_identity = cns_config.resolve_local_identity(repo_root, repo_cfg)
     local_uid = str(local_identity.get("uid") or "").strip()
     local_handle = str(local_identity.get("handle") or "").strip()
-    trust_pol = eos_trust.load_local_trust_policy(repo_root)
+    trust_pol = cns_trust.load_local_trust_policy(repo_root)
     joined_mu = trust_pol.get("joined_multi_user") is True
     strict_authorship = joined_mu or bool(team_cfg.get("require_signed_board"))
     eff_actor = local_handle or local_uid or str(card.opt("agent") or "").strip()
 
-    sandbox_req = eos_trust.is_sandbox_required_for_actor(
+    sandbox_req = cns_trust.is_sandbox_required_for_actor(
         repo_root,
         team_cfg=team_cfg,
         actor_handle=eff_actor,
     )
-    is_sandboxed_now = bool(eos_trust.detect_sandbox_environment()["is_sandboxed"])
+    is_sandboxed_now = bool(cns_trust.detect_sandbox_environment()["is_sandboxed"])
     if sandbox_req:
         gate_actor_class = "joiner_default"
     elif joined_mu or trust_pol.get("require_sandbox") is True:
@@ -637,7 +637,7 @@ def _enforce_eval_cmd_trust_gate(
         gate_actor_class = "leader"
 
     if (
-        eos_trust.evaluate_zero_trust_claim_gate(
+        cns_trust.evaluate_zero_trust_claim_gate(
             gate_actor_class,
             is_sandboxed_now,
             "local_author",
@@ -647,18 +647,18 @@ def _enforce_eval_cmd_trust_gate(
         )
         == "deny_sandbox_required"
     ):
-        raise eos_trust.SandboxRequiredError(repo_root, handle=eff_actor)
+        raise cns_trust.SandboxRequiredError(repo_root, handle=eff_actor)
 
     card_uid = f"{epic.name}/{card.id}"
-    canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-    has_basic_approval = eos_security.is_card_approved(
+    canonical_sha = cns_security.canonical_card_execution_hash(card.meta, card.body)
+    has_basic_approval = cns_security.is_card_approved(
         repo_root,
         card_uid,
         canonical_sha,
         actor_uid=local_uid,
     )
 
-    local_git_email = eos_config._read_git_email(repo_root)
+    local_git_email = cns_config._read_git_email(repo_root)
     raw_author = (card.opt("created_by") or "").strip()
     is_local_author = False
     if not strict_authorship:
@@ -690,15 +690,15 @@ def _enforce_eval_cmd_trust_gate(
     if combined_paths:
         safety_meta["owns_paths"] = combined_paths
     safety_body = f"{card.body}\n{eval_cmd}".strip()
-    protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+    protected_hits, risk_hits = cns_trust.check_peer_card_safety(
         safety_meta,
         safety_body,
-        protected_paths=eos_config.get_protected_paths(repo_cfg),
+        protected_paths=cns_config.get_protected_paths(repo_cfg),
     )
     has_danger = bool(protected_hits or risk_hits)
     has_full_approval = bool(has_basic_approval) and (
         not has_danger
-        or eos_security.is_card_approved(
+        or cns_security.is_card_approved(
             repo_root,
             card_uid,
             canonical_sha,
@@ -707,7 +707,7 @@ def _enforce_eval_cmd_trust_gate(
             require_high_risk_approval=bool(risk_hits),
         )
     )
-    gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
+    gate_decision = cns_trust.evaluate_zero_trust_claim_gate(
         gate_actor_class,
         is_sandboxed_now,
         (
@@ -722,7 +722,7 @@ def _enforce_eval_cmd_trust_gate(
         "within_quota",
     )
     if gate_decision == "deny_dangerous_card":
-        raise eos_trust.DangerousCardError(
+        raise cns_trust.DangerousCardError(
             card_uid,
             protected_hits=protected_hits,
             risk_hits=risk_hits,
@@ -732,10 +732,10 @@ def _enforce_eval_cmd_trust_gate(
     if gate_decision == "deny_consent_required":
         display_author = raw_author
         if "@" in raw_author and team_cfg.get("members"):
-            matched = eos_config.find_team_member(team_cfg, email=raw_author)
+            matched = cns_config.find_team_member(team_cfg, email=raw_author)
             if matched is not None and matched.get("handle"):
                 display_author = str(matched["handle"])
-        existing_approvals = eos_security.load_local_approvals(repo_root).get("approvals") or {}
+        existing_approvals = cns_security.load_local_approvals(repo_root).get("approvals") or {}
         if accept_remote_card and gate_actor_class in ("joiner_default", "joiner_opted_out"):
             reason = (
                 "--accept-remote-card is disabled for joined multi-user collaborators; "
@@ -747,7 +747,7 @@ def _enforce_eval_cmd_trust_gate(
                 if card_uid in existing_approvals
                 else "peer-authored card requires local approval"
             )
-        raise eos_security.ConsentRequiredError(
+        raise cns_security.ConsentRequiredError(
             card.id,
             card_uid=card_uid,
             canonical_sha=canonical_sha,
@@ -766,10 +766,10 @@ def _mutate_exp_card_unlocked(
     """Update experiment card front-matter (formatting floats unquoted) and append History under epic_lock."""
     path = ep.work / f"{card_id}.md"
     if not path.is_file():
-        raise epic_mod.EosError(f"no card {card_id} at {ep.display(path)}")
+        raise epic_mod.CnsError(f"no card {card_id} at {ep.display(path)}")
     card = epic_mod.parse_card(path)
     if card.error:
-        raise epic_mod.EosError(f"{path.name}: {card.error}")
+        raise epic_mod.CnsError(f"{path.name}: {card.error}")
 
     stamp = epic_mod.now_et()
     text = path.read_text(encoding="utf-8")
@@ -825,29 +825,29 @@ def evaluate_wave(
 ) -> dict[str, Any]:
     """Evaluate all ``EXP-*`` cards in ``wave``, apply greedy/beam selection, and append to ``ledger.jsonl``."""
     if beam_width < 1:
-        raise epic_mod.EosError("--beam-width must be >= 1")
+        raise epic_mod.CnsError("--beam-width must be >= 1")
     ep = epic_mod.load_epic(epic_path)
     repo_root = (ep.repo_root or ep.root).resolve()
     epic_root = Path(ep.root).resolve()
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
 
     wave_cards = [
         c for c in cards.values()
         if not c.error and _is_exp_card(c) and c.meta.get("wave") == wave
     ]
     if not wave_cards:
-        raise epic_mod.EosError(f"No EXP-* cards found in {ep.name} for wave={wave}")
+        raise epic_mod.CnsError(f"No EXP-* cards found in {ep.name} for wave={wave}")
 
     wave_metrics = {str(c.meta.get("metric_name") or "metric").strip() for c in wave_cards}
     if len(wave_metrics) > 1:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"wave {wave} mixes metric_name values {sorted(wave_metrics)}; all cards in a wave must share one metric_name"
         )
     wave_dirs = {str(c.meta.get("metric_direction") or "min").strip() for c in wave_cards}
     if len(wave_dirs) > 1:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"wave {wave} mixes metric_direction values {sorted(wave_dirs)}; all cards in a wave must share one metric_direction"
         )
 
@@ -856,7 +856,7 @@ def evaluate_wave(
         card_strats = [str(c.meta.get("strategy") or "").strip().lower() for c in wave_cards if c.meta.get("strategy")]
         eff_strategy = card_strats[0] if card_strats else "greedy"
     if eff_strategy not in ("greedy", "beam"):
-        raise epic_mod.EosError(f"Unsupported strategy {eff_strategy!r}; use 'greedy' or 'beam'")
+        raise epic_mod.CnsError(f"Unsupported strategy {eff_strategy!r}; use 'greedy' or 'beam'")
 
     eval_results: list[dict[str, Any]] = []
     commit_sha = _git_head_sha(repo_root)
@@ -877,26 +877,26 @@ def evaluate_wave(
         metric_name = str(meta.get("metric_name") or "metric").strip()
         direction = str(meta.get("metric_direction") or "min").strip()
         if direction not in ("min", "max"):
-            raise epic_mod.EosError(f"{c.id}: metric_direction must be 'min' or 'max' (got {direction!r})")
+            raise epic_mod.CnsError(f"{c.id}: metric_direction must be 'min' or 'max' (got {direction!r})")
         card_base_sha = str(meta.get("baseline_sha") or "").strip()
         if card_base_sha and not _GIT_SHA_RE.fullmatch(card_base_sha):
-            raise epic_mod.EosError(f"{c.id}: invalid baseline_sha {card_base_sha!r}; expected 7-40 hex commit SHA")
+            raise epic_mod.CnsError(f"{c.id}: invalid baseline_sha {card_base_sha!r}; expected 7-40 hex commit SHA")
         editable = c.lst("editable_paths")
         script_path, oracle_sha, oracle_err = verify_locked_oracle(meta, repo_root, epic_root)
         if oracle_err:
-            raise epic_mod.EosError(f"{c.id}: {oracle_err}")
+            raise epic_mod.CnsError(f"{c.id}: {oracle_err}")
         overlap_err = _check_editable_vs_oracle(editable, script_path, repo_root)
         if overlap_err:
-            raise epic_mod.EosError(f"{c.id}: {overlap_err}")
+            raise epic_mod.CnsError(f"{c.id}: {overlap_err}")
 
         bval_raw = meta.get("baseline_value")
         baseline_val = float(bval_raw) if bval_raw is not None and not isinstance(bval_raw, bool) else None
         if baseline_val is not None and not math.isfinite(baseline_val):
-            raise epic_mod.EosError(f"{c.id}: non-finite baseline_value {baseline_val!r}")
+            raise epic_mod.CnsError(f"{c.id}: non-finite baseline_value {baseline_val!r}")
         cval_raw = meta.get("candidate_value")
         cand_val = float(cval_raw) if cval_raw is not None and not isinstance(cval_raw, bool) else None
         if cand_val is not None and not math.isfinite(cand_val):
-            raise epic_mod.EosError(f"{c.id}: non-finite candidate_value {cand_val!r}")
+            raise epic_mod.CnsError(f"{c.id}: non-finite candidate_value {cand_val!r}")
         eval_cmd = str(meta.get("eval_cmd") or "").strip()
         timeout_sec = int(meta.get("timeout_sec") or 120)
 
@@ -1086,10 +1086,10 @@ def compare_experiments(epic_path: str | Path, exp_a: str, exp_b: str) -> dict[s
     ep = epic_mod.load_epic(epic_path)
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
     for cid in (exp_a, exp_b):
         if cid not in cards:
-            raise epic_mod.EosError(f"Experiment card {cid!r} not found in {ep.name}")
+            raise epic_mod.CnsError(f"Experiment card {cid!r} not found in {ep.name}")
 
     def _row(c: Any) -> dict[str, Any]:
         b = _finite_float(c.meta.get("baseline_value"))
@@ -1141,12 +1141,12 @@ def build_leaderboard(
     """Return sorted leaderboard entries across one epic or the entire repository."""
     root = Path(repo_root).expanduser().resolve()
     epics = _discover_epics(root, epic_path)
-    policy = eos_privacy.load_privacy_policy(root) if exclude_private else {}
-    configured_streams = eos_privacy._load_all_configured_streams(root) if exclude_private else []
+    policy = cns_privacy.load_privacy_policy(root) if exclude_private else {}
+    configured_streams = cns_privacy._load_all_configured_streams(root) if exclude_private else []
     entries: list[dict[str, Any]] = []
     ledger_count = 0
     for ep in epics:
-        if exclude_private and eos_privacy.is_epic_in_private_stream(
+        if exclude_private and cns_privacy.is_epic_in_private_stream(
             root, ep.root, policy=policy, configured_streams=configured_streams
         ):
             continue
@@ -1154,7 +1154,7 @@ def build_leaderboard(
         priv_card_ids: set[str] = set()
         if exclude_private:
             for c in cards.values():
-                if not getattr(c, "error", None) and eos_privacy.card_matches_private_policy(
+                if not getattr(c, "error", None) and cns_privacy.card_matches_private_policy(
                     card_meta=c.meta, policy=policy, repo_root=root
                 ):
                     priv_card_ids.add(c.id)
@@ -1212,14 +1212,14 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
     """Return strictly JSON-primitive Dashboard projection for ``snapshot['modules']['experiments']``."""
     root = Path(repo_root).expanduser().resolve()
     epics = _discover_epics(root, None)
-    policy = eos_privacy.load_privacy_policy(root) if exclude_private else {}
-    configured_streams = eos_privacy._load_all_configured_streams(root) if exclude_private else []
+    policy = cns_privacy.load_privacy_policy(root) if exclude_private else {}
+    configured_streams = cns_privacy._load_all_configured_streams(root) if exclude_private else []
     lb = build_leaderboard(root, exclude_private=exclude_private)
     entries = lb["entries"]
     waves: dict[int, dict[str, Any]] = {}
     recent_ledger: list[dict[str, Any]] = []
     for ep in epics:
-        if exclude_private and eos_privacy.is_epic_in_private_stream(
+        if exclude_private and cns_privacy.is_epic_in_private_stream(
             root, ep.root, policy=policy, configured_streams=configured_streams
         ):
             continue
@@ -1231,7 +1231,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
                     c.id
                     for c in cards.values()
                     if not getattr(c, "error", None)
-                    and eos_privacy.card_matches_private_policy(card_meta=c.meta, policy=policy, repo_root=root)
+                    and cns_privacy.card_matches_private_policy(card_meta=c.meta, policy=policy, repo_root=root)
                 }
             except Exception:
                 priv_card_ids = set()
@@ -1295,7 +1295,7 @@ def _handle_exp_compare(args: argparse.Namespace, _epic_mod: Any) -> int:
                 ep_target = ep.root
                 break
         if ep_target is None:
-            raise epic_mod.EosError(f"Could not find an epic containing both {args.exp_a} and {args.exp_b}; pass --epic")
+            raise epic_mod.CnsError(f"Could not find an epic containing both {args.exp_a} and {args.exp_b}; pass --epic")
     res = compare_experiments(ep_target, args.exp_a, args.exp_b)
     if args.as_json:
         print(json.dumps(res, indent=2))

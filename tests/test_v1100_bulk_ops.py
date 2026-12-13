@@ -14,11 +14,11 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_backlog  # noqa: E402
-import eos_bulk  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_privacy  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_bulk  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_privacy  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -27,9 +27,9 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -50,7 +50,7 @@ def _make_repo(tmp_path: Path, name: str = "bulk_repo") -> Path:
     _git(repo, "config", "user.name", "Test User")
     _git(repo, "config", "user.email", "test@example.com")
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
     return repo
@@ -60,12 +60,12 @@ def _ensure_v1100_schema_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     """Allow persona/ac_format schema keys if running before S1-12 config merge."""
     if "persona" in epic_mod.KNOWN_CARD_FIELDS and "ac_format" in epic_mod.KNOWN_CARD_FIELDS:
         return
-    monkeypatch.setitem(eos_config.V19_CARD_SCHEMA, "persona", "str")
-    monkeypatch.setitem(eos_config.V19_CARD_SCHEMA, "ac_format", "str")
+    monkeypatch.setitem(cns_config.V19_CARD_SCHEMA, "persona", "str")
+    monkeypatch.setitem(cns_config.V19_CARD_SCHEMA, "ac_format", "str")
     monkeypatch.setattr(
-        eos_config,
+        cns_config,
         "V19_CARD_OPTIONAL_KEYS",
-        tuple(eos_config.V19_CARD_SCHEMA.keys()),
+        tuple(cns_config.V19_CARD_SCHEMA.keys()),
     )
     monkeypatch.setattr(
         epic_mod,
@@ -104,7 +104,7 @@ def test_dry_run_default_makes_zero_disk_writes(tmp_path: Path) -> None:
     files_to_watch = [c1, ep.eos / "STATE.md", ep.generated / "LEDGER.md", ep.generated / "DAG.md"]
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files_to_watch}
 
-    res = eos_bulk.run_bulk_card_operation(
+    res = cns_bulk.run_bulk_card_operation(
         repo,
         epic_paths=["specs/EPIC_001_DRY"],
         tag_filter="v1.10.0",
@@ -126,7 +126,7 @@ def test_dry_run_default_makes_zero_disk_writes(tmp_path: Path) -> None:
         assert p.read_bytes() == raw
         assert p.stat().st_mtime_ns == mtime
 
-    report_txt = eos_bulk.format_bulk_report(res)
+    report_txt = cns_bulk.format_bulk_report(res)
     assert "DRY-RUN (no files modified)" in report_txt
 
 
@@ -201,7 +201,7 @@ def test_all_epics_release_shift_preserves_history_and_provenance(tmp_path: Path
         acceptance="Stays unchanged.",
     )
 
-    res = eos_bulk.run_bulk_card_operation(
+    res = cns_bulk.run_bulk_card_operation(
         repo,
         all_epics=True,
         tag_filter="v1.10.0",
@@ -237,7 +237,7 @@ def test_all_epics_release_shift_preserves_history_and_provenance(tmp_path: Path
     assert c1.lst("evidence") == ["docs/PROOF.md"]
     assert c1.evidence_hashes == {"docs/PROOF.md": digest}
 
-    sections = eos_backlog._extract_body_sections(c1.body)
+    sections = cns_backlog._extract_body_sections(c1.body)
     assert "v1.10.1" in sections["scope"]
     assert "v1.10.1" in sections["acceptance"]
     assert "v1.10.1" in sections["key facts"]
@@ -274,7 +274,7 @@ def test_refuses_unsafe_done_moved_and_protects_claimed_cards(tmp_path: Path) ->
     epic_mod.set_status(ep, "S1-02", "in_progress", "claimed", agent="w5-s114")
 
     with pytest.raises(ValueError, match="Refusing bulk set_status='done'"):
-        eos_bulk.run_bulk_card_operation(
+        cns_bulk.run_bulk_card_operation(
             repo,
             epic_paths=[ep_dir],
             set_status="done",
@@ -283,7 +283,7 @@ def test_refuses_unsafe_done_moved_and_protects_claimed_cards(tmp_path: Path) ->
         )
 
     with pytest.raises(ValueError, match="Refusing bulk set_status='moved'"):
-        eos_bulk.run_bulk_card_operation(
+        cns_bulk.run_bulk_card_operation(
             repo,
             epic_paths=[ep_dir],
             set_status="moved",
@@ -292,7 +292,7 @@ def test_refuses_unsafe_done_moved_and_protects_claimed_cards(tmp_path: Path) ->
         )
 
     claimed_before = p_claimed.read_bytes()
-    res = eos_bulk.run_bulk_card_operation(
+    res = cns_bulk.run_bulk_card_operation(
         repo,
         epic_paths=[ep_dir],
         add_tags=["triaged"],
@@ -316,7 +316,7 @@ def test_priv06_isolation_and_leak_refusal(tmp_path: Path) -> None:
     epic_mod.init_epic(pub_dir, "EPIC_001_PUB", "Public", scope="Public epic")
     epic_mod.init_epic(priv_dir, "EPIC_900_PRV", "Private", light=True)
     epic_mod.init_epic(priv_spec_dir, "EPIC_901_SEC", "Private Marked Epic", light=True)
-    ep901_md = priv_spec_dir / "_eos" / "EPIC.md"
+    ep901_md = priv_spec_dir / "_cns" / "EPIC.md"
     ep901_md.write_text(
         ep901_md.read_text(encoding="utf-8").replace("status: active", "status: active\nvisibility: private", 1),
         encoding="utf-8",
@@ -367,7 +367,7 @@ def test_priv06_isolation_and_leak_refusal(tmp_path: Path) -> None:
     pub_priv_bytes_before = p_pub_priv.read_bytes()
 
     # Default include_private=False MUST skip private epics and private card
-    res_pub = eos_bulk.run_bulk_card_operation(
+    res_pub = cns_bulk.run_bulk_card_operation(
         repo,
         all_epics=True,
         match_text="TARGET_TOKEN",
@@ -386,8 +386,8 @@ def test_priv06_isolation_and_leak_refusal(tmp_path: Path) -> None:
 
     # Injecting a private path or private epic ID into a public card MUST fail closed with 0 writes
     pub_before = p_pub.read_bytes()
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_bulk.run_bulk_card_operation(
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_bulk.run_bulk_card_operation(
             repo,
             epic_paths=[pub_dir],
             ids=["S1-01"],
@@ -397,8 +397,8 @@ def test_priv06_isolation_and_leak_refusal(tmp_path: Path) -> None:
         )
     assert p_pub.read_bytes() == pub_before
 
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_bulk.run_bulk_card_operation(
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_bulk.run_bulk_card_operation(
             repo,
             epic_paths=[pub_dir],
             ids=["S1-01"],
@@ -409,8 +409,8 @@ def test_priv06_isolation_and_leak_refusal(tmp_path: Path) -> None:
     assert p_pub.read_bytes() == pub_before
 
     # Adding a force-private tag (e.g. "crm") onto a public card MUST also fail closed
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_bulk.run_bulk_card_operation(
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_bulk.run_bulk_card_operation(
             repo,
             epic_paths=[pub_dir],
             ids=["S1-01"],
@@ -421,7 +421,7 @@ def test_priv06_isolation_and_leak_refusal(tmp_path: Path) -> None:
     assert p_pub.read_bytes() == pub_before
 
     # Explicit include_private=True reaches private epic cleanly
-    res_priv = eos_bulk.run_bulk_card_operation(
+    res_priv = cns_bulk.run_bulk_card_operation(
         repo,
         all_epics=True,
         include_private=True,
@@ -442,7 +442,7 @@ def test_persona_ac_format_and_validation_rollback(
     _ensure_v1100_schema_keys(monkeypatch)
     repo = _make_repo(tmp_path, "persona_acf")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "personas:\n  security_auditor:\n    role: auditor\n    can_edit_code: false\n    allowed_write_paths: []\n",
         encoding="utf-8",
     )
@@ -458,7 +458,7 @@ def test_persona_ac_format_and_validation_rollback(
         scope="Inspect auth flow.",
         acceptance="Given auth\nWhen checked\nThen valid",
     )
-    res1 = eos_bulk.run_bulk_card_operation(
+    res1 = cns_bulk.run_bulk_card_operation(
         repo,
         epic_paths=[ep_dir],
         set_persona="security_auditor",
@@ -473,7 +473,7 @@ def test_persona_ac_format_and_validation_rollback(
     assert c1.opt("ac_format") == "gherkin"
 
     # Subsequent filter by persona_filter matches cleanly
-    res2 = eos_bulk.run_bulk_card_operation(
+    res2 = cns_bulk.run_bulk_card_operation(
         repo,
         epic_paths=[ep_dir],
         persona_filter="security_auditor",
@@ -485,8 +485,8 @@ def test_persona_ac_format_and_validation_rollback(
 
     # Nonexistent decision fails validate(strict=True) and rolls back cleanly!
     before_bytes = c1_path.read_bytes()
-    with pytest.raises(epic_mod.EosError, match="Bulk edit validation failed"):
-        eos_bulk.run_bulk_card_operation(
+    with pytest.raises(epic_mod.CnsError, match="Bulk edit validation failed"):
+        cns_bulk.run_bulk_card_operation(
             repo,
             epic_paths=[ep_dir],
             add_decisions=["D-99999999-99"],

@@ -4,15 +4,15 @@ Pure Python 3.9+ stdlib (+ optional PyYAML). ZERO LLM SDKs, ZERO network calls,
 ZERO ``shell=True``, ZERO dynamic ``importlib``, ZERO edits to ``framework/``,
 and ZERO nested ``epic_lock`` + ``board_lock`` acquisitions.
 
-Integrates Layer-1 safety primitives from ``framework/eos_autopilot_kernel.py``:
+Integrates Layer-1 safety primitives from ``framework/cns_autopilot_kernel.py``:
   - ``evaluate_autopilot_dispatch_gate()``
   - ``evaluate_autopilot_capability_gate()`` / ``check_capability()``
   - ``evaluate_budget_pacing_gate()`` & ``classify_spend_band()``
   - ``MiddlewareChain`` with non-removable Layer-1 pre/post bookends
   - ``StartupContextMiddleware`` with bounded ``<untrusted_*>``-fenced memory
   - Symmetric positive/negative ``ResultsLedger`` (``.eos-local/results_ledger.json``, ``0o600``)
-  - Isolated sibling worktrees (``eos_worktree``) and archive-before-reset
-    rewind hook (``eos_rewind``) on runner failure, timeout, or kill-switch halt.
+  - Isolated sibling worktrees (``cns_worktree``) and archive-before-reset
+    rewind hook (``cns_rewind``) on runner failure, timeout, or kill-switch halt.
 """
 
 from __future__ import annotations
@@ -41,21 +41,21 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_blueprints  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control_loops  # noqa: E402
-import eos_device  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_security  # noqa: E402
-import eos_v19_gates  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_blueprints  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control_loops  # noqa: E402
+import cns_device  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_security  # noqa: E402
+import cns_v19_gates  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 try:
@@ -73,9 +73,9 @@ DEFAULT_BUDGET_CAP_USD = 20.0
 DEFAULT_RUNNER_TIMEOUT_SECONDS = 300.0
 DEFAULT_WATCHDOG_GRACE_SECONDS = watchdog.DEFAULT_GRACE_SECONDS
 DEFAULT_HEARTBEAT_SECONDS = watchdog.DEFAULT_HEARTBEAT_SECONDS
-DEFAULT_RUN_RESERVATION_USD = eos_autopilot_kernel.DEFAULT_RUN_RESERVATION_USD
-DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR = eos_autopilot_kernel.DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR
-DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR = eos_autopilot_kernel.DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR
+DEFAULT_RUN_RESERVATION_USD = cns_autopilot_kernel.DEFAULT_RUN_RESERVATION_USD
+DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR = cns_autopilot_kernel.DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR
+DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR = cns_autopilot_kernel.DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR
 KILL_SWITCH_REL_PATH = ".eos-local/kill_switch.json"
 
 
@@ -97,11 +97,11 @@ def module_metadata() -> dict[str, Any]:
 
 def _resolve_repo_root(repo_root: Path | str | None, epic_path: Path | str | None = None) -> Path:
     if repo_root is not None:
-        return eos_worktree.resolve_primary_repo_root(Path(repo_root).expanduser().resolve())
+        return cns_worktree.resolve_primary_repo_root(Path(repo_root).expanduser().resolve())
     if epic_path is not None:
         ep = epic_mod.load_epic(epic_path)
-        return eos_worktree.resolve_primary_repo_root(ep.repo_root or ep.root)
-    return eos_worktree.resolve_primary_repo_root(Path.cwd())
+        return cns_worktree.resolve_primary_repo_root(ep.repo_root or ep.root)
+    return cns_worktree.resolve_primary_repo_root(Path.cwd())
 
 
 def _is_module_enabled(
@@ -113,20 +113,20 @@ def _is_module_enabled(
 ) -> bool:
     if override is not None:
         return bool(override)
-    cfg = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=repo_root)
+    cfg = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=repo_root)
     if not isinstance(cfg, dict):
         return False
     try:
-        ap_cfg = eos_config.load_autopilot_config(cfg, master_policy=master_policy)
+        ap_cfg = cns_config.load_autopilot_config(cfg, master_policy=master_policy)
         return bool(ap_cfg.get("enabled", False))
-    except eos_config.EosConfigError:
+    except cns_config.SwarmCNSConfigError:
         return False
 
 
 def is_kill_switch_active(repo_root: Path | str) -> bool:
-    """Check ``.eos-local/kill_switch.json`` (or S1-06 ``eos_board.get_kill_switch_state``), fail-closed."""
+    """Check ``.eos-local/kill_switch.json`` (or S1-06 ``cns_board.get_kill_switch_state``), fail-closed."""
     root = Path(repo_root).expanduser().resolve()
-    getter = getattr(eos_board, "get_kill_switch_state", None)
+    getter = getattr(cns_board, "get_kill_switch_state", None)
     if callable(getter):
         try:
             res = getter(root)
@@ -135,10 +135,12 @@ def is_kill_switch_active(repo_root: Path | str) -> bool:
         except Exception:  # noqa: BLE001
             return True
 
-    local_dir = root / ".eos-local"
-    if local_dir.is_symlink():
-        return True
-    ks_path = root / KILL_SWITCH_REL_PATH
+    for cand_name in (".cns-local", ".eos-local"):
+        cand_dir = root / cand_name
+        if cand_dir.is_symlink():
+            return True
+    local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+    ks_path = local_dir / "kill_switch.json"
     if ks_path.is_symlink():
         return True
     if not ks_path.exists():
@@ -160,9 +162,9 @@ def is_board_paused(repo_root: Path | str) -> bool:
     """Read ``.eos-board/control.json`` lock-free; fail-closed on corruption."""
     root = Path(repo_root).expanduser().resolve()
     try:
-        bdir = eos_board.board_dir(root)
-        ctrl_path = eos_board._control_path(bdir)
-        ctrl = eos_board._load_control_readonly(ctrl_path)
+        bdir = cns_board.board_dir(root)
+        ctrl_path = cns_board._control_path(bdir)
+        ctrl = cns_board._load_control_readonly(ctrl_path)
         return bool(ctrl.get("paused", False))
     except Exception:  # noqa: BLE001
         return True
@@ -170,9 +172,9 @@ def is_board_paused(repo_root: Path | str) -> bool:
 
 def is_rollback_fence_active(repo_root: Path | str, *, card_id: str | None = None) -> bool:
     """Return True if ``.eos-local/rollback_fence.json`` is active (or corrupt/symlinked)."""
-    root = eos_worktree.resolve_primary_repo_root(Path(repo_root).expanduser().resolve())
+    root = cns_worktree.resolve_primary_repo_root(Path(repo_root).expanduser().resolve())
     try:
-        fence = eos_mandates._load_private_json_doc(root, eos_mandates._ROLLBACK_FENCE_REL, {"active": False})
+        fence = cns_mandates._load_private_json_doc(root, cns_mandates._ROLLBACK_FENCE_REL, {"active": False})
     except Exception:  # noqa: BLE001
         return True
     if not isinstance(fence, dict):
@@ -191,7 +193,7 @@ def _load_ap_v2_limits(
     master_policy: dict[str, Any] | None = None,
     repo_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return eos_autopilot_kernel.resolve_effective_autopilot_limits(
+    return cns_autopilot_kernel.resolve_effective_autopilot_limits(
         repo_root,
         master_policy=master_policy,
         repo_config=repo_config,
@@ -226,8 +228,8 @@ def evaluate_budget_state(
 ) -> dict[str, Any]:
     """Compute effective clamped budget cap, spend band, and pacing gate decision."""
     root = Path(repo_root).expanduser().resolve()
-    rc = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=root)
-    mp = eos_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=root)
+    mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
 
     # Monotonic daily cap resolution (can only tighten).
     caps: list[float] = []
@@ -237,11 +239,11 @@ def evaluate_budget_state(
             raise AutopilotDispatchError(f"Invalid budget_cap_usd: {budget_cap_usd!r}")
         caps.append(val)
 
-    mp_ap = eos_autopilot_kernel._extract_master_autopilot_section(mp)
+    mp_ap = cns_autopilot_kernel._extract_master_autopilot_section(mp)
     limits = _load_ap_v2_limits(root, master_policy=mp, repo_config=rc)
     dev_quotas: dict[str, Any] | None = None
     try:
-        dev_profile = eos_device.load_effective_device_profile(root)
+        dev_profile = cns_device.load_effective_device_profile(root)
         if isinstance(dev_profile, dict):
             dev_quotas = dev_profile.get("quotas") if isinstance(dev_profile.get("quotas"), dict) else dev_profile
     except Exception:  # noqa: BLE001
@@ -264,7 +266,7 @@ def evaluate_budget_state(
         if found is not None:
             caps.append(found)
 
-    bp_clamped = eos_config.load_budget_pacing_config(rc, master_policy=mp)
+    bp_clamped = cns_config.load_budget_pacing_config(rc, master_policy=mp)
     eff_cap = min(caps) if caps else DEFAULT_BUDGET_CAP_USD
 
     amber_pct = float(bp_clamped["amber_pct"])
@@ -275,7 +277,7 @@ def evaluate_budget_state(
     if spent_usd is not None and not isinstance(spent_usd, bool):
         base_spent = float(spent_usd)
     else:
-        device_hook = getattr(eos_device, "get_current_budget_band", None)
+        device_hook = getattr(cns_device, "get_current_budget_band", None)
         used_hook = False
         if callable(device_hook):
             try:
@@ -287,13 +289,13 @@ def evaluate_budget_state(
                 used_hook = False
         if not used_hook:
             try:
-                summary = eos_device.summarize_rolling_24h_usage(root)
+                summary = cns_device.summarize_rolling_24h_usage(root)
                 base_spent = float(summary.get("cost_usd_24h") or 0.0)
             except Exception:  # noqa: BLE001
                 base_spent = 0.0
 
     try:
-        res_summary = eos_autopilot_kernel.get_budget_reservation_summary(root)
+        res_summary = cns_autopilot_kernel.get_budget_reservation_summary(root)
     except Exception:  # noqa: BLE001
         res_summary = {
             "active_reservations": 0,
@@ -316,14 +318,14 @@ def evaluate_budget_state(
     hard_cap_breached = (eff_cap > 0.0 and eff_spent >= eff_cap) or (eff_cap <= 0.0 and eff_spent > 0.0)
     if hourly_cap_usd is not None and (cost_1h + active_reserved) >= float(hourly_cap_usd):
         hard_cap_breached = True
-    spend_band = eos_autopilot_kernel.classify_spend_band(
+    spend_band = cns_autopilot_kernel.classify_spend_band(
         eff_spent,
         eff_cap,
         amber_pct=amber_pct,
         orange_pct=orange_pct,
         red_pct=red_pct,
     )
-    action, reason = eos_autopilot_kernel.evaluate_budget_pacing_gate(
+    action, reason = cns_autopilot_kernel.evaluate_budget_pacing_gate(
         spend_band=spend_band,
         is_new_launch=is_new_launch,
         is_kill_switch_active=ks_active,
@@ -367,17 +369,18 @@ def _discover_epics_in_repo(repo_root: Path) -> list[epic_mod.Epic]:
     for base in (repo_root / "specs", repo_root / "internal" / "specs", repo_root / "internal" / "founder-private"):
         if not base.is_dir():
             continue
-        for cand in sorted(base.rglob("_eos")):
-            if not cand.is_dir() or cand.is_symlink():
-                continue
-            ep_root = cand.parent.resolve()
-            if ep_root in seen:
-                continue
-            seen.add(ep_root)
-            try:
-                found.append(epic_mod.load_epic(ep_root))
-            except Exception:  # noqa: BLE001
-                continue
+        for meta_name in ("_cns", "_eos"):
+            for cand in sorted(base.rglob(meta_name)):
+                if not cand.is_dir() or cand.is_symlink():
+                    continue
+                ep_root = cand.parent.resolve()
+                if ep_root in seen:
+                    continue
+                seen.add(ep_root)
+                try:
+                    found.append(epic_mod.load_epic(ep_root))
+                except Exception:  # noqa: BLE001
+                    continue
     return found
 
 
@@ -388,7 +391,7 @@ def _resolve_target_epics(repo_root: Path, epic_arg: Path | str | None) -> list[
     cand_path = Path(raw_str).expanduser()
     if not cand_path.is_absolute():
         cand_path = repo_root / cand_path
-    if (cand_path / "_eos").is_dir() or (cand_path.name == "_eos" and cand_path.is_dir()):
+    if (cand_path / "_cns").is_dir() or (cand_path / "_eos").is_dir() or (cand_path.name in ("_cns", "_eos") and cand_path.is_dir()):
         return [epic_mod.load_epic(cand_path)]
     matched = epic_mod.find_epic_folder(repo_root, raw_str)
     if matched is not None:
@@ -404,12 +407,12 @@ def _select_ready_candidates(
     exclude_private: bool = False,
     repo_root: Path,
 ) -> list[tuple[epic_mod.Epic, epic_mod.Card, bool]]:
-    policy = eos_privacy.load_privacy_policy(repo_root)
+    policy = cns_privacy.load_privacy_policy(repo_root)
     selected: list[tuple[epic_mod.Epic, epic_mod.Card, bool]] = []
     claimed_paths: list[str] = []
 
     for ep in epics:
-        is_priv_epic = eos_privacy.is_epic_in_private_stream(repo_root, ep.root)
+        is_priv_epic = cns_privacy.is_epic_in_private_stream(repo_root, ep.root)
         cards, _errs = epic_mod.load_cards(ep)
         for c in cards.values():
             if epic_mod.is_card_claimed(c):
@@ -423,7 +426,7 @@ def _select_ready_candidates(
             if bool(card.opt("awaiting")):
                 continue
             try:
-                dec_blockers = eos_mandates.resolve_blocking_decisions(
+                dec_blockers = cns_mandates.resolve_blocking_decisions(
                     repo_root,
                     ep.root,
                     card,
@@ -433,14 +436,14 @@ def _select_ready_candidates(
                 dec_blockers = [{"decision_id": "DEC-ERROR", "reason": "decision check failed"}]
             if dec_blockers:
                 continue
-            q_allowed, _q_info = eos_autopilot_kernel.check_card_inbox_quarantine(
+            q_allowed, _q_info = cns_autopilot_kernel.check_card_inbox_quarantine(
                 card.meta,
                 epic_root=ep.root,
                 repo_root=repo_root,
             )
             if not q_allowed:
                 continue
-            is_priv_card = is_priv_epic or eos_privacy.card_matches_private_policy(
+            is_priv_card = is_priv_epic or cns_privacy.card_matches_private_policy(
                 card_meta=card.meta,
                 policy=policy,
                 repo_root=repo_root,
@@ -449,7 +452,7 @@ def _select_ready_candidates(
                 continue
 
             owns = card.lst("owns_paths")
-            if owns and claimed_paths and eos_board.find_path_overlaps(owns, claimed_paths):
+            if owns and claimed_paths and cns_board.find_path_overlaps(owns, claimed_paths):
                 continue
 
             selected.append((ep, card, is_priv_card))
@@ -486,7 +489,7 @@ def _build_runner_invocation(
         prefix_list.append(prompt_text)
         prompt_arg_indices = (prompt_idx,)
     elif spec.prompt_mode == "env":
-        merged_extra_env["EOS_AUTOPILOT_PROMPT"] = prompt_text
+        merged_extra_env["CNS_AUTOPILOT_PROMPT"] = prompt_text
 
     clean_argv = runners.validate_runner_argv(prefix_list, prompt_arg_indices=prompt_arg_indices)
     env = runners.build_runner_env(
@@ -511,9 +514,9 @@ def archive_and_rewind_failed_run(
     failure_category: str = "verify_fail",
 ) -> dict[str, Any]:
     """Archive dirty work before resetting isolated worktree on runner failure/timeout/halt."""
-    has_git = eos_worktree.resolve_git_common_dir(primary_root) is not None
+    has_git = cns_worktree.resolve_git_common_dir(primary_root) is not None
     if has_git and worktree_path.is_dir():
-        res = eos_rewind.rewind_worktree(
+        res = cns_rewind.rewind_worktree(
             primary_root,
             worktree_path,
             epic_id,
@@ -526,7 +529,7 @@ def archive_and_rewind_failed_run(
             keep_worktree=False,
         )
         if not res.get("archived") and worktree_path != primary_root:
-            arch = eos_rewind.archive_failed_attempt(
+            arch = cns_rewind.archive_failed_attempt(
                 primary_root,
                 worktree_path,
                 epic_id,
@@ -539,7 +542,7 @@ def archive_and_rewind_failed_run(
         return res
 
     # Non-git fallback: write an atomic 0o600 attempt receipt so zero failure context is lost.
-    attempts_dir = primary_root / ".eos-local" / "attempts" / epic_id / card_id
+    attempts_dir = cns_config.resolve_repo_state_dir(primary_root, ".cns-local", ".eos-local") / "attempts" / epic_id / card_id
     attempts_dir.mkdir(parents=True, exist_ok=True)
     receipt_path = attempts_dir / f"epoch_{claim_epoch}.json"
     payload = {
@@ -548,11 +551,11 @@ def archive_and_rewind_failed_run(
         "card_id": card_id,
         "claim_epoch": claim_epoch,
         "failure_category": failure_category,
-        "reason": eos_autopilot_kernel.scrub_secrets(reason)[:280],
+        "reason": cns_autopilot_kernel.scrub_secrets(reason)[:280],
         "worktree": str(worktree_path),
         "archived_only": True,
     }
-    eos_autopilot_kernel._atomic_write_json_0600(receipt_path, payload)
+    cns_autopilot_kernel._atomic_write_json_0600(receipt_path, payload)
     return {
         "ok": True,
         "decision": "archive_only_non_git",
@@ -566,7 +569,7 @@ def archive_and_rewind_failed_run(
 def _compute_count_diffstat(wt_path: Path, has_git: bool) -> dict[str, int]:
     if not has_git or not wt_path.is_dir():
         return {"files_changed": 0, "insertions": 0, "deletions": 0}
-    raw = eos_rewind.compute_secret_safe_diffstat(wt_path, base_ref="HEAD")
+    raw = cns_rewind.compute_secret_safe_diffstat(wt_path, base_ref="HEAD")
     return {
         "files_changed": int(raw.get("files_changed") or 0),
         "insertions": int(raw.get("insertions") or 0),
@@ -600,8 +603,10 @@ def _collect_worktree_diff_details(wt_path: Path, has_git: bool) -> dict[str, An
         for raw_tok in proc.stdout.split(b"\x00"):
             if not raw_tok:
                 continue
-            rel = raw_tok.decode("utf-8", errors="replace").strip().lstrip("./")
-            if not rel or rel.startswith((".eos-local/", ".eos-board/", ".eos-site/", ".eos-chat/")):
+            rel = raw_tok.decode("utf-8", errors="replace").strip()
+            while rel.startswith("./"):
+                rel = rel[2:]
+            if not rel or rel.startswith((".cns-local/", ".cns-board/", ".cns-site/", ".cns-chat/", ".eos-local/", ".eos-board/", ".eos-site/", ".eos-chat/")):
                 continue
             if rel not in seen:
                 seen.add(rel)
@@ -660,7 +665,7 @@ def _check_existing_fresh_verify_receipt(
     ev_hashes = dict(card.evidence_hashes)
     owns_paths = card.lst("owns_paths")
     cur_owned_sha = (
-        eos_proof.compute_owned_files_sha256(worktree_path, owns_paths) or "sha256:empty"
+        cns_proof.compute_owned_files_sha256(worktree_path, owns_paths) or "sha256:empty"
         if owns_paths
         else None
     )
@@ -670,7 +675,7 @@ def _check_existing_fresh_verify_receipt(
         resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=primary_root)
         if resolved_ev is None:
             continue
-        rec = eos_proof.parse_verify_receipt(
+        rec = cns_proof.parse_verify_receipt(
             resolved_ev,
             norm_ref,
             ev_hashes.get(norm_ref),
@@ -733,13 +738,13 @@ def _run_local_verify_in_worktree(
 def reconcile_autopilot_crash_journal(repo_root: Path | str) -> dict[str, Any]:
     """Recover orphaned active journal entries, rewind dirty worktrees, and release cards cleanly."""
     root = _resolve_repo_root(repo_root)
-    kernel_res = eos_autopilot_kernel.reconcile_autopilot_crash_journal(root)
+    kernel_res = cns_autopilot_kernel.reconcile_autopilot_crash_journal(root)
     recovered_items = list(kernel_res.get("recovered") or [])
     if not recovered_items:
         return kernel_res
 
-    ledger = eos_autopilot_kernel.ResultsLedger(root)
-    has_git = eos_worktree.resolve_git_common_dir(root) is not None
+    ledger = cns_autopilot_kernel.ResultsLedger(root)
+    has_git = cns_worktree.resolve_git_common_dir(root) is not None
     actions: list[dict[str, Any]] = []
 
     for rec in recovered_items:
@@ -769,7 +774,7 @@ def reconcile_autopilot_crash_journal(repo_root: Path | str) -> dict[str, Any]:
 
         ep_obj: epic_mod.Epic | None = None
         ep_root_raw = str(rec.get("epic_root") or "").strip()
-        if ep_root_raw and (Path(ep_root_raw) / "_eos").is_dir():
+        if ep_root_raw and ((Path(ep_root_raw) / "_cns").is_dir() or (Path(ep_root_raw) / "_eos").is_dir()):
             try:
                 ep_obj = epic_mod.load_epic(ep_root_raw)
             except Exception:  # noqa: BLE001
@@ -802,7 +807,7 @@ def reconcile_autopilot_crash_journal(repo_root: Path | str) -> dict[str, Any]:
 
         if agent_name:
             try:
-                eos_board.record_presence(
+                cns_board.record_presence(
                     root,
                     agent=agent_name,
                     status="released",
@@ -856,29 +861,31 @@ def _check_diff_in_scope(
     repo_root: Path | str | None = None,
 ) -> tuple[bool, str]:
     for p in changed_paths:
-        if eos_autopilot_kernel.path_touches_protected_or_holdout(p, repo_config=repo_config):
+        if cns_autopilot_kernel.path_touches_protected_or_holdout(p, repo_config=repo_config):
             return False, f"protected_or_holdout_path_modified:{p}"
     if not can_edit_code:
         if allowed_write_paths is None:
             for p in changed_paths:
-                if not eos_security.is_doc_or_spec_path(p, repo_root=repo_root):
+                if not cns_security.is_doc_or_spec_path(p, repo_root=repo_root):
                     return False, f"readonly_persona_edited_code:{p}"
         else:
-            norm_allowed = eos_board.normalize_owned_paths(list(allowed_write_paths))
+            norm_allowed = cns_board.normalize_owned_paths(list(allowed_write_paths))
             if not norm_allowed:
                 for p in changed_paths:
                     return False, f"readonly_persona_edited_code:{p}"
-            holdouts = eos_security.get_holdout_paths(repo_config)
+            holdouts = cns_security.get_holdout_paths(repo_config)
             for p in changed_paths:
-                if not eos_security.is_safe_non_code_path(
+                if not cns_security.is_safe_non_code_path(
                     p,
                     allowed_write_paths=norm_allowed,
                     repo_root=repo_root,
                     holdout_paths=holdouts,
                 ):
-                    norm_p = p.replace("\\", "/").strip().lstrip("./")
+                    norm_p = p.replace("\\", "/").strip()
+                    while norm_p.startswith("./"):
+                        norm_p = norm_p[2:]
                     parts = [seg.lower() for seg in norm_p.split("/") if seg]
-                    if "_eos" not in parts and eos_security.is_safe_non_code_path(
+                    if "_cns" not in parts and "_eos" not in parts and cns_security.is_safe_non_code_path(
                         p,
                         allowed_write_paths=[p],
                         repo_root=repo_root,
@@ -886,10 +893,10 @@ def _check_diff_in_scope(
                     ):
                         return False, f"readonly_persona_out_of_write_scope:{p}"
                     return False, f"readonly_persona_edited_code:{p}"
-    norm_owns = eos_board.normalize_owned_paths(list(owns_paths or []))
+    norm_owns = cns_board.normalize_owned_paths(list(owns_paths or []))
     if norm_owns:
         for p in changed_paths:
-            if not eos_board.find_path_overlaps([p], norm_owns):
+            if not cns_board.find_path_overlaps([p], norm_owns):
                 return False, f"out_of_scope_diff:{p}"
     return True, ""
 
@@ -900,7 +907,7 @@ def _count_epic_cognitive_cards(ep: epic_mod.Epic) -> dict[str, int]:
         cards, _errs = epic_mod.load_cards(ep)
     except Exception:  # noqa: BLE001
         return {"panels": 0, "breakthroughs": 0, "designs": 0}
-    return eos_config.count_cognitive_methodology_runs((cid, c.meta) for cid, c in cards.items())
+    return cns_config.count_cognitive_methodology_runs((cid, c.meta) for cid, c in cards.items())
 
 
 def _build_active_epic_context(primary_root: Path, ep: epic_mod.Epic) -> dict[str, Any]:
@@ -968,7 +975,7 @@ def _maybe_auto_spawn_cognitive_workflow(
     budget_state: Mapping[str, Any],
     repo_config: dict[str, Any],
     master_policy: dict[str, Any],
-    ledger: eos_autopilot_kernel.ResultsLedger,
+    ledger: cns_autopilot_kernel.ResultsLedger,
     runner_name: str,
     profile_name: str,
     claim_epoch: int,
@@ -990,15 +997,15 @@ def _maybe_auto_spawn_cognitive_workflow(
         return {"spawned": False, "blueprint": bp_slug, "reason": "budget_not_green"}
     if bool(budget_state.get("kill_switch_active")) or bool(budget_state.get("hard_cap_breached")):
         return {"spawned": False, "blueprint": bp_slug, "reason": "budget_halted"}
-    if is_kill_switch_active(primary_root) or is_board_paused(primary_root) or eos_mandates.is_autopilot_frozen(primary_root):
+    if is_kill_switch_active(primary_root) or is_board_paused(primary_root) or cns_mandates.is_autopilot_frozen(primary_root):
         return {"spawned": False, "blueprint": bp_slug, "reason": "control_plane_halted"}
 
     card_meth = str(card.opt("methodology") or "").strip().lower()
     card_meth_slug = card_meth.split(":", 1)[-1].strip() if ":" in card_meth else card_meth
-    if card_meth_slug in eos_config.COGNITIVE_WORKFLOW_SLUGS or bool(card.meta.get("spawned_cognitive_methodology")):
+    if card_meth_slug in cns_config.COGNITIVE_WORKFLOW_SLUGS or bool(card.meta.get("spawned_cognitive_methodology")):
         return {"spawned": False, "blueprint": bp_slug, "reason": "already_in_cognitive_workflow"}
     counts = _count_epic_cognitive_cards(ep)
-    live_trig = eos_config.evaluate_cognitive_methodology_trigger(
+    live_trig = cns_config.evaluate_cognitive_methodology_trigger(
         primary_root,
         card_meta=card.meta,
         budget_zone=str(budget_state.get("spend_band") or "red").strip().lower(),
@@ -1025,7 +1032,7 @@ def _maybe_auto_spawn_cognitive_workflow(
         bp_vars = {"topic": card.title}
 
     try:
-        apply_res = eos_blueprints.apply_workflow(
+        apply_res = cns_blueprints.apply_workflow(
             ep,
             bp_slug,
             epic_mod=epic_mod,
@@ -1073,16 +1080,16 @@ def _resolve_card_persona_and_route(
 ) -> tuple[bool, str, dict[str, Any] | None, dict[str, Any]]:
     """Resolve card ``persona`` against trusted repo config and bind its model router surface."""
     raw_persona = str(card.opt("persona") or "").strip()
-    p_ok, persona_spec, p_err = eos_autopilot_kernel.resolve_persona_spec(raw_persona, repo_config)
+    p_ok, persona_spec, p_err = cns_autopilot_kernel.resolve_persona_spec(raw_persona, repo_config)
     if not p_ok:
         return False, p_err or "deny_unknown_persona", None, {}
     surface = "headless_worker"
     if (
         persona_spec is not None
-        and str(persona_spec.get("role") or "").strip().lower() in eos_autopilot_kernel.VERIFIER_PERSONA_ROLES
+        and str(persona_spec.get("role") or "").strip().lower() in cns_autopilot_kernel.VERIFIER_PERSONA_ROLES
     ):
         surface = "cross_model_verifier"
-    route = eos_autopilot_kernel.resolve_headless_worker_model_route(
+    route = cns_autopilot_kernel.resolve_headless_worker_model_route(
         primary_root,
         card_meta=card.meta,
         is_quarantined=is_quarantined,
@@ -1183,13 +1190,13 @@ def _fallback_build_autopilot_pr_payload(
     gate_kwargs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     clean_branch = str(branch or "").strip()
-    branch_ok = clean_branch.startswith(eos_remote_transport.AUTOPILOT_BRANCH_PREFIX)
+    branch_ok = clean_branch.startswith(cns_remote_transport.AUTOPILOT_BRANCH_PREFIX)
     if gate_kwargs is not None:
         gk = dict(gate_kwargs)
         draft_ok = bool(gk.get("draft_only_no_automerge", True))
         if gk.get("draft") is False or gk.get("auto_merge") is True:
             draft_ok = False
-        gate_dec = eos_v19_gates.evaluate_auto_pr_gate(
+        gate_dec = cns_v19_gates.evaluate_auto_pr_gate(
             opt_in_enabled=bool(gk.get("opt_in_enabled", False)),
             push_policy_allows=bool(gk.get("push_policy_allows", False)),
             autopilot_branch_prefix=branch_ok,
@@ -1206,7 +1213,7 @@ def _fallback_build_autopilot_pr_payload(
 
     cid = str(card.get("id") if isinstance(card, Mapping) else getattr(card, "id", "") or "").strip() or "CARD"
     title_raw = str(card.get("title") if isinstance(card, Mapping) else getattr(card, "title", "") or "").strip() or cid
-    pr_title = f"[EOS Autopilot Draft] {cid}: {eos_remote_transport.scrub_tokens(title_raw)}"[:240]
+    pr_title = f"[EOS Autopilot Draft] {cid}: {cns_remote_transport.scrub_tokens(title_raw)}"[:240]
     summary_str = ""
     if isinstance(proof_summary, Mapping):
         summary_str = str(proof_summary.get("markdown") or proof_summary.get("summary") or "").strip()
@@ -1216,7 +1223,7 @@ def _fallback_build_autopilot_pr_payload(
         f"<!-- eos-pr-summary -->\n### EOS Autopilot Draft PR (`{cid}`)\n\n"
         f"- **Branch:** `{clean_branch}` -> `{base_branch}`\n"
         f"- **Merge Policy:** Draft only (`draft: true`, `auto_merge: false`).\n\n"
-        f"{eos_remote_transport.scrub_tokens(summary_str)}\n"
+        f"{cns_remote_transport.scrub_tokens(summary_str)}\n"
     )
     return {
         "title": pr_title,
@@ -1271,10 +1278,10 @@ def open_guarded_autopilot_pr(
     now_ts: float | None = None,
     raise_on_deny: bool = False,
 ) -> dict[str, Any]:
-    """Open an always-Draft Auto-PR strictly via ``evaluate_auto_pr_gate``, ``bridge.build_autopilot_pr_payload``, and ``eos_remote_transport``."""
+    """Open an always-Draft Auto-PR strictly via ``evaluate_auto_pr_gate``, ``bridge.build_autopilot_pr_payload``, and ``cns_remote_transport``."""
     root = _resolve_repo_root(repo_root)
-    eff_rc = repo_config if isinstance(repo_config, dict) else eos_config.load_repo_config(repo_root=root)
-    eff_mp = eos_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    eff_rc = repo_config if isinstance(repo_config, dict) else cns_config.load_repo_config(repo_root=root)
+    eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
     ap_limits = _load_ap_v2_limits(root, master_policy=eff_mp, repo_config=eff_rc)
     ap_v2 = ap_limits["autopilot_v2"]
 
@@ -1282,13 +1289,13 @@ def open_guarded_autopilot_pr(
         bool(auto_pr_enabled) and bool(ap_v2.get("auto_pr_enabled", True))
     )
     try:
-        cooloff = eos_mandates.get_cooloff_state(root)
+        cooloff = cns_mandates.get_cooloff_state(root)
         if cooloff.get("cooloff_active"):
             opt_in = False
     except Exception:  # noqa: BLE001
         opt_in = False
 
-    if is_kill_switch_active(root) or eos_mandates.is_autopilot_frozen(root):
+    if is_kill_switch_active(root) or cns_mandates.is_autopilot_frozen(root):
         opt_in = False
 
     gov_dials = (ap_limits.get("governance") or {}).get("dials") or {}
@@ -1310,15 +1317,15 @@ def open_guarded_autopilot_pr(
 
     clean_branch = str(branch or "").strip()
     branch_ok = bool(
-        clean_branch.startswith(eos_remote_transport.AUTOPILOT_BRANCH_PREFIX)
-        and eos_remote_transport._SAFE_AUTOPILOT_BRANCH_RE.fullmatch(clean_branch)
+        clean_branch.startswith(cns_remote_transport.AUTOPILOT_BRANCH_PREFIX)
+        and cns_remote_transport._SAFE_AUTOPILOT_BRANCH_RE.fullmatch(clean_branch)
         and ".." not in clean_branch
         and not clean_branch.endswith("/")
     )
 
     secrets_clean = True
     try:
-        findings = eos_remote_transport._inspect_branch_diff_for_secrets(
+        findings = cns_remote_transport._inspect_branch_diff_for_secrets(
             root,
             branch=clean_branch,
             base_ref=base_ref,
@@ -1330,7 +1337,7 @@ def open_guarded_autopilot_pr(
 
     rate_fuse_ok = True
     try:
-        fuse_peek = eos_remote_transport.check_and_record_outbound_fuse(
+        fuse_peek = cns_remote_transport.check_and_record_outbound_fuse(
             root,
             kind="pr",
             target_ref=f"{owner_repo}:{clean_branch}->{base_branch}",
@@ -1345,7 +1352,7 @@ def open_guarded_autopilot_pr(
         rate_fuse_ok = False
 
     draft_only_no_automerge = bool(draft is True and auto_merge is False)
-    gate_decision = eos_v19_gates.evaluate_auto_pr_gate(
+    gate_decision = cns_v19_gates.evaluate_auto_pr_gate(
         opt_in_enabled=opt_in,
         push_policy_allows=push_policy_allows,
         autopilot_branch_prefix=branch_ok,
@@ -1386,7 +1393,7 @@ def open_guarded_autopilot_pr(
         },
     )
 
-    push_res = eos_remote_transport.push_autopilot_branch(
+    push_res = cns_remote_transport.push_autopilot_branch(
         root,
         branch=clean_branch,
         push_policy=raw_push_policy,
@@ -1402,7 +1409,7 @@ def open_guarded_autopilot_pr(
 
     cid = str(pr_payload.get("card_id") or "").strip()
     card_uid = f"{epic_id}/{cid}" if epic_id else cid
-    pr_res = eos_remote_transport.open_autopilot_pr(
+    pr_res = cns_remote_transport.open_autopilot_pr(
         root,
         owner_repo=owner_repo,
         branch=clean_branch,
@@ -1420,7 +1427,7 @@ def open_guarded_autopilot_pr(
 
     recorded_pr: dict[str, Any] | None = None
     if not dry_run and pr_res.get("ok"):
-        recorded_pr = eos_autopilot_kernel.record_autopilot_pr(
+        recorded_pr = cns_autopilot_kernel.record_autopilot_pr(
             root,
             {
                 "card_uid": card_uid,
@@ -1459,7 +1466,7 @@ def tombstone_results_ledger(
     reason: str = "",
 ) -> dict[str, Any]:
     """Tombstone ``ResultsLedger`` entries affected by a causal decision rollback."""
-    return eos_autopilot_kernel.tombstone_results_ledger(
+    return cns_autopilot_kernel.tombstone_results_ledger(
         repo_root,
         card_ids,
         decision_id,
@@ -1479,10 +1486,10 @@ def _execute_claimed_card_worker(
     has_git: bool,
     agent_name: str,
     runner_spec: runners.RunnerSpec,
-    profile: eos_autopilot_kernel.CapabilityProfile,
-    chain: eos_autopilot_kernel.MiddlewareChain,
-    ctx_mw: eos_autopilot_kernel.StartupContextMiddleware,
-    ledger: eos_autopilot_kernel.ResultsLedger,
+    profile: cns_autopilot_kernel.CapabilityProfile,
+    chain: cns_autopilot_kernel.MiddlewareChain,
+    ctx_mw: cns_autopilot_kernel.StartupContextMiddleware,
+    ledger: cns_autopilot_kernel.ResultsLedger,
     required_capability: str,
     budget_state: dict[str, Any],
     master_policy: dict[str, Any],
@@ -1557,7 +1564,7 @@ def _execute_claimed_card_worker(
     eff_consult_wait = max(
         0.0,
         min(
-            eos_autopilot_kernel.MAX_CONSULT_WAIT_SECONDS,
+            cns_autopilot_kernel.MAX_CONSULT_WAIT_SECONDS,
             float(eff_limits.get("consult_wait_seconds", 0.0)),
             *(
                 [float(consult_wait_seconds)]
@@ -1569,8 +1576,8 @@ def _execute_claimed_card_worker(
     eff_max_consult = max(
         0,
         min(
-            eos_autopilot_kernel.MAX_AUTOPILOT_CONSULT_ROUNDS,
-            int(eff_limits.get("max_consult_rounds", eos_autopilot_kernel.DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS)),
+            cns_autopilot_kernel.MAX_AUTOPILOT_CONSULT_ROUNDS,
+            int(eff_limits.get("max_consult_rounds", cns_autopilot_kernel.DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS)),
             *(
                 [int(max_consult_rounds)]
                 if max_consult_rounds is not None and not isinstance(max_consult_rounds, bool)
@@ -1583,13 +1590,13 @@ def _execute_claimed_card_worker(
         initial_mandate_epoch = int(expected_mandate_epoch)
     else:
         try:
-            initial_mandate_epoch = eos_mandates.get_mandate_epoch(primary_root)
+            initial_mandate_epoch = cns_mandates.get_mandate_epoch(primary_root)
         except Exception:  # noqa: BLE001
             initial_mandate_epoch = 1
 
     eff_run_id = str(run_id or "").strip()
     if not eff_run_id:
-        j_entry = eos_autopilot_kernel.create_journal_entry(
+        j_entry = cns_autopilot_kernel.create_journal_entry(
             primary_root,
             run_token=eff_run_token,
             card_uid=card_uid,
@@ -1614,7 +1621,7 @@ def _execute_claimed_card_worker(
         if not reservation_id:
             return
         try:
-            eos_autopilot_kernel.reconcile_budget_reservation(
+            cns_autopilot_kernel.reconcile_budget_reservation(
                 primary_root,
                 reservation_id,
                 actual_cost_usd=reported_cost_usd,
@@ -1632,8 +1639,8 @@ def _execute_claimed_card_worker(
 
     def _safe_transition(phase: str, **kw: Any) -> None:
         try:
-            eos_autopilot_kernel.transition_journal_phase(primary_root, eff_run_id, phase, **kw)
-        except eos_autopilot_kernel.AutopilotPolicyError:
+            cns_autopilot_kernel.transition_journal_phase(primary_root, eff_run_id, phase, **kw)
+        except cns_autopilot_kernel.AutopilotPolicyError:
             raise
         except Exception:  # noqa: BLE001
             pass
@@ -1642,13 +1649,13 @@ def _execute_claimed_card_worker(
     eff_route: dict[str, Any] | None = dict(model_route) if isinstance(model_route, Mapping) else None
     persona_route_err = ""
     if eff_persona is None and str(card.opt("persona") or "").strip():
-        p_ok, resolved_p, p_err = eos_autopilot_kernel.resolve_persona_spec(card.opt("persona"), repo_config)
+        p_ok, resolved_p, p_err = cns_autopilot_kernel.resolve_persona_spec(card.opt("persona"), repo_config)
         if not p_ok:
             persona_route_err = p_err or "deny_unknown_persona"
         else:
             eff_persona = resolved_p
     if not persona_route_err and eff_route is None:
-        q_ok_w, _ = eos_autopilot_kernel.check_card_inbox_quarantine(
+        q_ok_w, _ = cns_autopilot_kernel.check_card_inbox_quarantine(
             card.meta,
             epic_root=ep.root,
             repo_root=primary_root,
@@ -1656,10 +1663,10 @@ def _execute_claimed_card_worker(
         route_surface = (
             "cross_model_verifier"
             if eff_persona is not None
-            and str(eff_persona.get("role") or "").strip().lower() in eos_autopilot_kernel.VERIFIER_PERSONA_ROLES
+            and str(eff_persona.get("role") or "").strip().lower() in cns_autopilot_kernel.VERIFIER_PERSONA_ROLES
             else "headless_worker"
         )
-        eff_route = eos_autopilot_kernel.resolve_headless_worker_model_route(
+        eff_route = cns_autopilot_kernel.resolve_headless_worker_model_route(
             primary_root,
             card_meta=card.meta,
             is_quarantined=not q_ok_w,
@@ -1722,7 +1729,7 @@ def _execute_claimed_card_worker(
             "rewind": rewind_res,
         }
 
-    eff_profile = eos_autopilot_kernel.clamp_profile_for_persona(profile, persona=eff_persona)
+    eff_profile = cns_autopilot_kernel.clamp_profile_for_persona(profile, persona=eff_persona)
     eff_route = eff_route or {}
     persona_slug = str(eff_persona.get("slug") or "") if eff_persona is not None else ""
     can_edit_code = bool(eff_persona.get("can_edit_code", True)) if eff_persona is not None else True
@@ -1733,12 +1740,12 @@ def _execute_claimed_card_worker(
     model_id = str(eff_route.get("model") or "eos-local")
     resolved_model_family = str(eff_route.get("model_family") or "unknown")
     extra_persona_model_env: dict[str, str] = {
-        "EOS_PERSONA": persona_slug,
-        "EOS_PERSONA_CAN_EDIT_CODE": "true" if can_edit_code else "false",
-        "EOS_MODEL_PROFILE": model_profile_name,
-        "EOS_MODEL_PROVIDER": model_provider,
-        "EOS_MODEL_ID": model_id,
-        "EOS_MODEL_FAMILY": resolved_model_family,
+        "CNS_PERSONA": persona_slug,
+        "CNS_PERSONA_CAN_EDIT_CODE": "true" if can_edit_code else "false",
+        "CNS_MODEL_PROFILE": model_profile_name,
+        "CNS_MODEL_PROVIDER": model_provider,
+        "CNS_MODEL_ID": model_id,
+        "CNS_MODEL_FAMILY": resolved_model_family,
     }
 
     active_card_ctx = _build_active_card_context(
@@ -1859,10 +1866,10 @@ def _execute_claimed_card_worker(
             return "kill_switch_active"
         if is_board_paused(primary_root):
             return "board_paused"
-        if eos_mandates.is_autopilot_frozen(primary_root):
+        if cns_mandates.is_autopilot_frozen(primary_root):
             return "autopilot_frozen"
         try:
-            live_epoch = eos_mandates.get_mandate_epoch(primary_root)
+            live_epoch = cns_mandates.get_mandate_epoch(primary_root)
         except Exception:  # noqa: BLE001
             return "mandate_epoch_error"
         if int(live_epoch) != int(initial_mandate_epoch):
@@ -1914,7 +1921,7 @@ def _execute_claimed_card_worker(
                 run_token=eff_run_token,
                 extra_env=extra_persona_model_env,
             )
-            attempt_env["EOS_SELF_HEAL_ATTEMPT"] = str(retries_used)
+            attempt_env["CNS_SELF_HEAL_ATTEMPT"] = str(retries_used)
 
             presence_registered = False
             spawned_pid = 0
@@ -1924,7 +1931,7 @@ def _execute_claimed_card_worker(
                 nonlocal presence_registered, spawned_pid, spawned_pgid
                 spawned_pid = pid
                 spawned_pgid = pgid
-                eos_board.record_presence(
+                cns_board.record_presence(
                     primary_root,
                     agent=agent_name,
                     status="active",
@@ -1944,7 +1951,7 @@ def _execute_claimed_card_worker(
                     managed_by_autopilot=True,
                 )
                 presence_registered = True
-                eos_autopilot_kernel.transition_journal_phase(
+                cns_autopilot_kernel.transition_journal_phase(
                     primary_root,
                     eff_run_id,
                     "RUNNING",
@@ -1957,7 +1964,7 @@ def _execute_claimed_card_worker(
             def _heartbeat() -> None:
                 if not presence_registered:
                     return
-                eos_board.record_presence(
+                cns_board.record_presence(
                     primary_root,
                     agent=agent_name,
                     status="active",
@@ -1996,7 +2003,7 @@ def _execute_claimed_card_worker(
             finally:
                 if presence_registered:
                     try:
-                        eos_board.record_presence(
+                        cns_board.record_presence(
                             primary_root,
                             agent=agent_name,
                             status="released",
@@ -2230,8 +2237,8 @@ def _execute_claimed_card_worker(
 
             if not verify_fresh:
                 if eff_self_heal and verify_cmd is not None:
-                    passed_cnt, failed_cnt = eos_autopilot_kernel.parse_test_counts(verify_fail_reason)
-                    sh_eval = eos_autopilot_kernel.evaluate_self_heal_candidate(
+                    passed_cnt, failed_cnt = cns_autopilot_kernel.parse_test_counts(verify_fail_reason)
+                    sh_eval = cns_autopilot_kernel.evaluate_self_heal_candidate(
                         primary_root,
                         epic_id=ep.name,
                         card_id=card.id,
@@ -2251,10 +2258,10 @@ def _execute_claimed_card_worker(
                         max_card_files=max_card_files,
                         max_card_loc=max_card_loc,
                         kill_switch_clear=not is_kill_switch_active(primary_root),
-                        freeze_clear=not (eos_mandates.is_autopilot_frozen(primary_root) or is_rollback_fence_active(primary_root, card_id=card.id)),
+                        freeze_clear=not (cns_mandates.is_autopilot_frozen(primary_root) or is_rollback_fence_active(primary_root, card_id=card.id)),
                     )
                     if sh_eval["allow"]:
-                        eos_autopilot_kernel.record_wave_history_event(
+                        cns_autopilot_kernel.record_wave_history_event(
                             primary_root,
                             epic_id=ep.name,
                             card_id=card.id,
@@ -2273,9 +2280,9 @@ def _execute_claimed_card_worker(
                         prev_failed_tests = failed_cnt
                         prev_passed_tests = passed_cnt
                         retries_used += 1
-                        extra_retry_prompt = eos_autopilot_kernel.scrub_secrets(verify_fail_reason)[:1200]
+                        extra_retry_prompt = cns_autopilot_kernel.scrub_secrets(verify_fail_reason)[:1200]
                         continue
-                    eos_autopilot_kernel.record_wave_history_event(
+                    cns_autopilot_kernel.record_wave_history_event(
                         primary_root,
                         epic_id=ep.name,
                         card_id=card.id,
@@ -2322,7 +2329,7 @@ def _execute_claimed_card_worker(
             if not cm_res["passed"]:
                 if eff_self_heal and retries_used < max_self_heal_retries and verifier_rounds < max_verifier_rounds:
                     cm_fb = cm_res.get("feedback") or cm_res.get("reason") or "cross_model_rejected"
-                    sh_eval = eos_autopilot_kernel.evaluate_self_heal_candidate(
+                    sh_eval = cns_autopilot_kernel.evaluate_self_heal_candidate(
                         primary_root,
                         epic_id=ep.name,
                         card_id=card.id,
@@ -2338,10 +2345,10 @@ def _execute_claimed_card_worker(
                         max_card_files=max_card_files,
                         max_card_loc=max_card_loc,
                         kill_switch_clear=not is_kill_switch_active(primary_root),
-                        freeze_clear=not (eos_mandates.is_autopilot_frozen(primary_root) or is_rollback_fence_active(primary_root, card_id=card.id)),
+                        freeze_clear=not (cns_mandates.is_autopilot_frozen(primary_root) or is_rollback_fence_active(primary_root, card_id=card.id)),
                     )
                     if sh_eval["allow"]:
-                        eos_autopilot_kernel.record_wave_history_event(
+                        cns_autopilot_kernel.record_wave_history_event(
                             primary_root,
                             epic_id=ep.name,
                             card_id=card.id,
@@ -2356,7 +2363,7 @@ def _execute_claimed_card_worker(
                         )
                         prior_signatures.append(sh_eval["failure_signature"])
                         retries_used += 1
-                        extra_retry_prompt = eos_autopilot_kernel.scrub_secrets(cm_fb)[:1200]
+                        extra_retry_prompt = cns_autopilot_kernel.scrub_secrets(cm_fb)[:1200]
                         continue
 
                 if eff_consult_before_reject and consult_rounds < eff_max_consult:
@@ -2377,10 +2384,10 @@ def _execute_claimed_card_worker(
                         )
                         board_epic_arg = ep.name
                         board_card_arg = card.id
-                    consult_summary = eos_autopilot_kernel.scrub_secrets(raw_consult_summary).strip()[:1200]
+                    consult_summary = cns_autopilot_kernel.scrub_secrets(raw_consult_summary).strip()[:1200]
                     consult_retrying = False
                     try:
-                        posted_consult = eos_board.post_message(
+                        posted_consult = cns_board.post_message(
                             primary_root,
                             from_agent=agent_name,
                             to="@coordinator",
@@ -2410,7 +2417,7 @@ def _execute_claimed_card_worker(
                                 if halt_reason:
                                     consult_info["halted_reason"] = halt_reason
                                     break
-                                board_msgs = eos_board.read_messages(primary_root, limit=100, fence=False)
+                                board_msgs = cns_board.read_messages(primary_root, limit=100, fence=False)
                                 reply_msg = next(
                                     (
                                         m
@@ -2430,10 +2437,10 @@ def _execute_claimed_card_worker(
                                     if verifier_rounds < max_verifier_rounds:
                                         reply_tier = str(reply_msg.get("trust_tier") or "verified_peer").strip()
                                         reply_author = str(reply_msg.get("from_agent") or "coordinator").strip()
-                                        raw_reply = eos_autopilot_kernel.scrub_secrets(
+                                        raw_reply = cns_autopilot_kernel.scrub_secrets(
                                             str(reply_msg.get("message") or "")
                                         ).strip()[:1200]
-                                        fenced_reply = eos_security.fence_untrusted(
+                                        fenced_reply = cns_security.fence_untrusted(
                                             raw_reply,
                                             kind="consult_reply",
                                             author=reply_author,
@@ -2448,7 +2455,7 @@ def _execute_claimed_card_worker(
                                 if rem <= 0.0:
                                     break
                                 time.sleep(min(0.05, rem))
-                    except (eos_board.BoardPolicyError, eos_board.BoardPausedError, ValueError) as exc:
+                    except (cns_board.BoardPolicyError, cns_board.BoardPausedError, ValueError) as exc:
                         consult_info = {
                             "posted": False,
                             "thread_id": consult_thread_id,
@@ -2568,7 +2575,7 @@ def _execute_claimed_card_worker(
             if branch_name or worktree_path != primary_root:
                 release_kwargs["accept_worktree"] = f"Autopilot v2 verified ({card_uid})"
             epic_mod.release_card(ep, card.id, **release_kwargs)
-            eos_autopilot_kernel.record_wave_history_event(
+            cns_autopilot_kernel.record_wave_history_event(
                 primary_root,
                 epic_id=ep.name,
                 card_id=card.id,
@@ -2689,7 +2696,7 @@ def dispatch_epic(
     dry_run: bool = False,
     once: bool = True,
     max_workers: int | None = None,
-    profile_name: str = eos_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE,
+    profile_name: str = cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE,
     runner_name: str = "dry-run",
     budget_cap_usd: float | None = None,
     spent_usd: float | None = None,
@@ -2723,8 +2730,8 @@ def dispatch_epic(
 ) -> dict[str, Any]:
     """Run one bounded Autopilot dispatch pass through Layer-1/v2 safety gates and local runners."""
     primary_root = _resolve_repo_root(repo_root, epic_path)
-    eff_rc = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=primary_root)
-    eff_mp = eos_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    eff_rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=primary_root)
+    eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
     ap_limits = _load_ap_v2_limits(primary_root, master_policy=eff_mp, repo_config=eff_rc)
     ap_v2_cfg = ap_limits["autopilot_v2"]
 
@@ -2738,7 +2745,7 @@ def dispatch_epic(
         override=module_enabled,
         master_policy=eff_mp,
     )
-    profile = eos_autopilot_kernel.load_capability_profile(
+    profile = cns_autopilot_kernel.load_capability_profile(
         profile_name,
         repo_root=primary_root,
         master_policy=eff_mp,
@@ -2749,10 +2756,10 @@ def dispatch_epic(
 
     ks_active = is_kill_switch_active(primary_root)
     paused = is_board_paused(primary_root)
-    frozen = eos_mandates.is_autopilot_frozen(primary_root)
+    frozen = cns_mandates.is_autopilot_frozen(primary_root)
     fence_active = is_rollback_fence_active(primary_root, card_id=card_id)
-    canary_active = eos_mandates.is_canary_active(primary_root)
-    cooloff_state = eos_mandates.get_cooloff_state(primary_root)
+    canary_active = cns_mandates.is_canary_active(primary_root)
+    cooloff_state = cns_mandates.get_cooloff_state(primary_root)
     eff_auto_pr = (
         bool(ap_v2_cfg.get("auto_pr_enabled", False))
         if auto_pr_enabled is None
@@ -2776,14 +2783,14 @@ def dispatch_epic(
     if budget_state["downshift_worker"] or canary_active:
         clamped_workers = min(clamped_workers, 1)
 
-    has_git = eos_worktree.resolve_git_common_dir(primary_root) is not None
+    has_git = cns_worktree.resolve_git_common_dir(primary_root) is not None
     requires_isolation = (not dry_run) or (clamped_workers > 1)
     worktree_isolated = bool(use_worktree and has_git) if requires_isolation else bool(use_worktree)
 
     active_managed = 0
     used_agent_names: set[str] = set()
     try:
-        for rec in eos_board.list_presence(primary_root, include_inactive=False):
+        for rec in cns_board.list_presence(primary_root, include_inactive=False):
             if not isinstance(rec, dict):
                 continue
             ag_name = str(rec.get("agent") or "").strip()
@@ -2827,7 +2834,7 @@ def dispatch_epic(
 
     if has_candidate:
         first_ep, first_card, _first_priv = candidates[0]
-        q_clear, q_details = eos_autopilot_kernel.check_card_inbox_quarantine(
+        q_clear, q_details = cns_autopilot_kernel.check_card_inbox_quarantine(
             first_card.meta,
             epic_root=first_ep.root,
             repo_root=primary_root,
@@ -2838,8 +2845,8 @@ def dispatch_epic(
             repo_config=eff_rc,
             is_quarantined=not q_clear,
         )
-        eff_first_profile = eos_autopilot_kernel.clamp_profile_for_persona(profile, persona=first_persona)
-        cap_ok, cap_reason = eos_autopilot_kernel.check_capability(
+        eff_first_profile = cns_autopilot_kernel.clamp_profile_for_persona(profile, persona=first_persona)
+        cap_ok, cap_reason = cns_autopilot_kernel.check_capability(
             eff_first_profile,
             required_cap,
             target_paths=first_card.lst("owns_paths"),
@@ -2847,7 +2854,7 @@ def dispatch_epic(
             master_policy=eff_mp,
         )
         if cap_ok and not dry_run and has_git:
-            wt_cap_ok, wt_cap_reason = eos_autopilot_kernel.check_capability(
+            wt_cap_ok, wt_cap_reason = cns_autopilot_kernel.check_capability(
                 eff_first_profile,
                 "spawn_worktree",
                 target_paths=first_card.lst("owns_paths"),
@@ -2868,7 +2875,7 @@ def dispatch_epic(
                         continue
                     if q_card.status != "todo":
                         continue
-                    allowed_q, info_q = eos_autopilot_kernel.check_card_inbox_quarantine(
+                    allowed_q, info_q = cns_autopilot_kernel.check_card_inbox_quarantine(
                         q_card.meta,
                         epic_root=q_ep.root,
                         repo_root=primary_root,
@@ -2880,14 +2887,14 @@ def dispatch_epic(
                         break
                 if not q_clear:
                     break
-        cap_ok, cap_reason = eos_autopilot_kernel.check_capability(
+        cap_ok, cap_reason = cns_autopilot_kernel.check_capability(
             profile,
             required_cap,
             repo_config=eff_rc,
             master_policy=eff_mp,
         )
 
-    topo_info = eos_control_loops.detect_active_topology(
+    topo_info = cns_control_loops.detect_active_topology(
         primary_root,
         autopilot_enabled=mod_enabled,
     )
@@ -2904,21 +2911,21 @@ def dispatch_epic(
         target_swarm_post_verify = any(
             str(sw.get("epic") or "").casefold() == te_cf and bool(sw.get("post_verify"))
             for sw in (topo_info.get("active_swarms") or ())
-        ) or eos_control_loops._check_epic_post_verify_on_disk(primary_root, target_epic_for_gate)
+        ) or cns_control_loops._check_epic_post_verify_on_disk(primary_root, target_epic_for_gate)
     cyclic_loop_detected = False
     if target_cid_for_gate:
-        cycle_hist = eos_control_loops.collect_dispatch_cycle_history(
+        cycle_hist = cns_control_loops.collect_dispatch_cycle_history(
             primary_root,
             card_id=target_cid_for_gate,
         )
         cyclic_loop_detected = bool(
-            eos_control_loops.detect_cyclic_dispatch_deadlock(
+            cns_control_loops.detect_cyclic_dispatch_deadlock(
                 cycle_hist,
                 card_id=target_cid_for_gate,
             ).get("cyclic_loop_detected")
         )
 
-    gate_allowed, gate_reason = eos_autopilot_kernel.evaluate_autopilot_dispatch_gate(
+    gate_allowed, gate_reason = cns_autopilot_kernel.evaluate_autopilot_dispatch_gate(
         module_enabled=mod_enabled,
         board_paused=paused,
         kill_switch_active=ks_active,
@@ -2948,7 +2955,7 @@ def dispatch_epic(
             target_b_card = b_cards.get(card_id)
             if target_b_card is not None:
                 try:
-                    blocking_decisions = eos_mandates.resolve_blocking_decisions(
+                    blocking_decisions = cns_mandates.resolve_blocking_decisions(
                         primary_root,
                         b_ep.root,
                         target_b_card,
@@ -2972,15 +2979,15 @@ def dispatch_epic(
         gate_allowed = False
         gate_reason = "deny_rollback_fence_active"
 
-    chain = eos_autopilot_kernel.MiddlewareChain(
+    chain = cns_autopilot_kernel.MiddlewareChain(
         primary_root,
         profile=eff_first_profile,
         master_policy=eff_mp,
         repo_config=eff_rc,
         base_env=base_env,
     )
-    ctx_mw = eos_autopilot_kernel.StartupContextMiddleware(primary_root, exclude_private=exclude_private)
-    ledger = eos_autopilot_kernel.ResultsLedger(primary_root)
+    ctx_mw = cns_autopilot_kernel.StartupContextMiddleware(primary_root, exclude_private=exclude_private)
+    ledger = cns_autopilot_kernel.ResultsLedger(primary_root)
 
     base_summary: dict[str, Any] = {
         "ok": False,
@@ -3077,12 +3084,12 @@ def dispatch_epic(
         return base_summary
 
     # Filter eligible candidates before reserving atomic budget slots under autopilot_dispatch_lock.
-    eligible_candidates: list[tuple[epic_mod.Epic, epic_mod.Card, bool, dict[str, Any] | None, eos_autopilot_kernel.CapabilityProfile, dict[str, Any]]] = []
+    eligible_candidates: list[tuple[epic_mod.Epic, epic_mod.Card, bool, dict[str, Any] | None, cns_autopilot_kernel.CapabilityProfile, dict[str, Any]]] = []
     first_reject_reason = ""
     for ep, card, is_priv in candidates[:available_slots]:
         if bool(card.opt("awaiting")):
             continue
-        q_ok_loop, _q_info_loop = eos_autopilot_kernel.check_card_inbox_quarantine(
+        q_ok_loop, _q_info_loop = cns_autopilot_kernel.check_card_inbox_quarantine(
             card.meta,
             epic_root=ep.root,
             repo_root=primary_root,
@@ -3099,8 +3106,8 @@ def dispatch_epic(
             if not first_reject_reason:
                 first_reject_reason = p_err_loop
             continue
-        cand_profile = eos_autopilot_kernel.clamp_profile_for_persona(profile, persona=p_spec_loop)
-        card_ok, _c_reason = eos_autopilot_kernel.check_capability(
+        cand_profile = cns_autopilot_kernel.clamp_profile_for_persona(profile, persona=p_spec_loop)
+        card_ok, _c_reason = cns_autopilot_kernel.check_capability(
             cand_profile,
             required_cap,
             target_paths=card.lst("owns_paths"),
@@ -3111,10 +3118,10 @@ def dispatch_epic(
             continue
         if is_rollback_fence_active(primary_root, card_id=card.id):
             continue
-        if eos_control_loops._check_epic_post_verify_on_disk(primary_root, ep.name):
+        if cns_control_loops._check_epic_post_verify_on_disk(primary_root, ep.name):
             continue
-        cand_hist = eos_control_loops.collect_dispatch_cycle_history(primary_root, card_id=card.id)
-        if eos_control_loops.detect_cyclic_dispatch_deadlock(cand_hist, card_id=card.id).get("cyclic_loop_detected"):
+        cand_hist = cns_control_loops.collect_dispatch_cycle_history(primary_root, card_id=card.id)
+        if cns_control_loops.detect_cyclic_dispatch_deadlock(cand_hist, card_id=card.id).get("cyclic_loop_detected"):
             continue
         eligible_candidates.append((ep, card, is_priv, p_spec_loop, cand_profile, route_loop))
 
@@ -3124,7 +3131,7 @@ def dispatch_epic(
         return base_summary
 
     try:
-        initial_mandate_epoch = eos_mandates.get_mandate_epoch(primary_root)
+        initial_mandate_epoch = cns_mandates.get_mandate_epoch(primary_root)
     except Exception:  # noqa: BLE001
         initial_mandate_epoch = 1
 
@@ -3143,7 +3150,7 @@ def dispatch_epic(
             }
         )
 
-    res_pack = eos_autopilot_kernel.reserve_dispatch_slots(
+    res_pack = cns_autopilot_kernel.reserve_dispatch_slots(
         primary_root,
         candidates=cand_payloads,
         cap_usd=float(budget_state["cap_usd"]),
@@ -3171,7 +3178,7 @@ def dispatch_epic(
 
     # Sequential claim & worktree spawn to eliminate epic_lock contention and cross-lock risk.
     try:
-        for rec in eos_board.list_presence(primary_root, include_inactive=False):
+        for rec in cns_board.list_presence(primary_root, include_inactive=False):
             if isinstance(rec, dict):
                 ag_name = str(rec.get("agent") or "").strip()
                 if ag_name:
@@ -3216,7 +3223,7 @@ def dispatch_epic(
             ).strip()
             wt_raw = claimed_card.opt("worktree")
             wt_path = epic_mod.card_worktree_path(ep, wt_raw) if wt_raw else primary_root
-            j_entry = eos_autopilot_kernel.create_journal_entry(
+            j_entry = cns_autopilot_kernel.create_journal_entry(
                 primary_root,
                 run_token=run_token,
                 card_uid=f"{ep.name}/{card.id}",
@@ -3233,7 +3240,7 @@ def dispatch_epic(
                 owner_pid=os.getpid(),
             )
         except Exception:  # noqa: BLE001
-            eos_autopilot_kernel.reconcile_budget_reservation(
+            cns_autopilot_kernel.reconcile_budget_reservation(
                 primary_root,
                 res_id,
                 actual_cost_usd=0.0,
@@ -3267,7 +3274,7 @@ def dispatch_epic(
         )
 
     for unused_res in reserved_slots[len(eligible_candidates):]:
-        eos_autopilot_kernel.reconcile_budget_reservation(
+        cns_autopilot_kernel.reconcile_budget_reservation(
             primary_root,
             str(unused_res["reservation_id"]),
             actual_cost_usd=0.0,
@@ -3395,15 +3402,15 @@ def dispatch_multi_wave(
 ) -> dict[str, Any]:
     """Run bounded multi-wave Autopilot dispatch honoring Canary, Cooloff, Freeze, and Arbiter cascade limits."""
     primary_root = _resolve_repo_root(repo_root, epic_path)
-    eff_rc = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=primary_root)
-    eff_mp = eos_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    eff_rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=primary_root)
+    eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
     ap_limits = _load_ap_v2_limits(primary_root, master_policy=eff_mp, repo_config=eff_rc)
     ap_v2_cfg = ap_limits["autopilot_v2"]
 
-    frozen = eos_mandates.is_autopilot_frozen(primary_root)
-    canary_active = eos_mandates.is_canary_active(primary_root)
-    cooloff_state = eos_mandates.get_cooloff_state(primary_root)
-    gov = eos_mandates.load_effective_governance(primary_root, master_policy=eff_mp)
+    frozen = cns_mandates.is_autopilot_frozen(primary_root)
+    canary_active = cns_mandates.is_canary_active(primary_root)
+    cooloff_state = cns_mandates.get_cooloff_state(primary_root)
+    gov = cns_mandates.load_effective_governance(primary_root, master_policy=eff_mp)
 
     requested_waves = int(max_waves if max_waves is not None else ap_v2_cfg.get("max_waves", 3) or 3)
     requested_waves = max(1, requested_waves)
@@ -3440,7 +3447,7 @@ def dispatch_multi_wave(
     waves: list[dict[str, Any]] = []
     total_dispatched = 0
     for idx in range(eff_waves):
-        if eos_mandates.is_autopilot_frozen(primary_root) or is_kill_switch_active(primary_root) or is_board_paused(primary_root):
+        if cns_mandates.is_autopilot_frozen(primary_root) or is_kill_switch_active(primary_root) or is_board_paused(primary_root):
             break
         wave_num = int(wave_start) + idx
         wave_res = dispatch_epic(
@@ -3491,14 +3498,14 @@ def dispatch_from_reflex(
     repo_config: dict[str, Any] | None = None,
     **dispatch_kwargs: Any,
 ) -> dict[str, Any]:
-    """Bridge local ``$0`` reflex evaluation (``eos_reflex.evaluate_reflexes``) into guarded dispatch."""
+    """Bridge local ``$0`` reflex evaluation (``cns_reflex.evaluate_reflexes``) into guarded dispatch."""
     primary_root = _resolve_repo_root(repo_root, epic_path)
-    eff_rc = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=primary_root)
-    eff_mp = eos_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    eff_rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=primary_root)
+    eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
 
     ks_active = is_kill_switch_active(primary_root)
     paused = is_board_paused(primary_root)
-    frozen = eos_mandates.is_autopilot_frozen(primary_root)
+    frozen = cns_mandates.is_autopilot_frozen(primary_root)
     fence_active = is_rollback_fence_active(primary_root, card_id=card_id)
     if frozen or ks_active or paused or fence_active:
         deny_reason = (
@@ -3528,7 +3535,7 @@ def dispatch_from_reflex(
         kill_switch_active=ks_active,
     )
     overrides = list(event_overrides) if event_overrides is not None else ([reflex_event] if reflex_event is not None else None)
-    reflex_res = eos_reflex.evaluate_reflexes(
+    reflex_res = cns_reflex.evaluate_reflexes(
         primary_root,
         epic_dir=epic_path,
         dry_run=bool(dry_run),
@@ -3579,10 +3586,10 @@ def dispatch_from_reflex(
 def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
     """Validate optional ``autopilot:`` block in repo config when module is enabled."""
     repo_root = Path(epic.repo_root or epic.root).resolve()
-    rc = eos_config.load_repo_config(repo_root=repo_root)
+    rc = cns_config.load_repo_config(repo_root=repo_root)
     ap_cfg = rc.get("autopilot") if isinstance(rc, dict) else None
     if ap_cfg is not None and not isinstance(ap_cfg, dict):
-        rep.errors.append("autopilot: eos_repo_config.yaml 'autopilot' section must be a mapping")
+        rep.errors.append("autopilot: cns_repo_config.yaml 'autopilot' section must be a mapping")
         return
     if isinstance(ap_cfg, dict) and "max_workers" in ap_cfg and ap_cfg["max_workers"] is not None:
         mw = ap_cfg["max_workers"]
@@ -3593,7 +3600,7 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
 def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection under ``snapshot['modules']['autopilot']``."""
     root = Path(repo_root).expanduser().resolve()
-    rc = eos_config.load_repo_config(repo_root=root)
+    rc = cns_config.load_repo_config(repo_root=root)
     ks_active = is_kill_switch_active(root)
     if exclude_private:
         return {
@@ -3626,29 +3633,29 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
             },
             "runners": sorted(runners.BUILTIN_RUNNER_NAMES),
         }
-    ledger = eos_autopilot_kernel.ResultsLedger(root)
+    ledger = cns_autopilot_kernel.ResultsLedger(root)
     summary = ledger.summarize(exclude_private=True, limit=10)
     try:
         budget = evaluate_budget_state(root, repo_config=rc, is_new_launch=False, kill_switch_active=ks_active)
-    except eos_autopilot_kernel.AutopilotPolicyError:
-        budget = eos_device.get_current_budget_band(root, repo_config=rc, is_new_launch=False)
+    except cns_autopilot_kernel.AutopilotPolicyError:
+        budget = cns_device.get_current_budget_band(root, repo_config=rc, is_new_launch=False)
     try:
         runner_names = [r["name"] for r in runners.list_runners(root)]
-    except (runners.AutopilotRunnerValidationError, eos_autopilot_kernel.AutopilotPolicyError):
+    except (runners.AutopilotRunnerValidationError, cns_autopilot_kernel.AutopilotPolicyError):
         runner_names = sorted(runners.BUILTIN_RUNNER_NAMES)
-    journal_data = eos_autopilot_kernel.load_autopilot_journal(root)
+    journal_data = cns_autopilot_kernel.load_autopilot_journal(root)
     active_runs = [
         run for run in (journal_data.get("entries") or {}).values()
-        if isinstance(run, dict) and str(run.get("phase") or "") in eos_autopilot_kernel.JOURNAL_ACTIVE_PHASES
+        if isinstance(run, dict) and str(run.get("phase") or "") in cns_autopilot_kernel.JOURNAL_ACTIVE_PHASES
     ]
     return {
         "enabled": _is_module_enabled(root, repo_config=rc),
         "exclude_private": False,
         "kill_switch_active": ks_active,
         "board_paused": is_board_paused(root),
-        "autopilot_frozen": eos_mandates.is_autopilot_frozen(root),
-        "canary_active": eos_mandates.is_canary_active(root),
-        "cooloff_active": bool(eos_mandates.get_cooloff_state(root).get("cooloff_active")),
+        "autopilot_frozen": cns_mandates.is_autopilot_frozen(root),
+        "canary_active": cns_mandates.is_canary_active(root),
+        "cooloff_active": bool(cns_mandates.get_cooloff_state(root).get("cooloff_active")),
         "journal_active_count": len(active_runs),
         "budget": budget,
         "results_ledger": summary,
@@ -3665,7 +3672,7 @@ def _handle_dispatch(args: argparse.Namespace, _epic_mod: Any) -> int:
         "dry_run": bool(getattr(args, "dry_run", False)),
         "once": bool(getattr(args, "once", True)),
         "max_workers": getattr(args, "max_workers", None),
-        "profile_name": str(getattr(args, "profile", eos_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE)),
+        "profile_name": str(getattr(args, "profile", cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE)),
         "runner_name": str(getattr(args, "runner", "dry-run")),
         "budget_cap_usd": getattr(args, "budget_cap_usd", None),
         "spent_usd": getattr(args, "spent_usd", None),
@@ -3721,7 +3728,7 @@ def register_cli(subparsers: Any, _common_parent: Any) -> None:
     dp.add_argument("--max-waves", dest="max_waves", type=int, default=None, help="requested multi-wave cap (clamped by Canary/Cooloff/Arbiter policy)")
     dp.add_argument("--from-reflex", dest="from_reflex", action="store_true", help="evaluate local $0 reflexes before dispatching")
     dp.add_argument("--max-workers", dest="max_workers", type=int, default=None, help="requested parallel worker cap (clamped by policy)")
-    dp.add_argument("--profile", default=eos_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE, help="capability profile (basic, engineer, or local custom)")
+    dp.add_argument("--profile", default=cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE, help="capability profile (basic, engineer, or local custom)")
     dp.add_argument("--runner", default="dry-run", help="declarative runner name (dry-run, mock, claude-code, codex, antigravity, opencode, custom-local)")
     dp.add_argument("--budget-cap-usd", dest="budget_cap_usd", type=float, default=None, help="daily budget cap in USD (clamped by master_policy)")
     dp.add_argument("--spent-usd", dest="spent_usd", type=float, default=None, help="optional explicit spend override in USD")

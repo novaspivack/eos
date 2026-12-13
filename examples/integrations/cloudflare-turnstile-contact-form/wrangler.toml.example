@@ -6,21 +6,21 @@ main = "worker.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-# Private companion repo ("owner/private-eos-inbox") receiving `eos-intake-web` dispatches
+# Private companion repo ("owner/private-eos-inbox") receiving `cns-intake-web` dispatches
 GITHUB_PRIVATE_REPO = "your-org/private-eos-inbox"
 GITHUB_PRIVATE_REPO_CONFIRMED = "false"
 
-# Comma-separated browser origins permitted by CORS (for example epicos.dev)
-ALLOWED_ORIGINS = "https://epicos.dev,https://www.epicos.dev"
+# Comma-separated browser origins permitted by CORS (for example swarmcns.ai)
+ALLOWED_ORIGINS = "https://swarmcns.ai,https://swarmcns.ai"
 
 # Comma-separated Turnstile challenge hostnames enforced against siteverify response.hostname
-ALLOWED_HOSTNAMES = "epicos.dev,www.epicos.dev"
+ALLOWED_HOSTNAMES = "swarmcns.ai,swarmcns.ai"
 
 # Per-IP sliding-window rate limit (KV-backed when RATE_LIMIT_KV is bound; isolate fallback otherwise)
 RATE_LIMIT_MAX_REQUESTS = "5"
 RATE_LIMIT_WINDOW_SECONDS = "600"
 
-# Safety caps (enforced both at edge and locally in framework/eos_intake.py)
+# Safety caps (enforced both at edge and locally in framework/cns_intake.py)
 MAX_BODY_BYTES = "32768"
 MAX_REQUEST_BYTES = "65536"
 REPLAY_WINDOW_SECONDS = "300"
@@ -36,5 +36,5 @@ REPLAY_WINDOW_SECONDS = "300"
 
 # Required secrets (set via `wrangler secret put`, NEVER commit values here):
 #   wrangler secret put TURNSTILE_SECRET_KEY
-#   wrangler secret put EOS_INTAKE_HMAC_SECRET
+#   wrangler secret put CNS_INTAKE_HMAC_SECRET
 #   wrangler secret put GITHUB_DISPATCH_TOKEN

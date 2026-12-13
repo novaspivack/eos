@@ -1,4 +1,4 @@
-# EOS operating guide
+# SwarmCNS operating guide
 
 One home per record: EPIC.md for scope, DECISIONS.md for append-only decisions,
 PLAN.md for stages/gates, STATE.md for handoff, work/ for work cards, LOG/ for history.

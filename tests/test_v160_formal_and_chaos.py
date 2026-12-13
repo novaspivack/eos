@@ -32,18 +32,18 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_bakeoff  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_finops_parsers  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_site  # noqa: E402
-import eos_triggers  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_bakeoff  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_finops_parsers  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_site  # noqa: E402
+import cns_triggers  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import export_eos_tables_to_lean as exporter  # noqa: E402
+import export_cns_tables_to_lean as exporter  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -59,9 +59,9 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -106,7 +106,7 @@ def _write_card_md(
     kind: str | None = None,
     updated: str = "2026-12-09",
 ) -> Path:
-    work_dir = ep_dir / "_eos" / "work"
+    work_dir = ep_dir / "_cns" / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     meta: dict[str, Any] = {
         "id": card_id,
@@ -147,8 +147,8 @@ def _write_card_md(
 
 
 def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
     assert len(all_mods) == 63
     assert len(exporter.generate_lean_files()) == 63
 
@@ -160,13 +160,13 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         "OtlpReceiverGateMatrix",
     )
     for mod in new_mods:
-        assert re.search(rf"^import\s+EOSFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
-        txt = (LEAN_DIR / "EOSFormal" / f"{mod}.lean").read_text(encoding="utf-8")
+        assert re.search(rf"^import\s+CnsFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
+        txt = (LEAN_DIR / "CnsFormal" / f"{mod}.lean").read_text(encoding="utf-8")
         assert not re.search(r"\bsorry\b", txt)
         assert not re.search(r"\baxiom\b", txt)
 
     # 1. RecallPrivacyBridgeMatrix (16 states)
-    rec_vis_txt = (LEAN_DIR / "EOSFormal" / "RecallPrivacyBridgeMatrix.lean").read_text(encoding="utf-8")
+    rec_vis_txt = (LEAN_DIR / "CnsFormal" / "RecallPrivacyBridgeMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "static_export_always_denied",
         "exclude_private_doc_always_denied",
@@ -185,7 +185,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
     assert len(vis_arms) == 16
     vis_map = {(a == "true", b == "true", c == "true", d == "true"): out for a, b, c, d, out in vis_arms}
     for s, ex, dp, bp in itertools.product((False, True), repeat=4):
-        assert vis_map[(s, ex, dp, bp)] == eos_recall.evaluate_recall_visibility_gate(
+        assert vis_map[(s, ex, dp, bp)] == cns_recall.evaluate_recall_visibility_gate(
             is_static_export=s,
             exclude_private=ex,
             doc_is_private=dp,
@@ -193,7 +193,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         )
 
     # 2. RecallEmbeddingSsrfMatrix (32 states)
-    ssrf_txt = (LEAN_DIR / "EOSFormal" / "RecallEmbeddingSsrfMatrix.lean").read_text(encoding="utf-8")
+    ssrf_txt = (LEAN_DIR / "CnsFormal" / "RecallEmbeddingSsrfMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "invalid_scheme_always_denied",
         "embedded_creds_always_denied",
@@ -215,7 +215,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         for a, b, c, d, e, out in ssrf_arms
     }
     for sch, cr, lb, rd, dp in itertools.product((False, True), repeat=5):
-        assert ssrf_map[(sch, cr, lb, rd, dp)] == eos_recall.evaluate_recall_embedding_endpoint_gate(
+        assert ssrf_map[(sch, cr, lb, rd, dp)] == cns_recall.evaluate_recall_embedding_endpoint_gate(
             scheme_http_or_https=sch,
             has_credentials=cr,
             resolves_loopback_only=lb,
@@ -224,7 +224,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         )
 
     # 3. WakeOnTriggerGateMatrix (32 states)
-    wake_txt = (LEAN_DIR / "EOSFormal" / "WakeOnTriggerGateMatrix.lean").read_text(encoding="utf-8")
+    wake_txt = (LEAN_DIR / "CnsFormal" / "WakeOnTriggerGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "invalid_schema_always_denied",
         "non_waiting_card_always_noop",
@@ -245,10 +245,10 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         for a, b, c, d, e, out in wake_arms
     }
     for sv, wt, cm, sn, hc in itertools.product((False, True), repeat=5):
-        assert wake_map[(sv, wt, cm, sn, hc)] == eos_triggers.evaluate_wake_on_gate(sv, wt, cm, sn, hc)
+        assert wake_map[(sv, wt, cm, sn, hc)] == cns_triggers.evaluate_wake_on_gate(sv, wt, cm, sn, hc)
 
     # 4. BakeoffDispatchGateMatrix (32 states)
-    bake_txt = (LEAN_DIR / "EOSFormal" / "BakeoffDispatchGateMatrix.lean").read_text(encoding="utf-8")
+    bake_txt = (LEAN_DIR / "CnsFormal" / "BakeoffDispatchGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "push_or_automerge_always_denied",
         "private_card_external_runner_always_denied",
@@ -269,7 +269,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         for a, b, c, d, e, out in bake_arms
     }
     for cp, er, wi, zt, pr in itertools.product((False, True), repeat=5):
-        assert bake_map[(cp, er, wi, zt, pr)] == eos_bakeoff.evaluate_bakeoff_dispatch_gate(
+        assert bake_map[(cp, er, wi, zt, pr)] == cns_bakeoff.evaluate_bakeoff_dispatch_gate(
             card_is_private=cp,
             runner_is_external=er,
             worktree_isolated=wi,
@@ -278,7 +278,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         )
 
     # 5. OtlpReceiverGateMatrix (64 states)
-    otlp_txt = (LEAN_DIR / "EOSFormal" / "OtlpReceiverGateMatrix.lean").read_text(encoding="utf-8")
+    otlp_txt = (LEAN_DIR / "CnsFormal" / "OtlpReceiverGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "non_loopback_bind_always_denied",
         "invalid_bearer_always_denied",
@@ -301,7 +301,7 @@ def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
         for a, b, c, d, e, f, out in otlp_arms
     }
     for bo, br, js, pl, sp, rt in itertools.product((False, True), repeat=6):
-        assert otlp_map[(bo, br, js, pl, sp, rt)] == eos_finops_parsers.evaluate_otlp_receiver_gate(
+        assert otlp_map[(bo, br, js, pl, sp, rt)] == cns_finops_parsers.evaluate_otlp_receiver_gate(
             bo, br, js, pl, sp, rt
         )
 
@@ -339,7 +339,7 @@ def test_exporter_check_detects_tampering_on_5_new_matrices(tmp_path: Path) -> N
         ),
     )
     for fname, old_tok, new_tok in tamper_targets:
-        target = tmp_lean / "EOSFormal" / fname
+        target = tmp_lean / "CnsFormal" / fname
         orig = target.read_text(encoding="utf-8")
         tampered = orig.replace(old_tok, new_tok, 1)
         assert tampered != orig
@@ -360,8 +360,8 @@ def test_seeded_fuzz_recall_fts5_injection_and_zero_private_bridge_leaks(tmp_pat
 
     # Add a private epic alongside the public epic
     priv_ep_dir = repo / "specs" / "EPIC_999_SECRET"
-    (priv_ep_dir / "_eos" / "work").mkdir(parents=True, exist_ok=True)
-    (priv_ep_dir / "_eos" / "EPIC.md").write_text(
+    (priv_ep_dir / "_cns" / "work").mkdir(parents=True, exist_ok=True)
+    (priv_ep_dir / "_cns" / "EPIC.md").write_text(
         "---\nid: EPIC_999_SECRET\nstatus: active\nvisibility: private\nprivate: true\n---\n",
         encoding="utf-8",
     )
@@ -371,7 +371,7 @@ def test_seeded_fuzz_recall_fts5_injection_and_zero_private_bridge_leaks(tmp_pat
 
     for round_idx in range(4):
         # Clear previous synthetic cards
-        for d in (ep_dir / "_eos" / "work", priv_ep_dir / "_eos" / "work"):
+        for d in (ep_dir / "_cns" / "work", priv_ep_dir / "_cns" / "work"):
             for md in d.glob("*.md"):
                 md.unlink()
 
@@ -421,9 +421,9 @@ def test_seeded_fuzz_recall_fts5_injection_and_zero_private_bridge_leaks(tmp_pat
         private_ids.add("S3-01")
         secret_canaries.append("CANARY_PRIV_EPIC_999")
 
-        eos_recall.build_or_refresh_recall_index(repo, force=True)
+        cns_recall.build_or_refresh_recall_index(repo, force=True)
 
-        res_pub = eos_recall.query_recall(repo, "fuzzanchor", exclude_private=True, limit=30)
+        res_pub = cns_recall.query_recall(repo, "fuzzanchor", exclude_private=True, limit=30)
         assert not any(a["card_id"] in private_ids for a in res_pub["anchors"])
         assert any(a["card_id"] == "S1-01" for a in res_pub["anchors"])
 
@@ -436,14 +436,14 @@ def test_seeded_fuzz_recall_fts5_injection_and_zero_private_bridge_leaks(tmp_pat
             )
 
         # Static export gate must fail closed even on public query
-        res_static = eos_recall.query_recall(repo, "fuzzanchor", is_static_export=True, exclude_private=False)
+        res_static = cns_recall.query_recall(repo, "fuzzanchor", is_static_export=True, exclude_private=False)
         assert res_static["anchors"] == []
         assert res_static["bridges"] == []
         assert res_static["meta"]["visibility_decision"] == "deny_static_export"
 
         # Search directly for private canary tokens under exclude_private=True -> zero hits
         for canary in secret_canaries:
-            c_res = eos_recall.query_recall(repo, canary, exclude_private=True, refresh=False)
+            c_res = cns_recall.query_recall(repo, canary, exclude_private=True, refresh=False)
             assert c_res["anchors"] == []
             assert c_res["bridges"] == []
 
@@ -452,7 +452,7 @@ def test_seeded_fuzz_recall_fts5_injection_and_zero_private_bridge_leaks(tmp_pat
         for _ in range(20):
             q_parts = [rng.choice(ops) for _ in range(rng.randint(1, 8))]
             hostile_q = " ".join(q_parts)
-            q_res = eos_recall.query_recall(repo, hostile_q, exclude_private=True, refresh=False)
+            q_res = cns_recall.query_recall(repo, hostile_q, exclude_private=True, refresh=False)
             assert isinstance(q_res["anchors"], list)
             assert not any(a["card_id"] in private_ids for a in q_res["anchors"])
 
@@ -483,14 +483,14 @@ def test_symlinked_sqlite_sidecars_otlp_and_verify_receipts_rejected(tmp_path: P
         if cand.exists() or cand.is_symlink():
             cand.unlink()
         cand.symlink_to(outside_target)
-        with pytest.raises((eos_recall.RecallSecurityError, ValueError)):
-            eos_recall.build_or_refresh_recall_index(repo)
+        with pytest.raises((cns_recall.RecallSecurityError, ValueError)):
+            cns_recall.build_or_refresh_recall_index(repo)
         cand.unlink()
 
     # 2. OTLP input JSONL + sink + token + ingest_state.json
     symlink_input = local_dir / "hostile_otlp.jsonl"
     symlink_input.symlink_to(outside_target)
-    ing = eos_finops_parsers.ingest_otlp_jsonl(repo, paths=[symlink_input])
+    ing = cns_finops_parsers.ingest_otlp_jsonl(repo, paths=[symlink_input])
     assert ing["ingested_events"] == 0
     assert any(w.get("code") == "symlink_rejected" for w in ing["warnings"])
     symlink_input.unlink()
@@ -502,13 +502,13 @@ def test_symlinked_sqlite_sidecars_otlp_and_verify_receipts_rejected(tmp_path: P
         cand.symlink_to(outside_target)
         if otlp_name == "ingest_state.json":
             with pytest.raises((ValueError, OSError)):
-                eos_finops_parsers.load_ingest_state(repo)
+                cns_finops_parsers.load_ingest_state(repo)
         elif otlp_name == "otlp_receiver.token":
             with pytest.raises((ValueError, OSError)):
-                eos_finops_parsers.OtlpLoopbackServer(repo, host="127.0.0.1", port=0)
+                cns_finops_parsers.OtlpLoopbackServer(repo, host="127.0.0.1", port=0)
         else:
             with pytest.raises((ValueError, OSError)):
-                eos_finops_parsers._append_jsonl_0600_nofollow(cand, ['{"input_tokens":1}'])
+                cns_finops_parsers._append_jsonl_0600_nofollow(cand, ['{"input_tokens":1}'])
         cand.unlink()
 
     # 3. verify_receipts.jsonl & verify_receipts.lock
@@ -574,7 +574,7 @@ def test_seeded_fuzz_malformed_wake_on_payloads_fail_closed_and_readonly(tmp_pat
     pre_hashes: dict[Path, str] = {}
     for idx, wo_val in enumerate(hostile_payloads, 1):
         cid = f"S1-{idx:02d}"
-        errs, _ = eos_triggers.validate_wake_on_schema(wo_val, card_status="deferred")
+        errs, _ = cns_triggers.validate_wake_on_schema(wo_val, card_status="deferred")
         assert errs, f"Hostile wake_on payload unexpectedly passed schema validation: {wo_val!r}"
         p = _write_card_md(
             ep_dir,
@@ -585,7 +585,7 @@ def test_seeded_fuzz_malformed_wake_on_payloads_fail_closed_and_readonly(tmp_pat
         )
         pre_hashes[p] = hashlib.sha256(p.read_bytes()).hexdigest()
 
-    scan = eos_triggers.scan_repo_wake_triggers(repo)
+    scan = cns_triggers.scan_repo_wake_triggers(repo)
     assert scan["woken_candidates"] == []
     assert len(scan["invalid_triggers"]) >= len(hostile_payloads)
 
@@ -606,9 +606,9 @@ def test_seeded_fuzz_oversized_and_pii_laden_otlp_payloads(tmp_path: Path) -> No
     # Non-loopback bind must always fail closed
     for bad_host in ("0.0.0.0", "::", "169.254.169.254", "8.8.8.8", "example.com"):
         with pytest.raises(ValueError, match="non-loopback"):
-            eos_finops_parsers.OtlpLoopbackServer(repo, host=bad_host, port=0)
+            cns_finops_parsers.OtlpLoopbackServer(repo, host=bad_host, port=0)
 
-    srv = eos_finops_parsers.OtlpLoopbackServer(
+    srv = cns_finops_parsers.OtlpLoopbackServer(
         repo,
         host="127.0.0.1",
         port=0,
@@ -748,7 +748,7 @@ def test_seeded_fuzz_oversized_and_pii_laden_otlp_payloads(tmp_path: Path) -> No
         persisted_text = srv.ingest_path.read_text(encoding="utf-8")
         for line in persisted_text.splitlines():
             row = json.loads(line)
-            assert set(row.keys()) == set(eos_finops_parsers.ALLOWLISTED_OTLP_FIELDS)
+            assert set(row.keys()) == set(cns_finops_parsers.ALLOWLISTED_OTLP_FIELDS)
             assert re.fullmatch(r"[0-9a-f]{16}", row["session_id"]) is not None or row["session_id"] == ""
         for canary in pii_canaries:
             assert canary not in persisted_text, f"PII canary leaked into otlp_ingest.jsonl: {canary}"
@@ -765,7 +765,7 @@ def test_seeded_fuzz_oversized_and_pii_laden_otlp_payloads(tmp_path: Path) -> No
 def test_seeded_fuzz_spoofed_verify_receipts_and_noop_commands_caught_by_skeptic(tmp_path: Path) -> None:
     rng = random.Random(20261213)
     repo, _starter_ep = _init_repo(tmp_path, "skeptic_chaos_repo")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\nskeptic:\n  enabled: true\n  require_consumer_e2e: true\n",
         encoding="utf-8",
@@ -792,7 +792,7 @@ def test_seeded_fuzz_spoofed_verify_receipts_and_noop_commands_caught_by_skeptic
         agent="real-coder",
     )
     epic_mod.release_card(ep, "S1-00", status="done", agent="real-coder", note="Done")
-    assert eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-00"})["flagged_count"] == 0
+    assert cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-00"})["flagged_count"] == 0
 
     # 1. Spoofed v2 receipts written directly without mirror entry
     for idx in range(1, 5):
@@ -830,7 +830,7 @@ def test_seeded_fuzz_spoofed_verify_receipts_and_noop_commands_caught_by_skeptic
             replace_multiline_keys=frozenset({"evidence", "evidence_hashes"}),
         )
         (ep.work / f"{cid}.md").write_text("\n".join(c_lines), encoding="utf-8")
-        sk = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
+        sk = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
         assert sk["flagged_count"] == 1
         assert any(d["code"] == "spoofed_verification_receipt" for d in sk["findings"][0]["defects"])
 
@@ -847,7 +847,7 @@ def test_seeded_fuzz_spoofed_verify_receipts_and_noop_commands_caught_by_skeptic
         epic_mod.claim_card(ep, cid, agent="coder-fuzz")
         epic_mod.run_card_verification(ep, cid, cmd, agent="coder-fuzz")
         epic_mod.release_card(ep, cid, status="done", agent="coder-fuzz", note="Done")
-        sk_noop = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
+        sk_noop = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
         assert sk_noop["flagged_count"] == 1
         assert any(d["code"] == "trivial_or_noop_verification" for d in sk_noop["findings"][0]["defects"])
 
@@ -866,7 +866,7 @@ def test_seeded_fuzz_spoofed_verify_receipts_and_noop_commands_caught_by_skeptic
         "Holdout Gate: PASS\n",
         encoding="utf-8",
     )
-    parsed = eos_proof.parse_verify_receipt(
+    parsed = cns_proof.parse_verify_receipt(
         spoof_out,
         "evidence/verify-S1-99.log",
         epic_mod.hash_evidence_target(spoof_out),
@@ -926,7 +926,7 @@ def test_seeded_fuzz_bakeoff_svg_secret_scrubbing_and_xss_immunity(tmp_path: Pat
     ]
     for idx, vec in enumerate(xss_vectors):
         rep = _base_report(f"uid-{idx}", vec, f"B-{rng.randint(1, 99)}", "gemini-2.5-pro")
-        svg = eos_bakeoff.render_bakeoff_scorecard_svg(rep, repo_root=repo)
+        svg = cns_bakeoff.render_bakeoff_scorecard_svg(rep, repo_root=repo)
         assert 'viewBox="0 0 1200 630"' in svg
         assert "<script" not in svg.lower()
         assert "<svg onload" not in svg.lower()
@@ -946,8 +946,8 @@ def test_seeded_fuzz_bakeoff_svg_secret_scrubbing_and_xss_immunity(tmp_path: Pat
     for sec in secret_tokens:
         rep = _base_report("uid-sec", sec, "SafeB", "gemini-2.5-pro")
         try:
-            out_svg = eos_bakeoff.render_bakeoff_scorecard_svg(rep, repo_root=repo)
-        except eos_site.PublicExportHygieneError:
+            out_svg = cns_bakeoff.render_bakeoff_scorecard_svg(rep, repo_root=repo)
+        except cns_site.PublicExportHygieneError:
             continue
         assert sec not in out_svg
 
@@ -959,7 +959,7 @@ def test_seeded_fuzz_bakeoff_svg_secret_scrubbing_and_xss_immunity(tmp_path: Pat
 
 def test_extended_ast_lock_loopback_and_ci_ratchets_positive_and_negative(tmp_path: Path) -> None:
     # Positive: live repository passes every invariant
-    assert check_eos_invariants.main() == 0
+    assert check_cns_invariants.main() == 0
 
     # Negative 1: nested lock ordering across v1.6.0 locks and epic_lock/board_lock
     lock_pairs = (
@@ -979,58 +979,58 @@ def test_extended_ast_lock_loopback_and_ci_ratchets_positive_and_negative(tmp_pa
             encoding="utf-8",
         )
         errs: list[str] = []
-        check_eos_invariants.check_lock_ordering(errs, repo_root=r)
+        check_cns_invariants.check_lock_ordering(errs, repo_root=r)
         assert len(errs) == 1 and "Nested cross-lock" in errs[0]
 
     # Negative 2: banned third-party packages & unallowlisted network imports in v1.6.0 modules
     bad_imports = (
-        ("framework/eos_recall.py", "import numpy\n"),
-        ("framework/eos_recall.py", "import chromadb\n"),
-        ("framework/eos_recall.py", "import requests\n"),
-        ("framework/eos_recall.py", "import http.server\n"),
-        ("framework/eos_triggers.py", "import socket\n"),
-        ("framework/eos_bakeoff.py", "import httpx\n"),
-        ("framework/eos_sim.py", "import urllib.request\n"),
-        ("framework/eos_finops_parsers.py", "import opentelemetry\n"),
-        ("framework/eos_finops_parsers.py", "import http.client\n"),
+        ("framework/cns_recall.py", "import numpy\n"),
+        ("framework/cns_recall.py", "import chromadb\n"),
+        ("framework/cns_recall.py", "import requests\n"),
+        ("framework/cns_recall.py", "import http.server\n"),
+        ("framework/cns_triggers.py", "import socket\n"),
+        ("framework/cns_bakeoff.py", "import httpx\n"),
+        ("framework/cns_sim.py", "import urllib.request\n"),
+        ("framework/cns_finops_parsers.py", "import opentelemetry\n"),
+        ("framework/cns_finops_parsers.py", "import http.client\n"),
     )
     for idx, (rel, code) in enumerate(bad_imports):
         r = tmp_path / f"imp_neg_{idx}"
         (r / "framework").mkdir(parents=True)
         (r / rel).write_text(code, encoding="utf-8")
         errs = []
-        check_eos_invariants.check_v150_worktree_rewind_top_finops_ratchets(errs, repo_root=r)
+        check_cns_invariants.check_v150_worktree_rewind_top_finops_ratchets(errs, repo_root=r)
         assert errs, f"Expected import violation for {rel}: {code!r}"
 
-    # Negative 3: missing loopback-gate guards in eos_finops_parsers.py or eos_recall.py
+    # Negative 3: missing loopback-gate guards in cns_finops_parsers.py or cns_recall.py
     r_guard = tmp_path / "guard_neg"
     (r_guard / "framework").mkdir(parents=True)
-    (r_guard / "framework" / "eos_finops_parsers.py").write_text(
+    (r_guard / "framework" / "cns_finops_parsers.py").write_text(
         "class OtlpLoopbackServer:\n    def __init__(self):\n        pass\n",
         encoding="utf-8",
     )
-    (r_guard / "framework" / "eos_recall.py").write_text(
+    (r_guard / "framework" / "cns_recall.py").write_text(
         "def _validate_embedding_endpoint():\n    pass\n",
         encoding="utf-8",
     )
     guard_errs: list[str] = []
-    check_eos_invariants.check_v150_worktree_rewind_top_finops_ratchets(guard_errs, repo_root=r_guard)
+    check_cns_invariants.check_v150_worktree_rewind_top_finops_ratchets(guard_errs, repo_root=r_guard)
     assert len(guard_errs) == 2
     assert all("loopback-gate ratchet violation" in e for e in guard_errs)
 
-    # Negative 4: tracked local state files + recall_index.sqlite in eos_site.py static builder & eos_replay.py
+    # Negative 4: tracked local state files + recall_index.sqlite in cns_site.py static builder & cns_replay.py
     r_priv = tmp_path / "priv_neg"
     (r_priv / "framework").mkdir(parents=True)
-    (r_priv / "framework" / "eos_site.py").write_text(
+    (r_priv / "framework" / "cns_site.py").write_text(
         "def build_site():\n    return '.eos-local/recall_index.sqlite'\n",
         encoding="utf-8",
     )
-    (r_priv / "framework" / "eos_replay.py").write_text(
-        "import eos_recall\ndef f():\n    return 'recall_index.sqlite'\n",
+    (r_priv / "framework" / "cns_replay.py").write_text(
+        "import cns_recall\ndef f():\n    return 'recall_index.sqlite'\n",
         encoding="utf-8",
     )
     priv_errs: list[str] = []
-    check_eos_invariants.check_v150_worktree_rewind_top_finops_ratchets(
+    check_cns_invariants.check_v150_worktree_rewind_top_finops_ratchets(
         priv_errs,
         repo_root=r_priv,
         tracked_files=[
@@ -1071,5 +1071,5 @@ def test_extended_ast_lock_loopback_and_ci_ratchets_positive_and_negative(tmp_pa
         encoding="utf-8",
     )
     ci_errs: list[str] = []
-    check_eos_invariants.check_ci_supply_chain_ratchet(ci_errs, repo_root=r_ci)
+    check_cns_invariants.check_ci_supply_chain_ratchet(ci_errs, repo_root=r_ci)
     assert len(ci_errs) == 5, f"Expected 5 CI supply-chain errors, got: {ci_errs}"

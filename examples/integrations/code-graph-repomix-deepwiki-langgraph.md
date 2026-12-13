@@ -1,6 +1,6 @@
-# Repomix, DeepWiki & LangGraph — EOS Recall & Read-Only MCP Recipes
+# Repomix, DeepWiki & LangGraph — SwarmCNS™ Recall & Read-Only MCP Recipes
 
-Pair **Repomix**, **DeepWiki**, and **LangGraph** with **EOS (Epic Operating System)** hybrid FTS5 recall (`eos recall` / `eos_recall_related`), privacy-filtered read-only MCP resources (`eos://decisions`, `eos://active-scope`, `eos://proof-packets`), and SHA-256 snapshots — with zero private stream leaks and zero runtime dependencies.
+Pair **Repomix**, **DeepWiki**, and **LangGraph** with **SwarmCNS** hybrid FTS5 recall (`eos recall` / `cns_recall_related`), privacy-filtered read-only MCP resources (`cns://decisions`, `cns://active-scope`, `cns://proof-packets`), and SHA-256 snapshots — with zero private stream leaks and zero runtime dependencies.
 
 ## Table of Contents
 
@@ -14,15 +14,15 @@ Pair **Repomix**, **DeepWiki**, and **LangGraph** with **EOS (Epic Operating Sys
 
 ## 1. Read-Only Context & Recall Architecture
 
-Use EOS's `readonly` MCP profile alongside `eos recall` and `eos snapshot` so external context packers and agent graphs inspect verified execution memory without holding write locks:
+Use SwarmCNS's `readonly` MCP profile alongside `eos recall` and `eos snapshot` so external context packers and agent graphs inspect verified execution memory without holding write locks:
 
 | Surface | Access Path | Privacy & Safety Guarantee |
 | :--- | :--- | :--- |
 | **`eos recall`** | CLI (`epic.py recall "<query>"`) | Dual-table FTS5 (`fts_public` / `fts_private`) with pre-BFS private vertex/edge stripping. |
-| **`eos_recall_related`** | MCP tool (`tier="read"`) | Enforces `evaluate_mcp_resource_gate()` and wraps non-local hits in `<untrusted_recall_hit>`. |
-| **`eos://decisions`** | MCP resource | Excludes private streams and scrubs host paths (`filter_private` enforced in `readonly` / `multi_user`). |
-| **`eos://active-scope`** | MCP resource | Exposes only repo-relative `worktree`, `branch`, `owns_paths`, and `.eos-board/` reservations. |
-| **`eos://proof-packets`** | MCP resource | Reports card verification receipts and PR proof readiness without private cards. |
+| **`cns_recall_related`** | MCP tool (`tier="read"`) | Enforces `evaluate_mcp_resource_gate()` and wraps non-local hits in `<untrusted_recall_hit>`. |
+| **`cns://decisions`** | MCP resource | Excludes private streams and scrubs host paths (`filter_private` enforced in `readonly` / `multi_user`). |
+| **`cns://active-scope`** | MCP resource | Exposes only repo-relative `worktree`, `branch`, `owns_paths`, and `.eos-board/` reservations. |
+| **`cns://proof-packets`** | MCP resource | Reports card verification receipts and PR proof readiness without private cards. |
 
 Generate a read-only `stdio` MCP config block once for any external bridge:
 
@@ -37,7 +37,7 @@ Generate a read-only `stdio` MCP config block once for any external bridge:
 
 ## 2. Repomix Scoped Context Packs + `eos recall`
 
-Combine `eos recall` (or `eos://active-scope`) with **Repomix** so coding agents pack only relevant modules and pin deterministic SHA-256 context bundles to the active card:
+Combine `eos recall` (or `cns://active-scope`) with **Repomix** so coding agents pack only relevant modules and pin deterministic SHA-256 context bundles to the active card:
 
 ```sh
 # 1. Query hybrid anchor-and-bridge recall before packing files (keeps private streams excluded)
@@ -56,7 +56,7 @@ python3 eos/epic.py snapshot repomix-auth --epic specs/EPIC_001_APP --from-file 
 
 ## 3. DeepWiki Decision-Grounded Architecture + `eos snapshot`
 
-Ground **DeepWiki** documentation and Q&A in EOS's standing architectural decisions and hybrid bridge memory so wikis reflect real verified invariants instead of stale comments:
+Ground **DeepWiki** documentation and Q&A in SwarmCNS's standing architectural decisions and hybrid bridge memory so wikis reflect real verified invariants instead of stale comments:
 
 ```sh
 # 1. Inspect standing decisions and bridge relationships for a subsystem
@@ -66,7 +66,7 @@ python3 eos/epic.py recall "storage schema invariant" --no-decay --exclude-priva
 python3 eos/epic.py snapshot deepwiki-arch --epic specs/EPIC_001_APP --from-file /tmp/deepwiki-architecture.md --format md --source deepwiki
 ```
 
-See [Code-Graph, Context-Pack & Agent-Graph Bridges](code-graph-eos-bridges.md) for the companion Agent Beacon recipe and full MCP resource payload details.
+See [Code-Graph, Context-Pack & Agent-Graph Bridges](code-graph-cns-bridges.md) for the companion Agent Beacon recipe and full MCP resource payload details.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -74,7 +74,7 @@ See [Code-Graph, Context-Pack & Agent-Graph Bridges](code-graph-eos-bridges.md) 
 
 ## 4. LangGraph Stateful Read-Only MCP + Recall Nodes
 
-Connect **LangGraph** planning or review graphs to EOS over `stdio` MCP (`--profile readonly`) so each graph state loads live decisions, active file scope, proof readiness, and FTS5 recall hits at node entry:
+Connect **LangGraph** planning or review graphs to SwarmCNS over `stdio` MCP (`--profile readonly`) so each graph state loads live decisions, active file scope, proof readiness, and FTS5 recall hits at node entry:
 
 ```python
 import json
@@ -83,7 +83,7 @@ from mcp.client.stdio import stdio_client
 
 
 async def fetch_eos_recall_and_scope(repo_path: str, query: str) -> dict[str, object]:
-    """Load privacy-filtered EOS recall hits, decisions, and active scope for a LangGraph node."""
+    """Load privacy-filtered SwarmCNS recall hits, decisions, and active scope for a LangGraph node."""
     params = StdioServerParameters(
         command="eos",
         args=["--repo", repo_path, "mcp", "serve", "--profile", "readonly", "--agent", "langgraph-reader"],
@@ -91,11 +91,11 @@ async def fetch_eos_recall_and_scope(repo_path: str, query: str) -> dict[str, ob
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            decisions = await session.read_resource("eos://decisions")
-            scope = await session.read_resource("eos://active-scope")
-            proofs = await session.read_resource("eos://proof-packets")
+            decisions = await session.read_resource("cns://decisions")
+            scope = await session.read_resource("cns://active-scope")
+            proofs = await session.read_resource("cns://proof-packets")
             recall = await session.call_tool(
-                "eos_recall_related",
+                "cns_recall_related",
                 {"query": query, "exclude_private": True, "limit": 8},
             )
             return {

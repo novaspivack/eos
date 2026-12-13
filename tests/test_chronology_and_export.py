@@ -21,8 +21,8 @@ ASSETS_DIR = FRAMEWORK / "site_assets"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board
-import eos_site
+import cns_board
+import cns_site
 import epic
 
 
@@ -31,9 +31,9 @@ def _make_uxg_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo.mkdir()
     (repo / ".git").mkdir()
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
-    cfg_path = eos_dir / "eos_repo_config.yaml"
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
+    cfg_path = cns_dir / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: uxg-test-repo\n"
         "approval_authority: Project Leader\n"
@@ -92,7 +92,7 @@ def _make_uxg_repo(tmp_path: Path) -> tuple[Path, Path]:
         "- **Summary:** All dashboard exports must work offline without external CDNs.\n",
         encoding="utf-8",
     )
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="agent-x",
         to="@alice",
@@ -289,7 +289,7 @@ for (const tab of ["overview", "kanban", "epics", "dag", "knowledge", "audit", "
   assert("active_filters" in payload);
   assert("data" in payload);
   const md = app.buildTabExportMarkdown(payload);
-  assert(md.includes("# EOS Dashboard Export"));
+  assert(md.includes("# SwarmCNS Dashboard Export"));
 }}
 const chronPayload = app.buildTabExportPayload("chronology", sampleSnap);
 assert.strictEqual(chronPayload.data.total, 4);
@@ -316,7 +316,7 @@ assert(svgOut.includes("<span>good</span>"));
 def test_build_static_site_renders_chronology_export_board_rail_governance_and_card_actions(tmp_path: Path) -> None:
     repo, cfg_path = _make_uxg_repo(tmp_path)
     out_dir = tmp_path / "site_out"
-    res = eos_site.build_site(repo, out_dir, config_path=cfg_path, epic_mod=epic)
+    res = cns_site.build_site(repo, out_dir, config_path=cfg_path, epic_mod=epic)
     index_html = res["index_path"].read_text(encoding="utf-8")
     snap = json.loads(res["snapshot_path"].read_text(encoding="utf-8"))
 
@@ -356,7 +356,7 @@ def test_build_static_site_renders_chronology_export_board_rail_governance_and_c
 
 
 def test_invariant_script_passes() -> None:
-    script = ROOT / "scripts" / "check_eos_invariants.py"
+    script = ROOT / "scripts" / "check_cns_invariants.py"
     assert script.is_file()
     res = subprocess.run([sys.executable, str(script)], cwd=str(ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -372,7 +372,7 @@ def test_chronology_decision_uid_resolution_in_app_js() -> None:
 def test_live_server_semantic_etag_304_survives_cache_ttl_expiry(tmp_path: Path) -> None:
     """ETag for /api/snapshot.json and /api/board stays stable across cache TTL expiry (volatile timestamps ignored)."""
     repo, cfg_path = _make_uxg_repo(tmp_path)
-    server = eos_site.create_live_server(
+    server = cns_site.create_live_server(
         repo,
         port=0,
         config_path=cfg_path,

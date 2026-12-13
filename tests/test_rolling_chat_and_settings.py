@@ -19,9 +19,9 @@ for p in (str(FRAMEWORK), str(SCRIPTS)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import eos_chat_store
-import eos_control
-import eos_site
+import cns_chat_store
+import cns_control
+import cns_site
 import epic
 import install as installer
 
@@ -55,19 +55,19 @@ def _http_json(port: int, method: str, path: str, *, body: dict | None = None, h
 
 
 def test_settings_never_assume_gemini_and_reject_raw_secrets(tmp_path, monkeypatch):
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_eos_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_eos_settings.json"))
     # Even if GEMINI_API_KEY is present in shell, default provider stays "local" unless explicitly chosen
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFakeKeyShouldNotAutoActivate12345")
-    monkeypatch.delenv("EOS_CHAT_PROVIDER", raising=False)
+    monkeypatch.delenv("CNS_CHAT_PROVIDER", raising=False)
     repo = _make_repo(tmp_path)
 
-    cfg = eos_chat_store.load_settings(repo)
+    cfg = cns_chat_store.load_settings(repo)
     assert cfg["provider"] == "local"
     assert cfg["requires_key"] is False
     assert cfg["api_key_present"] is True
 
     # Saving OpenRouter globally persists env var name (not secret) and applies across repos
-    saved = eos_chat_store.save_settings(
+    saved = cns_chat_store.save_settings(
         repo,
         {
             "provider": "openrouter",
@@ -85,7 +85,7 @@ def test_settings_never_assume_gemini_and_reject_raw_secrets(tmp_path, monkeypat
     assert saved["context_budget_tokens"] == 24000
 
     # Repo override takes precedence over global default, and can be cleared back to global
-    repo_saved = eos_chat_store.save_settings(
+    repo_saved = cns_chat_store.save_settings(
         repo,
         {"provider": "ollama", "model": "qwen2.5:14b", "base_url": "http://127.0.0.1:11434/v1", "api_key_env": ""},
         scope="repo",
@@ -94,13 +94,13 @@ def test_settings_never_assume_gemini_and_reject_raw_secrets(tmp_path, monkeypat
     assert repo_saved["source"] == "repo"
     assert repo_saved["has_repo_override"] is True
 
-    cleared = eos_chat_store.save_settings(repo, {"provider": "local"}, scope="clear_repo")
+    cleared = cns_chat_store.save_settings(repo, {"provider": "local"}, scope="clear_repo")
     assert cleared["provider"] == "openrouter"
     assert cleared["source"] == "global"
 
     # Reject raw API key pasted into api_key_env
     with pytest.raises(ValueError, match="environment variable name"):
-        eos_chat_store.save_settings(
+        cns_chat_store.save_settings(
             repo,
             {"provider": "openrouter", "api_key_env": "sk-or-v1-raw-secret-key"},
             scope="global",
@@ -108,12 +108,12 @@ def test_settings_never_assume_gemini_and_reject_raw_secrets(tmp_path, monkeypat
 
     # Reject non-loopback SSRF in detect_local_models
     with pytest.raises(ValueError, match="loopback"):
-        eos_chat_store.detect_local_models("https://example.com/v1")
+        cns_chat_store.detect_local_models("https://example.com/v1")
 
 
 def test_rolling_chat_phases_auto_rollover_search_and_mock_openai_compat_provider(tmp_path, monkeypatch):
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_eos_settings.json"))
-    monkeypatch.delenv("EOS_CHAT_PROVIDER", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_eos_settings.json"))
+    monkeypatch.delenv("CNS_CHAT_PROVIDER", raising=False)
     repo = _make_repo(tmp_path)
 
     # Start a mock local OpenAI-compatible (Ollama/OpenRouter style) server
@@ -176,7 +176,7 @@ def test_rolling_chat_phases_auto_rollover_search_and_mock_openai_compat_provide
     llm_thread = threading.Thread(target=llm_srv.serve_forever, daemon=True)
     llm_thread.start()
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True)
     port = server.server_address[1]
     srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
     srv_thread.start()
@@ -189,7 +189,7 @@ def test_rolling_chat_phases_auto_rollover_search_and_mock_openai_compat_provide
         conn.close()
         m = re.search(r'"csrf_token":\s*"([^"]+)"', html_doc)
         assert m, "CSRF token missing from live HTML"
-        csrf = {"X-EOS-CSRF": m.group(1), "Origin": f"http://127.0.0.1:{port}"}
+        csrf = {"X-SwarmCNS-CSRF": m.group(1), "Origin": f"http://127.0.0.1:{port}"}
 
         # 1. Detect local models against mock server
         st, det = _http_json(port, "GET", f"/api/settings/detect-models?base_url=http://127.0.0.1:{llm_port}/v1")
@@ -280,9 +280,9 @@ def test_install_with_starter_creates_valid_onboarding_epic_without_dogfood_leak
     installer.install(dest, with_starter=True)
 
     assert (dest / "eos" / "epic.py").is_file()
-    assert (dest / "eos" / "EOS_AGENT_RULES.md").is_file()
+    assert (dest / "eos" / "CNS_AGENT_RULES.md").is_file()
     assert (dest / "AGENTS.eos.example.md").is_file()
-    assert (dest / "specs" / "EOS_HOME.md").is_file()
+    assert (dest / "specs" / "CNS_HOME.md").is_file()
     starter_dir = dest / "specs" / "EPIC_000_EOS"
     assert starter_dir.is_dir()
 

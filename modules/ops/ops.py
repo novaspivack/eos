@@ -25,9 +25,9 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
-import eos_config  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_secret_patterns  # noqa: E402
+import cns_config  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_secret_patterns  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "ops"
@@ -44,7 +44,7 @@ _ADDRESS_RE = re.compile(
     r"(?i)\b\d{1,5}\s+(?:[A-Z][a-zA-Z0-9]+\s+){1,3}(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|Way|Court|Ct\.?)\b"
 )
 _SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
-    ("secret_token", pat) for _lbl, pat in eos_secret_patterns.SECRET_PATTERNS
+    ("secret_token", pat) for _lbl, pat in cns_secret_patterns.SECRET_PATTERNS
 )
 
 
@@ -133,7 +133,7 @@ def _private_epic_paths(repo_root: Path) -> set[Path]:
     root = repo_root.resolve()
     priv: set[Path] = set()
     try:
-        scfg = eos_config.load_streams_config(repo_root=root)
+        scfg = cns_config.load_streams_config(repo_root=root)
     except Exception:
         return priv
     for s in scfg.get("streams") or []:
@@ -168,6 +168,10 @@ _WALK_SKIP_DIRS = frozenset({
     ".git",
     ".hg",
     ".svn",
+    ".cns-site",
+    ".cns-board",
+    ".cns-chat",
+    ".cns-local",
     ".eos-site",
     ".eos-board",
     ".eos-chat",
@@ -176,6 +180,7 @@ _WALK_SKIP_DIRS = frozenset({
     "__pycache__",
     "node_modules",
     "examples",
+    "cns",
     "eos",
     ".lake",
 })
@@ -194,24 +199,24 @@ def _discover_epics_with_privacy(repo_root: Path, epic_path: str | Path | None =
 
     for dirpath, dirnames, _ in _os.walk(root, followlinks=False):
         cur = Path(dirpath)
-        if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+        if any((cur / m / "EPIC.md").is_file() and (cur / m / "work").is_dir() for m in ("_cns", "_eos")):
             resolved = cur.resolve()
             if resolved not in seen:
                 seen.add(resolved)
                 try:
                     epics.append(epic_mod.load_epic(resolved))
-                except epic_mod.EosError:
+                except epic_mod.CnsError:
                     pass
-            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d != "_eos"]
+            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d not in ("_cns", "_eos")]
             continue
         dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS]
 
     for p in priv_paths:
-        if (p / "_eos" / "EPIC.md").is_file() and p not in seen:
+        if any((p / m / "EPIC.md").is_file() for m in ("_cns", "_eos")) and p not in seen:
             try:
                 epics.append(epic_mod.load_epic(p))
                 seen.add(p)
-            except epic_mod.EosError:
+            except epic_mod.CnsError:
                 pass
     return [(ep, _is_epic_private(Path(ep.root), priv_paths, root)) for ep in epics]
 
@@ -243,7 +248,7 @@ def _card_allows_repo_private_pii(
                 None,
             )
         if matched_stream is None:
-            matched_stream = eos_privacy._resolve_stream_for_epic(epic_root, repo_root, configured_streams)
+            matched_stream = cns_privacy._resolve_stream_for_epic(epic_root, repo_root, configured_streams)
         if matched_stream is not None:
             s_vis = str(
                 matched_stream.get("_normalized_visibility") or matched_stream.get("visibility") or ""
@@ -253,7 +258,7 @@ def _card_allows_repo_private_pii(
     if not is_repo_private:
         return False
 
-    local_only_cats = getattr(eos_privacy, "_LOCAL_PRIVATE_ONLY_CATEGORIES", frozenset())
+    local_only_cats = getattr(cns_privacy, "_LOCAL_PRIVATE_ONLY_CATEGORIES", frozenset())
     for tok in [
         card.opt("department") or "",
         card.opt("category") or "",
@@ -273,11 +278,11 @@ def pii_scan(
     """Scan ``CRM-*`` cards for unredacted PII/secrets, parameterized by ``repo_posture``."""
     root = repo_root.resolve()
     try:
-        policy = eos_privacy.load_privacy_policy(root)
+        policy = cns_privacy.load_privacy_policy(root)
         repo_posture = str(policy.get("repo_posture") or "private_may_publish").strip().lower()
-        pin_valid = bool(eos_privacy.verify_repo_privacy_pin(root, policy).get("valid", True))
-        configured_streams = eos_privacy._load_all_configured_streams(root)
-    except eos_privacy.PrivacyPolicyError:
+        pin_valid = bool(cns_privacy.verify_repo_privacy_pin(root, policy).get("valid", True))
+        configured_streams = cns_privacy._load_all_configured_streams(root)
+    except cns_privacy.PrivacyPolicyError:
         repo_posture = "private_may_publish"
         pin_valid = False
         configured_streams = []
@@ -299,7 +304,7 @@ def pii_scan(
                 skipped_gitignored += 1
                 continue
             raw_text = Path(c.path).read_text(encoding="utf-8")
-            has_raw_cred = eos_secret_patterns.has_raw_credential(raw_text)
+            has_raw_cred = cns_secret_patterns.has_raw_credential(raw_text)
             findings = scan_text_for_pii(raw_text)
             redacted_flag = c.meta.get("pii_redacted") is True
             repo_private_allowed = (not has_raw_cred) and _card_allows_repo_private_pii(
@@ -349,11 +354,11 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
     """Enforce ``cadence_days`` positivity and posture-aware PII/secret guard on ``CRM-*`` cards."""
     repo_root = (epic.repo_root or epic.root).resolve()
     try:
-        policy = eos_privacy.load_privacy_policy(repo_root)
+        policy = cns_privacy.load_privacy_policy(repo_root)
         repo_posture = str(policy.get("repo_posture") or "private_may_publish").strip().lower()
-        pin_valid = bool(eos_privacy.verify_repo_privacy_pin(repo_root, policy).get("valid", True))
-        configured_streams = eos_privacy._load_all_configured_streams(repo_root)
-    except eos_privacy.PrivacyPolicyError:
+        pin_valid = bool(cns_privacy.verify_repo_privacy_pin(repo_root, policy).get("valid", True))
+        configured_streams = cns_privacy._load_all_configured_streams(repo_root)
+    except cns_privacy.PrivacyPolicyError:
         repo_posture = "private_may_publish"
         pin_valid = False
         configured_streams = []
@@ -370,7 +375,7 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
             continue
 
         raw_text = Path(c.path).read_text(encoding="utf-8")
-        has_raw_cred = eos_secret_patterns.has_raw_credential(raw_text)
+        has_raw_cred = cns_secret_patterns.has_raw_credential(raw_text)
         findings = scan_text_for_pii(raw_text)
         if has_raw_cred:
             rep.errors.append(
@@ -419,11 +424,11 @@ def ops_due(
 ) -> dict[str, Any]:
     """Return overdue & upcoming CRM follow-ups within ``days`` (clean callable for CLI & MCP)."""
     if isinstance(days, bool) or not isinstance(days, int) or days < 0:
-        raise epic_mod.EosError("days must be a non-negative integer")
+        raise epic_mod.CnsError("days must be a non-negative integer")
     root = Path(repo_root).expanduser().resolve()
     ref_day = today or epic_mod.now_et().date()
     cutoff = ref_day + timedelta(days=days)
-    policy = eos_privacy.load_privacy_policy(root) if exclude_private else {}
+    policy = cns_privacy.load_privacy_policy(root) if exclude_private else {}
 
     items: list[dict[str, Any]] = []
     total_crm = 0
@@ -435,7 +440,7 @@ def ops_due(
         for c in cards.values():
             if getattr(c, "error", None) or not _is_crm_card(c):
                 continue
-            if exclude_private and eos_privacy.card_matches_private_policy(
+            if exclude_private and cns_privacy.card_matches_private_policy(
                 card_meta=c.meta, policy=policy, repo_root=root
             ):
                 continue
@@ -492,15 +497,15 @@ def touch_card(
     ep = epic_mod.load_epic(epic_path)
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
     if card_id not in cards:
-        raise epic_mod.EosError(f"CRM card {card_id!r} not found in {ep.name}")
+        raise epic_mod.CnsError(f"CRM card {card_id!r} not found in {ep.name}")
     card = cards[card_id]
 
     if touch_date is not None:
         parsed = _parse_day(touch_date)
         if parsed is None:
-            raise epic_mod.EosError(f"--date {touch_date!r} must be YYYY-MM-DD")
+            raise epic_mod.CnsError(f"--date {touch_date!r} must be YYYY-MM-DD")
         base_day = parsed
         last_touch_val = parsed.strftime("%Y-%m-%d")
     else:
@@ -511,7 +516,7 @@ def touch_card(
     if eff_cadence is None:
         eff_cadence = 7
     if isinstance(eff_cadence, bool) or not isinstance(eff_cadence, int) or eff_cadence <= 0:
-        raise epic_mod.EosError(f"cadence_days must be a positive integer (got {eff_cadence!r})")
+        raise epic_mod.CnsError(f"cadence_days must be a positive integer (got {eff_cadence!r})")
 
     next_due_val = (base_day + timedelta(days=eff_cadence)).strftime("%Y-%m-%d")
     updates: dict[str, Any] = {

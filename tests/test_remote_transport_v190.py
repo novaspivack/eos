@@ -1,4 +1,4 @@
-"""Tests for EOS v1.9.0 SSRF-guarded remote transport (framework/eos_remote_transport.py)."""
+"""Tests for EOS v1.9.0 SSRF-guarded remote transport (framework/cns_remote_transport.py)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_remote_transport as ert
+import cns_remote_transport as ert
 
 
 def _init_git_repo(repo_root: Path) -> None:
@@ -681,15 +681,15 @@ def test_open_autopilot_pr_always_draft_and_quarantine_on_rollback(tmp_path: Pat
 
 def test_cloudflare_setup_helpers() -> None:
     summary = ert.build_cloudflare_worker_setup_summary(
-        domain="epicos.dev",
+        domain="swarmcns.ai",
         repo_slug="eos",
-        support_address="support@epicos.dev",
+        support_address="support@swarmcns.ai",
     )
     assert summary["ok"] is True
-    assert summary["primary_alias"] == "intake+eos-inbox@epicos.dev"
-    assert summary["repo_alias"] == "intake+eos-inbox-eos@epicos.dev"
+    assert summary["primary_alias"] == "intake+cns-inbox@swarmcns.ai"
+    assert summary["repo_alias"] == "intake+cns-inbox-eos@swarmcns.ai"
     assert summary["worker_name"] == "eos-email-to-inbox-bridge"
-    assert "EOS_INTAKE_HMAC_SECRET" in summary["required_secrets"]
+    assert "CNS_INTAKE_HMAC_SECRET" in summary["required_secrets"]
     assert "wrangler deploy" in summary["summary_markdown"]
 
     def _cf_transport(**kwargs):

@@ -1,6 +1,6 @@
 # Background Services & Auto-Start Handbook (`macOS` · `Linux` · `Windows`)
 
-Run EOS inbox watchers, `$0` Autopilot reflexes, the local Dashboard, and the loopback Streamable-HTTP MCP server automatically across user logins and wake-ups—without root/admin privileges or silent background installs. This handbook serves both agent builders wanting hands-free local automation and operators configuring native OS service supervisors across macOS, Linux, and Windows.
+Run SwarmCNS™ inbox watchers, `$0` Autopilot reflexes, the local Dashboard, and the loopback Streamable-HTTP MCP server automatically across user logins and wake-ups—without root/admin privileges or silent background installs. This handbook serves both agent builders wanting hands-free local automation and operators configuring native OS service supervisors across macOS, Linux, and Windows.
 
 ## Table of Contents
 
@@ -17,13 +17,13 @@ Run EOS inbox watchers, `$0` Autopilot reflexes, the local Dashboard, and the lo
 
 ### What It Is
 
-EOS runs locally by default with **zero persistent background processes**. When you opt in, EOS's cross-platform user-service manager (`eos service`) generates and registers non-root background services native to your operating system: `launchd` LaunchAgents on macOS, `systemd --user` units and timers on Linux, and Task Scheduler XML tasks on Windows.
+SwarmCNS runs locally by default with **zero persistent background processes**. When you opt in, SwarmCNS's cross-platform user-service manager (`eos service`) generates and registers non-root background services native to your operating system: `launchd` LaunchAgents on macOS, `systemd --user` units and timers on Linux, and Task Scheduler XML tasks on Windows.
 
 ### What Problem It Solves
 
 Opening terminal tabs manually after every reboot or laptop wake-up to keep your Dashboard alive, poll incoming support or Owner Chief of Staff emails, and evaluate local wake-up rules quickly becomes tedious. At the same time, silently dropping background daemons into a developer's home directory breaks trust and pollutes CI runners.
 
-EOS solves both problems with **strict opt-in consent** and **clean separation of periodic vs. persistent workloads**:
+SwarmCNS solves both problems with **strict opt-in consent** and **clean separation of periodic vs. persistent workloads**:
 
 - **Zero silent installs:** Interactive onboarding defaults to `No` (`[y/N]`), non-interactive or CI runs never install OS services unless `--install-services` is explicitly passed, and `eos service render` lets you preview every file before touching disk.
 - **No supervisor respawn loops:** Periodic jobs (email intake polling and `$0` reactive reflexes) run as interval timers rather than fake loops, while genuine servers (the Dashboard and optional loopback HTTP MCP endpoint) run as supervised loopback services.
@@ -31,9 +31,9 @@ EOS solves both problems with **strict opt-in consent** and **clean separation o
 
 ### Who It Is For
 
-- **Solo builders and maintainers** who want the local EOS Dashboard, email intake bridge, and `$0` reflexes ready immediately after logging in.
+- **Solo builders and maintainers** who want the local SwarmCNS Dashboard, email intake bridge, and `$0` reflexes ready immediately after logging in.
 - **Away-from-desk founders** pairing background email watchers and loopback HTTP MCP behind a zero-open-port tunnel for mobile Owner Email-to-CoS access.
-- **Always-on workstation operators** running EOS continuously on a Mac mini, Linux box, or private VPS.
+- **Always-on workstation operators** running SwarmCNS continuously on a Mac mini, Linux box, or private VPS.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -41,13 +41,13 @@ EOS solves both problems with **strict opt-in consent** and **clean separation o
 
 ## 2. Real-World Use Cases
 
-| Role / Scenario | Trigger | How EOS Background Services Help | Practical Outcome |
+| Role / Scenario | Trigger | How SwarmCNS Background Services Help | Practical Outcome |
 | :--- | :--- | :--- | :--- |
 | **Maintainer Running Local Triage** | Reboots workstation or wakes laptop after travel | Runs `watcher` on a 60-second timer (`intake watch-email --once`) | Queued emails catch up in bounded chronological batches (`max_burst=25`) into `#1 Inbox` |
 | **Builder Using `$0` Reactive Reflexes** | Cards unblock or scheduled timers expire overnight | Runs `reflex` every 60 seconds (`reflex tick`) | Evaluates Watch-and-Act rules locally at zero LLM token cost and wakes downstream work on wake |
 | **Developer Preferring Browser Dashboard** | Starts workday and opens bookmarked `127.0.0.1:8765` | Keeps `dashboard` running via `RunAtLoad` / `default.target` / `LogonTrigger` | Dashboard is live immediately after login without keeping a dedicated terminal tab open |
 | **Remote Founder Checking In From Mobile** | Sends an Owner Email-to-CoS query or connects via Cloudflare Tunnel | Runs `watcher` + optional `mcp_http` bound strictly to `127.0.0.1:8766` | Remote Chief of Staff queries and verified Owner emails flow safely with zero open firewall ports |
-| **Headless Linux Server Operator** | Logs out of SSH after deploying EOS on a lab box | Installs `systemd --user` units and enables `loginctl enable-linger` | User services remain active across SSH disconnects and system reboots without root privileges |
+| **Headless Linux Server Operator** | Logs out of SSH after deploying SwarmCNS on a lab box | Installs `systemd --user` units and enables `loginctl enable-linger` | User services remain active across SSH disconnects and system reboots without root privileges |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -58,7 +58,7 @@ EOS solves both problems with **strict opt-in consent** and **clean separation o
 ### Story: Opt-In Setup, Laptop Sleep Catch-Up, and Live Dashboard Verification
 
 1. **Preview before touching disk:** You initialize a repository or inspect service definitions first using `eos service render` so you can verify exact Python interpreter paths, loopback binds, and unit file destinations.
-2. **Opt-in install (`watcher`, `reflex`, `dashboard`):** You install the default three user services via `eos service install`. On macOS, EOS writes `dev.epicos.watcher.plist`, `dev.epicos.reflex.plist`, and `dev.epicos.dashboard.plist` into `~/Library/LaunchAgents/` and activates them with `launchctl`.
+2. **Opt-in install (`watcher`, `reflex`, `dashboard`):** You install the default three user services via `eos service install`. On macOS, SwarmCNS writes `ai.swarmcns.watcher.plist`, `ai.swarmcns.reflex.plist`, and `ai.swarmcns.dashboard.plist` into `~/Library/LaunchAgents/` and activates them with `launchctl`.
 3. **Overnight sleep and clean wake catch-up:** Your laptop sleeps from midnight until 8:00 AM while two Owner Email-to-CoS questions and one support report arrive in Gmail and card `S2-04` unblocks after a dependency finishes. When you open the lid at 8:00 AM:
    - `watcher` fires immediately, fetches the queued messages in chronological order, deduplicates via `.eos-local/owner_cos_dedup.json`, routes the support item into quarantined `#1 Inbox` (`INB-*`), and processes the Owner directive.
    - `reflex` runs a catch-up tick and emits a board notification for the unblocked card.
@@ -105,7 +105,7 @@ python3 eos/epic.py service install
 python3 eos/epic.py service install --services watcher reflex dashboard mcp_http
 ```
 
-If you are using interactive `eos init`, EOS explains what runs in the background and pauses when your machine sleeps, defaulting to `[y/N]` (`No`). Non-interactive `--yes` runs never install OS services unless `--install-services` is explicitly passed.
+If you are using interactive `eos init`, SwarmCNS explains what runs in the background and pauses when your machine sleeps, defaulting to `[y/N]` (`No`). Non-interactive `--yes` runs never install OS services unless `--install-services` is explicitly passed.
 
 ### Step 3: Verify Runtime State and Inspect Logs
 
@@ -140,22 +140,22 @@ python3 eos/epic.py service uninstall
 
 ### Strict Opt-In Consent & Safety Invariants
 
-Enabling user-level background services is optional and helpful when you want automatic email and inbox polling, `$0` reactive Watch-and-Act checks, or an always-ready local UI and MCP endpoint. To protect user consent and CI environments, EOS enforces:
+Enabling user-level background services is optional and helpful when you want automatic email and inbox polling, `$0` reactive Watch-and-Act checks, or an always-ready local UI and MCP endpoint. To protect user consent and CI environments, SwarmCNS enforces:
 
-- **Interactive onboarding defaults to `No` (`[y/N]`):** During interactive TTY `eos init`, EOS explains what background services do and what pauses when your machine sleeps, then asks before installing anything.
+- **Interactive onboarding defaults to `No` (`[y/N]`):** During interactive TTY `eos init`, SwarmCNS explains what background services do and what pauses when your machine sleeps, then asks before installing anything.
 - **Non-interactive & CI runs never install silently:** Passing `--yes` or running without a TTY never installs OS services unless you explicitly pass `--install-services`.
 - **Preview before writing:** Both `eos init --dry-run --install-services` and `eos service render` let you inspect every generated plist, unit, timer, or Task Scheduler XML before touching your home directory.
 - **Path, symlink, and loopback hardening:** All generated configurations preserve your active Python/Conda/virtual-environment `PATH`, reject ephemeral `uv`/`pipx`/temp cache directories, refuse symlinks on target directories and service files, and bind network services strictly to loopback addresses.
 
 ### Supported User Services & CLI Options
 
-EOS manages four user-scoped services, separating periodic one-shot watchers from genuine long-running servers so OS supervisors never enter respawn hot-loops:
+SwarmCNS manages four user-scoped services, separating periodic one-shot watchers from genuine long-running servers so OS supervisors never enter respawn hot-loops:
 
 | Service ID | Purpose | Execution Mode | Default Interval / Port |
 | :--- | :--- | :--- | :--- |
 | `watcher` | Poll configured inbox/email bridge (`intake watch-email --once`, or `--loop` when explicitly requested) | Periodic timer / `StartInterval` (default) | Every `60s` |
 | `reflex` | Evaluate `$0` reactive Watch-and-Act rules and card schedules (`reflex tick`) | Periodic timer / `StartInterval` | Every `60s` |
-| `dashboard` | Serve the local loopback EOS Dashboard (`site serve --writable`) | Long-running loop (`KeepAlive` / `Restart=on-failure`) | `127.0.0.1:8765` |
+| `dashboard` | Serve the local loopback SwarmCNS Dashboard (`site serve --writable`) | Long-running loop (`KeepAlive` / `Restart=on-failure`) | `127.0.0.1:8765` |
 | `mcp_http` | Optional loopback Streamable-HTTP MCP server (`mcp serve --transport http`) | Long-running loop (`KeepAlive` / `Restart=on-failure`) | `127.0.0.1:8766` (`owner_readonly`) |
 
 #### Common Options (`eos service`)
@@ -177,12 +177,12 @@ EOS manages four user-scoped services, separating periodic one-shot watchers fro
 
 #### macOS (`launchd` User LaunchAgents)
 
-EOS writes non-root LaunchAgents under `~/Library/LaunchAgents/`:
+SwarmCNS writes non-root LaunchAgents under `~/Library/LaunchAgents/`:
 
-- `dev.epicos.watcher.plist` (`StartInterval: 60`, `KeepAlive: false`)
-- `dev.epicos.reflex.plist` (`StartInterval: 60`, `KeepAlive: false`)
-- `dev.epicos.dashboard.plist` (`RunAtLoad: true`, `KeepAlive: {SuccessfulExit: false}`)
-- `dev.epicos.mcp-http.plist` (optional; `RunAtLoad: true`, `KeepAlive: {SuccessfulExit: false}`)
+- `ai.swarmcns.watcher.plist` (`StartInterval: 60`, `KeepAlive: false`)
+- `ai.swarmcns.reflex.plist` (`StartInterval: 60`, `KeepAlive: false`)
+- `ai.swarmcns.dashboard.plist` (`RunAtLoad: true`, `KeepAlive: {SuccessfulExit: false}`)
+- `ai.swarmcns.mcp-http.plist` (optional; `RunAtLoad: true`, `KeepAlive: {SuccessfulExit: false}`)
 
 Install, inspect, and unload manually via modern `launchctl`:
 
@@ -194,18 +194,18 @@ python3 eos/epic.py service render --os macos
 python3 eos/epic.py service install --os macos
 
 # Inspect a specific LaunchAgent in your GUI session
-launchctl print "gui/$(id -u)/dev.epicos.watcher"
+launchctl print "gui/$(id -u)/ai.swarmcns.watcher"
 
 # Manually trigger one run immediately
-launchctl kickstart -k "gui/$(id -u)/dev.epicos.reflex"
+launchctl kickstart -k "gui/$(id -u)/ai.swarmcns.reflex"
 ```
 
 #### Linux (`systemd --user` Units + Persistent Timers)
 
-EOS writes non-root user units under `~/.config/systemd/user/` (or `$XDG_CONFIG_HOME/systemd/user/`):
+SwarmCNS writes non-root user units under `~/.config/systemd/user/` (or `$XDG_CONFIG_HOME/systemd/user/`):
 
 - Periodic services (`eos-watcher.service` + `eos-watcher.timer`, `eos-reflex.service` + `eos-reflex.timer`) use `Type=oneshot` paired with `Persistent=true` timers so missed runs during sleep or power-off catch up immediately on boot/wake.
-- Long-running servers (`eos-dashboard.service`, optional `eos-mcp-http.service`) use `Type=simple`, `Restart=on-failure`, and `RestartSec=5`.
+- Long-running servers (`eos-dashboard.service`, optional `cns-mcp-http.service`) use `Type=simple`, `Restart=on-failure`, and `RestartSec=5`.
 
 ```sh
 # 1. Install systemd user units & timers
@@ -221,7 +221,7 @@ systemctl --user status eos-watcher.service eos-dashboard.service
 
 #### Windows (Non-Admin Task Scheduler XML)
 
-EOS renders standard Windows Task Scheduler v1.2 XML definitions (`EOS-Watcher.xml`, `EOS-Reflex.xml`, `EOS-Dashboard.xml`, `EOS-MCP-HTTP.xml`) with:
+SwarmCNS renders standard Windows Task Scheduler v1.2 XML definitions (`EOS-Watcher.xml`, `EOS-Reflex.xml`, `EOS-Dashboard.xml`, `EOS-MCP-HTTP.xml`) with:
 
 - `<LogonTrigger>` so tasks start when you sign in
 - `<StartWhenAvailable>true</StartWhenAvailable>` so missed runs catch up after sleep or shutdown
@@ -231,12 +231,12 @@ EOS renders standard Windows Task Scheduler v1.2 XML definitions (`EOS-Watcher.x
 # 1. Preview Windows Task Scheduler XML definitions
 python eos/epic.py service render --os windows
 
-# 2. Register tasks in the current user's Task Scheduler (\EOS\*)
+# 2. Register tasks in the current user's Task Scheduler (\SwarmCNS\*)
 python eos/epic.py service install --os windows
 
 # 3. Verify registered tasks and trigger an immediate run if desired
-schtasks /Query /TN "\EOS\EOS-Watcher" /FO LIST /V
-schtasks /Run /TN "\EOS\EOS-Reflex"
+schtasks /Query /TN "\SwarmCNS\EOS-Watcher" /FO LIST /V
+schtasks /Run /TN "\SwarmCNS\EOS-Reflex"
 ```
 
 ### Log Inspection & Troubleshooting
@@ -259,23 +259,23 @@ Every background service redirects stdout and stderr to gitignored local log fil
 
 ### Sleep, Shutdown & Reboot Behavior Matrix
 
-Laptops and personal workstations sleep and reboot. EOS separates **upstream durable queuing** from **local execution** so sleeping never drops incoming requests:
+Laptops and personal workstations sleep and reboot. SwarmCNS separates **upstream durable queuing** from **local execution** so sleeping never drops incoming requests:
 
 | Workload | While Laptop Is Asleep / Offline | On Wake / Reboot |
 | :--- | :--- | :--- |
 | **Inbound Email (Gmail / Cloudflare Email Routing)** | Queues safely upstream in your Gmail mailbox or GitHub `repository_dispatch` intake queue | `watcher` catches up in bounded chronological batches (`max_burst=25`), deduplicating via `.eos-local/owner_cos_dedup.json` |
-| **GitHub Issues, PRs & Discussions** | Persisted durably on GitHub; CI workflows (`eos-intake-email.yml`, `eos-intake-web.yml`) still execute in GitHub Actions | `eos sync` / `watcher` pulls accumulated state cleanly |
+| **GitHub Issues, PRs & Discussions** | Persisted durably on GitHub; CI workflows (`cns-intake-email.yml`, `cns-intake-web.yml`) still execute in GitHub Actions | `eos sync` / `watcher` pulls accumulated state cleanly |
 | **Local `$0` Reflexes & Card Schedules** | Paused while CPU is suspended or powered off | `systemd` `Persistent=true`, `launchd` `StartInterval`, and Windows `StartWhenAvailable` run a catch-up tick immediately on wake/login |
 | **Local Dashboard & Loopback MCP HTTP** | Unavailable to remote tunnels while host is asleep or off | Auto-restarted at login (`RunAtLoad` / `default.target` / `LogonTrigger`) |
 | **In-Flight Local Agent Sessions** | Paused or interrupted if connection drops | Stale claims can be reclaimed cleanly with `eos reclaim` or `eos rewind` |
 
 ### Always-On Companion Node Architecture (`v1.10.0`)
 
-If you need `24/7` zero-sleep responsiveness (for instant mobile Owner Email-to-CoS replies, continuous remote MCP access over Cloudflare Tunnel, or uninterrupted Autopilot waves while your laptop is closed), run EOS on an **Always-On Companion Node**:
+If you need `24/7` zero-sleep responsiveness (for instant mobile Owner Email-to-CoS replies, continuous remote MCP access over Cloudflare Tunnel, or uninterrupted Autopilot waves while your laptop is closed), run SwarmCNS on an **Always-On Companion Node**:
 
 - **Recommended topology:** Run `eos service install --os linux --services watcher reflex dashboard mcp_http` on a dedicated always-on Mac mini, home server, or private VPS with `loginctl enable-linger "$USER"` enabled.
 - **Zero-open-port remote access:** Keep `mcp_http` bound strictly to `127.0.0.1:8766` behind Cloudflare Tunnel + Cloudflare Access, using a `0o600` SHA-256 bearer token (`owner_readonly` or `cos`).
-- **Planned `v1.10.0` evolution:** Upcoming `v1.10.0` Companion Node capabilities build directly on this `eos_service` foundation with multi-repo daemon multiplexing, signed heartbeats, and automated mobile wake/health digests.
+- **Planned `v1.10.0` evolution:** Upcoming `v1.10.0` Companion Node capabilities build directly on this `cns_service` foundation with multi-repo daemon multiplexing, signed heartbeats, and automated mobile wake/health digests.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -287,7 +287,7 @@ If you need `24/7` zero-sleep responsiveness (for instant mobile Owner Email-to-
 - [Inbox Triage & Dual Email Bridge Handbook](INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) — Gmail + Cloudflare Email Worker setup and quarantined `#1 Inbox` workflows
 - [Autopilot Safety Kernel, Reactive Reflexes & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) — `$0` reactive reflexes, `reflex tick`, and monotonic safety boundaries
 - [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) — Loopback Streamable-HTTP MCP setup, bearer token rotation, and Cloudflare Tunnel integration
-- [EOS Security Model](../../SECURITY.md) — Symlink safety, `0o600` secret stores, and human-only escape walls
-- [EOS User Guide](../USER_GUIDE.md) — Core repository workflow, card lifecycle, and verification commands
+- [SwarmCNS Security Model](../../SECURITY.md) — Symlink safety, `0o600` secret stores, and human-only escape walls
+- [SwarmCNS User Guide](../USER_GUIDE.md) — Core repository workflow, card lifecycle, and verification commands
 
 [↑ Back to Top](#table-of-contents)

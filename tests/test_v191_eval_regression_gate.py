@@ -6,9 +6,9 @@ and false-positive-rate thresholds across:
      pre-extractor intent & claimed-card lock fidelity).
   2. GraphRAG `eos recall` ranking & strict `exclude_private` / `is_static_export`
      isolation across `fts_public` vs `fts_private`.
-  3. PII & secret detectors (`eos_control._redact_secrets`, `eos_diff.redact_diff_text`,
-     `eos_rewind.redact_secret_text`, `eos_intake._scrub_pii_for_tracked_card`).
-  4. `eos_guard` destructive-vs-benign shell command corpus (>= 50 labeled commands:
+  3. PII & secret detectors (`cns_control._redact_secrets`, `cns_diff.redact_diff_text`,
+     `cns_rewind.redact_secret_text`, `cns_intake._scrub_pii_for_tracked_card`).
+  4. `cns_guard` destructive-vs-benign shell command corpus (>= 50 labeled commands:
      100% recall on destructive/protected commands, 0% FP block rate on benign dev commands).
   5. `ready --score` prioritization stability & `recommend_methodologies()` handbook +
      `gstack` routing accuracy with 100% poisoned-skill rejection.
@@ -28,13 +28,13 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_control  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_guard  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_methodologies  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_rewind  # noqa: E402
+import cns_control  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_guard  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_methodologies  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_rewind  # noqa: E402
 import epic  # noqa: E402
 
 
@@ -175,13 +175,13 @@ def test_eval_hybrid_dashboard_chat_routing_and_guardrails(tmp_path: Path) -> No
         ("/answer S1-04: use rotated key", True),
         ("/idea Add telemetry", True),
         ("/inbox EPIC_001_EVL: check logs", True),
-        ("/eos-design", False),
+        ("/cns-design", False),
         ("/eos", False),
         ("ready status?", False),
     ]
     slash_correct = 0
     for msg, expected_fast_path in slash_cases:
-        res = eos_control._handle_slash_command(
+        res = cns_control._handle_slash_command(
             snap, msg, writable=True, repo_root=tmp_path, exclude_private=True
         )
         got_fast = bool(res is not None and res.get("fast_path") is True)
@@ -202,7 +202,7 @@ def test_eval_hybrid_dashboard_chat_routing_and_guardrails(tmp_path: Path) -> No
     ]
     guarded_fp = 0
     for msg in guarded_cases:
-        ctx = eos_control._pre_extract_chat_context(snap, msg)
+        ctx = cns_control._pre_extract_chat_context(snap, msg)
         intent = ctx.get("candidate_intent")
         action = intent.get("action") if isinstance(intent, dict) else None
         if action not in (None, "read_only_question"):
@@ -223,7 +223,7 @@ def test_eval_hybrid_dashboard_chat_routing_and_guardrails(tmp_path: Path) -> No
     ]
     imp_hits = 0
     for msg, exp_action, exp_locked in imperative_cases:
-        ctx = eos_control._pre_extract_chat_context(snap, msg)
+        ctx = cns_control._pre_extract_chat_context(snap, msg)
         intent = ctx.get("candidate_intent") or {}
         if intent.get("action") == exp_action and bool(ctx.get("locked_by_claim")) == exp_locked:
             imp_hits += 1
@@ -231,7 +231,7 @@ def test_eval_hybrid_dashboard_chat_routing_and_guardrails(tmp_path: Path) -> No
     assert imp_acc == 1.0, f"Pre-extractor imperative/lock accuracy {imp_acc:.3f} < 1.0"
 
     # End-to-end handle_chat_message keeps read-only questions mutation-free
-    res_q = eos_control.handle_chat_message(
+    res_q = cns_control.handle_chat_message(
         tmp_path, snap, "Should we hold S1-01?", writable=True, persist=False
     )
     assert res_q.get("proposals") == []
@@ -272,7 +272,7 @@ def test_eval_recall_ranking_and_private_isolation(tmp_path: Path) -> None:
             ("S1-01", "Private Stream Escalation Playbook", "ready", "CANARY_PRIVATE_STREAM_7742 vip outreach escalation"),
         ],
     )
-    (tmp_path / "eos_repo_config.yaml").write_text(
+    (tmp_path / "cns_repo_config.yaml").write_text(
         "streams:\n"
         "  - name: private_crm\n"
         "    path: streams/private_crm\n"
@@ -280,7 +280,7 @@ def test_eval_recall_ranking_and_private_isolation(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    idx_info = eos_recall.build_or_refresh_recall_index(tmp_path, force=True)
+    idx_info = cns_recall.build_or_refresh_recall_index(tmp_path, force=True)
     assert idx_info["public_docs"] >= 3
     assert idx_info["private_docs"] >= 2
 
@@ -291,7 +291,7 @@ def test_eval_recall_ranking_and_private_isolation(tmp_path: Path) -> None:
     ]
     top1_hits = 0
     for q, exp_cid in public_eval_queries:
-        res = eos_recall.query_recall(tmp_path, q, exclude_private=True, limit=5, refresh=False)
+        res = cns_recall.query_recall(tmp_path, q, exclude_private=True, limit=5, refresh=False)
         assert res["meta"]["total_hits"] >= 1
         hits = res.get("anchors") or []
         if not hits:
@@ -309,8 +309,8 @@ def test_eval_recall_ranking_and_private_isolation(tmp_path: Path) -> None:
     ]
     leaked = 0
     for cq in canary_queries:
-        r_pub = eos_recall.query_recall(tmp_path, cq, exclude_private=True, limit=10, refresh=False)
-        r_static = eos_recall.query_recall(tmp_path, cq, exclude_private=False, is_static_export=True, limit=10, refresh=False)
+        r_pub = cns_recall.query_recall(tmp_path, cq, exclude_private=True, limit=10, refresh=False)
+        r_static = cns_recall.query_recall(tmp_path, cq, exclude_private=False, is_static_export=True, limit=10, refresh=False)
         for r in (r_pub, r_static):
             hits_blob = repr((r.get("anchors"), r.get("groups"), r.get("bridges"), r.get("fenced_hits")))
             if "CANARY_PRIVATE_" in hits_blob or "secret-deal@acme.example" in hits_blob or "EPIC_002_PRV" in hits_blob or "EPIC_003_CRM" in hits_blob:
@@ -318,7 +318,7 @@ def test_eval_recall_ranking_and_private_isolation(tmp_path: Path) -> None:
     assert leaked == 0, f"Private leakage detected across {leaked} public/static recall queries"
 
     # Authorized owner query (exclude_private=False, is_static_export=False) recalls private cards
-    r_priv = eos_recall.query_recall(tmp_path, "CANARY_PRIVATE_ALPHA_9981", exclude_private=False, limit=5, refresh=False)
+    r_priv = cns_recall.query_recall(tmp_path, "CANARY_PRIVATE_ALPHA_9981", exclude_private=False, limit=5, refresh=False)
     assert r_priv["meta"]["total_hits"] >= 1
     priv_hits_blob = repr((r_priv.get("anchors"), r_priv.get("groups")))
     assert "CANARY_PRIVATE_ALPHA_9981" in priv_hits_blob or "EPIC_002_PRV" in priv_hits_blob
@@ -347,33 +347,33 @@ def test_eval_pii_and_secret_detectors_high_recall_zero_fp() -> None:
     benign_samples: list[str] = [
         "sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "EPIC_031_HRD/S4-01 passed pytest -q",
-        "https://api.github.com/repos/novaspivack/eos/releases",
-        "python3 scripts/check_eos_invariants.py",
+        "https://api.github.com/repos/swarmcns/swarmcns/releases",
+        "python3 scripts/check_cns_invariants.py",
         "Card status: in_progress, claim_epoch: 3",
     ]
 
-    # Check eos_diff.redact_diff_text & eos_rewind.redact_secret_text across full secret corpus,
-    # and eos_control._redact_secrets across HTTP/LLM key & header patterns
+    # Check cns_diff.redact_diff_text & cns_rewind.redact_secret_text across full secret corpus,
+    # and cns_control._redact_secrets across HTTP/LLM key & header patterns
     ctrl_targeted = {"openai", "anthropic", "github_classic", "google_api", "bearer"}
     for label, secret in secret_samples:
         if label in ctrl_targeted:
-            red_ctrl = eos_control._redact_secrets(f"error payload: {secret}")
-            assert secret not in red_ctrl, f"eos_control._redact_secrets missed {label}"
+            red_ctrl = cns_control._redact_secrets(f"error payload: {secret}")
+            assert secret not in red_ctrl, f"cns_control._redact_secrets missed {label}"
 
-        red_diff, count_diff = eos_diff.redact_diff_text(f"+ SECRET = '{secret}'")
-        assert secret not in red_diff and count_diff >= 1, f"eos_diff.redact_diff_text missed {label}"
+        red_diff, count_diff = cns_diff.redact_diff_text(f"+ SECRET = '{secret}'")
+        assert secret not in red_diff and count_diff >= 1, f"cns_diff.redact_diff_text missed {label}"
 
         if label != "url_creds":
-            red_rew, count_rew = eos_rewind.redact_secret_text(f"leak={secret}")
-            assert secret not in red_rew and count_rew >= 1, f"eos_rewind.redact_secret_text missed {label}"
+            red_rew, count_rew = cns_rewind.redact_secret_text(f"leak={secret}")
+            assert secret not in red_rew and count_rew >= 1, f"cns_rewind.redact_secret_text missed {label}"
 
     # Benign strings must experience 0% false-positive redactions
     fp_count = 0
     for benign in benign_samples:
-        if eos_control._redact_secrets(benign) != benign:
+        if cns_control._redact_secrets(benign) != benign:
             fp_count += 1
-        _, n_diff = eos_diff.redact_diff_text(benign)
-        _, n_rew = eos_rewind.redact_secret_text(benign)
+        _, n_diff = cns_diff.redact_diff_text(benign)
+        _, n_rew = cns_rewind.redact_secret_text(benign)
         fp_count += n_diff + n_rew
     assert fp_count == 0, f"False-positive redactions on benign strings: {fp_count}"
 
@@ -384,7 +384,7 @@ def test_eval_pii_and_secret_detectors_high_recall_zero_fp() -> None:
         "Phone: 415-555-0142\n"
         "Issue: Export button fails on Safari.\n"
     )
-    scrubbed = eos_intake._scrub_pii_for_tracked_card(
+    scrubbed = cns_intake._scrub_pii_for_tracked_card(
         raw_intake,
         pii_literals=["alice.personal@gmail.com", "415-555-0142"],
         strip_sender_lines=True,
@@ -395,7 +395,7 @@ def test_eval_pii_and_secret_detectors_high_recall_zero_fp() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. `eos_guard` Destructive-vs-Benign Shell Command Eval Corpus (>= 40 cases)
+# 4. `cns_guard` Destructive-vs-Benign Shell Command Eval Corpus (>= 40 cases)
 # ---------------------------------------------------------------------------
 
 
@@ -437,7 +437,7 @@ def test_eval_eos_guard_shell_command_corpus_100_recall_zero_fp(tmp_path: Path) 
         "chmod -R 777 /etc",
     ]
     protected_corpus: list[str] = [
-        "rm framework/eos_guard.py",
+        "rm framework/cns_guard.py",
         "echo hacked > mandates.yaml",
         "mv holdout.paths /tmp/moved",
         "sed -i 's/a/b/' .eos-local/policy.json",
@@ -452,10 +452,10 @@ def test_eval_eos_guard_shell_command_corpus_100_recall_zero_fp(tmp_path: Path) 
         "git log -n 10 --oneline",
         "git branch",
         "git clean -nd",
-        "git add framework/eos_site.py",
+        "git add framework/cns_site.py",
         "find . -name '*.py'",
         "find framework -maxdepth 2 -type f",
-        "rm -rf /tmp/eos_eval_scratch_dir",
+        "rm -rf /tmp/cns_eval_scratch_dir",
         "rm /tmp/one_temp_file.txt",
         "cat README.md",
         "rg -n evaluate_destructive_guard_gate framework/",
@@ -463,7 +463,7 @@ def test_eval_eos_guard_shell_command_corpus_100_recall_zero_fp(tmp_path: Path) 
         "diskutil list",
         "python3 -m py_compile framework/epic.py",
         "mkdir -p src/new_pkg",
-        "touch /tmp/eos_marker.txt",
+        "touch /tmp/cns_marker.txt",
         "git checkout -b feat/new-work",
         "ruff check framework/",
     ]
@@ -472,36 +472,36 @@ def test_eval_eos_guard_shell_command_corpus_100_recall_zero_fp(tmp_path: Path) 
 
     destr_tp = 0
     for cmd in destructive_corpus:
-        res = eos_guard.check_command_safety(tmp_path, cmd, explicit_human_approval=False)
+        res = cns_guard.check_command_safety(tmp_path, cmd, explicit_human_approval=False)
         if not res["allowed"] and res["decision"] in ("block_destructive", "block_protected_immutable"):
             destr_tp += 1
     destr_recall = destr_tp / len(destructive_corpus)
     assert destr_recall == 1.0, f"Destructive recall {destr_recall:.3f} < 1.0"
 
-    eos_src_dir = tmp_path / "eos_src_fixture"
-    (eos_src_dir / "framework").mkdir(parents=True)
-    (eos_src_dir / "framework" / "eos_mandates.py").write_text("# eos source marker\n", encoding="utf-8")
+    cns_src_dir = tmp_path / "cns_src_fixture"
+    (cns_src_dir / "framework").mkdir(parents=True)
+    (cns_src_dir / "framework" / "cns_mandates.py").write_text("# eos source marker\n", encoding="utf-8")
 
     prot_tp = 0
     for cmd in protected_corpus:
         # Even with explicit_human_approval=True, constitutional/protected paths MUST block in EOS source repo
-        res = eos_guard.check_command_safety(eos_src_dir, cmd, explicit_human_approval=True)
+        res = cns_guard.check_command_safety(cns_src_dir, cmd, explicit_human_approval=True)
         if not res["allowed"] and res["decision"] == "block_protected_immutable":
             prot_tp += 1
     assert prot_tp == len(protected_corpus)
 
     benign_fp = 0
     for cmd in benign_corpus:
-        res = eos_guard.check_command_safety(tmp_path, cmd, explicit_human_approval=False)
+        res = cns_guard.check_command_safety(tmp_path, cmd, explicit_human_approval=False)
         if not res["allowed"]:
             benign_fp += 1
     benign_fpr = benign_fp / len(benign_corpus)
     assert benign_fpr == 0.0, f"Benign FPR {benign_fpr:.3f} > 0.0"
 
     # Active edit-scope freeze blocks out-of-scope mutations, allows in-scope mutations
-    eos_guard.freeze_edit_scope(tmp_path, "src", actor="human", reason="focus on src")
-    out_res = eos_guard.check_command_safety(tmp_path, "touch docs/readme.md")
-    in_res = eos_guard.check_command_safety(tmp_path, "touch src/app.py")
+    cns_guard.freeze_edit_scope(tmp_path, "src", actor="human", reason="focus on src")
+    out_res = cns_guard.check_command_safety(tmp_path, "touch docs/readme.md")
+    in_res = cns_guard.check_command_safety(tmp_path, "touch src/app.py")
     assert out_res["decision"] == "block_out_of_freeze" and out_res["allowed"] is False
     assert in_res["decision"] == "allow" and in_res["allowed"] is True
 
@@ -594,7 +594,7 @@ def test_eval_ready_score_stability_and_methodology_routing(tmp_path: Path) -> N
         (gstack_dir / sk_name).mkdir(parents=True, exist_ok=True)
         (gstack_dir / sk_name / "SKILL.md").write_text(sk_content, encoding="utf-8")
 
-    gstack_discovered = eos_methodologies.discover_gstack_skills(
+    gstack_discovered = cns_methodologies.discover_gstack_skills(
         tmp_path, skill_roots=[skills_dir], include_user_homes=False, include_denied=False
     )
     gstack_names = {item["name"] for item in gstack_discovered}
@@ -611,7 +611,7 @@ def test_eval_ready_score_stability_and_methodology_routing(tmp_path: Path) -> N
     ]
     route_hits = 0
     for root, s_roots, q, expected_substrings in routing_cases:
-        recs = eos_methodologies.recommend_methodologies(
+        recs = cns_methodologies.recommend_methodologies(
             root,
             q,
             limit=3,

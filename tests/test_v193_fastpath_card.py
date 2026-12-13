@@ -1,4 +1,4 @@
-"""Tests for EOS v1.9.3 S1-03: fast-path card creation, pure-stdlib YAML fallback, epic.py Seam #4, and lean eos-card skill."""
+"""Tests for EOS v1.9.3 S1-03: fast-path card creation, pure-stdlib YAML fallback, epic.py Seam #4, and lean cns-card skill."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ FRAMEWORK_DIR = ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_privacy  # noqa: E402
-import eos_yaml_fallback  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_yaml_fallback  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -43,7 +43,7 @@ def _load_script(name: str):
 def _init_repo_with_private_stream(
     tmp_path: Path,
     *,
-    stream_rel: str = ".eos-local/private/EPIC_900_INB_INBOX",
+    stream_rel: str = ".cns-local/private/EPIC_900_INB_INBOX",
     stream_id: str = "private-inbox",
     gitignore_private: bool = True,
 ) -> tuple[Path, Path, Path]:
@@ -53,9 +53,9 @@ def _init_repo_with_private_stream(
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
 
-    gi_lines = [".eos-site/", ".eos-board/", ".eos-chat/"]
+    gi_lines = [".cns-site/", ".cns-board/", ".cns-chat/"]
     if gitignore_private:
-        gi_lines.extend([".eos-local/", "internal/private/"])
+        gi_lines.extend([".cns-local/", "internal/private/"])
     (repo / ".gitignore").write_text("\n".join(gi_lines) + "\n", encoding="utf-8")
 
     _load_script("install").install(repo, with_starter=False)
@@ -66,13 +66,13 @@ def _init_repo_with_private_stream(
     priv_epic = repo / stream_rel
     epic_mod.init_epic(priv_epic, "EPIC_900_INB", "Private Inbox Stream", light=False, scope="Private inbox scope")
 
-    streams_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    streams_cfg = repo / ".cns-local" / "cns_local_streams.yaml"
     streams_cfg.parent.mkdir(parents=True, exist_ok=True)
     streams_cfg.write_text(
         f"streams:\n"
         f"  - id: {stream_id}\n"
         f"    title: Private Inbox\n"
-        f"    kind: eos_epics\n"
+        f"    kind: cns_epics\n"
         f"    category: inbox\n"
         f"    private: true\n"
         f"    paths:\n"
@@ -90,7 +90,7 @@ def _init_repo_with_private_stream(
 # ---------------------------------------------------------------------------
 
 
-def test_eos_yaml_fallback_parses_and_dumps_eos_constructs() -> None:
+def test_cns_yaml_fallback_parses_and_dumps_eos_constructs() -> None:
     sample = """---
 # Leading comment
 id: S1-01
@@ -127,7 +127,7 @@ body_strip: |-
   no trailing newline
 ...
 """
-    parsed = eos_yaml_fallback.safe_load(sample)
+    parsed = cns_yaml_fallback.safe_load(sample)
     assert isinstance(parsed, dict)
     assert parsed["id"] == "S1-01"
     assert parsed["title"] == "Fix #123: https://example.com/a#frag"
@@ -147,18 +147,18 @@ body_strip: |-
     assert parsed["body_folded"] == "folded paragraph\nsecond para\n"
     assert parsed["body_strip"] == "no trailing newline"
 
-    dumped = eos_yaml_fallback.safe_dump(parsed, sort_keys=False)
-    reloaded = eos_yaml_fallback.safe_load(dumped)
+    dumped = cns_yaml_fallback.safe_dump(parsed, sort_keys=False)
+    reloaded = cns_yaml_fallback.safe_load(dumped)
     assert reloaded == parsed
 
     # SafeLoader compatibility and unsafe loader refusal
-    assert eos_yaml_fallback.load("a: 1\n", Loader=eos_yaml_fallback.SafeLoader) == {"a": 1}
+    assert cns_yaml_fallback.load("a: 1\n", Loader=cns_yaml_fallback.SafeLoader) == {"a": 1}
 
     class _UnsafeLoader:
         pass
 
-    with pytest.raises(eos_yaml_fallback.YAMLError):
-        eos_yaml_fallback.load("a: 1\n", Loader=_UnsafeLoader)
+    with pytest.raises(cns_yaml_fallback.YAMLError):
+        cns_yaml_fallback.load("a: 1\n", Loader=_UnsafeLoader)
 
 
 def test_epic_cli_runs_without_pyyaml_via_stdlib_fallback(tmp_path: Path) -> None:
@@ -260,7 +260,7 @@ def test_fastpath_new_private_auto_id_single_call_under_3s(tmp_path: Path) -> No
     assert card_info["visibility"] in ("local_private", "private")
     card_path = repo / card_info["path"]
     assert card_path.is_file()
-    assert card_path.resolve().parent == (priv_epic / "_eos" / "work").resolve()
+    assert card_path.resolve().parent == (priv_epic / "_cns" / "work").resolve()
     card_txt = card_path.read_text(encoding="utf-8")
     assert "Notes captured in private stream" in card_txt
 
@@ -442,7 +442,7 @@ def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monke
 
     # Wire privacy posture & exception & audit-public CLI dispatch
     monkeypatch.setattr(
-        eos_privacy,
+        cns_privacy,
         "resolve_repo_posture",
         lambda repo_root: {"ok": True, "repo_posture": "public", "source": "config"},
         raising=False,
@@ -452,7 +452,7 @@ def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monke
     assert json.loads(capsys.readouterr().out)["repo_posture"] == "public"
 
     monkeypatch.setattr(
-        eos_privacy,
+        cns_privacy,
         "list_privacy_exceptions",
         lambda repo_root, include_expired=False: [{"id": "EXC-01", "rule_code": "PRIV-WARN", "rel_path": "README.md"}],
         raising=False,
@@ -461,7 +461,7 @@ def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monke
     assert rc_exc == 0
     assert json.loads(capsys.readouterr().out)[0]["id"] == "EXC-01"
 
-    fake_audit_mod = type(sys)("eos_publish_audit")
+    fake_audit_mod = type(sys)("cns_publish_audit")
     setattr(
         fake_audit_mod,
         "run_publish_audit",
@@ -471,7 +471,7 @@ def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monke
             "report_path": str(repo / ".eos-local" / "publish_audit_test.md"),
         },
     )
-    monkeypatch.setitem(sys.modules, "eos_publish_audit", fake_audit_mod)
+    monkeypatch.setitem(sys.modules, "cns_publish_audit", fake_audit_mod)
     rc_aud = epic_mod.main(["audit-public", "--repo", str(repo), "--json"])
     assert rc_aud == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
@@ -492,25 +492,25 @@ def test_privacy_posture_and_exception_cli_end_to_end(
     _git(repo, "add", "README.md")
     _git(repo, "commit", "-m", "add README")
 
-    eos_home = tmp_path / "isolated_eos_home"
-    monkeypatch.setenv("EOS_HOME", str(eos_home))
+    cns_home = tmp_path / "isolated_eos_home"
+    monkeypatch.setenv("CNS_HOME", str(cns_home))
 
     # P0 #6: non-JSON `privacy posture` must render banner without TypeError
     rc_banner = epic_mod.main(["privacy", "posture", "--repo", str(repo)])
     assert rc_banner == 0
     out_banner = capsys.readouterr().out
-    assert "EOS Privacy Posture:" in out_banner
+    assert "SwarmCNS Privacy Posture:" in out_banner
 
-    # P1 #11: `privacy posture --set public` syncs eos_repo_config.yaml AND pins out-of-band
+    # P1 #11: `privacy posture --set public` syncs cns_repo_config.yaml AND pins out-of-band
     rc_set = epic_mod.main(["privacy", "posture", "--repo", str(repo), "--set", "public", "--by", "nova"])
     assert rc_set == 0
     out_set = capsys.readouterr().out
-    assert "EOS Privacy Posture: public" in out_set
+    assert "SwarmCNS Privacy Posture: public" in out_set
     assert "Pin: pinned" in out_set
 
-    cfg_doc = eos_yaml_fallback.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg_doc = cns_yaml_fallback.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert cfg_doc["privacy"]["repo_posture"] == "public"
-    pin_status = eos_privacy.verify_repo_privacy_pin(repo)
+    pin_status = cns_privacy.verify_repo_privacy_pin(repo)
     assert pin_status["pinned"] is True
     assert pin_status["valid"] is True
     assert pin_status["repo_posture"] == "public"
@@ -537,7 +537,7 @@ def test_privacy_posture_and_exception_cli_end_to_end(
     assert rc_nontty == 1
     err_nontty = capsys.readouterr().err
     assert "human-only" in err_nontty or "cli_non_tty" in err_nontty
-    assert eos_privacy.list_privacy_exceptions(repo) == []
+    assert cns_privacy.list_privacy_exceptions(repo) == []
 
     # Subprocess with stdin=DEVNULL also fails closed
     proc_nontty = subprocess.run(
@@ -559,7 +559,7 @@ def test_privacy_posture_and_exception_cli_end_to_end(
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        env={**os.environ, "EOS_HOME": str(eos_home)},
+        env={**os.environ, "CNS_HOME": str(cns_home)},
         timeout=15,
     )
     assert proc_nontty.returncode == 1
@@ -596,7 +596,7 @@ def test_privacy_posture_and_exception_cli_end_to_end(
     assert rc_rev == 0
     rev_payload = json.loads(capsys.readouterr().out)
     assert rev_payload["revoked"] is True
-    assert eos_privacy.list_privacy_exceptions(repo) == []
+    assert cns_privacy.list_privacy_exceptions(repo) == []
 
     rc_rev_missing = epic_mod.main(["privacy", "exception", "revoke", "exc_missing", "--repo", str(repo)])
     assert rc_rev_missing == 0
@@ -604,18 +604,18 @@ def test_privacy_posture_and_exception_cli_end_to_end(
 
 
 # ---------------------------------------------------------------------------
-# 4. Installer packaging, global Python selection, and lean eos-card skill
+# 4. Installer packaging, global Python selection, and lean cns-card skill
 # ---------------------------------------------------------------------------
 
 
 def test_installer_packaging_and_global_python_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     install_mod = _load_script("install")
-    assert "eos_yaml_fallback.py" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
-    assert (FRAMEWORK_DIR / "eos_yaml_fallback.py").is_file()
+    assert "cns_yaml_fallback.py" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
+    assert (FRAMEWORK_DIR / "cns_yaml_fallback.py").is_file()
 
     dest = tmp_path / "consumer"
     target = install_mod.install(dest, with_starter=True, modules=["releases"])
-    assert (target / "eos_yaml_fallback.py").is_file()
+    assert (target / "cns_yaml_fallback.py").is_file()
 
     install_global_mod = _load_script("install_global")
     selected = install_global_mod._select_global_python(None)
@@ -632,14 +632,14 @@ def test_installer_packaging_and_global_python_selection(tmp_path: Path, monkeyp
 
 
 def test_lean_eos_card_skill_fast_path() -> None:
-    skill_path = ROOT / "plugins" / "antigravity-eos" / "skills" / "eos-card" / "SKILL.md"
+    skill_path = ROOT / "plugins" / "antigravity-swarmcns" / "skills" / "cns-card" / "SKILL.md"
     assert skill_path.is_file()
     text = skill_path.read_text(encoding="utf-8")
     assert text.startswith("---\n")
     fm_end = text.find("\n---\n", 4)
     assert fm_end != -1
-    fm = eos_yaml_fallback.safe_load(text[4:fm_end])
-    assert fm["name"] == "eos-card"
+    fm = cns_yaml_fallback.safe_load(text[4:fm_end])
+    assert fm["name"] == "cns-card"
     assert isinstance(fm["description"], str) and fm["description"].strip()
     assert "\n" not in fm["description"].strip()
 
@@ -659,10 +659,10 @@ def test_lean_eos_card_skill_fast_path() -> None:
 
 def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Verify policy-driven idempotent enrichment hints and PRIV-06-safe $0 --auto-link ('see also')."""
-    import eos_config
+    import cns_config
 
     # 1. Pure policy evaluation: defaults off, creator/stage/entity filters, strict idempotency
-    assert eos_config.evaluate_card_enrichment_policy({})["enrichment_needed"] is False
+    assert cns_config.evaluate_card_enrichment_policy({})["enrichment_needed"] is False
 
     comp_policy = {
         "enrichment": {
@@ -672,7 +672,7 @@ def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path,
             "trigger_for_entity_types": ["competitor"],
         }
     }
-    hit = eos_config.evaluate_card_enrichment_policy(
+    hit = cns_config.evaluate_card_enrichment_policy(
         comp_policy,
         created_by="owner",
         stage="WCH",
@@ -685,7 +685,7 @@ def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path,
     assert "web_research_teardown" in hit["steps"]
 
     # Agent-created card excluded when trigger_for_creators is [owner, user]
-    agent_skip = eos_config.evaluate_card_enrichment_policy(
+    agent_skip = cns_config.evaluate_card_enrichment_policy(
         comp_policy,
         created_by="agent",
         stage="WCH",
@@ -697,7 +697,7 @@ def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path,
 
     # Idempotency: skips if already enriched via enriched_at, enrichment_status=done, or existing spec report
     assert (
-        eos_config.evaluate_card_enrichment_policy(
+        cns_config.evaluate_card_enrichment_policy(
             comp_policy,
             created_by="owner",
             stage="WCH",
@@ -707,7 +707,7 @@ def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path,
         is False
     )
     assert (
-        eos_config.evaluate_card_enrichment_policy(
+        cns_config.evaluate_card_enrichment_policy(
             comp_policy,
             created_by="owner",
             stage="WCH",
@@ -717,7 +717,7 @@ def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path,
         is True
     )
     assert (
-        eos_config.evaluate_card_enrichment_policy(
+        cns_config.evaluate_card_enrichment_policy(
             comp_policy,
             created_by="owner",
             stage="WCH",

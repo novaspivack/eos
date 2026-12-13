@@ -1,6 +1,6 @@
 """Credential-scrubbed declarative runner registry for opt-in ``modules/autopilot/``.
 
-Pure Python 3.9+ stdlib (+ optional PyYAML via ``eos_autopilot_kernel``).
+Pure Python 3.9+ stdlib (+ optional PyYAML via ``cns_autopilot_kernel``).
 ZERO LLM SDKs, ZERO network imports, ZERO ``shell=True``, ZERO dynamic ``importlib``,
 and ZERO edits to ``framework/``.
 
@@ -10,7 +10,7 @@ Security guarantees:
     STRICTLY from gitignored ``~/.eos/autopilot_profiles/`` or
     ``.eos-local/autopilot_runners.json`` (never from tracked repo files).
   - Child environment strictly scrubbed against
-    ``eos_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS`` and secret env suffixes.
+    ``cns_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS`` and secret env suffixes.
   - Hard argv validator (``validate_runner_argv``) rejecting autonomous
     ``git push``, ``push --force``, ``--no-verify``, ``rm -rf``, ``reset --hard``,
     and human-only escape flags.
@@ -32,12 +32,12 @@ from typing import Any, Mapping, Sequence
 
 _HERE = Path(__file__).resolve().parent
 for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
-    if (_cand / "eos_autopilot_kernel.py").is_file():
+    if (_cand / "cns_autopilot_kernel.py").is_file():
         if str(_cand) not in sys.path:
             sys.path.insert(0, str(_cand))
         break
 
-import eos_autopilot_kernel  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -62,7 +62,7 @@ BUILTIN_RUNNER_NAMES: tuple[str, ...] = (
     "opencode",
 )
 
-FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = eos_autopilot_kernel.FORBIDDEN_HUMAN_ONLY_FLAGS
+FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = cns_autopilot_kernel.FORBIDDEN_HUMAN_ONLY_FLAGS
 
 _FORBIDDEN_EXECUTABLES: frozenset[str] = frozenset({"sudo", "su", "doas"})
 _FORBIDDEN_SHELL_WRAPPERS: frozenset[str] = frozenset(
@@ -76,15 +76,15 @@ _FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
     "_PRIVATE_KEY",
     "_CREDENTIALS",
 )
-SAFE_EOS_INTERNAL_ENV_KEYS: frozenset[str] = frozenset({"EOS_RUN_TOKEN"})
+SAFE_EOS_INTERNAL_ENV_KEYS: frozenset[str] = frozenset({"CNS_RUN_TOKEN"})
 SAFE_PERSONA_MODEL_ENV_KEYS: frozenset[str] = frozenset(
     {
-        "EOS_PERSONA",
-        "EOS_PERSONA_CAN_EDIT_CODE",
-        "EOS_MODEL_PROFILE",
-        "EOS_MODEL_PROVIDER",
-        "EOS_MODEL_ID",
-        "EOS_MODEL_FAMILY",
+        "CNS_PERSONA",
+        "CNS_PERSONA_CAN_EDIT_CODE",
+        "CNS_MODEL_PROFILE",
+        "CNS_MODEL_PROVIDER",
+        "CNS_MODEL_ID",
+        "CNS_MODEL_FAMILY",
     }
 )
 
@@ -94,15 +94,15 @@ _MINIMAL_SAFE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 
 def _has_control_chars(value: str, *, allow_whitespace_controls: bool = False) -> bool:
-    return eos_autopilot_kernel._has_control_chars(
+    return cns_autopilot_kernel._has_control_chars(
         value, allow_whitespace_controls=allow_whitespace_controls
     )
 
 
 def _global_eos_dir() -> Path:
     try:
-        return eos_autopilot_kernel._ensure_safe_global_eos_dir(create=False)
-    except eos_autopilot_kernel.AutopilotPolicyError as exc:
+        return cns_autopilot_kernel._ensure_safe_global_eos_dir(create=False)
+    except cns_autopilot_kernel.AutopilotPolicyError as exc:
         raise AutopilotRunnerValidationError(str(exc)) from exc
 
 
@@ -159,7 +159,7 @@ def validate_runner_argv(
     prompt_arg_indices: Sequence[int] = (),
 ) -> tuple[str, ...]:
     """Validate runner argv list, rejecting autonomous git push, rm -rf, reset --hard, and escape flags."""
-    ok, parts, err = eos_autopilot_kernel.validate_command_argv_safety(
+    ok, parts, err = cns_autopilot_kernel.validate_command_argv_safety(
         argv, prompt_arg_indices=prompt_arg_indices
     )
     if not ok:
@@ -175,7 +175,7 @@ def is_forbidden_env_key(key: str) -> bool:
     upper = clean.upper()
     if upper in SAFE_EOS_INTERNAL_ENV_KEYS:
         return False
-    if upper in eos_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
+    if upper in cns_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
         return True
     return any(upper.endswith(sfx) for sfx in _FORBIDDEN_ENV_SUFFIXES)
 
@@ -188,7 +188,7 @@ def scrub_forbidden_env(env: Mapping[str, str]) -> dict[str, str]:
         if not k or is_forbidden_env_key(k):
             continue
         cleaned[k] = str(raw_v)
-    for forbidden in eos_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
+    for forbidden in cns_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
         cleaned.pop(forbidden, None)
     return cleaned
 
@@ -204,7 +204,7 @@ def build_runner_env(
 ) -> dict[str, str]:
     """Build a strictly credential-scrubbed child environment for Autopilot runners.
 
-    Always strips ``eos_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS`` (including
+    Always strips ``cns_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS`` (including
     ``GH_TOKEN``, ``GITHUB_TOKEN``, ``SSH_AUTH_SOCK``, ``AWS_SECRET_ACCESS_KEY``,
     etc.) and ``_TOKEN`` / ``_SECRET`` / ``_API_KEY`` / ``_PASSWORD`` / ``_PRIVATE_KEY``
     variables, while preserving essential runtime vars like ``PATH``, ``HOME``,
@@ -230,9 +230,9 @@ def build_runner_env(
     if src.get("PYTHONPATH"):
         env["PYTHONPATH"] = str(src["PYTHONPATH"])
     if repo_root is not None:
-        env["EOS_REPO_ROOT"] = str(Path(repo_root).expanduser().resolve())
+        env["CNS_REPO_ROOT"] = str(Path(repo_root).expanduser().resolve())
     if worktree_path is not None:
-        env["EOS_WORKTREE_PATH"] = str(Path(worktree_path).expanduser().resolve())
+        env["CNS_WORKTREE_PATH"] = str(Path(worktree_path).expanduser().resolve())
 
     for raw_key in allow_env or ():
         key = str(raw_key or "").strip()
@@ -248,13 +248,13 @@ def build_runner_env(
                 continue
             val_str = str(raw_val)
             if key in SAFE_PERSONA_MODEL_ENV_KEYS:
-                val_str = eos_autopilot_kernel.scrub_secrets(val_str).replace("\x00", "").strip()
+                val_str = cns_autopilot_kernel.scrub_secrets(val_str).replace("\x00", "").strip()
             env[key] = val_str
 
-    eff_token = str(run_token or env.get("EOS_RUN_TOKEN") or "").strip()
+    eff_token = str(run_token or env.get("CNS_RUN_TOKEN") or "").strip()
     if not eff_token:
         eff_token = uuid.uuid4().hex
-    env["EOS_RUN_TOKEN"] = eff_token
+    env["CNS_RUN_TOKEN"] = eff_token
 
     return scrub_forbidden_env(env)
 
@@ -375,7 +375,7 @@ def _parse_runner_entry(name: str, raw: Mapping[str, Any], *, source: str) -> Ru
         if str(k or "").strip() and not is_forbidden_env_key(str(k).strip())
     )
 
-    desc = eos_autopilot_kernel.scrub_secrets(str(raw.get("description") or "")).strip()[:240]
+    desc = cns_autopilot_kernel.scrub_secrets(str(raw.get("description") or "")).strip()[:240]
     return RunnerSpec(
         name=clean_name,
         command=argv,
@@ -493,21 +493,31 @@ def load_runner_registry(
 
     if repo_root is not None:
         root = Path(repo_root).expanduser().resolve()
-        local_dir = root / ".eos-local"
-        if local_dir.is_symlink():
-            raise AutopilotRunnerValidationError(f"Refusing symlinked .eos-local directory: {local_dir}")
-        repo_runners = local_dir / "autopilot_runners.json"
-        if repo_runners.exists() or repo_runners.is_symlink():
-            _assert_safe_gitignored_file(
-                repo_runners,
-                boundary_root=local_dir,
-                label="repo-local autopilot_runners.json",
-                strict_permissions=strict_permissions,
-            )
-            if not repo_runners.is_file():
-                raise AutopilotRunnerValidationError(f"Runner path is not a regular file: {repo_runners}")
-            doc = _load_structured_file(repo_runners)
-            _ingest_runner_mapping(registry, doc, source="repo_local", default_name="custom-local")
+        for cand_name in (".cns-local", ".eos-local"):
+            cand = root / cand_name
+            if cand.is_symlink():
+                raise AutopilotRunnerValidationError(f"Refusing symlinked {cand_name} directory: {cand}")
+        local_dirs: list[Path] = []
+        eos_local = root / ".eos-local"
+        mg_local = root / ".cns-local"
+        if eos_local.exists():
+            local_dirs.append(eos_local)
+        if mg_local.exists():
+            local_dirs.append(mg_local)
+        for local_dir in local_dirs:
+            for fname in ("autopilot_runners.json", "autopilot_runners.yaml", "autopilot_runners.yml"):
+                repo_runners = local_dir / fname
+                if repo_runners.exists() or repo_runners.is_symlink():
+                    _assert_safe_gitignored_file(
+                        repo_runners,
+                        boundary_root=local_dir,
+                        label=f"repo-local {fname}",
+                        strict_permissions=strict_permissions,
+                    )
+                    if not repo_runners.is_file():
+                        raise AutopilotRunnerValidationError(f"Runner path is not a regular file: {repo_runners}")
+                    doc = _load_structured_file(repo_runners)
+                    _ingest_runner_mapping(registry, doc, source="repo_local", default_name="custom-local")
 
     return registry
 
@@ -525,7 +535,8 @@ def resolve_runner(
     if spec is None:
         if clean_name == "custom-local":
             raise AutopilotRunnerValidationError(
-                "Runner 'custom-local' is not declared in ~/.eos/autopilot_profiles/ or .eos-local/autopilot_runners.json"
+                "Runner 'custom-local' is not declared in ~/.cns/autopilot_profiles/ (~/.eos/autopilot_profiles/) "
+                "or .cns-local/autopilot_runners.json (.eos-local/autopilot_runners.json)"
             )
         raise AutopilotRunnerValidationError(
             f"Unknown Autopilot runner {clean_name!r}; available: {', '.join(sorted(registry))}"
@@ -561,8 +572,8 @@ def launch_runner(
         if env is not None
         else build_runner_env(repo_root=repo_root, worktree_path=work_dir)
     )
-    if not str(safe_env.get("EOS_RUN_TOKEN") or "").strip():
-        safe_env["EOS_RUN_TOKEN"] = uuid.uuid4().hex
+    if not str(safe_env.get("CNS_RUN_TOKEN") or "").strip():
+        safe_env["CNS_RUN_TOKEN"] = uuid.uuid4().hex
     return subprocess.Popen(
         list(clean_argv),
         cwd=str(work_dir),

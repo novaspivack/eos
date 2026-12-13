@@ -41,10 +41,10 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_site  # noqa: E402
 import epic  # noqa: E402
 import streams  # noqa: E402
 import yaml  # noqa: E402
@@ -64,8 +64,8 @@ def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 
 def _reset_caches() -> None:
-    eos_config._CONFIG = None
-    eos_board.clear_caches()
+    cns_config._CONFIG = None
+    cns_board.clear_caches()
 
 
 def _percentile(values: list[float], pct: float) -> float:
@@ -162,9 +162,9 @@ def _setup_multiuser_topology(
         "    category: epics",
         "",
     ])
-    (clone_a / "eos" / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (clone_a / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     (clone_a / ".gitignore").write_text(
-        ".eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/eos_local_streams.yaml\n",
+        ".eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
 
@@ -215,7 +215,7 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
     worker_home = repo_dir / ".eos-local" / f"home_{agent}"
     worker_home.mkdir(parents=True, exist_ok=True)
     os.environ["HOME"] = str(worker_home)
-    os.environ["EOS_AGENT"] = agent
+    os.environ["CNS_AGENT"] = agent
     _reset_caches()
 
     # Wait on barrier file so all OS processes enter the race window simultaneously
@@ -259,14 +259,14 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
                 ack_precedence="sim_pause_probe",
             )
             stats["violations"].append(f"{agent} claimed {target_cid} while paused!")
-        except epic.EosError as exc:
+        except epic.CnsError as exc:
             if "PAUSED" in str(exc).upper():
                 stats["pause_claim_refusals"] += 1
             else:
                 stats["claim_refusals"] += 1
 
         try:
-            eos_board.reserve_paths(
+            cns_board.reserve_paths(
                 repo_dir,
                 paths=[f"app/pause_probe_{agent}.py"],
                 agent=agent,
@@ -274,10 +274,10 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
                 note="Attempt reserve while paused",
             )
             stats["violations"].append(f"{agent} reserved path while paused!")
-        except eos_board.BoardPausedError:
+        except cns_board.BoardPausedError:
             pass
 
-        msg = eos_board.post_message(
+        msg = cns_board.post_message(
             repo_dir,
             from_agent=agent,
             user=user_handle,
@@ -349,9 +349,9 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
                         "epoch": epic.card_claim_epoch(fresh_cards2[cid]),
                         "owns_paths": fresh_cards2[cid].lst("owns_paths"),
                     })
-                except (epic.CardClaimedError, epic.EosError):
+                except (epic.CardClaimedError, epic.CnsError):
                     pass
-        except (epic.CardClaimedError, epic.QueuePrecedenceError, epic.StaleClaimEpochError, epic.EosError):
+        except (epic.CardClaimedError, epic.QueuePrecedenceError, epic.StaleClaimEpochError, epic.CnsError):
             stats["claim_refusals"] += 1
 
         # Concurrent path reservation race
@@ -359,7 +359,7 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
         res_key = f"path:{res_path}"
         res_acquired = False
         try:
-            eos_board.reserve_paths(
+            cns_board.reserve_paths(
                 repo_dir,
                 paths=[res_path],
                 agent=agent,
@@ -369,18 +369,18 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
             )
             res_acquired = True
             stats["reservations_ok"] += 1
-        except (eos_board.ReservationConflictError, eos_board.BoardPausedError):
+        except (cns_board.ReservationConflictError, cns_board.BoardPausedError):
             stats["reservation_conflicts"] += 1
 
         # Concurrent Kanban reorder CAS race
         try:
             cards_now, _ = epic.load_cards(ep)
-            cur_rev = eos_control.compute_queue_rev_unlocked(ep, cards_now, repo_dir, epic_mod=epic)
-            todo_ids = [c.id for c in sorted(cards_now.values(), key=eos_control.card_queue_sort_key) if c.status == "todo"]
+            cur_rev = cns_control.compute_queue_rev_unlocked(ep, cards_now, repo_dir, epic_mod=epic)
+            todo_ids = [c.id for c in sorted(cards_now.values(), key=cns_control.card_queue_sort_key) if c.status == "todo"]
             if len(todo_ids) >= 2:
                 drag_id = todo_ids[-1]
                 reordered = [drag_id, *todo_ids[:-1]]
-                res_ro = eos_control.reorder_cards(
+                res_ro = cns_control.reorder_cards(
                     repo_dir,
                     "EPIC_001_SIM",
                     reordered,
@@ -394,7 +394,7 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
                 if claimed and cid in res_ro.get("updated_ids", []):
                     stats["violations"].append(f"reorder_cards mutated card {cid} while held by {agent}!")
                 stats["reorders_ok"] += 1
-        except eos_control.ControlError as exc:
+        except cns_control.ControlError as exc:
             if exc.code in ("queue_rev_conflict", "card_claimed_by_agent"):
                 stats["reorder_cas_conflicts"] += 1
             else:
@@ -402,7 +402,7 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
 
         # Post a board message in user's shard
         try:
-            eos_board.post_message(
+            cns_board.post_message(
                 repo_dir,
                 from_agent=agent,
                 user=user_handle,
@@ -413,12 +413,12 @@ def _worker_entrypoint(args: argparse.Namespace) -> int:
                 message=f"{agent} round {rnd} progress",
             )
             stats["posts_ok"] += 1
-        except eos_board.BoardPausedError:
+        except cns_board.BoardPausedError:
             pass
 
         if res_acquired:
             try:
-                eos_board.unreserve(repo_dir, key=res_key, agent=agent)
+                cns_board.unreserve(repo_dir, key=res_key, agent=agent)
             except ValueError:
                 pass
 
@@ -553,7 +553,7 @@ def run_metaswarm_sim(*, coordinators_n: int = 6, rounds: int = 30, seed: int = 
     t_start = time.monotonic()
     violations: list[str] = []
 
-    with tempfile.TemporaryDirectory(prefix="eos_metaswarm_sim_") as td:
+    with tempfile.TemporaryDirectory(prefix="cns_metaswarm_sim_") as td:
         tmp_root = Path(td)
         old_home = os.environ.get("HOME")
         sim_home = tmp_root / "_sim_home"
@@ -592,14 +592,14 @@ def run_metaswarm_sim(*, coordinators_n: int = 6, rounds: int = 30, seed: int = 
             for c in coordinators:
                 c_repo = clone_a if c["clone"] == "clone_a" else clone_b
                 _reset_caches()
-                eos_board.sync_git_ref(c_repo, user_handle=c["handle"], verify_signatures=False)
+                cns_board.sync_git_ref(c_repo, user_handle=c["handle"], verify_signatures=False)
 
             # 2. Leader pause -> clone_b sync -> concurrent worker pause probes -> resume -> sync
             _reset_caches()
-            eos_board.pause_board(clone_a, message="Metaswarm sim pause", by="alice")
-            eos_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
+            cns_board.pause_board(clone_a, message="Metaswarm sim pause", by="alice")
+            cns_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
             _reset_caches()
-            sync_b_paused = eos_board.sync_git_ref(clone_b, user_handle="bob", pull_only=True, verify_signatures=False)
+            sync_b_paused = cns_board.sync_git_ref(clone_b, user_handle="bob", pull_only=True, verify_signatures=False)
             if not sync_b_paused.get("paused"):
                 violations.append("clone_b did not observe paused=True after syncing refs/eos/control")
 
@@ -622,10 +622,10 @@ def run_metaswarm_sim(*, coordinators_n: int = 6, rounds: int = 30, seed: int = 
                 violations.append(f"Expected {coordinators_n} paused check-ins, got {pause_checkins}")
 
             _reset_caches()
-            eos_board.resume_board(clone_a, message="Metaswarm sim resume", by="alice")
-            eos_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
+            cns_board.resume_board(clone_a, message="Metaswarm sim resume", by="alice")
+            cns_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
             _reset_caches()
-            sync_b_resumed = eos_board.sync_git_ref(clone_b, user_handle="bob", pull_only=True, verify_signatures=False)
+            sync_b_resumed = cns_board.sync_git_ref(clone_b, user_handle="bob", pull_only=True, verify_signatures=False)
             if sync_b_resumed.get("paused"):
                 violations.append("clone_b remained paused=True after Leader resume + sync")
 
@@ -634,20 +634,20 @@ def run_metaswarm_sim(*, coordinators_n: int = 6, rounds: int = 30, seed: int = 
             for c in coordinators:
                 c_repo = clone_a if c["clone"] == "clone_a" else clone_b
                 _reset_caches()
-                eos_board.sync_git_ref(c_repo, user_handle=c["handle"], verify_signatures=False)
+                cns_board.sync_git_ref(c_repo, user_handle=c["handle"], verify_signatures=False)
 
             _reset_caches()
-            pre_msgs = eos_board.read_messages(clone_a, limit=5000)
+            pre_msgs = cns_board.read_messages(clone_a, limit=5000)
             pre_archive_ids = {str(m["id"]) for m in pre_msgs if m.get("id")}
-            arc_res = eos_board.archive_board(clone_a, reason="Sim rolling rollover", archived_by="alice", force=True)
-            wm = eos_board.get_archive_watermark(clone_a)
+            arc_res = cns_board.archive_board(clone_a, reason="Sim rolling rollover", archived_by="alice", force=True)
+            wm = cns_board.get_archive_watermark(clone_a)
             if not wm:
                 violations.append("archive_watermark_ts missing after archive_board")
 
             # Advance past the 1-second ISO-8601 archive_watermark_ts boundary before posting a post-archive message
             time.sleep(1.1)
             _reset_caches()
-            post_arc_msg = eos_board.post_message(
+            post_arc_msg = cns_board.post_message(
                 clone_b,
                 from_agent="bob-agent",
                 user="bob",
@@ -655,11 +655,11 @@ def run_metaswarm_sim(*, coordinators_n: int = 6, rounds: int = 30, seed: int = 
                 kind="note",
                 message="Post-archive fresh convergence message",
             )
-            eos_board.sync_git_ref(clone_b, user_handle="bob", verify_signatures=False)
+            cns_board.sync_git_ref(clone_b, user_handle="bob", verify_signatures=False)
             _reset_caches()
-            eos_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
+            cns_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
 
-            active_after_sync = eos_board.read_messages(clone_a, limit=5000)
+            active_after_sync = cns_board.read_messages(clone_a, limit=5000)
             active_after_ids = {str(m["id"]) for m in active_after_sync if m.get("id")}
             resurrected = pre_archive_ids & active_after_ids
             if resurrected:
@@ -731,7 +731,7 @@ def run_scale_bench(
     t_setup_start = time.perf_counter()
     violations: list[str] = []
 
-    with tempfile.TemporaryDirectory(prefix="eos_scale_bench_") as td:
+    with tempfile.TemporaryDirectory(prefix="cns_scale_bench_") as td:
         tmp_root = Path(td)
         old_home = os.environ.get("HOME")
         bench_home = tmp_root / "_bench_home"
@@ -743,7 +743,7 @@ def run_scale_bench(
             repo.mkdir(parents=True, exist_ok=True)
             (repo / ".git").mkdir()
             (repo / "eos").mkdir()
-            (repo / "eos" / "eos_repo_config.yaml").write_text(
+            (repo / "eos" / "cns_repo_config.yaml").write_text(
                 "\n".join([
                     "repo_id: scale-bench",
                     "approval_authority: Bench",
@@ -802,27 +802,27 @@ def run_scale_bench(
             # 3. Board poll & 20-archive search
             for a in range(num_archives):
                 for m in range(10):
-                    eos_board.post_message(
+                    cns_board.post_message(
                         repo,
                         from_agent="alice",
                         to="@all",
                         kind="note",
                         message=f"archive chunk {a} msg {m} token_{a}",
                     )
-                eos_board.archive_board(repo, reason=f"bench archive {a}", force=True)
+                cns_board.archive_board(repo, reason=f"bench archive {a}", force=True)
             for m in range(10):
-                eos_board.post_message(repo, from_agent="alice", to="@all", kind="note", message=f"active {m}")
+                cns_board.post_message(repo, from_agent="alice", to="@all", kind="note", message=f"active {m}")
 
             poll_samples: list[float] = []
             for _ in range(30):
                 s = time.perf_counter()
-                eos_board.read_messages_with_meta(repo, limit=20)
+                cns_board.read_messages_with_meta(repo, limit=20)
                 poll_samples.append((time.perf_counter() - s) * 1000.0)
 
             search_samples: list[float] = []
             for a in range(max(1, num_archives)):
                 s = time.perf_counter()
-                hits = eos_board.search_messages(repo, f"token_{a}", include_archive=True, limit=10)
+                hits = cns_board.search_messages(repo, f"token_{a}", include_archive=True, limit=10)
                 search_samples.append((time.perf_counter() - s) * 1000.0)
                 if not hits:
                     violations.append(f"search_messages missed token_{a}")

@@ -1,4 +1,4 @@
-"""Tests for the example-project copy of the Epic Operating System tool (`framework/epic.py`).
+"""Tests for the example-project copy of the SwarmCNS tool (`framework/epic.py`).
 
 Covers card schema validation, cycle detection, missing references, spec coverage,
 ready-now, render determinism and staleness, brief assembly, status updates,
@@ -30,12 +30,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1] / "framework"
 PROJECT_ROOT = REPO_ROOT.parent.parent  # the example-project checkout
 sys.path.insert(0, str(REPO_ROOT))
 
-import eos_config  # noqa: E402
+import cns_config  # noqa: E402
 import epic as eos  # noqa: E402
 
 skip_without_worktree = pytest.mark.skipif(
-    not eos_config.worktree_enabled(),
-    reason="worktree integration disabled in eos_repo_config.yaml",
+    not cns_config.worktree_enabled(),
+    reason="worktree integration disabled in cns_repo_config.yaml",
 )
 
 DECISION = """## D-20261009-01 — Use cards for all work
@@ -140,7 +140,7 @@ def test_schema_validation_catches_bad_cards(tmp_path: Path) -> None:
 
 def test_card_id_must_not_look_like_a_decision_id(tmp_path: Path) -> None:
     epic = make_epic(tmp_path)
-    with pytest.raises(eos.EosError):
+    with pytest.raises(eos.CnsError):
         eos.new_card(epic, "D-20261009-01", "Clash", "D")
     eos.new_card(epic, "D-01", "Legacy dropped row", "D")
     assert (epic.work / "D-01.md").exists()
@@ -270,9 +270,9 @@ def test_status_updates_front_matter_and_history(tmp_path: Path) -> None:
     history = eos.section_text(text, "History") or ""
     assert history.count("\n- ") == 1 and "status todo → blocked. waiting on the 8-K" in history
     assert text.index("waiting on the 8-K") < text.index("## Remaining")
-    with pytest.raises(eos.EosError):
+    with pytest.raises(eos.CnsError):
         eos.set_status(epic, "S1-01", "finished", "x")
-    with pytest.raises(eos.EosError):
+    with pytest.raises(eos.CnsError):
         eos.set_status(epic, "S1-01", "done", "  ")
 
 
@@ -599,22 +599,22 @@ def test_init_full_bootstraps_a_clean_epic(tmp_path: Path, capsys: pytest.Captur
     assert eos.main(["init", "--epic", str(root), "--id", "EPIC_912_XYZ", "--title", 'The "new" thing', "--scope", "Owns the new thing"]) == 0
     out = capsys.readouterr().out
     assert "(full)" in out and "STATE.md" in out
-    names = sorted(p.relative_to(root / "_eos").as_posix() for p in (root / "_eos").rglob("*") if p.is_file())
+    names = sorted(p.relative_to(root / "_cns").as_posix() for p in (root / "_cns").rglob("*") if p.is_file())
     assert {"EPIC.md", "DECISIONS.md", "PLAN.md", "STATE.md", "README.md", "work/.gitkeep", "generated/LEDGER.md", "generated/DAG.md"} <= set(names)
     assert any(n.startswith("LOG/20") for n in names)
-    fm, _body, _n = eos.split_front_matter((root / "_eos" / "EPIC.md").read_text(encoding="utf-8"))
+    fm, _body, _n = eos.split_front_matter((root / "_cns" / "EPIC.md").read_text(encoding="utf-8"))
     assert fm is not None
     meta = yaml.safe_load(fm)
     assert meta["id"] == "EPIC_912_XYZ" and meta["title"] == 'The "new" thing' and meta["scope"] == "Owns the new thing"
-    assert meta["status"] == "active" and meta["tracked_by"] == ["_eos/STATE.md"] and meta["supersedes"] == [] and meta["superseded_by"] == []
+    assert meta["status"] == "active" and meta["tracked_by"] == ["_cns/STATE.md"] and meta["supersedes"] == [] and meta["superseded_by"] == []
     assert "STATE.md" in " ".join(meta["open_items"])
-    for t in sorted(p.name for p in (root / "_eos").rglob("*.md")):
-        assert "{{" not in (next((root / "_eos").rglob(t))).read_text(encoding="utf-8"), t
+    for t in sorted(p.name for p in (root / "_cns").rglob("*.md")):
+        assert "{{" not in (next((root / "_cns").rglob(t))).read_text(encoding="utf-8"), t
     # A fresh epic validates with no errors, and strictly clean except for the template's standing-rules hint.
     epic = eos.load_epic(root)
     rep = eos.validate(epic, strict=True)
     assert rep.ok and not rep.warnings, (rep.errors, rep.warnings)
-    state = (root / "_eos" / "STATE.md").read_text(encoding="utf-8")
+    state = (root / "_cns" / "STATE.md").read_text(encoding="utf-8")
     assert eos.STATE_AUTO_START in state and "### Cards by status" in state
     # Cards can be added straight away, and the brief warns until the standing rules are written.
     eos.new_card(epic, "S1-01", "First", "S1")
@@ -624,13 +624,13 @@ def test_init_full_bootstraps_a_clean_epic(tmp_path: Path, capsys: pytest.Captur
 def test_init_light_has_only_the_four_things(tmp_path: Path) -> None:
     root = tmp_path / "EPIC_913_LGT_SMALL"
     written = eos.init_epic(root, "EPIC_913_LGT", "Small epic", light=True)
-    names = sorted(p.relative_to(root / "_eos").as_posix() for p in written)
+    names = sorted(p.relative_to(root / "_cns").as_posix() for p in written)
     assert names == ["DECISIONS.md", "EPIC.md", "STATE.md", "work/.gitkeep"]
-    assert not (root / "_eos" / "PLAN.md").exists() and not (root / "_eos" / "LOG").exists() and not (root / "_eos" / "generated").exists()
+    assert not (root / "_cns" / "PLAN.md").exists() and not (root / "_cns" / "LOG").exists() and not (root / "_cns" / "generated").exists()
     rep = eos.validate(eos.load_epic(root), strict=True)
     assert rep.ok, rep.errors
     assert [w for w in rep.warnings if "PLAN.md is missing" in w]  # light epics accept the warning
-    assert eos.STATE_AUTO_START in (root / "_eos" / "STATE.md").read_text(encoding="utf-8")
+    assert eos.STATE_AUTO_START in (root / "_cns" / "STATE.md").read_text(encoding="utf-8")
 
 
 STATE_CONVENTION_HEADINGS = ("## Orchestrator notes", "## Running agents", "## PROD", "## Generated from the cards (`epic.py state`)",
@@ -649,7 +649,7 @@ def test_init_refuses_existing_and_never_overwrites(tmp_path: Path, capsys: pyte
     (root / "_eos").mkdir(parents=True)
     keep = root / "_eos" / "STATE.md"
     keep.write_text("precious\n", encoding="utf-8")
-    with pytest.raises(eos.EosError, match="already exists"):
+    with pytest.raises(eos.CnsError, match="already exists"):
         eos.init_epic(root, "EPIC_914_REF", "x")
     assert keep.read_text(encoding="utf-8") == "precious\n" and [p.name for p in (root / "_eos").iterdir()] == ["STATE.md"]
     capsys.readouterr()
@@ -658,18 +658,18 @@ def test_init_refuses_existing_and_never_overwrites(tmp_path: Path, capsys: pyte
     # Re-running init on a fresh epic is refused the second time too.
     fresh = tmp_path / "EPIC_915_TWO_TWICE"
     eos.init_epic(fresh, "EPIC_915_TWO", "Once")
-    before = (fresh / "_eos" / "EPIC.md").read_text(encoding="utf-8")
-    with pytest.raises(eos.EosError):
+    before = (fresh / "_cns" / "EPIC.md").read_text(encoding="utf-8")
+    with pytest.raises(eos.CnsError):
         eos.init_epic(fresh, "EPIC_915_TWO", "Twice", light=True)
-    assert (fresh / "_eos" / "EPIC.md").read_text(encoding="utf-8") == before
+    assert (fresh / "_cns" / "EPIC.md").read_text(encoding="utf-8") == before
 
 
 def test_init_validates_its_arguments(tmp_path: Path) -> None:
-    with pytest.raises(eos.EosError, match="not an epic id"):
+    with pytest.raises(eos.CnsError, match="not an epic id"):
         eos.init_epic(tmp_path / "EPIC_1_AB", "EPIC_1_AB", "x")
-    with pytest.raises(eos.EosError, match="--title"):
+    with pytest.raises(eos.CnsError, match="--title"):
         eos.init_epic(tmp_path / "EPIC_916_ABC_X", "EPIC_916_ABC", "  ")
-    with pytest.raises(eos.EosError, match="named"):
+    with pytest.raises(eos.CnsError, match="named"):
         eos.init_epic(tmp_path / "SOME_OTHER_FOLDER", "EPIC_916_ABC", "x")
     assert not (tmp_path / "SOME_OTHER_FOLDER").exists() and not (tmp_path / "EPIC_916_ABC_X").exists()
 
@@ -807,7 +807,7 @@ def test_state_markers_are_required_and_exact(tmp_path: Path, capsys: pytest.Cap
     epic = make_epic(tmp_path, with_spec=False)
     state = epic.eos / "STATE.md"
     state.write_text("# state\n\nno markers\n", encoding="utf-8")
-    with pytest.raises(eos.EosError, match="no eos:auto markers"):
+    with pytest.raises(eos.CnsError, match="no eos:auto markers"):
         eos.update_state(epic)
     assert eos.main(["state", "--epic", str(epic.root)]) == 1
     assert "eos:auto" in capsys.readouterr().err
@@ -817,7 +817,7 @@ def test_state_markers_are_required_and_exact(tmp_path: Path, capsys: pytest.Cap
     for bad in (f"{eos.STATE_AUTO_START}\n", f"{eos.STATE_AUTO_END}\n{eos.STATE_AUTO_START}\n",
                 f"{eos.STATE_AUTO_START}\n{eos.STATE_AUTO_END}\n{eos.STATE_AUTO_START}\n{eos.STATE_AUTO_END}\n"):
         state.write_text("# s\n" + bad, encoding="utf-8")
-        with pytest.raises(eos.EosError):
+        with pytest.raises(eos.CnsError):
             eos.update_state(epic)
         assert errors_matching(eos.validate(epic), "STATE.md:")
 
@@ -869,13 +869,13 @@ def test_status_records_agent_and_awaiting(tmp_path: Path) -> None:
     eos.set_status(epic, "S1-01", "in_progress", "answered", clear_awaiting=True)
     card = eos.parse_card(epic.work / "S1-01.md")
     assert card.opt("awaiting") is None and card.opt("question") is None and card.opt("agent") == "9e31c414"
-    with pytest.raises(eos.EosError, match="--question"):
+    with pytest.raises(eos.CnsError, match="--question"):
         eos.set_status(epic, "S1-01", "todo", "x", awaiting="project owner")
-    with pytest.raises(eos.EosError, match="--awaiting"):
+    with pytest.raises(eos.CnsError, match="--awaiting"):
         eos.set_status(epic, "S1-01", "todo", "x", question="Why?")
-    with pytest.raises(eos.EosError, match="--started"):
+    with pytest.raises(eos.CnsError, match="--started"):
         eos.set_status(epic, "S1-01", "todo", "x", started="soon")
-    with pytest.raises(eos.EosError, match="cannot be combined"):
+    with pytest.raises(eos.CnsError, match="cannot be combined"):
         eos.set_status(epic, "S1-01", "todo", "x", awaiting="project owner", question="q", clear_awaiting=True)
     # The CLI passes them through.
     assert eos.main(["status", "S1-01", "blocked", "--epic", str(epic.root), "--note", "n", "--awaiting", "owner", "--question", "Q?",
@@ -924,11 +924,11 @@ def test_clear_agent_keeps_worktree_and_branch_and_clear_worktree_removes_them(t
     assert meta["agent"] == "a2" and "worktree" not in meta and "branch" not in meta and "started" in meta
     # Contradictory combinations are refused, and the card is untouched.
     before = (epic.work / "S1-01.md").read_text(encoding="utf-8")
-    with pytest.raises(eos.EosError, match="--clear-agent cannot be combined"):
+    with pytest.raises(eos.CnsError, match="--clear-agent cannot be combined"):
         eos.set_status(epic, "S1-01", "in_progress", "x", agent="a3", clear_agent=True)
-    with pytest.raises(eos.EosError, match="--clear-agent cannot be combined"):
+    with pytest.raises(eos.CnsError, match="--clear-agent cannot be combined"):
         eos.set_status(epic, "S1-01", "in_progress", "x", started="2026-10-10", clear_agent=True)
-    with pytest.raises(eos.EosError, match="--clear-worktree cannot be combined"):
+    with pytest.raises(eos.CnsError, match="--clear-worktree cannot be combined"):
         eos.set_status(epic, "S1-01", "in_progress", "x", branch="b", clear_worktree=True)
     assert (epic.work / "S1-01.md").read_text(encoding="utf-8") == before
     # The CLI flags.
@@ -978,7 +978,7 @@ def test_status_on_a_moved_card_refuses_unless_reopen(tmp_path: Path, capsys: py
     before = path.read_text(encoding="utf-8")
     # Any other status (here todo, as in a legacy moved-card record) is refused, names moved_to, and leaves the card untouched.
     for status in ("todo", "in_progress", "done", "blocked"):
-        with pytest.raises(eos.EosError, match="moved to EPIC_901_DPF/S2-04") as exc:
+        with pytest.raises(eos.CnsError, match="moved to EPIC_901_DPF/S2-04") as exc:
             eos.set_status(src, "X-54", status, "a note that must not reopen the card")
         assert "--reopen" in str(exc.value)
     assert path.read_text(encoding="utf-8") == before
@@ -996,14 +996,14 @@ def test_status_on_a_moved_card_refuses_unless_reopen(tmp_path: Path, capsys: py
     assert card.status == "todo" and card.opt("moved_to") is None and not eos.validate_card_schema(card)
     assert "status moved → todo (reopened; it had moved to EPIC_901_DPF/S2-05). Project Owner wants it back here" in path.read_text(encoding="utf-8")
     # --reopen only makes sense on a moved card, and not together with status moved.
-    with pytest.raises(eos.EosError, match="only for a card whose status is moved"):
+    with pytest.raises(eos.CnsError, match="only for a card whose status is moved"):
         eos.set_status(src, "X-54", "done", "x", reopen=True)
     eos.set_status(src, "X-54", "moved", "again", moved_to="EPIC_901_DPF/S2-04")
-    with pytest.raises(eos.EosError, match="new status other than moved"):
+    with pytest.raises(eos.CnsError, match="new status other than moved"):
         eos.set_status(src, "X-54", "moved", "x", reopen=True)
     # A moved card with no moved_to recorded (hand edit) is still refused, with a clear message.
     path.write_text(path.read_text(encoding="utf-8").replace('moved_to: "EPIC_901_DPF/S2-04"\n', "").replace("moved_to: EPIC_901_DPF/S2-04\n", ""), encoding="utf-8")
-    with pytest.raises(eos.EosError, match="no moved_to recorded"):
+    with pytest.raises(eos.CnsError, match="no moved_to recorded"):
         eos.set_status(src, "X-54", "todo", "x")
 
 
@@ -1040,11 +1040,11 @@ def make_two_epics(tmp_path: Path) -> tuple[eos.Epic, eos.Epic]:
 def test_moved_status_needs_moved_to_and_validates_the_target(tmp_path: Path) -> None:
     src, tgt = make_two_epics(tmp_path)
     eos.new_card(src, "X-10", "Data row", "X")
-    with pytest.raises(eos.EosError, match="--moved-to"):
+    with pytest.raises(eos.CnsError, match="--moved-to"):
         eos.set_status(src, "X-10", "moved", "to 901")
-    with pytest.raises(eos.EosError, match="EPIC_ID"):
+    with pytest.raises(eos.CnsError, match="EPIC_ID"):
         eos.set_status(src, "X-10", "moved", "to 901", moved_to="901/S2-04")
-    with pytest.raises(eos.EosError, match="only goes with status moved"):
+    with pytest.raises(eos.CnsError, match="only goes with status moved"):
         eos.set_status(src, "X-10", "todo", "x", moved_to="EPIC_901_DPF/S2-04")
     eos.set_status(src, "X-10", "moved", "to EPIC_901", moved_to="EPIC_901_DPF/S2-04")
     card = eos.parse_card(src.work / "X-10.md")
@@ -1053,13 +1053,13 @@ def test_moved_status_needs_moved_to_and_validates_the_target(tmp_path: Path) ->
     rep = eos.validate(src)
     assert not [e for e in rep.errors if "X-10" in e], rep.errors
     assert not [w for w in rep.warnings if "X-10" in w and "placeholder" not in w]
-    # target card missing -> error; target epic has no _eos -> warning; target epic unknown -> warning; same epic -> error
+    # target card missing -> error; target epic has no _cns/_eos -> warning; target epic unknown -> warning; same epic -> error
     eos.set_status(src, "X-10", "moved", "retarget", moved_to="EPIC_901_DPF/S2-99")
-    assert errors_matching(eos.validate(src), "no card S2-99 in EPIC_901_DPF's _eos/work/")
+    assert errors_matching(eos.validate(src), "no card S2-99 in EPIC_901_DPF's _cns/work/")
     (tmp_path / "specs" / "INCOMPLETE" / "IN-PROCESS" / "EPIC_902_OLD_PREDATES").mkdir()
     eos.set_status(src, "X-10", "moved", "retarget", moved_to="EPIC_902_OLD/S1-01")
     rep = eos.validate(src)
-    assert not [e for e in rep.errors if "X-10" in e] and [w for w in rep.warnings if "EPIC_902_OLD has no _eos/" in w]
+    assert not [e for e in rep.errors if "X-10" in e] and [w for w in rep.warnings if "EPIC_902_OLD has no _cns/" in w]
     eos.set_status(src, "X-10", "moved", "retarget", moved_to="EPIC_777_NOP/S1-01")
     rep = eos.validate(src)
     assert not [e for e in rep.errors if "X-10" in e] and [w for w in rep.warnings if "EPIC_777_NOP was not found" in w]
@@ -1275,15 +1275,15 @@ def test_decision_field_validation(tmp_path: Path) -> None:
 
 @skip_without_worktree
 def test_worktree_guard_mode_becomes_an_error_on_the_recorded_date(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(eos_config.WORKTREE_GUARD_ENV_VAR, raising=False)
+    monkeypatch.delenv(cns_config.WORKTREE_GUARD_ENV_VAR, raising=False)
     assert eos.WORKTREE_GUARD_ERROR_FROM == date(2026, 10, 21)
     assert eos.worktree_guard_mode(date(2026, 10, 20)) == "warn" and eos.worktree_guard_mode(date(2026, 10, 21)) == "error"
-    monkeypatch.setenv(eos_config.WORKTREE_GUARD_ENV_VAR, "warn")
+    monkeypatch.setenv(cns_config.WORKTREE_GUARD_ENV_VAR, "warn")
     assert eos.worktree_guard_mode(date(2027, 1, 1)) == "warn"
-    monkeypatch.setenv(eos_config.WORKTREE_GUARD_ENV_VAR, "error")
+    monkeypatch.setenv(cns_config.WORKTREE_GUARD_ENV_VAR, "error")
     assert eos.worktree_guard_mode(date(2026, 10, 14)) == "error"
-    monkeypatch.setenv(eos_config.WORKTREE_GUARD_ENV_VAR, "maybe")
-    with pytest.raises(eos.EosError, match="use warn or error"):
+    monkeypatch.setenv(cns_config.WORKTREE_GUARD_ENV_VAR, "maybe")
+    with pytest.raises(eos.CnsError, match="use warn or error"):
         eos.worktree_guard_mode()
 
 
@@ -1305,8 +1305,8 @@ def test_worktree_guard_mode_becomes_an_error_on_the_recorded_date(monkeypatch: 
 # --- Isolation from UPSTREAM and fail-loud configuration -------------------------------------------------------------
 
 def _use_config(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
-    monkeypatch.setenv(eos_config.CONFIG_ENV_VAR, str(path))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv(cns_config.CONFIG_ENV_VAR, str(path))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
 
 
 
@@ -1314,26 +1314,26 @@ def _use_config(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
 def test_missing_config_file_fails_loudly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     missing = tmp_path / "nope.yaml"
     _use_config(monkeypatch, missing)
-    with pytest.raises(eos_config.EosConfigError) as exc:
-        eos_config.load_config()
-    assert str(missing) in str(exc.value) and eos_config.CONFIG_ENV_VAR in str(exc.value)
-    assert str(eos_config.DEFAULT_CONFIG_PATH) in str(exc.value)
+    with pytest.raises(cns_config.SwarmCNSConfigError) as exc:
+        cns_config.load_config()
+    assert str(missing) in str(exc.value) and cns_config.CONFIG_ENV_VAR in str(exc.value)
+    assert str(cns_config.DEFAULT_CONFIG_PATH) in str(exc.value)
 
 
 def test_non_mapping_config_fails_loudly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cfg = tmp_path / "list.yaml"
     cfg.write_text("- a\n- b\n", encoding="utf-8")
     _use_config(monkeypatch, cfg)
-    with pytest.raises(eos_config.EosConfigError, match="must be a YAML mapping"):
-        eos_config.load_config()
+    with pytest.raises(cns_config.SwarmCNSConfigError, match="must be a YAML mapping"):
+        cns_config.load_config()
 
 
 def test_footer_without_template_fails_loudly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cfg = tmp_path / "no_footer.yaml"
     cfg.write_text("repo_id: example-project\nbrief: {}\n", encoding="utf-8")
     _use_config(monkeypatch, cfg)
-    with pytest.raises(eos_config.EosConfigError) as exc:
-        eos_config.safety_footer()
+    with pytest.raises(cns_config.SwarmCNSConfigError) as exc:
+        cns_config.safety_footer()
     assert str(cfg) in str(exc.value) and "brief.footer_template" in str(exc.value) and "footer_template" in str(exc.value)
 
 
@@ -1734,7 +1734,7 @@ def test_checkpoint_runs_native_worktree_engine_when_worktree_integration_is_ena
     epic = make_epic(tmp_path)
     monkeypatch.setattr(eos, "render_epic", lambda e: [])
     monkeypatch.setattr(eos, "validate", lambda *a, **k: eos.Report())
-    monkeypatch.setattr(eos_config, "worktree_enabled", lambda: True)
+    monkeypatch.setattr(cns_config, "worktree_enabled", lambda: True)
     code, lines = eos.run_checkpoint(epic, now=GUARD_NOW)
     assert any("worktree checkpoint:" in l and "not implemented" not in l for l in lines)
 

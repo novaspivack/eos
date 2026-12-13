@@ -1,6 +1,6 @@
-# EOS Incident & Recovery Runbook (Troubleshooting & Emergency Controls)
+# SwarmCNS™ Incident & Recovery Runbook (Troubleshooting & Emergency Controls)
 
-When multiple AI coding agents, IDEs, worktrees, or remote teammates share a repository, operational incidents happen: laptops sleep mid-claim, agents crash with dirty files, priority directives preempt queued tasks, or supply-chain checks flag a suspect repo. This runbook gives solo developers, team leads, and agents fast **Symptom → Diagnosis → Command** recovery procedures grounded directly in [`framework/epic.py`](../../framework/epic.py), [`framework/eos_trust.py`](../../framework/eos_trust.py), and [`framework/eos_config.py`](../../framework/eos_config.py).
+When multiple AI coding agents, IDEs, worktrees, or remote teammates share a repository, operational incidents happen: laptops sleep mid-claim, agents crash with dirty files, priority directives preempt queued tasks, or supply-chain checks flag a suspect repo. This runbook gives solo developers, team leads, and agents fast **Symptom → Diagnosis → Command** recovery procedures grounded directly in [`framework/epic.py`](../../framework/epic.py), [`framework/cns_trust.py`](../../framework/cns_trust.py), and [`framework/cns_config.py`](../../framework/cns_config.py).
 
 ## Table of Contents
 
@@ -17,11 +17,11 @@ When multiple AI coding agents, IDEs, worktrees, or remote teammates share a rep
 
 ### What It Is
 
-The **EOS Incident & Recovery Runbook** is the operator and agent manual for diagnosing and resolving coordination, locking, security, and storage failures across local and `multi_user` Metaswarms. Every EOS lock, queue check, and trust gate is designed to **fail closed** rather than silently overwrite uncommitted work, skip human directives, or execute untrusted code.
+The **SwarmCNS Incident & Recovery Runbook** is the operator and agent manual for diagnosing and resolving coordination, locking, security, and storage failures across local and `multi_user` Metaswarms. Every SwarmCNS lock, queue check, and trust gate is designed to **fail closed** rather than silently overwrite uncommitted work, skip human directives, or execute untrusted code.
 
 ### What Problem It Solves
 
-Without deterministic recovery primitives, multi-agent workspaces suffer from zombie locks after laptop sleep, silent work loss when a crashed agent's dirty branch is reset, race conditions when human priorities shift mid-flight, and dangerous workarounds when agents try to bypass safety errors. EOS replaces guesswork with monotonic `claim_epoch` fencing, four-signal stall inspection, two-phase claim rollback, and human-gated overrides.
+Without deterministic recovery primitives, multi-agent workspaces suffer from zombie locks after laptop sleep, silent work loss when a crashed agent's dirty branch is reset, race conditions when human priorities shift mid-flight, and dangerous workarounds when agents try to bypass safety errors. SwarmCNS replaces guesswork with monotonic `claim_epoch` fencing, four-signal stall inspection, two-phase claim rollback, and human-gated overrides.
 
 ### Who It Is For
 
@@ -41,7 +41,7 @@ Without deterministic recovery primitives, multi-agent workspaces suffer from zo
 
 ## 2. Real-World Use Cases
 
-| Team / Role | Trigger | Practical Outcome with EOS Recovery Controls |
+| Team / Role | Trigger | Practical Outcome with SwarmCNS Recovery Controls |
 | :--- | :--- | :--- |
 | **Solo Developer** | Laptop sleeps mid-card with uncommitted edits; another IDE chat tries to continue work | `reclaim --check-stalls` inspects 4 liveness signals, marks the card `stalled_dirty` → `blocked`, and `claim_epoch` rejects the sleeping session on wakeup |
 | **Metaswarm Coordinator** | Owner drags a `P0` bug to the top of the Kanban board or drops an urgent directive in `OWNER_INBOX` | `claim` exits `2` (`QueuePrecedenceError`), forcing the agent to `inbox ack` and pivot to the top card cleanly |
@@ -58,9 +58,9 @@ Without deterministic recovery primitives, multi-agent workspaces suffer from zo
 Suppose an agent (`agent-alpha`) is halfway through card `S2-02` on a laptop when its lid closes with uncommitted edits in `src/auth.py`. Twenty minutes later, the Project Owner triggers an Emergency Pause in the Dashboard while dragging `BUG-01` to priority `0`:
 
 1. **Halt the Metaswarm safely:** The owner runs `epic.py board pause --message "P0 auth hotfix incoming" --by owner` (or clicks **Pause** in the Dashboard Board tab). Active agents finish their current atomic step, fail closed on new `claim` attempts (`BoardPausedError`), and wait cleanly via `epic.py board watch`.
-2. **Diagnose the orphaned claim without losing dirty edits:** A second session runs `epic.py reclaim --epic specs/EPIC_001_APP --check-stalls`. EOS checks board presence `last_seen`, transcript mtime, `owner_pid`, and `git status`, classifying `S2-02` as `stalled_dirty`. Reclaiming `S2-02` moves it to `blocked`, increments `claim_epoch`, and posts an `@owner` alert so `src/auth.py` edits are preserved for review.
+2. **Diagnose the orphaned claim without losing dirty edits:** A second session runs `epic.py reclaim --epic specs/EPIC_001_APP --check-stalls`. SwarmCNS checks board presence `last_seen`, transcript mtime, `owner_pid`, and `git status`, classifying `S2-02` as `stalled_dirty`. Reclaiming `S2-02` moves it to `blocked`, increments `claim_epoch`, and posts an `@owner` alert so `src/auth.py` edits are preserved for review.
 3. **Resume and obey updated queue precedence:** Once the owner runs `epic.py board resume`, `agent-beta` wakes from `board watch` (exit `0`), tries to claim a lower-priority task, receives `QueuePrecedenceError` (exit `2`, `unacked_owner_inbox`), acknowledges the directive (`epic.py inbox ack`), and claims `BUG-01`.
-4. **Fencing the zombie laptop on wakeup:** When the sleeping laptop opens an hour later and attempts to `release` `S2-02` under its old epoch, EOS rejects the write with `StaleClaimEpochError`. The operator inspects `git diff`, moves any salvageable changes to a fresh branch, and lets `BUG-01` finish cleanly.
+4. **Fencing the zombie laptop on wakeup:** When the sleeping laptop opens an hour later and attempts to `release` `S2-02` under its old epoch, SwarmCNS rejects the write with `StaleClaimEpochError`. The operator inspects `git diff`, moves any salvageable changes to a fresh branch, and lets `BUG-01` finish cleanly.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -72,7 +72,7 @@ Follow these steps to configure preventive auto-reclaim guardrails and execute s
 
 ### Step 1: Configure Preventive Reclaim Policies
 
-Add a `reclaim:` block to `eos/eos_repo_config.yaml` (or toggle it in the Dashboard **Identity & Team Governance** modal) so `ready` and `claim` sweep expired claims automatically:
+Add a `reclaim:` block to `eos/cns_repo_config.yaml` (or toggle it in the Dashboard **Identity & Team Governance** modal) so `ready` and `claim` sweep expired claims automatically:
 
 ```yaml
 reclaim:
@@ -162,7 +162,7 @@ Run non-mutating stall inspection first:
 python3 eos/epic.py reclaim --epic <EPIC_DIR> --check-stalls
 ```
 
-EOS evaluates **four liveness signals** for every claimed card:
+SwarmCNS evaluates **four liveness signals** for every claimed card:
 
 1. **Board presence `last_seen`:** Heartbeat age recorded in `.eos-board/presence.json`.
 2. **Local transcript mtime:** Freshness of the linked IDE or CLI session log, when running locally.
@@ -192,13 +192,13 @@ python3 eos/epic.py reclaim <CARD_ID> --epic <EPIC_DIR> \
 
 #### Zombie Agent Wakeup Protection (Claim Epoch Fencing)
 
-Every `claim` and `reclaim` increments the card's monotonic `claim_epoch` counter. If a sleeping laptop wakes up later and sends its old claim epoch, EOS rejects the stale write with `StaleClaimEpochError`.
+Every `claim` and `reclaim` increments the card's monotonic `claim_epoch` counter. If a sleeping laptop wakes up later and sends its old claim epoch, SwarmCNS rejects the stale write with `StaleClaimEpochError`.
 
 **How to recover from `StaleClaimEpochError`:** Never force-overwrite the new holder's card. Inspect `git status` and `git diff`, save or rebase any valuable uncommitted edits onto a fresh branch, and run `epic.py ready` to pick up current work.
 
 ### Queue Precedence and CAS Conflicts
 
-**What happened:** `epic.py claim` exited with **code `2`** (`QueuePrecedenceError`). EOS enforces queue precedence so agents cannot silently skip urgent human directives, P0 bugs, or live Kanban reprioritizations.
+**What happened:** `epic.py claim` exited with **code `2`** (`QueuePrecedenceError`). SwarmCNS enforces queue precedence so agents cannot silently skip urgent human directives, P0 bugs, or live Kanban reprioritizations.
 
 #### Diagnosis
 
@@ -261,7 +261,7 @@ python3 eos/epic.py claim <CARD_ID> --agent <your_agent> --epic <EPIC_DIR> \
 
 | Attack Surface | Files & Settings Inspected | Threats Detected |
 | :--- | :--- | :--- |
-| **Vendored `eos/` integrity** | `eos/EOS_MANIFEST.json`, `EOS_MANIFEST.json.sig` (optional SSH sig) vs. `~/.eos/trusted/OFFICIAL_MANIFEST.json` | Modified `eos/*.py` files, missing manifests, non-official `upstream_repo`, or executable tampering |
+| **Vendored `eos/` integrity** | `eos/CNS_MANIFEST.json`, `CNS_MANIFEST.json.sig` (optional SSH sig) vs. `~/.eos/trusted/OFFICIAL_MANIFEST.json` | Modified `eos/*.py` files, missing manifests, non-official `upstream_repo`, or executable tampering |
 | **Git traps** | `.git/config`, executable `.git/hooks/*`, `.gitattributes` | `core.fsmonitor`, `core.hooksPath`, `[include*]`, `credential.helper`, custom smudge/clean filters, and custom Git drivers |
 | **IDE, DevContainer & MCP traps** | `.vscode/tasks.json`, `.devcontainer/devcontainer.json`, `.eos-local/devcontainer/devcontainer.json`, `.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.claude/settings.json`, `.vscode/mcp.json` | `folderOpen` autoruns (including JSONC comments and `\u004f` escapes), `initializeCommand`, `privileged: true`, `dockerComposeFile`, `$HOME`/`~/.ssh`/`docker.sock` mounts, and repo-local MCP configs |
 | **Instruction poisoning & hidden Unicode** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md` | Rule-override patterns and invisible Unicode Bidi/Tag characters (`U+E0000..U+E007F`) |
@@ -269,21 +269,21 @@ python3 eos/epic.py claim <CARD_ID> --agent <your_agent> --epic <EPIC_DIR> \
 #### Recovery Action
 
 - **If joining an external repo:** **STOP IMMEDIATELY.** Do not open the folder in an AI IDE, do not pass `--allow-unverified-repo`, and do not run `<repo>/eos/epic.py`. Review every `critical_findings` and `warnings` entry with the maintainer first.
-- **If it is your own repo after an upgrade:** Upgrade the vendored `eos/` folder cleanly from the official EOS release so `eos/EOS_MANIFEST.json` matches `~/.eos/trusted/OFFICIAL_MANIFEST.json`:
+- **If it is your own repo after an upgrade:** Upgrade the vendored `eos/` folder cleanly from the official SwarmCNS release so `eos/CNS_MANIFEST.json` matches `~/.eos/trusted/OFFICIAL_MANIFEST.json`:
 
 ```sh
-# Refresh your repo's eos/ copy from your local official EOS checkout
+# Refresh your repo's eos/ copy from your local official SwarmCNS checkout
 python3 /path/to/eos/scripts/install.py --destination /path/to/target-repo --upgrade
 ```
 
 ### Zero-Trust Sandbox, Dangerous Card, Consent, Capacity and Quota Blocks
 
-In `multi_user` Metaswarms (and on resource-tagged cards), EOS protects your local machine, files, and token budget via five fail-closed exceptions. **Coding agents must NEVER pass bypass flags autonomously** (see [`instructions/EOS_GLOBAL_SAFETY_RULE.md`](../../instructions/EOS_GLOBAL_SAFETY_RULE.md))—only a human operator may run interactive overrides after inspecting the risk.
+In `multi_user` Metaswarms (and on resource-tagged cards), SwarmCNS protects your local machine, files, and token budget via five fail-closed exceptions. **Coding agents must NEVER pass bypass flags autonomously** (see [`instructions/CNS_GLOBAL_SAFETY_RULE.md`](../../instructions/CNS_GLOBAL_SAFETY_RULE.md))—only a human operator may run interactive overrides after inspecting the risk.
 
 #### 1. `SandboxRequiredError` (Bare-Metal Joiner Block)
 
 - **Cause:** A non-leader collaborator in `multi_user` mode attempted to claim a card outside a verified OCI container (`/.eos-sandbox-verified`) or recognized Cloud Agent environment (see [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)).
-- **Recommended fix:** Run inside the hardened EOS container sandbox (`.eos-local/` mounted read-only, `--cap-drop=ALL`, `--network=none` by default, `--pids-limit=256`), or opt out manually only if you fully trust the repo on bare metal:
+- **Recommended fix:** Run inside the hardened SwarmCNS container sandbox (`.eos-local/` mounted read-only, `--cap-drop=ALL`, `--network=none` by default, `--pids-limit=256`), or opt out manually only if you fully trust the repo on bare metal:
 
 ```sh
 # Inspect and enter the hardened container sandbox (recommended)
@@ -303,7 +303,7 @@ In `multi_user` Metaswarms (and on resource-tagged cards), EOS protects your loc
 
 #### 2. `DangerousCardError` (Protected Paths or High-Risk Payloads)
 
-- **Cause:** A peer-authored card's `owns_paths:` targets any of the 23 `DEFAULT_PROTECTED_PATHS` (such as `AGENTS.md`, `CLAUDE.md`, `.cursor/`, `.git/`, `.github/workflows/`, `eos/`, or `eos_repo_config.yaml`) or contains high-risk shell/override patterns.
+- **Cause:** A peer-authored card's `owns_paths:` targets any of the 23 `DEFAULT_PROTECTED_PATHS` (such as `AGENTS.md`, `CLAUDE.md`, `.cursor/`, `.git/`, `.github/workflows/`, `eos/`, or `cns_repo_config.yaml`) or contains high-risk shell/override patterns.
 - **Human recovery:** Read every line of the card Markdown first, then approve interactively only if you verify and intend the change:
 
 ```sh
@@ -371,7 +371,7 @@ python3 eos/epic.py board sync
 python3 eos/epic.py board resume --message "Migration complete; re-check ready queue" --by owner
 ```
 
-**Via Chief of Staff MCP (`cos` or `full` profile):** A Chief of Staff agent can call `eos_pause(message="...")` and `eos_resume(message="...")` directly (`eos_resume` stays Leader-restricted in `multi_user` mode; see [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+**Via Chief of Staff MCP (`cos` or `full` profile):** A Chief of Staff agent can call `cns_pause(message="...")` and `cns_resume(message="...")` directly (`cns_resume` stays Leader-restricted in `multi_user` mode; see [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
 
 #### Agent Pause-Mode Check-In Protocol (`board watch`)
 
@@ -381,7 +381,7 @@ Sending a chat or board message while paused stamps `requires_checkin=true` and 
 | :--- | :--- | :--- |
 | **`10`** (`OWNER_PROMPT_WHILE_PAUSED`) | Owner sent a check-in prompt while paused | Post a `checkin` reply, keep presence `paused` via `board heartbeat`, then re-enter `board watch`. |
 | **`11`** (`STILL_PAUSED_TIMEOUT`) | Pause remains active after timeout | Stay paused and re-enter `board watch`. |
-| **`0`** (`RESUMED`) | Explicit `board resume` (or `eos_resume`) lifted pause | Re-check `board status`, `inbox list`, and `ready` before claiming. |
+| **`0`** (`RESUMED`) | Explicit `board resume` (or `cns_resume`) lifted pause | Re-check `board status`, `inbox list`, and `ready` before claiming. |
 
 ```sh
 # Wait efficiently without busy-polling while paused
@@ -395,7 +395,7 @@ python3 eos/epic.py board heartbeat --agent <your_agent> --status paused
 
 #### What If `.eos-board/control.json` Is Corrupted?
 
-EOS fails closed: any unreadable or malformed `.eos-board/control.json` reports `corrupted: true` and `paused: true`, blocking new claims until the Leader inspects and runs `epic.py board resume` (which writes a fresh valid v2 state at the next `pause_epoch`).
+SwarmCNS fails closed: any unreadable or malformed `.eos-board/control.json` reports `corrupted: true` and `paused: true`, blocking new claims until the Leader inspects and runs `epic.py board resume` (which writes a fresh valid v2 state at the next `pause_epoch`).
 
 ### Stale Evidence and Append-Only Decisions Failures
 
@@ -448,7 +448,7 @@ python3 eos/epic.py board reservations
 git worktree add ../wt-<CARD_ID> -b feat/<CARD_ID>
 python3 eos/epic.py claim <CARD_ID> --agent <your_agent> --epic <EPIC_DIR> \
   --worktree ../wt-<CARD_ID> --branch feat/<CARD_ID>
-# (Allowed unless strict_path_locks: true is set in eos_repo_config.yaml)
+# (Allowed unless strict_path_locks: true is set in cns_repo_config.yaml)
 
 # 2b. If an expired or orphaned path reservation is blocking you:
 python3 eos/epic.py board unreserve path:<rel/path> --agent <your_agent>
@@ -473,7 +473,7 @@ python3 eos/epic.py checkpoint --epic <EPIC_DIR>
 #### 3. Interrupted Claim Writes and Storage Recovery
 
 - **Single-file atomicity (`framework/_atomic.py`):** All card, decision, state, and board JSON writes use same-directory `mkstemp`, `flush`, `os.fsync`, and `os.replace`. A crash mid-write leaves either the intact previous file or the complete new file—never a truncated zero-byte file.
-- **Two-phase claim rollback (`_rollback_claimed_card`):** Because `epic_lock` and `board_lock` are never nested, `claim_card()` writes `_eos/work/<ID>.md` under `epic_lock`, releases `epic_lock`, and then records `.eos-board/` presence under `board_lock`. If the board layer rejects the claim (`BoardPausedError` or `ReservationConflictError`), EOS restores the pre-claim card text cleanly; if `SIGKILL` hits between the two steps, `epic.py reclaim --check-stalls` inspects and detects the orphan claim without modifying it, and `epic.py reclaim --sweep` (or `epic.py reclaim <CARD_ID>`) returns clean stalls to `todo`, moves dirty ones to `blocked`, and bumps `claim_epoch`.
+- **Two-phase claim rollback (`_rollback_claimed_card`):** Because `epic_lock` and `board_lock` are never nested, `claim_card()` writes `_eos/work/<ID>.md` under `epic_lock`, releases `epic_lock`, and then records `.eos-board/` presence under `board_lock`. If the board layer rejects the claim (`BoardPausedError` or `ReservationConflictError`), SwarmCNS restores the pre-claim card text cleanly; if `SIGKILL` hits between the two steps, `epic.py reclaim --check-stalls` inspects and detects the orphan claim without modifying it, and `epic.py reclaim --sweep` (or `epic.py reclaim <CARD_ID>`) returns clean stalls to `todo`, moves dirty ones to `blocked`, and bumps `claim_epoch`.
 - **Optional claim-store or paper-trail journal recovery:** If your repo enables the legacy `claim_store.py` authority migration or optional `paper_trail.py` artifact lifecycle and a crash leaves an uncommitted marker or tip mismatch, recover without discarding uncommitted work:
 
 ```sh
@@ -484,7 +484,7 @@ python3 eos/paper_trail.py recover --epic <EPIC_DIR>
 ### Honest Operational Boundaries
 
 - **Local POSIX `flock` only:** Card locks, `claim_epoch` CAS, and `_atomic.py` guarantees apply to local POSIX filesystems (macOS and Linux). They are **not** validated on distributed/network filesystems (NFS/SMB) or native Windows locking.
-- **Cross-machine locking is eventual:** Across separate laptops or cloud nodes syncing via `epic.py board sync` (`refs/eos/board` or `refs/eos/users/<handle>`), two offline peers can claim the same card before syncing; EOS detects and surfaces conflicts deterministically (`claim_epoch`, `renumber`, `reclaim`, `inbox resolve`) rather than pretending to provide distributed consensus.
+- **Cross-machine locking is eventual:** Across separate laptops or cloud nodes syncing via `epic.py board sync` (`refs/eos/board` or `refs/eos/users/<handle>`), two offline peers can claim the same card before syncing; SwarmCNS detects and surfaces conflicts deterministically (`claim_epoch`, `renumber`, `reclaim`, `inbox resolve`) rather than pretending to provide distributed consensus.
 - **Multi-file checkpoints are coordinated single-writer:** Keep one checkpoint coordinator per epic and maintain Git history/backups (see [Architecture](../ARCHITECTURE.md), [User Guide](../USER_GUIDE.md), and [FAQ](../FAQ.md)).
 
 [↑ Back to Top](#table-of-contents)

@@ -17,9 +17,9 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_proof  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_proof  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -29,13 +29,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     epic_mod.clear_repo_config_cache()
     return fake_home
@@ -62,7 +62,7 @@ def _init_repo(tmp_path: Path, name: str, *, config_patch: dict[str, Any] | None
     )
     installer.install(repo, modules=["github_bridge"], with_starter=False)
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data.setdefault("worktree", {})["enabled"] = False
     cfg_data.setdefault("validate", {})["worktree_check"] = False
@@ -113,16 +113,16 @@ def _make_done_card(repo: Path, ep_dir: Path, card_id: str = "S1-01") -> None:
 def test_resolve_approved_base_commit_fails_closed_on_unresolvable_ref(tmp_path: Path) -> None:
     repo, _ = _init_repo(tmp_path, "resolve_fail_repo")
     base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
-    assert eos_proof._resolve_approved_base_commit(repo, "main", "HEAD") == base_sha
+    assert cns_proof._resolve_approved_base_commit(repo, "main", "HEAD") == base_sha
 
-    with pytest.raises(eos_proof.ProofDiffError) as exc_bad:
-        eos_proof._resolve_approved_base_commit(repo, "origin/nonexistent-branch", "HEAD")
+    with pytest.raises(cns_proof.ProofDiffError) as exc_bad:
+        cns_proof._resolve_approved_base_commit(repo, "origin/nonexistent-branch", "HEAD")
     assert exc_bad.value.code == "invalid_base_policy"
 
     non_git = tmp_path / "not_a_git_repo"
     non_git.mkdir()
-    with pytest.raises(eos_proof.ProofDiffError) as exc_nogit:
-        eos_proof._resolve_approved_base_commit(non_git, "main", "HEAD")
+    with pytest.raises(cns_proof.ProofDiffError) as exc_nogit:
+        cns_proof._resolve_approved_base_commit(non_git, "main", "HEAD")
     assert exc_nogit.value.code == "invalid_base_policy"
 
 
@@ -150,7 +150,7 @@ def test_unresolvable_base_with_explicit_diff_paths_file_or_text_never_falls_bac
     diff_file.write_text("src/app.py\n", encoding="utf-8")
 
     # Control: valid base="main" passes with approved_base_monotonic
-    res_valid = eos_proof.run_pr_proof_check(
+    res_valid = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -169,7 +169,7 @@ def test_unresolvable_base_with_explicit_diff_paths_file_or_text_never_falls_bac
         ("diff_file", {"diff_file": diff_file}),
         ("diff_text", {"diff_text": "src/app.py\n"}),
     ):
-        res = eos_proof.run_pr_proof_check(
+        res = cns_proof.run_pr_proof_check(
             repo,
             epic_path=ep_dir,
             card_ids=["S1-01"],

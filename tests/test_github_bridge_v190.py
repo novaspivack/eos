@@ -25,9 +25,10 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
 
 from modules.github_bridge import bridge as gh_bridge  # noqa: E402
 from modules.github_bridge import hooks as gh_hooks  # noqa: E402
-import check_eos_invariants as invariants_mod  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_v19_gates  # noqa: E402
+import check_cns_invariants as invariants_mod  # noqa: E402
+import cns_config  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_v19_gates  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -203,7 +204,10 @@ def test_sync_github_community_inbox_offline_dedup_dry_run_and_ingest(tmp_path: 
     assert dry["dry_run"] is True
     assert len(dry["drops"]) == 1
     assert dry["skipped_bot_count"] == 1
-    assert not (repo / ".eos-local" / "github_community_dedup.json").exists()
+    assert not (
+        cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local")
+        / "github_community_dedup.json"
+    ).exists()
 
     # Live offline sync with ingest=True creates quarantined INB-* card and 0o600 dedup
     res1 = gh_bridge.sync_github_community_inbox(
@@ -216,7 +220,10 @@ def test_sync_github_community_inbox_offline_dedup_dry_run_and_ingest(tmp_path: 
     assert len(res1["ingested"]) == 1
     inb_card = Path(res1["ingested"][0]["path"])
     assert inb_card.is_file()
-    dedup_path = repo / ".eos-local" / "github_community_dedup.json"
+    dedup_path = (
+        cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local")
+        / "github_community_dedup.json"
+    )
     assert dedup_path.is_file()
     if os.name != "nt":
         assert stat.S_IMODE(dedup_path.stat().st_mode) == 0o600
@@ -483,14 +490,14 @@ def test_send_github_community_reply_fuse_and_effects_ledger(tmp_path: Path) -> 
         now_ts=1_700_000_000.0,
     )
     assert res1["posted"] is True
-    assert res1["effect"]["reversibility_class"] == eos_remote_transport.REVERSIBILITY_IRREVERSIBLE
+    assert res1["effect"]["reversibility_class"] == cns_remote_transport.REVERSIBILITY_IRREVERSIBLE
     assert len(posted_calls) == 1
     assert posted_calls[0]["url"] == "https://api.github.com/repos/acme/demo/issues/42/comments"
 
     # Verify ledger entry persisted at 0o600
-    ledger_entries = eos_remote_transport.query_external_effects(repo, card_uids=["S2-02"])
+    ledger_entries = cns_remote_transport.query_external_effects(repo, card_uids=["S2-02"])
     assert len(ledger_entries) == 1
-    assert ledger_entries[0]["reversibility_class"] == eos_remote_transport.REVERSIBILITY_IRREVERSIBLE
+    assert ledger_entries[0]["reversibility_class"] == cns_remote_transport.REVERSIBILITY_IRREVERSIBLE
     assert ledger_entries[0]["reversible"] is False
 
     # Duplicate idempotency key refused
@@ -745,19 +752,22 @@ def test_webhook_envelopes_max_items_symlink_refusal_and_graphql_discussion_repl
     assert [d["event_kind"] for d in batch2["drops"]] == ["discussion_reply"]
 
     # 2. Symlink refusal on .eos-local/github_community_dedup.json
-    dedup_path = repo / ".eos-local" / "github_community_dedup.json"
+    dedup_path = (
+        cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local")
+        / "github_community_dedup.json"
+    )
     outside_target = tmp_path / "outside.json"
     outside_target.write_text("{}", encoding="utf-8")
     dedup_path.unlink()
     dedup_path.symlink_to(outside_target)
-    with pytest.raises(epic_mod.EosError, match="symlink"):
+    with pytest.raises(epic_mod.CnsError, match="symlink"):
         gh_bridge.sync_github_community_inbox(
             repo,
             owner_repo="acme/demo",
             from_json=[],
         )
 
-    # 3. GraphQL discussion_reply live send via eos_remote_transport
+    # 3. GraphQL discussion_reply live send via cns_remote_transport
     gql_calls: list[dict[str, Any]] = []
 
     def mock_gql(*, url: str, method: str, json_body: Any, **kwargs: Any) -> dict[str, Any]:

@@ -1,6 +1,6 @@
-# Running a Company or Autonomous Bot Fleet on a Private EOS Repo
+# Running a Company or Autonomous Bot Fleet on a Private SwarmCNS™ Repo
 
-**Your bots can already talk; EOS makes them coordinate.** This handbook explains how to unify interactive IDE coding swarms, always-on assistant and business ops bots, and scattered scheduled tasks on a single private, vendor-independent **EOS (Epic Operating System)** Git repository.
+**Your bots can already talk; SwarmCNS makes them coordinate.** This handbook explains how to unify interactive IDE coding swarms, always-on assistant and business ops bots, and scattered scheduled tasks on a single private, vendor-independent **SwarmCNS** Git repository.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ Picture a race condition that strikes the moment a founder or team runs more tha
 
 Even when bots inside a single vendor app can message each other directly (such as Grok Bot DMs and group chats), **bot-to-bot chat is fire-and-forget texting** — and bots across different vendors (OpenAI/ChatGPT/Codex, Anthropic/Claude/Cowork, Google/Gemini/Antigravity, Grok Bot, OpenClaw, Dot, Duet, and IDE swarms) do not share a work ledger, schedule registry, or approval gate.
 
-**Core mental model — Git as a Serverless Company Database + EOS as the Coordination Layer:** Treat a private Git remote as a versioned, zero-ops database (`privacy.repo_posture: private_team` in `eos/eos_repo_config.yaml`, enabling shared `visibility: repo_private` operational streams while keeping personal PHI/HR, founder-only notes, and raw credentials strictly gitignored under `local_private`) and EOS as the coordination plane bridging all three layers of modern AI work:
+**Core mental model — Git as a Serverless Company Database + SwarmCNS as the Coordination Layer:** Treat a private Git remote as a versioned, zero-ops database (`privacy.repo_posture: private_team` in `eos/cns_repo_config.yaml`, enabling shared `visibility: repo_private` operational streams while keeping personal PHI/HR, founder-only notes, and raw credentials strictly gitignored under `local_private`) and SwarmCNS as the coordination plane bridging all three layers of modern AI work:
 
 1. **Interactive IDE coding swarms** (Antigravity, Claude Code, Codex, Grok Build / Cursor, Windsurf).
 2. **Always-on assistant and ops bots** (Grok Bot, OpenClaw, Claude Cowork, Dot, Duet, OS assistants, custom MCP/cloud bots).
@@ -39,13 +39,13 @@ Even when bots inside a single vendor app can message each other directly (such 
 
 You do **not** need to run an entire company on Day 1. Pick **any single standalone blueprint below** inside one private Git repository and compose additional departments as your fleet grows:
 
-| # | Standalone Blueprint | Typical Agents & Automations | Core EOS Mechanics | Key Guardrail |
+| # | Standalone Blueprint | Typical Agents & Automations | Core SwarmCNS Mechanics | Key Guardrail |
 | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Personal Assistant Fleet & Chief of Staff** | Calendar/Email bot, Social bot, Research bot, Admin bot, scattered ChatGPT/Claude/Antigravity scheduled tasks + a Chief of Staff (`--role program-lead`) bot | One private EOS repo bridging all vendors; `_eos/AUTOMATIONS.md` tracks every recurring schedule; Chief of Staff delivers unified briefings and routes approvals via `_eos/OWNER_INBOX.md`. | Atomic `claim` prevents two personal bots from double-replying to the same email or double-booking the same slot. |
+| **1** | **Personal Assistant Fleet & Chief of Staff** | Calendar/Email bot, Social bot, Research bot, Admin bot, scattered ChatGPT/Claude/Antigravity scheduled tasks + a Chief of Staff (`--role program-lead`) bot | One private SwarmCNS repo bridging all vendors; `_eos/AUTOMATIONS.md` tracks every recurring schedule; Chief of Staff delivers unified briefings and routes approvals via `_eos/OWNER_INBOX.md`. | Atomic `claim` prevents two personal bots from double-replying to the same email or double-booking the same slot. |
 | **2** | **Go-To-Market, Sales & Prospecting Swarm** | Signal-hunter bots, prospectors, message-drafters, inbound responders, and pipeline handoff agents | `--with-module ops` `CRM-*` cards (`contact`, `org`, `pipeline_stage`, `next_due`) + atomic `claim` + `board reserve` on account/domain keys; `epic.py ops due` surfaces overdue follow-ups. | Two bots **never** pitch the same prospect twice; `awaiting: owner` gates every external outreach batch; hard PII guard blocks unredacted secrets/PII from tracked Git commits. |
 | **3** | **Research, Markets & Topic Intelligence Radar** | Scheduled monitoring bots (`epic.py snapshot`), triage/analysis bots deciding what matters, evidence-grounded report writers, and user-notification bots | Standing `WCH` (watchlist), `NOT` (research notes), and `PAP` (literature/reports) streams; `epic.py snapshot` pins raw API/web/market extracts with SHA-256 hashes; `stale --strict` flags reports when underlying market data shifts. | Every claim in a briefing traces back to a SHA-256 pinned snapshot instead of hallucinated summaries. |
 | **4** | **Infrastructure & SRE Ops Team** | Multi-plane monitoring bots (logs, cloud infra, error trackers, CI/CD) + safe remediation agents (see [SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)) | Shared `INC-*` and `BUG-*` cards deduplicate noisy alerts across planes; bots handle authorized Tier-1/Tier-2 fixes with `epic.py verify` receipts. | Tier-3 destructive or production-mutating decisions escalate cleanly via **Root Human Escapes** and monotonic `~/.eos/master_policy.yaml` ceilings. |
-| **5** | **Full Multi-Department Company Operations** | Composes Blueprints 1–4 alongside Engineering coding swarms (`S1`–`S7`) and Company Ideas (`IDE`) | Color-coded departmental streams in `eos_repo_config.yaml`, cross-department `related:`/`decisions:` links in the Dashboard **Knowledge Graph**, and a `--role program-lead` Program Orchestrator delivering attributed **State of Play** rollups. | One 1-click **Emergency Pause** halts every department across every vendor and machine simultaneously. |
+| **5** | **Full Multi-Department Company Operations** | Composes Blueprints 1–4 alongside Engineering coding swarms (`S1`–`S7`) and Company Ideas (`IDE`) | Color-coded departmental streams in `cns_repo_config.yaml`, cross-department `related:`/`decisions:` links in the Dashboard **Knowledge Graph**, and a `--role program-lead` Program Orchestrator delivering attributed **State of Play** rollups. | One 1-click **Emergency Pause** halts every department across every vendor and machine simultaneously. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -56,10 +56,10 @@ You do **not** need to run an entire company on Day 1. Pick **any single standal
 Imagine a startup running three tools side by side on a single private fleet repo: **OpenClaw** as the 24/7 Chief of Staff (`cos` MCP profile), a **Codex / Grok Bot** prospecting agent (`gtm-prospector`), and an **Antigravity** scheduled market-radar job (`radar-cron`).
 
 1. **Pull latest state & orphan board refs:** At 8:00 AM, `gtm-prospector` pulls `main` (`git pull --rebase origin main`) and runs `epic.py board sync --pull-only` to see live reservations and pause state across all other hosts.
-2. **Push the 1-file claim lock BEFORE taking action:** `gtm-prospector` runs `epic.py claim CRM-01 --epic specs/EPIC_002_CRM --agent gtm-prospector --owns-paths outreach/acme-draft.md`, commits **only** `CRM-01.md`, and pushes immediately. When an overnight scheduled task tries to claim `CRM-01` two minutes later, Git's non-fast-forward push rejection and EOS's `claim_epoch` fail closed immediately — zero duplicate pitch.
+2. **Push the 1-file claim lock BEFORE taking action:** `gtm-prospector` runs `epic.py claim CRM-01 --epic specs/EPIC_002_CRM --agent gtm-prospector --owns-paths outreach/acme-draft.md`, commits **only** `CRM-01.md`, and pushes immediately. When an overnight scheduled task tries to claim `CRM-01` two minutes later, Git's non-fast-forward push rejection and SwarmCNS's `claim_epoch` fail closed immediately — zero duplicate pitch.
 3. **Ground work in SHA-256 snapshots:** Meanwhile, `radar-cron` exports a sanitized weekly market extract into `WCH-01` via `epic.py snapshot weekly-signals ... --card WCH-01` and pushes it, giving `gtm-prospector` verified pricing context with zero raw API credentials on the prospecting host.
 4. **Release for owner review & notify OpenClaw:** `gtm-prospector` finishes the draft, runs `epic.py release CRM-01 ... --status done`, checkpoints `EPIC_002_CRM`, pushes to `main`, and pushes board state (`epic.py board sync --push-only`).
-5. **Founder reviews in Dashboard or hits Emergency Pause:** OpenClaw surfaces the pending outreach batch in the morning briefing (`eos_ops_due`). If the founder spots a pricing change needed first, clicking **Pause** in the 14-language EOS Dashboard (or running `epic.py board pause`) immediately freezes new claims across every blueprint, vendor, and machine until resumed.
+5. **Founder reviews in Dashboard or hits Emergency Pause:** OpenClaw surfaces the pending outreach batch in the morning briefing (`cns_ops_due`). If the founder spots a pricing change needed first, clicking **Pause** in the 14-language SwarmCNS Dashboard (or running `epic.py board pause`) immediately freezes new claims across every blueprint, vendor, and machine until resumed.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -69,16 +69,16 @@ Imagine a startup running three tools side by side on a single private fleet rep
 
 ### Step 1: Enable `--with-module ops` & Initialize Departmental Streams
 
-Install the `ops` module for CRM cadence and PII guards, initialize only the streams your fleet uses (`--light` for compact ledger streams), pin `privacy.repo_posture: private_team` for shared private company streams (with `visibility: repo_private` on shared internal cards, while keeping founder-confidential deals, HR/PHI, and credentials in gitignored `eos/eos_local_streams.yaml` as `local_private` — see [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-team-sharing-private_team-vs-gitignored-local-streams-local_private)), and configure color-coded `streams:` in `eos/eos_repo_config.yaml`:
+Install the `ops` module for CRM cadence and PII guards, initialize only the streams your fleet uses (`--light` for compact ledger streams), pin `privacy.repo_posture: private_team` for shared private company streams (with `visibility: repo_private` on shared internal cards, while keeping founder-confidential deals, HR/PHI, and credentials in gitignored `eos/cns_local_streams.yaml` as `local_private` — see [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-team-sharing-private_team-vs-gitignored-local-streams-local_private)), and configure color-coded `streams:` in `eos/cns_repo_config.yaml`:
 
 ```yaml
-# eos/eos_repo_config.yaml (for a private company/team repository)
+# eos/cns_repo_config.yaml (for a private company/team repository)
 privacy:
   repo_posture: private_team  # allows public + repo_private in private Git; export-public strips repo_private
 ```
 
 ```sh
-# 1. Install or upgrade EOS with the optional ops module for CRM cadence & PII guards
+# 1. Install or upgrade SwarmCNS with the optional ops module for CRM cadence & PII guards
 python3 /path/to/eos/scripts/install.py --destination /path/to/fleet-repo --upgrade --with-module ops
 
 # 2. Initialize only the blueprints you need (use --light for compact ledger streams)
@@ -201,7 +201,7 @@ python3 eos/epic.py site serve --writable --port 8765
 
 ### Mechanical Coordination Guarantees Across Vendors
 
-- **Atomic `epic.py claim` + Git push-lock + `claim_epoch` fencing:** Before replying to an email, pitching a prospect, or firing an external action, a bot claims the card and pushes the 1-file lock. Concurrent claims from another platform trigger Git's non-fast-forward push check and EOS's monotonic `claim_epoch` fail-closed guard.
+- **Atomic `epic.py claim` + Git push-lock + `claim_epoch` fencing:** Before replying to an email, pitching a prospect, or firing an external action, a bot claims the card and pushes the 1-file lock. Concurrent claims from another platform trigger Git's non-fast-forward push check and SwarmCNS's monotonic `claim_epoch` fail-closed guard.
 - **Append-only `_eos/DECISIONS.md` audit trail:** Records pricing, brand rules, outreach policies, and architecture rulings (`D-YYYYMMDD-NN`) and verifies against Git history that past rulings are never silently rewritten.
 - **SHA-256 evidence & verification gates (`epic.py verify` + `epic.py snapshot`):** Work only counts as `done` when real command receipts or hashed external snapshots exist, and `epic.py stale --strict` catches post-completion drift automatically.
 - **Per-card budgets & human approval queues (`_eos/OWNER_INBOX.md`):** Caps runaway token/dollar/wall-time spend per card and routes high-impact external actions (spend, outbound campaigns, legal/prod changes) through one unified approval queue.
@@ -209,12 +209,12 @@ python3 eos/epic.py site serve --writable --port 8765
 
 ### Departmental Epics, Streams & `_eos/AUTOMATIONS.md`
 
-Model each workflow or department as its own stream or epic folder under `specs/` (wired via `streams:` in `eos/eos_repo_config.yaml`). Standing ledger stages (`CRM`, `WCH`, `IDE`, `NOT`, `PAP`) validate strictly on `epic.py checkpoint` without cluttering engineering `epic.py ready` queues:
+Model each workflow or department as its own stream or epic folder under `specs/` (wired via `streams:` in `eos/cns_repo_config.yaml`). Standing ledger stages (`CRM`, `WCH`, `IDE`, `NOT`, `PAP`) validate strictly on `epic.py checkpoint` without cluttering engineering `epic.py ready` queues:
 
-| Stream / Department | Recommended Layout & Stream `kind` | Key Cards, Stages & EOS Safeguards |
+| Stream / Department | Recommended Layout & Stream `kind` | Key Cards, Stages & SwarmCNS Safeguards |
 | :--- | :--- | :--- |
 | **Personal / Chief of Staff** | `specs/EPIC_001_COS` (`epic_stream`) + `_eos/AUTOMATIONS.md` | Daily briefings, inbox triage cards, and the central `_eos/AUTOMATIONS.md` registry cataloging every recurring ChatGPT, Claude, Antigravity, Grok Bot, or GitHub Actions schedule (owner, cadence, target epic, kill switch). |
-| **GTM, Sales & CRM** | `specs/EPIC_002_CRM` (`epic_stream`) + `specs/EPIC_003_MKT` + `--with-module ops` | `CRM-*` cards (`contact`, `org`, `pipeline_stage`, `cadence_days`, `last_touch`, `next_due`) queried via `epic.py ops due`; with `privacy.repo_posture: private_team`, shared team CRM cards use `visibility: repo_private` inside your private Git repo (automatically stripped by `export-public` and checked by `eos audit-public`), while gitignored `eos/eos_local_streams.yaml` (`local_private`) keeps founder-confidential deals off the remote and `hard_never_commit` blocks raw secrets/SSNs/PANs across all postures. |
+| **GTM, Sales & CRM** | `specs/EPIC_002_CRM` (`epic_stream`) + `specs/EPIC_003_MKT` + `--with-module ops` | `CRM-*` cards (`contact`, `org`, `pipeline_stage`, `cadence_days`, `last_touch`, `next_due`) queried via `epic.py ops due`; with `privacy.repo_posture: private_team`, shared team CRM cards use `visibility: repo_private` inside your private Git repo (automatically stripped by `export-public` and checked by `eos audit-public`), while gitignored `eos/cns_local_streams.yaml` (`local_private`) keeps founder-confidential deals off the remote and `hard_never_commit` blocks raw secrets/SSNs/PANs across all postures. |
 | **Research & Radar** | `specs/EPIC_004_WCH` (`epic_stream` or `WATCHLIST.md` `markdown_table`) + `specs/EPIC_005_NOT` | `WCH` market/topic watchlists, `NOT` standing digests, and `PAP` grounded reports (optionally pair with `--with-module theory` for hypothesis graphs). |
 | **Infrastructure & SRE** | `specs/EPIC_006_OPS` (`epic_stream`) + `ops/runbooks/` (`markdown_dir`) + `--with-module releases` | `INC-*` incident deduplication, `BUG-*` escalations, SLA triage queues, and release-train gates (`epic.py rel gate-check`; see [SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)). |
 | **Engineering** | `specs/EPIC_007_ENG` (`epics_dir`) | `S1`–`S7` delivery cards with disjoint `owns_paths:`, `depends_on:` DAGs, `epic.py verify` receipts, and SHA-256 `evidence_hashes:`. |
@@ -222,22 +222,22 @@ Model each workflow or department as its own stream or epic folder under `specs/
 
 ### Connecting Heterogeneous Bots & Least-Privilege MCP Profiles
 
-| Ecosystem / Tool | Execution Model | Recommended EOS Connection Pattern |
+| Ecosystem / Tool | Execution Model | Recommended SwarmCNS Connection Pattern |
 | :--- | :--- | :--- |
-| **OpenAI (ChatGPT Scheduled Tasks / Codex)** | Cloud scheduled tasks, Codex CLI, and Codex Cloud sandboxes | Track recurring ChatGPT tasks in `_eos/AUTOMATIONS.md`; wire Codex CLI/Cloud with `eos/EOS_AGENT_RULES.md`, [Agent Permissions presets](../AGENT_PERMISSIONS.md), and Step 3 `pull -> claim -> push`. |
+| **OpenAI (ChatGPT Scheduled Tasks / Codex)** | Cloud scheduled tasks, Codex CLI, and Codex Cloud sandboxes | Track recurring ChatGPT tasks in `_eos/AUTOMATIONS.md`; wire Codex CLI/Cloud with `eos/CNS_AGENT_RULES.md`, [Agent Permissions presets](../AGENT_PERMISSIONS.md), and Step 3 `pull -> claim -> push`. |
 | **Anthropic (Claude Code / Cowork / Scheduled Tasks)** | Desktop executive app, terminal coding agent, and scheduled tasks | Register `--client claude` in user-level MCP config (`--profile cos` for Cowork/Desktop; `--profile full` or direct `eos/epic.py` CLI with `.claude/settings.json` allowlists for Claude Code) and record recurring tasks in `_eos/AUTOMATIONS.md`. |
-| **Google (Gemini / Antigravity / OS Assistants)** | Interactive IDE swarms, scheduled automations, and local desktop workflows | Use native `eos/EOS_AGENT_RULES.md`, [Agent Permissions presets](../AGENT_PERMISSIONS.md), `board post --to-epic`, `board watch --wake-on-message`, and `--role program-lead` supervision. |
-| **Grok Bot** | Shared user cloud computer (with native bot-to-bot DMs & group chats) + optional desktop local execution | **Shared cloud-computer bonus:** Because a user's Grok Bots share one cloud computer, cloning one private EOS repo there lets all of them coordinate locally via `flock` immediately while syncing via `git push`/`pull` with bots on other platforms or local machines! For local workstation inspection, enable `Settings -> Computer` + Auto-review Allow rule in the desktop app — see [Connecting Grok Bot to Your Live EOS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board). |
-| **OpenClaw** | Always-on 24/7 Chief of Staff hub (Telegram, WhatsApp, Slack, Discord, web) | Register `~/.eos/bin/eos mcp config --repo <path> --profile cos --client openclaw` in `~/.openclaw/openclaw.json` for morning briefings, `"card it"` triage, and CRM due radar (`eos_ops_due`). |
+| **Google (Gemini / Antigravity / OS Assistants)** | Interactive IDE swarms, scheduled automations, and local desktop workflows | Use native `eos/CNS_AGENT_RULES.md`, [Agent Permissions presets](../AGENT_PERMISSIONS.md), `board post --to-epic`, `board watch --wake-on-message`, and `--role program-lead` supervision. |
+| **Grok Bot** | Shared user cloud computer (with native bot-to-bot DMs & group chats) + optional desktop local execution | **Shared cloud-computer bonus:** Because a user's Grok Bots share one cloud computer, cloning one private SwarmCNS repo there lets all of them coordinate locally via `flock` immediately while syncing via `git push`/`pull` with bots on other platforms or local machines! For local workstation inspection, enable `Settings -> Computer` + Auto-review Allow rule in the desktop app — see [Connecting Grok Bot to Your Live SwarmCNS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board). |
+| **OpenClaw** | Always-on 24/7 Chief of Staff hub (Telegram, WhatsApp, Slack, Discord, web) | Register `~/.eos/bin/eos mcp config --repo <path> --profile cos --client openclaw` in `~/.openclaw/openclaw.json` for morning briefings, `"card it"` triage, and CRM due radar (`cns_ops_due`). |
 | **Dot / Duet / Custom MCP & GitHub Actions Crons** | Custom MCP connectors, agent SDKs, webhook workers, and scheduled CI workflows | Generate generic `stdio` JSON via `--client generic` (`--profile readonly` or `cos`), or run a scoped bot clone executing Step 3's `pull -> claim -> push` loop with a dedicated SSH key. |
 
 **Least-Privilege MCP Profiles & Per-Bot Identities:**
 
-- **`readonly` (`27` tools):** Observer bots, analytics/radar readers, and read-only briefings (includes PII-masked `eos_ops_due`).
+- **`readonly` (`27` tools):** Observer bots, analytics/radar readers, and read-only briefings (includes PII-masked `cns_ops_due`).
 - **`owner_readonly` (`27` tools):** Remote personal assistants over authenticated loopback HTTP MCP (`eos mcp serve --transport http`) with owner-authorized private-stream read access and zero writes.
-- **`inbox_only` (`1` tool):** Blind external alert/triage intake (`eos_intake_add` only).
+- **`inbox_only` (`1` tool):** Blind external alert/triage intake (`cns_intake_add` only).
 - **`cos` (`61` tools, default):** Chief of Staff and orchestration hubs (**OpenClaw**, **Claude Cowork**, **Dot**, **Duet**, personal coordinators) that create cards/bugs, post board updates, add Owner Inbox directives, and trigger checkpoints or emergency pauses.
-- **`full` (`63` tools):** Reserved for execution bots authorized to call `eos_claim` and `eos_release` (all zero-trust sandbox, quota, and dangerous-card gates remain enforced).
+- **`full` (`63` tools):** Reserved for execution bots authorized to call `cns_claim` and `cns_release` (all zero-trust sandbox, quota, and dangerous-card gates remain enforced).
 - **Per-bot identities & SSH signing keys:** Give every autonomous bot and scheduled job its own `--agent <bot-id>` handle (e.g., `cos-chief`, `gtm-prospector`, `radar-cron`, `sre-triage`). In `team.mode: multi_user`, enroll each bot in `team.members` with its own SSH key in `eos/allowed_signers` and isolated `refs/eos/users/<bot>` shard (`refs/eos/board` in `solo` mode; `refs/eos/control` for Leader) so compromised or misbehaving bots can be revoked instantly with `epic.py team kick <bot>`.
 
 See the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 63-tool matrix, MCP resources, and built-in briefing prompts.
@@ -249,8 +249,8 @@ See the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the co
 | Integration Pattern | Status | How It Works | Best For | Tradeoffs & Guardrails |
 | :--- | :--- | :--- | :--- | :--- |
 | **Pattern 1 — Snapshot-to-Git Bridge** | **Works today** | A scheduled bot or GitHub Action queries Postgres, MySQL, Salesforce, or Stripe using scoped secrets, strips/redacts PII, and pins sanitized JSON or Markdown via `epic.py snapshot` + `git commit` + `git push`. | Weekly revenue metrics, cohort KPIs, market radar extracts, support ticket counts, CRM summaries, and audit evidence. | Bots get grounded data on `git pull` with **zero DB credentials** on worker hosts; `epic.py stale --strict` automatically flags `done` cards when source metrics change. Data freshness equals snapshot cadence. |
-| **Pattern 2 — External MCP/API Gateways + EOS Control Plane** | **Works today** | Bots query live Postgres, Salesforce, Stripe, or support SaaS directly through their own dedicated MCP servers or REST APIs, while EOS coordinates card claims, `owns_paths`, append-only `DECISIONS.md`, approvals, and cross-bot handoffs. | Real-time customer support triage, live billing lookups, interactive sales enrichment, and production SRE ops. | Separates live data queries from workflow locks cleanly; keep DB/SaaS tokens in host secret stores (never in Git) and gate write-back mutations behind `DECISIONS.md` or human approval. |
-| **Pattern 3 — Optional Enterprise Extensions** | **Extensible** | Author a custom optional EOS module (`modules/<name>/`) or implement an allowlisted custom `board.transport` adapter (Postgres, Redis, or HTTP relay) enabled per host in `.eos-local/policy.json` (`0600`). | Teams needing millisecond cross-cloud board locking or custom domain card schemas/Dashboard tabs without forking or bloating core EOS. | Unallowlisted `board.transport` specs fail closed (`BoardPolicyError`); custom modules must stay pure Python 3.10+ stdlib + `PyYAML` with zero cross-module imports. |
+| **Pattern 2 — External MCP/API Gateways + SwarmCNS Control Plane** | **Works today** | Bots query live Postgres, Salesforce, Stripe, or support SaaS directly through their own dedicated MCP servers or REST APIs, while SwarmCNS coordinates card claims, `owns_paths`, append-only `DECISIONS.md`, approvals, and cross-bot handoffs. | Real-time customer support triage, live billing lookups, interactive sales enrichment, and production SRE ops. | Separates live data queries from workflow locks cleanly; keep DB/SaaS tokens in host secret stores (never in Git) and gate write-back mutations behind `DECISIONS.md` or human approval. |
+| **Pattern 3 — Optional Enterprise Extensions** | **Extensible** | Author a custom optional SwarmCNS module (`modules/<name>/`) or implement an allowlisted custom `board.transport` adapter (Postgres, Redis, or HTTP relay) enabled per host in `.eos-local/policy.json` (`0600`). | Teams needing millisecond cross-cloud board locking or custom domain card schemas/Dashboard tabs without forking or bloating core EOS. | Unallowlisted `board.transport` specs fail closed (`BoardPolicyError`); custom modules must stay pure Python 3.10+ stdlib + `PyYAML` with zero cross-module imports. |
 
 See the [Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) and [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md#pluggable-boardtransport-sub-second-real-time-sync) for building Pattern 3 extensions safely.
 
@@ -259,19 +259,19 @@ See the [Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOO
 1. **Append-only `_eos/DECISIONS.md` for policy & rules:** Encode pricing tiers, discount caps, brand voice rules, outreach etiquette, and compliance boundaries as numbered `D-YYYYMMDD-NN` rulings (`epic.py validate --strict` checks Git history against silent edits).
 2. **Master Policy ceilings & Root Human Escapes:** Configure `~/.eos/master_policy.yaml` on your control host so monotonic policy precedence (`escalate_and_wait < decide_and_notify < auto_decide`) prevents any repo config from widening bot autonomy. Require explicit human approval (`awaiting: owner` / `_eos/OWNER_INBOX.md`) before external ad spend, outbound customer/investor emails, contract signatures, or live production publishing — **Root Human Escapes** (`trust allow-unsandboxed`, `--override-quota`, `team kick`, `--allow-high-risk`) are never exposed over MCP.
 3. **Per-card & daily spend budgets:** Set daily caps in `.eos-local/device_profile.json` (or Dashboard **Identity & Team Governance**) and add card-level `budget:` limits (`max_tokens`, `max_cost_usd`, `max_wall_minutes`, `on_exceed: pause_and_escalate`) so runaway loops auto-pause and escalate at 100%.
-4. **1-Click Emergency Pause:** Halt every blueprint, vendor, and machine simultaneously via `epic.py board pause`, `eos_pause`, or the Dashboard **Pause** button until the Leader runs `board resume`.
-5. **14-Language Dashboard & Program Orchestrator rollups:** Monitor every stream simultaneously in the **14-language EOS Dashboard** (including multi-monitor **`↗ Pop Out`** tabs, **`🔔 Alerts`** notifications, and Multi-Repo Portfolio mode), paired with an optional **Interactive Program Orchestrator** (`--role program-lead`) delivering attributed **Running State of Play** rollups (`@bot | host | tool | epic | card`).
+4. **1-Click Emergency Pause:** Halt every blueprint, vendor, and machine simultaneously via `epic.py board pause`, `cns_pause`, or the Dashboard **Pause** button until the Leader runs `board resume`.
+5. **14-Language Dashboard & Program Orchestrator rollups:** Monitor every stream simultaneously in the **14-language SwarmCNS Dashboard** (including multi-monitor **`↗ Pop Out`** tabs, **`🔔 Alerts`** notifications, and Multi-Repo Portfolio mode), paired with an optional **Interactive Program Orchestrator** (`--role program-lead`) delivering attributed **Running State of Play** rollups (`@bot | host | tool | epic | card`).
 
 ### Keeping CI Lightweight on High-Frequency Ops Repos
 
 Autonomous bot fleets and scheduled automations commit dozens of times per day. On private repositories with metered GitHub Actions minutes, keep CI fast and inexpensive with two workflow rules:
 
-- **Cancel superseded runs (`concurrency` + `cancel-in-progress: true`):** Included by default in [examples/ci/eos-validate.yml](../../examples/ci/eos-validate.yml) so rapid bot pushes cancel stale in-flight runs immediately.
-- **Ignore non-code EOS paths on heavy app workflows (`paths-ignore`):** Add `paths-ignore` for `specs/**`, `docs/**`, and `**.md` on heavy build, container, and deploy workflows while keeping the lightweight ~15-second EOS validation workflow running on every push and PR.
+- **Cancel superseded runs (`concurrency` + `cancel-in-progress: true`):** Included by default in [examples/ci/cns-validate.yml](../../examples/ci/cns-validate.yml) so rapid bot pushes cancel stale in-flight runs immediately.
+- **Ignore non-code SwarmCNS paths on heavy app workflows (`paths-ignore`):** Add `paths-ignore` for `specs/**`, `docs/**`, and `**.md` on heavy build, container, and deploy workflows while keeping the lightweight ~15-second SwarmCNS validation workflow running on every push and PR.
 
 ```yaml
 # Example: add concurrency + paths-ignore to your heavy build/deploy workflow
-# (keep .github/workflows/eos-validate.yml running on EVERY push)
+# (keep .github/workflows/cns-validate.yml running on EVERY push)
 on:
   pull_request:
     paths-ignore:
@@ -290,7 +290,7 @@ concurrency:
   cancel-in-progress: true
 ```
 
-See [examples/ci/eos-validate.yml](../../examples/ci/eos-validate.yml), the [Installation Guide](../INSTALLATION.md#optional-automated-github-actions-ci), and [Saving Private-Repo CI Minutes During High-Velocity Swarms](EOS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms) for complete setup details.
+See [examples/ci/cns-validate.yml](../../examples/ci/cns-validate.yml), the [Installation Guide](../INSTALLATION.md#optional-automated-github-actions-ci), and [Saving Private-Repo CI Minutes During High-Velocity Swarms](CNS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms) for complete setup details.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -302,7 +302,7 @@ See [examples/ci/eos-validate.yml](../../examples/ci/eos-validate.yml), the [Ins
 - **[SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)** — Strictly read-only multi-plane DevOps/SRE health rounds, `INC-*`/`BUG-*` quarantine, and blameless postmortems.
 - **[Knowledge Base & Non-Code Collaboration Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Zero-code repositories, Deferred Ideas, watchlists, Knowledge Graph, and Rolling Phased Chat.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Cowork/Desktop, Antigravity, Cursor, Codex, VS Code, or custom MCP agents over `stdio` or loopback HTTP.
-- **[Agent Terminal Permissions & Grok Bot Setup](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board)** — Defensive Allow/Deny presets and local Grok Bot board/MCP integration.
+- **[Agent Terminal Permissions & Grok Bot Setup](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board)** — Defensive Allow/Deny presets and local Grok Bot board/MCP integration.
 - **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Cross-device `board sync`, SSH-signed per-user refs, invites, moderation, and pluggable `BoardTransport`.
 - **[Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)** — Hardened Docker/GPU worker nodes and cloud runner markers.
 - **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** & **[Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)** — Automated policy ceilings, Skeptic QA, and interactive `--role program-lead` supervision.

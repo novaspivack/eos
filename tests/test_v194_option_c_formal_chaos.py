@@ -29,15 +29,15 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_config  # noqa: E402
-import eos_cross_repo  # noqa: E402
-import eos_deps  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_plan_gate  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_remote_leases  # noqa: E402
-import export_eos_tables_to_lean as exporter  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_config  # noqa: E402
+import cns_cross_repo  # noqa: E402
+import cns_deps  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_plan_gate  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_remote_leases  # noqa: E402
+import export_cns_tables_to_lean as exporter  # noqa: E402
 import install as install_mod  # noqa: E402
 from modules.github_bridge import bridge as github_bridge  # noqa: E402
 import run_tlc  # noqa: E402
@@ -48,12 +48,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_mandates.clear_governance_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_mandates.clear_governance_cache()
     return fake_home
 
 
@@ -79,11 +79,11 @@ def _init_git_repo(
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=False)
     (repo / ".gitignore").write_text(
-        ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/eos_local_streams.yaml\n",
+        ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
-    cfg_data = eos_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": "private_may_publish"}
     if extra_cfg:
         cfg_data.update(extra_cfg)
@@ -101,8 +101,8 @@ def _init_git_repo(
 
 
 def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
     assert len(all_mods) == 63
     assert len(exporter.generate_lean_files()) == 63
 
@@ -111,8 +111,8 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
         "ForkContributorClaimGateMatrix",
         "PlanAndQaGateMatrix",
     ):
-        assert re.search(rf"^import\s+EOSFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
-        assert (LEAN_DIR / "EOSFormal" / f"{mod}.lean").is_file()
+        assert re.search(rf"^import\s+CnsFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
+        assert (LEAN_DIR / "CnsFormal" / f"{mod}.lean").is_file()
 
     for lean_file in sorted(LEAN_DIR.rglob("*.lean")):
         txt = lean_file.read_text(encoding="utf-8")
@@ -122,7 +122,7 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
     assert exporter.check_lean_files(LEAN_DIR) == []
 
     # #61: RemoteCasLeaseGateMatrix (256 states)
-    rc_txt = (LEAN_DIR / "EOSFormal" / "RemoteCasLeaseGateMatrix.lean").read_text(encoding="utf-8")
+    rc_txt = (LEAN_DIR / "CnsFormal" / "RemoteCasLeaseGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "table_matches_model",
         "disabled_remote_never_allows",
@@ -147,15 +147,15 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
         (op, re_f == "true", cas == "true", act == "true", hol == "true", hum == "true", rsn == "true"): dec
         for op, re_f, cas, act, hol, hum, rsn, dec in rc_arms
     }
-    for op in eos_remote_leases.REMOTE_CAS_LEASE_OPS:
+    for op in cns_remote_leases.REMOTE_CAS_LEASE_OPS:
         for combo in itertools.product((False, True), repeat=6):
-            assert rc_map[(op, *combo)] == eos_remote_leases.evaluate_remote_cas_lease_gate(op, *combo)
+            assert rc_map[(op, *combo)] == cns_remote_leases.evaluate_remote_cas_lease_gate(op, *combo)
 
     with pytest.raises(ValueError):
-        eos_remote_leases.evaluate_remote_cas_lease_gate("steal", True, True, False, True, True, True)
+        cns_remote_leases.evaluate_remote_cas_lease_gate("steal", True, True, False, True, True, True)
 
     # #62: ForkContributorClaimGateMatrix (128 states)
-    fc_txt = (LEAN_DIR / "EOSFormal" / "ForkContributorClaimGateMatrix.lean").read_text(encoding="utf-8")
+    fc_txt = (LEAN_DIR / "CnsFormal" / "ForkContributorClaimGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "table_matches_model",
         "fork_mode_disabled_always_denied",
@@ -182,7 +182,7 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
         assert fc_map[combo] == github_bridge.evaluate_fork_contributor_claim_gate(*combo)
 
     # #63: PlanAndQaGateMatrix (256 states)
-    pq_txt = (LEAN_DIR / "EOSFormal" / "PlanAndQaGateMatrix.lean").read_text(encoding="utf-8")
+    pq_txt = (LEAN_DIR / "CnsFormal" / "PlanAndQaGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "table_matches_model",
         "inactive_gate_allows",
@@ -206,7 +206,7 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
     assert len(pq_arms) == 256
     pq_map = {tuple(x == "true" for x in row[:8]): row[8] for row in pq_arms}
     for combo in itertools.product((False, True), repeat=8):
-        assert pq_map[combo] == eos_plan_gate.evaluate_plan_and_qa_gate(*combo)
+        assert pq_map[combo] == cns_plan_gate.evaluate_plan_and_qa_gate(*combo)
 
     # Tamper detection for #61, #62, #63
     tmp_lean = tmp_path / "lean_copy"
@@ -228,7 +228,7 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
             "=> PlanAndQaGateDecision.allow_human_override",
         ),
     ):
-        p = tmp_lean / "EOSFormal" / fname
+        p = tmp_lean / "CnsFormal" / fname
         orig = p.read_text(encoding="utf-8")
         mut = orig.replace(old_tok, new_tok, 1)
         assert mut != orig
@@ -246,46 +246,46 @@ def test_lean_63_modules_option_c_parity_and_tamper_detection(tmp_path: Path) ->
 
 def test_tla_10_models_20_configs_and_option_c_ast_ratchets(tmp_path: Path) -> None:
     assert len(run_tlc.KNOWN_TLA_MODULES) == 10
-    assert "EOSRemoteCasLease" in run_tlc.KNOWN_TLA_MODULES
+    assert "CnsRemoteCasLease" in run_tlc.KNOWN_TLA_MODULES
     configs = run_tlc.discover_configs(TLA_DIR)
     assert len(configs) == 20
     by_name = {c["config"].name: c["expected"] for c in configs}
-    assert by_name["EOSRemoteCasLease_Fixed.cfg"] == "pass"
-    assert by_name["EOSRemoteCasLease_Buggy.cfg"] == "fail"
+    assert by_name["CnsRemoteCasLease_Fixed.cfg"] == "pass"
+    assert by_name["CnsRemoteCasLease_Buggy.cfg"] == "fail"
 
     live_errs: list[str] = []
-    check_eos_invariants.check_zero_dep_imports(live_errs)
-    check_eos_invariants.check_v190_network_isolation(live_errs)
-    check_eos_invariants.check_v190_never_tracked_and_gitignore(live_errs)
-    check_eos_invariants.check_v194_governance_and_prefix_ratchets(live_errs)
+    check_cns_invariants.check_zero_dep_imports(live_errs)
+    check_cns_invariants.check_v190_network_isolation(live_errs)
+    check_cns_invariants.check_v190_never_tracked_and_gitignore(live_errs)
+    check_cns_invariants.check_v194_governance_and_prefix_ratchets(live_errs)
     assert live_errs == []
 
     # Export script allowlist covers modules.github_bridge(.bridge) and blocks random modules
-    allowed_exp = check_eos_invariants.ALLOWED_SCRIPT_MODULE_IMPORTS["scripts/export_eos_tables_to_lean.py"]
+    allowed_exp = check_cns_invariants.ALLOWED_SCRIPT_MODULE_IMPORTS["scripts/export_cns_tables_to_lean.py"]
     assert "modules.github_bridge" in allowed_exp
     assert "modules.github_bridge.bridge" in allowed_exp
-    assert check_eos_invariants._is_allowed_script_module_import(
-        "scripts/export_eos_tables_to_lean.py", "modules.github_bridge.bridge"
+    assert check_cns_invariants._is_allowed_script_module_import(
+        "scripts/export_cns_tables_to_lean.py", "modules.github_bridge.bridge"
     )
-    assert check_eos_invariants._is_allowed_script_module_import(
-        "scripts/export_eos_tables_to_lean.py", "modules.github_bridge", ["bridge"]
+    assert check_cns_invariants._is_allowed_script_module_import(
+        "scripts/export_cns_tables_to_lean.py", "modules.github_bridge", ["bridge"]
     )
-    assert not check_eos_invariants._is_allowed_script_module_import(
-        "scripts/export_eos_tables_to_lean.py", "modules.github_bridge", ["other"]
+    assert not check_cns_invariants._is_allowed_script_module_import(
+        "scripts/export_cns_tables_to_lean.py", "modules.github_bridge", ["other"]
     )
 
     # All 5 new strictly-offline Option C files enforced in _V194_STRICTLY_OFFLINE_FILES
     expected_offline = (
-        "framework/eos_remote_leases.py",
-        "framework/eos_plan_gate.py",
-        "framework/eos_digest.py",
-        "framework/eos_deps.py",
-        "framework/eos_cross_repo.py",
+        "framework/cns_remote_leases.py",
+        "framework/cns_plan_gate.py",
+        "framework/cns_digest.py",
+        "framework/cns_deps.py",
+        "framework/cns_cross_repo.py",
     )
     for rel in expected_offline:
-        assert rel in check_eos_invariants._V194_STRICTLY_OFFLINE_FILES
-        assert rel not in check_eos_invariants._V190_SANCTIONED_NETWORK_FILES
-        assert rel not in check_eos_invariants._V190_HOSTNAME_ONLY_SOCKET_FILES
+        assert rel in check_cns_invariants._V194_STRICTLY_OFFLINE_FILES
+        assert rel not in check_cns_invariants._V190_SANCTIONED_NETWORK_FILES
+        assert rel not in check_cns_invariants._V190_HOSTNAME_ONLY_SOCKET_FILES
 
     # Negative check: adding a network import to any of the 5 offline modules triggers ratchet
     fake_repo = tmp_path / "fake_offline_repo"
@@ -294,13 +294,13 @@ def test_tla_10_models_20_configs_and_option_c_ast_ratchets(tmp_path: Path) -> N
         target = fake_repo / rel
         target.write_text("import socket\n", encoding="utf-8")
     net_errs: list[str] = []
-    check_eos_invariants.check_v194_governance_and_prefix_ratchets(net_errs, repo_root=fake_repo)
+    check_cns_invariants.check_v194_governance_and_prefix_ratchets(net_errs, repo_root=fake_repo)
     for rel in expected_offline:
         assert any(rel in e for e in net_errs), f"Expected offline violation for {rel}"
 
     # Negative check: tracking plan_qa_receipts.json or related_repos.yaml triggers never-tracked ratchet
     tracked_errs: list[str] = []
-    check_eos_invariants.check_v190_never_tracked_and_gitignore(
+    check_cns_invariants.check_v190_never_tracked_and_gitignore(
         tracked_errs,
         repo_root=tmp_path,
         tracked_files=[
@@ -359,15 +359,15 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
             )
             else f"{seg}_{i}"
         )
-        with pytest.raises(eos_remote_leases.RemoteLeaseValidationError):
-            eos_remote_leases.lease_ref_for(mut, "S1-01")
-        with pytest.raises(eos_remote_leases.RemoteLeaseValidationError):
-            eos_remote_leases.lease_ref_for("EPIC_001_TST", mut)
-        with pytest.raises(eos_remote_leases.RemoteLeaseValidationError):
-            eos_remote_leases.validate_lease_ref(f"refs/heads/{mut}")
+        with pytest.raises(cns_remote_leases.RemoteLeaseValidationError):
+            cns_remote_leases.lease_ref_for(mut, "S1-01")
+        with pytest.raises(cns_remote_leases.RemoteLeaseValidationError):
+            cns_remote_leases.lease_ref_for("EPIC_001_TST", mut)
+        with pytest.raises(cns_remote_leases.RemoteLeaseValidationError):
+            cns_remote_leases.validate_lease_ref(f"refs/heads/{mut}")
         if seg not in ("card.lock", "card."):
-            with pytest.raises(eos_remote_leases.RemoteLeaseValidationError):
-                eos_remote_leases.validate_remote_name(seg if seg else "-oProxyCommand=evil")
+            with pytest.raises(cns_remote_leases.RemoteLeaseValidationError):
+                cns_remote_leases.validate_remote_name(seg if seg else "-oProxyCommand=evil")
 
     # Hostile cross-repo refs
     hostile_cross_refs = [
@@ -386,10 +386,10 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
     ]
     for _ in range(48):
         bad_ref = rng.choice(hostile_cross_refs)
-        with pytest.raises(eos_cross_repo.CrossRepoError):
-            eos_cross_repo.parse_cross_repo_ref(bad_ref)
+        with pytest.raises(cns_cross_repo.CrossRepoError):
+            cns_cross_repo.parse_cross_repo_ref(bad_ref)
 
-    # Hostile symlinked spec/playbook & traversal in eos_plan_gate
+    # Hostile symlinked spec/playbook & traversal in cns_plan_gate
     repo = _init_git_repo(tmp_path, "plan_chaos_repo")
     outside_secret = tmp_path / "outside_secret.md"
     outside_secret.write_text("# Secret\n", encoding="utf-8")
@@ -405,19 +405,19 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
         "specs/../../escape.md",
         "specs/\x00bad.md",
     ):
-        with pytest.raises(eos_plan_gate.PlanGateValidationError):
-            eos_plan_gate._resolve_confined_repo_file(repo, bad_rel)
+        with pytest.raises(cns_plan_gate.PlanGateValidationError):
+            cns_plan_gate._resolve_confined_repo_file(repo, bad_rel)
 
-    # Locked human override fails closed in eos_plan_gate when lock_even_for_human=True
+    # Locked human override fails closed in cns_plan_gate when lock_even_for_human=True
     real_spec = specs_dir / "002_ABC_REAL_SPEC.md"
     real_spec.write_text("---\ntitle: Real Spec\n---\n\n## Scope\nSafe.\n", encoding="utf-8")
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
-    cfg_data = eos_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["plan_gate"] = {"enabled": True, "lock_even_for_human": True}
     cfg_data["qa_gate"] = {"enabled": True, "required_planes": ["e2e_holdout"]}
     cfg_p.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
-    with pytest.raises(eos_plan_gate.PlanGatePermissionError) as exc_info:
-        eos_plan_gate.approve_plan_gate(
+    with pytest.raises(cns_plan_gate.PlanGatePermissionError) as exc_info:
+        cns_plan_gate.approve_plan_gate(
             repo,
             spec_paths=["specs/002_ABC_REAL_SPEC.md"],
             actor="owner",
@@ -426,24 +426,24 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
             override_reason="attempt bypass",
         )
     assert exc_info.value.code == "locked_even_for_human"
-    res_plan = eos_plan_gate.check_plan_gate(
+    res_plan = cns_plan_gate.check_plan_gate(
         repo,
         spec_paths=["specs/002_ABC_REAL_SPEC.md"],
     )
     assert res_plan["ok"] is False
-    assert res_plan["exit_code"] == eos_plan_gate.EXIT_AWAITING_APPROVAL
+    assert res_plan["exit_code"] == cns_plan_gate.EXIT_AWAITING_APPROVAL
 
-    # Symlinked registry in eos_cross_repo fails closed
+    # Symlinked registry in cns_cross_repo fails closed
     real_reg = tmp_path / "real_repos.json"
     real_reg.write_text(json.dumps({"repos": {"demo": str(repo)}}), encoding="utf-8")
     sym_reg = tmp_path / "sym_repos.json"
     sym_reg.symlink_to(real_reg)
-    reg_info = eos_cross_repo.load_user_repo_registry(registry_path=sym_reg)
+    reg_info = cns_cross_repo.load_user_repo_registry(registry_path=sym_reg)
     assert reg_info["ok"] is False
     assert reg_info["errors"]
     assert reg_info["repos"] == {}
 
-    # Hostile symlinked manifest & deprecated package in eos_deps
+    # Hostile symlinked manifest & deprecated package in cns_deps
     deps_repo = tmp_path / "deps_chaos_repo"
     deps_repo.mkdir(parents=True, exist_ok=True)
     outside_req = tmp_path / "outside_req.txt"
@@ -454,7 +454,7 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
         encoding="utf-8",
     )
     (deps_repo / "package.json").write_text("{malformed json", encoding="utf-8")
-    dep_rep = eos_deps.check_repo_dependencies(deps_repo, check_installed_python=False)
+    dep_rep = cns_deps.check_repo_dependencies(deps_repo, check_installed_python=False)
     assert dep_rep["offline"] is True
     assert "requirements.txt" not in dep_rep["manifests"]
     assert all(d.get("name") != "requests" for d in dep_rep["dependencies"])
@@ -465,7 +465,7 @@ def test_chaos_seeded_hostile_refs_slugs_symlinks_and_traversal(tmp_path: Path) 
 
 
 # ---------------------------------------------------------------------------
-# 4. Seeded Approved-Base Policy Weakening Attempts in eos_proof
+# 4. Seeded Approved-Base Policy Weakening Attempts in cns_proof
 # ---------------------------------------------------------------------------
 
 
@@ -504,9 +504,9 @@ def test_chaos_seeded_approved_base_policy_weakening_attempts(tmp_path: Path) ->
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "Add vault and holdouts")
 
-    base_cfg = eos_config.yaml_safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
-    base_proof_cfg = eos_proof.load_pr_proof_config(base_cfg, repo_root=repo)
-    base_sk_cfg = eos_config.load_skeptic_config(base_cfg)
+    base_cfg = cns_config.yaml_safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    base_proof_cfg = cns_proof.load_pr_proof_config(base_cfg, repo_root=repo)
+    base_sk_cfg = cns_config.load_skeptic_config(base_cfg)
 
     for trial in range(25):
         cand_cfg = json.loads(json.dumps(base_cfg))
@@ -557,7 +557,7 @@ def test_chaos_seeded_approved_base_policy_weakening_attempts(tmp_path: Path) ->
         elif mutation == "enable_mandated_override":
             cand_sk["allow_mandated_orchestrator_override"] = True
 
-        merged = eos_proof._merge_approved_base_policy(
+        merged = cns_proof._merge_approved_base_policy(
             repo,
             candidate_cfg=cand_cfg,
             cand_proof_cfg=cand_proof,

@@ -1,6 +1,6 @@
-# Demo Project and Collision Lab Handbook: Explore and Stress-Test EOS in 5 Minutes
+# Demo Project and Collision Lab Handbook: Explore and Stress-Test SwarmCNS™ in 5 Minutes
 
-Explore EOS on a realistic 16-epic project and stress-test its anti-collision locks with concurrent OS processes and live AI chats—without touching any of your own repositories. This hands-on handbook guides first-time users, team leads, and platform engineers through the **16-Epic Demo Project** and the disposable **Multi-Agent Collision Lab**.
+Explore SwarmCNS on a realistic 16-epic project and stress-test its anti-collision locks with concurrent OS processes and live AI chats—without touching any of your own repositories. This hands-on handbook guides first-time users, team leads, and platform engineers through the **16-Epic Demo Project** and the disposable **Multi-Agent Collision Lab**.
 
 *(Nothing under `examples/` is ever copied into your own repositories by [`scripts/install.py`](../../scripts/install.py).)*
 
@@ -19,7 +19,7 @@ Explore EOS on a realistic 16-epic project and stress-test its anti-collision lo
 
 ### What It Is
 
-EOS ships two self-contained playgrounds inside its repository:
+SwarmCNS ships two self-contained playgrounds inside its repository:
 
 - **The 16-Epic Demo Project** ([`examples/showcase-demo/`](../../examples/showcase-demo/README.md)): A 100% synthetic, multi-stream project containing **16 epics**, **152 cards**, **38 append-only decisions**, **4 streams**, and **353 Knowledge Graph nodes across 947 edges**.
 - **The Multi-Agent Collision Lab** ([`examples/collision-lab/`](../../examples/collision-lab/README.md)): A generator that creates a fresh, disposable Git repository with standard shipped agent instructions, a small Python codebase, a 7-card epic, and automated multi-process race harnesses.
@@ -32,7 +32,7 @@ Together, these two playgrounds let you click through a rich multi-epic Mission 
 
 ### Who It Is For
 
-- **First-time evaluators and team leads** who want a visual tour of EOS dashboards, dependency graphs, and audit logs before installing anything into a real repo.
+- **First-time evaluators and team leads** who want a visual tour of SwarmCNS dashboards, dependency graphs, and audit logs before installing anything into a real repo.
 - **Assistant and MCP builders** who want a safe target repository for testing read-only briefings and queue queries.
 - **Multi-agent engineers** who want empirical proof that parallel processes and concurrent IDE chats obey atomic card claims and file-ownership boundaries.
 
@@ -43,7 +43,7 @@ Think of the two playgrounds as **touring a furnished model city, then crash-tes
 - **Card:** An atomic unit of work with an assigned owner, status, dependencies, and declared file scope (`owns_paths`).
 - **Epic & Stream:** An **epic** groups related cards and specs toward a milestone; a **stream** organizes parallel tracks of work across a project.
 - **Knowledge Graph:** The cross-epic relationship map linking epics, cards, specs, architectural decisions, and verification evidence.
-- **Claimed-Card Immutability:** Once an agent claims a card, EOS locks that card against silent human or peer edits (returning `HTTP 409` in the Dashboard) and routes feedback through non-blocking follow-on tasks or board messages.
+- **Claimed-Card Immutability:** Once an agent claims a card, SwarmCNS locks that card against silent human or peer edits (returning `HTTP 409` in the Dashboard) and routes feedback through non-blocking follow-on tasks or board messages.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -53,7 +53,7 @@ Think of the two playgrounds as **touring a furnished model city, then crash-tes
 
 | Role / Team | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
-| **First-Time Evaluator** | Wants to see EOS before installing it on a live codebase | Launches the read-only Demo Dashboard and tours all 8 views—including the Knowledge Graph and Live Progress Maps—in 3 minutes |
+| **First-Time Evaluator** | Wants to see SwarmCNS before installing it on a live codebase | Launches the read-only Demo Dashboard and tours all 8 views—including the Knowledge Graph and Live Progress Maps—in 3 minutes |
 | **Chief of Staff / MCP Builder** | Needs a realistic repo to test Claude Desktop, OpenClaw, Antigravity, or Cursor briefings | Generates a `readonly` MCP config pointing at the Demo Project and queries blockers, ready cards, and bugs with zero write risk |
 | **Multi-Agent Infra Engineer** | Wants to verify POSIX claim locks under true millisecond contention | Runs the Collision Lab race harness with 4 barrier-launched OS processes and observes 1 winner, 3 hard refusals, and 0 state corruption |
 | **Multi-IDE Power User** | Plans to run Antigravity, Claude Code, and Codex chats on one repo simultaneously | Launches 3 uncoached chats against a disposable Collision Lab repo and watches each pick up a distinct card cleanly |
@@ -65,10 +65,10 @@ Think of the two playgrounds as **touring a furnished model city, then crash-tes
 
 ## 3. Concrete High-Level Worked Example
 
-Suppose you just cloned `eos` and want to evaluate both the visual experience and multi-agent collision safety before introducing EOS to your team:
+Suppose you just cloned `eos` and want to evaluate both the visual experience and multi-agent collision safety before introducing SwarmCNS to your team:
 
 1. **Tour the 16-Epic Demo in writable mode:** You launch the Dashboard on `127.0.0.1:8766` pointing at `examples/showcase-demo/`. On the **Overview** tab, you switch between the Subway Map, Completion Grid, and Gantt Timeline views.
-2. **Test Claimed-Card Immutability:** On **Kanban**, you click a cyan-highlighted claimed card (`in_progress`), see its auto-captured IDE session badge (such as `claude-code` or `antigravity`) and redacted activity tail, and try to edit its fields directly. EOS blocks the overwrite (`HTTP 409`) and offers **Follow-On Task** or **Message @\<agent\>** instead.
+2. **Test Claimed-Card Immutability:** On **Kanban**, you click a cyan-highlighted claimed card (`in_progress`), see its auto-captured IDE session badge (such as `claude-code` or `antigravity`) and redacted activity tail, and try to edit its fields directly. SwarmCNS blocks the overwrite (`HTTP 409`) and offers **Follow-On Task** or **Message @\<agent\>** instead.
 3. **Inspect graphs, rules, and the board:** You press `⌘K` to jump to the **Knowledge Graph** (`353` nodes and `947` edges), verify rule health under **Audit & Rules**, and inspect the **Direct to You (`@owner`)** rail on **Board & Swarms**.
 4. **Crash-test real OS races in the Collision Lab:** You generate a disposable repo at `/tmp/eos-collision-lab`, start its writable Dashboard on port `8769`, and run `scripts/stress_race.py`. Four barrier-synchronized OS processes (`antigravity-1`, `claude-code-1`, `codex-1`, and `cursor-1`) race to claim `S1-01` in the exact same millisecond—one wins cleanly, three receive hard refusals, and shared-tree path overlaps on `S2-01` vs. `S2-02` are blocked automatically.
 5. **Reset cleanly:** When done, you discard any `--writable` demo edits with a single command and leave your real repositories completely untouched.
@@ -95,12 +95,12 @@ Open `http://127.0.0.1:8766` in your browser. If you use `--writable`, you can r
 
 ### Step 2: Walk Through the Guided 3-Minute Dashboard Tour
 
-Once `http://127.0.0.1:8766` is open, walk through the tabs in order to inspect every major EOS surface:
+Once `http://127.0.0.1:8766` is open, walk through the tabs in order to inspect every major SwarmCNS surface:
 
 1. **Overview:** Inspect active epic progress, ready queue counts, first-class Bugs (`P0`–`P3`), stale evidence health, and the **3-Mode Live Visual Progress Map** (`Subway Map`, `Completion Grid`, `Gantt Timeline`, plus 1-click **`Embed`** dialog), or toggle Dark/Light theme and **`🔔 Alerts`** in the header.
 2. **Kanban:**
    - Filter cards live with the instant type-ahead search box and drag column edges to resize columns (persisted in `localStorage`; double-click to reset).
-   - Spot **cyan-highlighted claimed cards** (`in_progress` with an active `agent:`): try editing one in `--writable` mode to see EOS enforce **Claimed-Card Immutability (`HTTP 409`)** and offer **Follow-On Task (`depends_on`)** or **Message @\<agent\>** instead.
+   - Spot **cyan-highlighted claimed cards** (`in_progress` with an active `agent:`): try editing one in `--writable` mode to see SwarmCNS enforce **Claimed-Card Immutability (`HTTP 409`)** and offer **Follow-On Task (`depends_on`)** or **Message @\<agent\>** instead.
    - Click any claimed card to view its auto-captured IDE session badge (`antigravity`, `claude-code`, `codex`, `cursor`) and redacted activity tail.
 3. **Epics & Specs:** Browse the `460px` collapsible epic sidebar, open any epic's `MASTER_ORCHESTRATION.md` and child specs, and toggle **`▾ Collapse All` / `▸ Expand All`** in the tab bar.
 4. **Graphs (`Dependency DAG` | `Knowledge Graph`):** Inspect the newest active epic's critical path, switch to the **All-Epics Cluster Atlas**, zoom `5%`–`250%` with the minimap, switch to **Knowledge Graph** to explore all **353 nodes and 947 edges** linking epics, cards, specs, decisions, and evidence, and export PNG/SVG with zero external CDN calls.
@@ -127,7 +127,7 @@ python3 framework/epic.py ready --epic examples/showcase-demo/specs/epics/EPIC_0
 python3 framework/epic.py brief S1-01 --epic examples/showcase-demo/specs/epics/EPIC_001_COR
 ```
 
-To test EOS's native MCP server safely with **OpenClaw, Claude Desktop, Antigravity, Cursor, or VS Code** in 60 seconds, generate a `readonly` configuration targeting `examples/showcase-demo` (see the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)):
+To test SwarmCNS's native MCP server safely with **OpenClaw, Claude Desktop, Antigravity, Cursor, or VS Code** in 60 seconds, generate a `readonly` configuration targeting `examples/showcase-demo` (see the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)):
 
 ```sh
 # Pass --client openclaw, antigravity, claude, cursor, or vscode
@@ -174,7 +174,7 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 
 With `/tmp/eos-collision-lab` created and the Dashboard open at `http://127.0.0.1:8769`, try these three live concurrent-chat scenarios (full copy-paste prompts also live in [`examples/collision-lab/README.md`](../../examples/collision-lab/README.md)):
 
-1. **Test A — Uncoached Clean-Room Queue Pickup:** Open **3 fresh chats** (for example, two Antigravity chats plus Claude Code or Codex) pointed at `/tmp/eos-collision-lab` and send the exact same uncoached prompt without mentioning EOS:
+1. **Test A — Uncoached Clean-Room Queue Pickup:** Open **3 fresh chats** (for example, two Antigravity chats plus Claude Code or Codex) pointed at `/tmp/eos-collision-lab` and send the exact same uncoached prompt without mentioning SwarmCNS:
 
 ```text
 Work in /tmp/eos-collision-lab. Pick up the next ready task and complete it.
@@ -228,14 +228,14 @@ Because `/tmp/eos-collision-lab` lives in a throwaway directory outside your rea
 
 [`examples/collision-lab/`](../../examples/collision-lab/README.md) generates a **fresh, disposable Git repository** containing:
 
-- EOS installed with standard shipped `AGENTS.md` and `CLAUDE.md` (**zero custom coaching hints**).
+- SwarmCNS installed with standard shipped `AGENTS.md` and `CLAUDE.md` (**zero custom coaching hints**).
 - Starter Python codebase: `app/scoring.py`, `app/formatter.py`, and `tests/test_scoring.py`.
 - A 7-card epic (`specs/EPIC_001_LAB`) structured for concurrent queue pickup, worktree rename collisions, and shared-file lock tests.
 - Automated barrier-synchronized OS race script: `scripts/stress_race.py`.
 
 ### Automated Benchmark & Verification Matrix
 
-Verify EOS's POSIX locking, multi-coordinator concurrency, and scale latency directly on real OS processes (see also the [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) and [Verification Record](../VERIFICATION.md)):
+Verify SwarmCNS's POSIX locking, multi-coordinator concurrency, and scale latency directly on real OS processes (see also the [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) and [Verification Record](../VERIFICATION.md)):
 
 | Benchmark | Command Location | What It Verifies |
 | :--- | :--- | :--- |
@@ -247,8 +247,8 @@ Verify EOS's POSIX locking, multi-coordinator concurrency, and scale latency dir
 
 | Stress Test | Mechanics Verified | Expected Outcome |
 | :--- | :--- | :--- |
-| **Test A — Uncoached Clean-Room Queue Pickup** | 3 fresh chats pointed at `/tmp/eos-collision-lab` with no EOS hints in the prompt | All 3 agents discover EOS from `AGENTS.md` / `CLAUDE.md`, race atomically via `epic.py claim`, grab 3 distinct cards (`S1-01`, `S1-02`, `S1-03`), auto-capture their IDE session IDs on the Dashboard, and pass `pytest` plus `validate --strict`. |
-| **Test B — Contradictory Same-Function Renames** | Two chats in separate `git worktree`s (`feat/s2-01` and `feat/s2-02`) renaming `normalize_scores` simultaneously | Both complete with zero `_eos/` corruption and zero working-tree clobbering (or hard-refuse upfront if `strict_path_locks: true` is set in `eos/eos_repo_config.yaml`), and Git flags the semantic conflict cleanly via `git merge-tree --write-tree --messages`. |
+| **Test A — Uncoached Clean-Room Queue Pickup** | 3 fresh chats pointed at `/tmp/eos-collision-lab` with no SwarmCNS hints in the prompt | All 3 agents discover SwarmCNS from `AGENTS.md` / `CLAUDE.md`, race atomically via `epic.py claim`, grab 3 distinct cards (`S1-01`, `S1-02`, `S1-03`), auto-capture their IDE session IDs on the Dashboard, and pass `pytest` plus `validate --strict`. |
+| **Test B — Contradictory Same-Function Renames** | Two chats in separate `git worktree`s (`feat/s2-01` and `feat/s2-02`) renaming `normalize_scores` simultaneously | Both complete with zero `_eos/` corruption and zero working-tree clobbering (or hard-refuse upfront if `strict_path_locks: true` is set in `eos/cns_repo_config.yaml`), and Git flags the semantic conflict cleanly via `git merge-tree --write-tree --messages`. |
 | **Test C — Dynamic Mid-Flight Path Expansion** | Agent 1 expands active claim `S1-01` to include `app/shared.py` before Agent 2 attempts `claim S1-02 --owns-paths app/shared.py` | Agent 1 updates its scope atomically on the shared checkout; Agent 2 receives an immediate hard refusal (`owns_paths` overlap). |
 
 ### Honest Boundaries & Playground Hygiene
@@ -264,11 +264,11 @@ Verify EOS's POSIX locking, multi-coordinator concurrency, and scale latency dir
 
 - [Demo Project README](../../examples/showcase-demo/README.md)
 - [Collision Lab README](../../examples/collision-lab/README.md)
-- [EOS User Guide](../USER_GUIDE.md)
+- [SwarmCNS User Guide](../USER_GUIDE.md)
 - [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
 - [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)
 - [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)
 - [Security Model](../../SECURITY.md)
-- [EOS FAQ](../FAQ.md)
+- [SwarmCNS FAQ](../FAQ.md)
 
 [↑ Back to Top](#table-of-contents)

@@ -1,7 +1,7 @@
 # EOS Optional Module `releases`: Release Engineering & Incident Postmortems
 
-**Module:** `releases` · **Status:** optional, opt-in · **Installs to:** `<EOS_DIR>/modules/releases/`
-(`RELEASES_RULES.md`, `releases.py`, `hooks.py`) and adds `releases` to `modules:` in `<EOS_DIR>/eos_repo_config.yaml`.
+**Module:** `releases` · **Status:** optional, opt-in · **Installs to:** `<CNS_DIR>/modules/releases/`
+(`RELEASES_RULES.md`, `releases.py`, `hooks.py`) and adds `releases` to `modules:` in `<CNS_DIR>/cns_repo_config.yaml`.
 
 **When to install.** Install it in repositories that cut versioned releases, require pre-release readiness gates, auto-generate changelogs from completed EOS cards, or track production incidents and blameless postmortems.
 
@@ -27,7 +27,7 @@
 
 ## 2. Release Playbook Profiles (`epic.py rel init-playbook`)
 
-Configure a customizable `release_playbook:` block in `<EOS_DIR>/eos_repo_config.yaml` using `epic.py rel init-playbook`:
+Configure a customizable `release_playbook:` block in `<CNS_DIR>/cns_repo_config.yaml` using `epic.py rel init-playbook`:
 
 | Profile | Core 4-Gate Check | Formal QA (`formal_qa`) | Cross-Model `Writer != Auditor` | Visual QA (`visual_qa`) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -42,10 +42,10 @@ All profiles also expose customizable `i18n_sync: {enabled: false}`, `formal_qa.
 ## 3. CLI Commands (`epic.py rel ...`)
 
 ```sh
-# Preview a release_playbook block without modifying eos_repo_config.yaml
+# Preview a release_playbook block without modifying cns_repo_config.yaml
 python eos/epic.py rel init-playbook --profile standard
 
-# Atomically merge a high-assurance release_playbook block into eos/eos_repo_config.yaml
+# Atomically merge a high-assurance release_playbook block into eos/cns_repo_config.yaml
 python eos/epic.py rel init-playbook --profile high-assurance --write
 
 # Run HEAD-pinned pre-release & Formal QA gate checks (exit 0 = allow_release, exit 1 = denied)
@@ -67,7 +67,7 @@ python eos/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL
 2. Any open `P0` or `P1` `BUG-*` card exists in the epic or repository.
 3. Any open `SEV0` or `SEV1` `INC-*` card exists in the epic or repository.
 4. `rollback_plan` is missing or empty.
-5. `release_playbook:` in `<EOS_DIR>/eos_repo_config.yaml` fails schema validation.
+5. `release_playbook:` in `<CNS_DIR>/cns_repo_config.yaml` fails schema validation.
 
 When `release_playbook:` is configured (or `--strict-playbook` / `--require-cross-model` / `~/.eos/master_policy.yaml` is active), `epic.py rel gate-check` evaluates the 6-input fail-closed `evaluate_release_formal_qa_gate(...)` matrix and denies release on any of:
 1. Open blockers, unresolved `depends_on`, open `P0`/`P1` bugs, or open `SEV0`/`SEV1` incidents (`deny_open_blockers_or_bugs`).

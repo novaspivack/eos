@@ -20,11 +20,12 @@ for _p in (str(REPO_ROOT), str(FRAMEWORK_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_acp  # noqa: E402
-import eos_autopilot_kernel as kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_skills  # noqa: E402
+import cns_acp  # noqa: E402
+import cns_autopilot_kernel as kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_skills  # noqa: E402
 import epic as epic_mod  # noqa: E402
 from modules.autopilot import autopilot, hooks, runners  # noqa: E402
 
@@ -45,11 +46,11 @@ def _init_git_repo(tmp_path: Path, name: str = "repo", *, enable_autopilot: bool
     _git(repo, "config", "user.name", "EOS Test")
     _git(repo, "config", "user.email", "eos-test@example.com")
 
-    eos_dir = repo / "eos"
-    (eos_dir / "footers").mkdir(parents=True, exist_ok=True)
-    (eos_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
+    cns_dir = repo / "eos"
+    (cns_dir / "footers").mkdir(parents=True, exist_ok=True)
+    (cns_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
     mods = "modules: [autopilot]\n" if enable_autopilot else "modules: []\n"
-    (eos_dir / "eos_repo_config.yaml").write_text(
+    (cns_dir / "cns_repo_config.yaml").write_text(
         f"repo_id: {name}\n{mods}",
         encoding="utf-8",
     )
@@ -128,7 +129,7 @@ def test_r1_p0_1_runner_argv_valid_commands_allowed() -> None:
 
 
 # ---------------------------------------------------------------------------
-# P0 #2: Directory-scoped globs & static-prefix overlap in eos_skills.py
+# P0 #2: Directory-scoped globs & static-prefix overlap in cns_skills.py
 # ---------------------------------------------------------------------------
 
 
@@ -146,7 +147,7 @@ def test_r1_p0_1_runner_argv_valid_commands_allowed() -> None:
         "formal/**",
         "formal/*",
         "formal/lean/*",
-        "formal/*/EOSFormal/*.lean",
+        "formal/*/CnsFormal/*.lean",
         ".github/*",
         "modules/**/master_policy.yaml",
     ],
@@ -155,21 +156,21 @@ def test_r1_p0_2_skills_directory_globs_cannot_bypass_layer1(
     tmp_path: Path,
     bad_target: str,
 ) -> None:
-    scan = eos_skills.scan_skill_content("Safe coding tip.", target_paths=[bad_target])
+    scan = cns_skills.scan_skill_content("Safe coding tip.", target_paths=[bad_target])
     assert scan["touches_layer1_or_policy"] is True
     assert scan["clean"] is False
 
     repo = tmp_path / "repo"
     (repo / "framework").mkdir(parents=True, exist_ok=True)
-    (repo / "framework" / "eos_mandates.py").write_text("# eos source marker\n", encoding="utf-8")
-    obs = eos_skills.record_observation(repo, "Safe coding tip.", name="glob-bypass", target_paths=[bad_target])
-    with pytest.raises(eos_skills.SkillsGateDeniedError):
-        eos_skills.admit_skill(repo, obs["observation_id"], verify_receipt_ok=True, bakeoff_delta=0.2, local_only=True)
+    (repo / "framework" / "cns_mandates.py").write_text("# eos source marker\n", encoding="utf-8")
+    obs = cns_skills.record_observation(repo, "Safe coding tip.", name="glob-bypass", target_paths=[bad_target])
+    with pytest.raises(cns_skills.SkillsGateDeniedError):
+        cns_skills.admit_skill(repo, obs["observation_id"], verify_receipt_ok=True, bakeoff_delta=0.2, local_only=True)
 
 
 def test_r1_p0_2_skills_valid_target_paths_still_allowed() -> None:
     for ok_path in ("modules/demo/helper.py", "src/app/service.py", "scripts/user_custom_note.md"):
-        scan = eos_skills.scan_skill_content("Safe coding tip.", target_paths=[ok_path])
+        scan = cns_skills.scan_skill_content("Safe coding tip.", target_paths=[ok_path])
         assert scan["touches_layer1_or_policy"] is False
         assert scan["clean"] is True
 
@@ -186,8 +187,8 @@ def test_r1_p0_3_capability_bookend_validates_command_and_paths_without_early_re
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo, _ = _init_git_repo(tmp_path)
 
     prof = kernel.load_capability_profile("engineer", repo_root=repo)
@@ -248,8 +249,8 @@ def test_r1_p0_3_spi_cannot_patch_command_target_paths_or_capability(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo, _ = _init_git_repo(tmp_path)
 
     script = tmp_path / f"patch_{forbidden_key}.py"
@@ -296,7 +297,7 @@ def test_r1_p0_4_empty_master_policy_allowlist_fails_closed(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
     repo, _ = _init_git_repo(tmp_path)
 
     prof = kernel.load_capability_profile("basic", repo_root=repo, master_policy=mp)
@@ -320,7 +321,7 @@ def test_r1_p1_5_acp_oversized_cl_and_header_terminates_without_smuggling(tmp_pa
     # 1. Oversized Content-Length frame followed by smuggled NDJSON ping
     smuggled = b'Content-Length: 9999999\r\n\r\n{"jsonrpc":"2.0","id":99,"method":"ping"}\n'
     out_buf = io.BytesIO()
-    rc = eos_acp.serve_stdio(
+    rc = cns_acp.serve_stdio(
         repo,
         stdin=io.BytesIO(smuggled),
         stdout=out_buf,
@@ -336,11 +337,11 @@ def test_r1_p1_5_acp_oversized_cl_and_header_terminates_without_smuggling(tmp_pa
     # 2. Oversized header line followed by smuggled NDJSON ping
     big_hdr = (
         b"Content-Length: 40\r\nX-Big: "
-        + (b"A" * (eos_acp.MAX_ACP_HEADER_LINE_BYTES + 200))
+        + (b"A" * (cns_acp.MAX_ACP_HEADER_LINE_BYTES + 200))
         + b'\r\n\r\n{"jsonrpc":"2.0","id":100,"method":"ping"}\n'
     )
     out_hdr = io.BytesIO()
-    eos_acp.serve_stdio(repo, stdin=io.BytesIO(big_hdr), stdout=out_hdr, stderr=io.StringIO())
+    cns_acp.serve_stdio(repo, stdin=io.BytesIO(big_hdr), stdout=out_hdr, stderr=io.StringIO())
     hdr_lines = [json.loads(ln) for ln in out_hdr.getvalue().decode("utf-8").splitlines() if ln.strip()]
     assert len(hdr_lines) == 1
     assert hdr_lines[0]["error"]["code"] == -32700
@@ -349,7 +350,7 @@ def test_r1_p1_5_acp_oversized_cl_and_header_terminates_without_smuggling(tmp_pa
     # 3. Header block missing Content-Length followed by smuggled NDJSON ping
     no_cl = b'X-Other: value\r\n\r\n{"jsonrpc":"2.0","id":101,"method":"ping"}\n'
     out_nocl = io.BytesIO()
-    eos_acp.serve_stdio(repo, stdin=io.BytesIO(no_cl), stdout=out_nocl, stderr=io.StringIO())
+    cns_acp.serve_stdio(repo, stdin=io.BytesIO(no_cl), stdout=out_nocl, stderr=io.StringIO())
     nocl_lines = [json.loads(ln) for ln in out_nocl.getvalue().decode("utf-8").splitlines() if ln.strip()]
     assert len(nocl_lines) == 1
     assert nocl_lines[0]["error"]["code"] == -32700
@@ -357,7 +358,7 @@ def test_r1_p1_5_acp_oversized_cl_and_header_terminates_without_smuggling(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# P1 #7: eos_reflex master_policy.yaml monotonic clamping & fail-closed
+# P1 #7: cns_reflex master_policy.yaml monotonic clamping & fail-closed
 # ---------------------------------------------------------------------------
 
 
@@ -369,8 +370,8 @@ def test_r1_p1_7_reflex_master_policy_clamping_and_fail_closed(
     (fake_home / ".eos").mkdir(parents=True)
     mp_path = fake_home / ".eos" / "master_policy.yaml"
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_path))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
 
     repo, _ = _init_git_repo(tmp_path)
     (repo / ".eos-local").mkdir(exist_ok=True)
@@ -395,7 +396,7 @@ def test_r1_p1_7_reflex_master_policy_clamping_and_fail_closed(
         encoding="utf-8",
     )
 
-    st = eos_reflex.get_reflex_status(repo)
+    st = cns_reflex.get_reflex_status(repo)
     assert st["config"]["max_reflex_hops"] == 2
     assert st["config"]["cooldown_seconds"] == 120
     assert st["config"]["slot_cap"] == 2
@@ -405,16 +406,16 @@ def test_r1_p1_7_reflex_master_policy_clamping_and_fail_closed(
 
     # Corrupt master_policy.yaml fails closed
     mp_path.write_text(":::bad: [yaml", encoding="utf-8")
-    with pytest.raises(eos_reflex.ReflexError):
-        eos_reflex.get_reflex_status(repo)
+    with pytest.raises(cns_reflex.ReflexError):
+        cns_reflex.get_reflex_status(repo)
 
     # Symlinked master_policy.yaml fails closed
     outside = tmp_path / "outside_mp.yaml"
     outside.write_text("reflex:\n  slot_cap: 64\n", encoding="utf-8")
     mp_path.unlink()
     mp_path.symlink_to(outside)
-    with pytest.raises(eos_reflex.ReflexError, match="symlink"):
-        eos_reflex.evaluate_reflexes(repo, dry_run=True)
+    with pytest.raises(cns_reflex.ReflexError, match="symlink"):
+        cns_reflex.evaluate_reflexes(repo, dry_run=True)
 
 
 # ---------------------------------------------------------------------------
@@ -429,8 +430,8 @@ def test_r1_p1_8_symlinked_eos_local_and_save_before_resolve(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo, _ = _init_git_repo(tmp_path)
 
     outside = tmp_path / "outside_dir"
@@ -456,10 +457,10 @@ def test_r1_p1_8_symlinked_eos_local_and_save_before_resolve(
     with pytest.raises(kernel.AutopilotPolicyError, match="symlink"):
         kernel.save_capability_profile(repo / ".eos-local" / "autopilot_profiles", "evil2", {"allow": ["read_repo"]})
 
-    # 3. Symlinked EOS_GLOBAL_HOME rejects load_capability_profile
+    # 3. Symlinked CNS_GLOBAL_HOME rejects load_capability_profile
     sym_global = tmp_path / "sym_global"
     sym_global.symlink_to(outside)
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(sym_global))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(sym_global))
     with pytest.raises(kernel.AutopilotPolicyError, match="symlink"):
         kernel.load_capability_profile("evil")
 
@@ -476,8 +477,8 @@ def test_r1_p1_9_presence_registration_slot_slicing_and_post_hook_denial(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
 
     repo, epic_dir = _init_git_repo(tmp_path)
@@ -490,7 +491,7 @@ def test_r1_p1_9_presence_registration_slot_slicing_and_post_hook_denial(
     probe_py.write_text(
         "import json, os, time\n"
         "from pathlib import Path\n"
-        f"p = Path({str(repo / '.eos-board' / 'presence.json')!r})\n"
+        f"p = Path({str(cns_config.resolve_repo_state_dir(repo, '.cns-board') / 'presence.json')!r})\n"
         "pid = os.getpid()\n"
         "data = {}\n"
         "deadline = time.monotonic() + 2.0\n"
@@ -536,10 +537,10 @@ def test_r1_p1_9_presence_registration_slot_slicing_and_post_hook_denial(
     ]
     assert len(active_recs) == 1
     assert active_recs[0]["pgid"] > 1
-    assert eos_board.list_presence(repo, include_inactive=False) == []
+    assert cns_board.list_presence(repo, include_inactive=False) == []
 
     # (b) With 1 active managed worker already present and max_workers=2, slice to 1 available slot
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="existing-ap-worker",
         role="worker",
@@ -574,7 +575,7 @@ def test_r1_p1_9_presence_registration_slot_slicing_and_post_hook_denial(
 
     # (c) If kill-switch activates right before on_finish (after runner exited 0 cleanly),
     # live budget/kill-switch context refresh + MiddlewareDecision check rewinds & records loss!
-    eos_board.record_presence(repo, agent="existing-ap-worker", status="released")
+    cns_board.record_presence(repo, agent="existing-ap-worker", status="released")
     clean_dirty_script = "from pathlib import Path; Path('src/beta.txt').write_text('dirty\\n', encoding='utf-8')"
     cfg_path.write_text(
         json.dumps({"runners": {"custom-local": {"command": [sys.executable, "-c", clean_dirty_script], "prompt_mode": "stdin"}}}),
@@ -636,7 +637,7 @@ def test_r1_p1_10_kill_switch_skips_remote_host_and_stale_presence(tmp_path: Pat
     )
     try:
         pgid = os.getpgid(proc.pid)
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo,
             agent="remote-worker",
             host="other-machine.invalid",
@@ -644,27 +645,27 @@ def test_r1_p1_10_kill_switch_skips_remote_host_and_stale_presence(tmp_path: Pat
             pgid=pgid,
             managed_by_autopilot=True,
         )
-        res_remote = eos_board.trigger_kill_switch(repo, actor="owner", reason="check host guard", grace_seconds=0.2)
+        res_remote = cns_board.trigger_kill_switch(repo, actor="owner", reason="check host guard", grace_seconds=0.2)
         assert res_remote["terminated"] == []
         assert any(s["reason"] == "remote_host_presence" for s in res_remote["skipped_unmanaged"])
         assert proc.poll() is None
 
-        eos_board.clear_kill_switch(repo, actor="owner", reason="reset")
-        eos_board.resume_board(repo, by="owner")
+        cns_board.clear_kill_switch(repo, actor="owner", reason="reset")
+        cns_board.resume_board(repo, by="owner")
 
         # Mark stale presence (> TTL) on local host
-        bdir = eos_board.board_dir(repo)
+        bdir = cns_board.board_dir(repo)
         pres_path = bdir / "presence.json"
         pres_doc = json.loads(pres_path.read_text(encoding="utf-8"))
         sessions = pres_doc.get("sessions") if isinstance(pres_doc.get("sessions"), dict) else pres_doc
-        stale_iso = (datetime.now(timezone.utc) - timedelta(seconds=eos_board.DEFAULT_PRESENCE_TTL_SECONDS + 120)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        stale_iso = (datetime.now(timezone.utc) - timedelta(seconds=cns_board.DEFAULT_PRESENCE_TTL_SECONDS + 120)).strftime("%Y-%m-%dT%H:%M:%SZ")
         for key, rec in list(sessions.items()):
-            rec["host"] = eos_board._current_host()
+            rec["host"] = cns_board._current_host()
             rec["last_seen"] = stale_iso
             sessions[key] = rec
         pres_path.write_text(json.dumps(pres_doc), encoding="utf-8")
 
-        res_stale = eos_board.trigger_kill_switch(repo, actor="owner", reason="check ttl guard", grace_seconds=0.2)
+        res_stale = cns_board.trigger_kill_switch(repo, actor="owner", reason="check ttl guard", grace_seconds=0.2)
         assert res_stale["terminated"] == []
         assert any(s["reason"] == "stale_presence" for s in res_stale["skipped_unmanaged"])
         assert proc.poll() is None
@@ -686,8 +687,8 @@ def test_r1_p1_11_privacy_cross_filtering_across_ledger_skills_reflex_and_snapsh
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo, _ = _init_git_repo(tmp_path)
 
     priv_ep = repo / ".eos-local" / "private" / "EPIC_999_PRV"
@@ -695,7 +696,7 @@ def test_r1_p1_11_privacy_cross_filtering_across_ledger_skills_reflex_and_snapsh
     priv_ep_obj = epic_mod.load_epic(priv_ep)
     epic_mod.new_card(priv_ep_obj, "S1-99", "Private task", "S1", owns_paths=["secret.txt"])
 
-    # (a) ResultsLedger & eos_skills without explicit is_private=True still filtered by epic_id!
+    # (a) ResultsLedger & cns_skills without explicit is_private=True still filtered by epic_id!
     ledger = kernel.ResultsLedger(repo)
     ledger.record_outcome("win", epic_id="EPIC_001_PUB", card_uid="EPIC_001_PUB/S1-01", summary="Public win", is_private=False)
     ledger.record_outcome("loss", epic_id="EPIC_999_PRV", card_uid="EPIC_999_PRV/S1-99", summary="LEAK_PRIV_LEDGER", is_private=False)
@@ -706,7 +707,7 @@ def test_r1_p1_11_privacy_cross_filtering_across_ledger_skills_reflex_and_snapsh
     assert loaded_pub["total_losses"] == 0
     assert "LEAK_PRIV_LEDGER" not in json.dumps(ledger.summarize(exclude_private=True))
 
-    obs_priv = eos_skills.record_observation(
+    obs_priv = cns_skills.record_observation(
         repo,
         "Private observation content.",
         name="priv-obs",
@@ -714,16 +715,16 @@ def test_r1_p1_11_privacy_cross_filtering_across_ledger_skills_reflex_and_snapsh
         source_card_uid="EPIC_999_PRV/S1-99",
         is_private=False,
     )
-    eos_skills.admit_skill(repo, obs_priv["observation_id"], verify_receipt_ok=True, bakeoff_delta=0.2, local_only=True)
-    assert eos_skills.list_observations(repo, exclude_private=True) == []
-    assert eos_skills.list_admitted_skills(repo, exclude_private=True) == []
-    ver_pub = eos_skills.verify_admitted_skills(repo, exclude_private=True)
+    cns_skills.admit_skill(repo, obs_priv["observation_id"], verify_receipt_ok=True, bakeoff_delta=0.2, local_only=True)
+    assert cns_skills.list_observations(repo, exclude_private=True) == []
+    assert cns_skills.list_admitted_skills(repo, exclude_private=True) == []
+    ver_pub = cns_skills.verify_admitted_skills(repo, exclude_private=True)
     assert ver_pub["active_count"] == 0
     assert ver_pub["verified_count"] == 0
 
     # (b) Reflex status hides wake_on:EPIC_999_PRV/... and board:... even after dedup_history eviction
     (repo / ".eos-local" / "reflex.yaml").write_text("max_reflex_hops: 20\ncooldown_seconds: 0\n", encoding="utf-8")
-    eos_reflex.evaluate_reflexes(
+    cns_reflex.evaluate_reflexes(
         repo,
         dry_run=False,
         event_overrides=[
@@ -748,16 +749,16 @@ def test_r1_p1_11_privacy_cross_filtering_across_ledger_skills_reflex_and_snapsh
     # Evict dedup_history completely with public events
     pub_batch = [
         {"event_id": f"pub-evict-{i}", "event_type": "card_ready_unclaimed", "epic_id": "EPIC_001_PUB", "chain_id": f"pub-c-{i}"}
-        for i in range(eos_reflex.MAX_DEDUP_HISTORY + 10)
+        for i in range(cns_reflex.MAX_DEDUP_HISTORY + 10)
     ]
-    for start in range(0, len(pub_batch), eos_reflex.DEFAULT_SLOT_CAP):
-        eos_reflex.evaluate_reflexes(
+    for start in range(0, len(pub_batch), cns_reflex.DEFAULT_SLOT_CAP):
+        cns_reflex.evaluate_reflexes(
             repo,
             dry_run=False,
-            event_overrides=pub_batch[start : start + eos_reflex.DEFAULT_SLOT_CAP],
+            event_overrides=pub_batch[start : start + cns_reflex.DEFAULT_SLOT_CAP],
             now=200.0 + start,
         )
-    rx_pub = eos_reflex.get_reflex_status(repo, exclude_private=True)
+    rx_pub = cns_reflex.get_reflex_status(repo, exclude_private=True)
     dumped_rx = json.dumps(rx_pub)
     assert "EPIC_999_PRV" not in dumped_rx
     assert "priv-board-msg-1" not in dumped_rx
@@ -790,12 +791,12 @@ def test_r1_p1_12_reflex_batch_slot_cap_enforced_per_wake(tmp_path: Path) -> Non
         {"event_id": f"c-{i}", "event_type": "card_ready_unclaimed", "card_id": f"S1-0{i}"}
         for i in range(6)
     ]
-    res = eos_reflex.evaluate_reflexes(repo, dry_run=True, active_slots=0, event_overrides=events, now=100.0)
+    res = cns_reflex.evaluate_reflexes(repo, dry_run=True, active_slots=0, event_overrides=events, now=100.0)
     assert res["summary"]["wake_count"] == 4
     assert res["summary"]["slot_cap_blocked_count"] == 2
     assert [s["gate_reason"] for s in res["suppressed_events"]] == ["deny_slot_cap", "deny_slot_cap"]
 
-    res2 = eos_reflex.evaluate_reflexes(repo, dry_run=True, active_slots=2, event_overrides=events[:5], now=100.0)
+    res2 = cns_reflex.evaluate_reflexes(repo, dry_run=True, active_slots=2, event_overrides=events[:5], now=100.0)
     assert res2["summary"]["wake_count"] == 2
     assert res2["summary"]["slot_cap_blocked_count"] == 3
 
@@ -812,16 +813,16 @@ def test_r1_p2_13_readonly_calls_create_zero_lock_files(tmp_path: Path) -> None:
     ledger = kernel.ResultsLedger(repo)
     assert ledger.load()["entries"] == []
     assert ledger.summarize()["total_outcomes"] == 0
-    assert eos_skills.list_observations(repo) == []
-    assert eos_skills.list_admitted_skills(repo) == []
-    assert eos_skills.verify_admitted_skills(repo)["ok"] is True
-    assert eos_skills.get_skills_status(repo)["ok"] is True
+    assert cns_skills.list_observations(repo) == []
+    assert cns_skills.list_admitted_skills(repo) == []
+    assert cns_skills.verify_admitted_skills(repo)["ok"] is True
+    assert cns_skills.get_skills_status(repo)["ok"] is True
     assert not (repo / ".eos-local").exists()
 
     # Even with .eos-local existing, read-only calls must NOT create lock files
     (repo / ".eos-local").mkdir()
     assert ledger.load()["entries"] == []
-    assert eos_skills.get_skills_status(repo)["ok"] is True
+    assert cns_skills.get_skills_status(repo)["ok"] is True
     assert not (repo / ".eos-local" / "results_ledger.lock").exists()
     assert not (repo / ".eos-local" / "skills.lock").exists()
 
@@ -868,8 +869,8 @@ def test_r1_p2_15_prompt_mode_arg_with_multiline_prompt_succeeds(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
 
     repo, epic_dir = _init_git_repo(tmp_path)

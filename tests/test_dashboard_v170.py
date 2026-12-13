@@ -25,14 +25,14 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_device  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_site  # noqa: E402
-import eos_skills  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_device  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_site  # noqa: E402
+import cns_skills  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -48,12 +48,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -72,12 +72,12 @@ def _init_git_repo(tmp_path: Path, name: str = "repo") -> Path:
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\nprivate-epics/\n", encoding="utf-8")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump({"repo_id": name, "site": {"title": name}}, sort_keys=False),
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -183,7 +183,7 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
     _create_epic(repo_b, "EPIC_003_BETA")
 
     # Seed public + private agent presence
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo_a,
         agent="worker-pub",
         role="worker",
@@ -196,7 +196,7 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
         pgid=12345,
         managed_by_autopilot=True,
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo_a,
         agent="worker-priv",
         role="worker",
@@ -209,7 +209,7 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
         pgid=23456,
         managed_by_autopilot=True,
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo_b,
         agent="worker-beta",
         role="worker",
@@ -221,12 +221,12 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
     )
 
     # Seed ResultsLedger public win & private loss
-    ledger_a = eos_autopilot_kernel.ResultsLedger(repo_a)
+    ledger_a = cns_autopilot_kernel.ResultsLedger(repo_a)
     ledger_a.record_outcome("win", card_uid="EPIC_001_PUB/S1-01", summary="Public verified win", is_private=False)
     ledger_a.record_outcome("loss", card_uid="EPIC_002_PRV/S1-02", summary="SECRET_PRIVATE_LEDGER", is_private=True)
 
     # Seed Observations & Admitted Skills (public + private)
-    pub_obs = eos_skills.record_observation(
+    pub_obs = cns_skills.record_observation(
         repo_a,
         "Run targeted pytest first before full suite.",
         name="fast-pytest-skill",
@@ -234,7 +234,7 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
         epic_id="EPIC_001_PUB",
         is_private=False,
     )
-    eos_skills.admit_skill(
+    cns_skills.admit_skill(
         repo_a,
         pub_obs["observation_id"],
         verify_receipt_ok=True,
@@ -242,7 +242,7 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
         human_approved=True,
         admitted_by="owner",
     )
-    eos_skills.record_observation(
+    cns_skills.record_observation(
         repo_a,
         "SECRET_PRIVATE_SKILL_NOTE",
         name="secret-priv-obs",
@@ -252,13 +252,13 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
     )
 
     # Seed Reflex status evaluation
-    eos_reflex.evaluate_reflexes(
+    cns_reflex.evaluate_reflexes(
         repo_a,
         event_overrides=[{"event_type": "addressed", "target_key": "EPIC_001_PUB/S1-01", "hop_key": "h1"}],
         dry_run=False,
     )
 
-    srv_pub = eos_site.create_live_server(
+    srv_pub = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -308,7 +308,7 @@ def test_autopilot_status_api_privacy_and_multirepo(tmp_path: Path) -> None:
         srv_pub.server_close()
 
     # exclude_private=False exposes private records locally
-    srv_priv = eos_site.create_live_server(repo_a, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
+    srv_priv = cns_site.create_live_server(repo_a, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
     try:
         st_p, body_p = _dispatch(srv_priv, "GET", "/api/autopilot/status")
         assert st_p == 200
@@ -324,7 +324,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
     _create_epic(repo, "EPIC_010_KS")
 
     # Read-only server must expose autopilot_status_api but NOT autopilot_kill_switch_api, and reject POST with 405
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
     try:
         _, ro_html = _dispatch(srv_ro, "GET", "/")
         ro_rt = _extract_runtime_from_html(ro_html)
@@ -337,7 +337,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
         srv_ro.server_close()
 
     # Writable server (multi-repo with writable=[repo.name] so repo_ro stays read-only)
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         host="127.0.0.1",
         port=0,
@@ -360,7 +360,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch",
             body_json={"action": "trigger", "reason": "x"},
-            headers={"Host": "attacker.example", "X-EOS-CSRF": csrf},
+            headers={"Host": "attacker.example", "X-SwarmCNS-CSRF": csrf},
         )
         assert st_bad_host == 403
 
@@ -379,7 +379,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch",
             body_json={"action": "trigger", "reason": "x"},
-            headers={"X-EOS-CSRF": csrf, "Origin": "https://evil.example"},
+            headers={"X-SwarmCNS-CSRF": csrf, "Origin": "https://evil.example"},
         )
         assert st_origin == 403
 
@@ -389,7 +389,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch?repo=ks-ro",
             body_json={"action": "trigger", "reason": "x"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ro_target == 405
 
@@ -399,7 +399,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch?repo=missing-repo",
             body_json={"action": "trigger", "reason": "x"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_unk == 404
 
@@ -409,7 +409,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch",
             body_json={"action": "nuke"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_bad_act == 400
 
@@ -419,7 +419,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch",
             body_json={"action": "trigger", "reason": "Runaway spend alert", "grace_seconds": 0.1},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_trig == 200
         assert body_trig["ok"] is True
@@ -429,7 +429,7 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
         assert body_trig["status"]["budget"]["kill_switch_active"] is True
         assert body_trig["status"]["budget"]["action"] == "hard_halt"
         assert body_trig["status"]["budget"]["reason"] == "kill_switch_active"
-        assert eos_board.get_kill_switch_state(repo)["active"] is True
+        assert cns_board.get_kill_switch_state(repo)["active"] is True
 
         # 8. Valid clear -> 200, kill_switch inactive
         st_clr, body_clr = _dispatch(
@@ -437,14 +437,14 @@ def test_autopilot_kill_switch_post_security_and_lifecycle(tmp_path: Path) -> No
             "POST",
             "/api/autopilot/kill-switch",
             body_json={"action": "clear", "reason": "Reviewed and safe"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_clr == 200
         assert body_clr["ok"] is True
         assert body_clr["action"] == "clear"
         assert body_clr["kill_switch"]["active"] is False
         assert body_clr["kill_switch"]["clear_reason"] == "Reviewed and safe"
-        assert eos_board.get_kill_switch_state(repo)["active"] is False
+        assert cns_board.get_kill_switch_state(repo)["active"] is False
     finally:
         srv.server_close()
 
@@ -453,19 +453,19 @@ def test_autopilot_static_and_public_export_redaction(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "static-ap-repo")
     _create_epic(repo, "EPIC_020_ST")
 
-    eos_board.trigger_kill_switch(repo, actor="owner", reason="AUTOPILOT_CANARY_REASON", grace_seconds=0.05, terminate_processes=False)
-    eos_board.clear_kill_switch(repo, actor="owner", reason="KS_SECRET_CANARY")
-    eos_autopilot_kernel.ResultsLedger(repo).record_outcome("win", card_uid="EPIC_020_ST/S1-01", summary="LEDGER_CANARY_ENTRY")
-    obs = eos_skills.record_observation(repo, "SKILL_SECRET_CANARY", name="canary-skill", is_private=False)
-    eos_skills.admit_skill(repo, obs["observation_id"], verify_receipt_ok=True, bakeoff_delta=1.0, human_approved=True, admitted_by="owner")
+    cns_board.trigger_kill_switch(repo, actor="owner", reason="AUTOPILOT_CANARY_REASON", grace_seconds=0.05, terminate_processes=False)
+    cns_board.clear_kill_switch(repo, actor="owner", reason="KS_SECRET_CANARY")
+    cns_autopilot_kernel.ResultsLedger(repo).record_outcome("win", card_uid="EPIC_020_ST/S1-01", summary="LEDGER_CANARY_ENTRY")
+    obs = cns_skills.record_observation(repo, "SKILL_SECRET_CANARY", name="canary-skill", is_private=False)
+    cns_skills.admit_skill(repo, obs["observation_id"], verify_receipt_ok=True, bakeoff_delta=1.0, human_approved=True, admitted_by="owner")
 
     static_out = tmp_path / "static_site"
-    built = eos_site.build_site(repo, static_out, exclude_private=True, epic_mod=epic_mod)
+    built = cns_site.build_site(repo, static_out, exclude_private=True, epic_mod=epic_mod)
     static_html = built["index_path"].read_text(encoding="utf-8")
     static_snap = built["snapshot_path"].read_text(encoding="utf-8")
 
     pub_out = tmp_path / "pub_site"
-    pub = eos_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
+    pub = cns_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
     pub_json = pub["status_path"].read_text(encoding="utf-8")
 
     for forbidden_static in ("KS_SECRET_CANARY", "LEDGER_CANARY_ENTRY", "SKILL_SECRET_CANARY", "canary-skill", "/api/autopilot"):
@@ -644,7 +644,7 @@ def test_autopilot_frontend_node_dom_rendering_and_xss_and_repo_reset() -> None:
 def test_local_assistant_v170_autopilot_queries(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "chat-v170-repo")
     _create_epic(repo, "EPIC_030_CHT")
-    snap = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
     cases = [
         ("What's new in EOS v1.7.0?", ["Autopilot", "Kill-Switch", "Budget Pacing", "Reflex", "Admitted Skills"]),
         ("How does the global kill-switch work?", ["kill_switch.json", "SIGTERM", "SIGKILL", "/api/autopilot/kill-switch"]),
@@ -654,7 +654,7 @@ def test_local_assistant_v170_autopilot_queries(tmp_path: Path) -> None:
         ("How does eos acp local transport work?", ["eos acp", "JSON-RPC", "session/prompt"]),
     ]
     for prompt, expected in cases:
-        res = eos_control.handle_chat_message(repo, snap, prompt, writable=False)
+        res = cns_control.handle_chat_message(repo, snap, prompt, writable=False)
         assert res["provider"] == "local"
         reply_low = res["reply"].lower()
         for tok in expected:

@@ -27,11 +27,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_device  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_device  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -48,11 +48,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -123,7 +123,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, modules=[], with_starter=False)
 
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: finops-dash-repo\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"
@@ -144,7 +144,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
     log_path.write_text("Status: PASS\nExit Code: 0\n", encoding="utf-8")
     digest = hashlib.sha256(log_path.read_bytes()).hexdigest()
 
-    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-01.md").write_text(
         "---\n"
         "id: S1-01\n"
         "title: \"Verified FinOps Card\"\n"
@@ -166,7 +166,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
     priv_log.parent.mkdir(parents=True, exist_ok=True)
     priv_log.write_text("Status: PASS\nExit Code: 0\n", encoding="utf-8")
     priv_dig = hashlib.sha256(priv_log.read_bytes()).hexdigest()
-    (priv_ep / "_eos" / "work" / "PRV-01.md").write_text(
+    (priv_ep / "_cns" / "work" / "PRV-01.md").write_text(
         "---\n"
         "id: PRV-01\n"
         "title: \"TOP_SECRET_FINOPS_CARD\"\n"
@@ -180,7 +180,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
         "---\n",
         encoding="utf-8",
     )
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     local_cfg.write_text(
         "streams:\n"
@@ -197,7 +197,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
     _git(repo, "commit", "-m", "init finops repo")
 
     # Record empirical usage events: 1 verified + 1 rework on public S1-01, 1 private on PRV-01
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_001_FIN/S1-01",
@@ -214,7 +214,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
         claim_epoch=1,
         attempt_outcome="rework_rewind",
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_001_FIN/S1-01",
@@ -231,7 +231,7 @@ def _setup_finops_repo(tmp_path: Path) -> Path:
         claim_epoch=2,
         attempt_outcome="verified_done",
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_099_PRV/PRV-01",
@@ -261,14 +261,14 @@ def test_finops_leaderboard_api_privacy_share_card_and_static_exclusion(tmp_path
     _git(repo2, "config", "user.name", "Tester")
     _git(repo2, "config", "user.email", "tester@example.com")
     install_mod.install(repo2, modules=[], with_starter=False)
-    (repo2 / "eos" / "eos_repo_config.yaml").write_text(
+    (repo2 / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: empty-finops\napproval_authority: Owner\nworktree:\n  enabled: false\nvalidate:\n  worktree_check: false\n",
         encoding="utf-8",
     )
     _git(repo2, "add", "-A")
     _git(repo2, "commit", "-m", "init2")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         port=0,
         exclude_private=True,
@@ -317,7 +317,7 @@ def test_finops_leaderboard_api_privacy_share_card_and_static_exclusion(tmp_path
 
     # 4. Static build_site(exclude_private=True) and export_public_progress() leak ZERO FinOps private/local data
     site_out = tmp_path / "static_finops"
-    build_res = eos_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
+    build_res = cns_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
     snap_txt = Path(build_res["snapshot_path"]).read_text(encoding="utf-8")
     assert ".eos-local/" not in snap_txt
     for p in (build_res["index_path"], build_res["snapshot_path"]):
@@ -331,7 +331,7 @@ def test_finops_leaderboard_api_privacy_share_card_and_static_exclusion(tmp_path
         assert "TOP_SECRET_FINOPS_CARD" not in txt
 
     pub_out = tmp_path / "pub_finops"
-    pub_res = eos_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
+    pub_res = cns_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
     for key in ("status_path", "widget_path", "embed_path"):
         txt = Path(pub_res[key]).read_text(encoding="utf-8")
         assert "/api/finops/leaderboard" not in txt
@@ -349,7 +349,7 @@ def test_local_chat_assistant_finops_and_eos_top_intents(tmp_path: Path) -> None
         "Which model has lowest rework cost?",
         "How do I run eos top terminal control room?",
     ):
-        res = eos_control.handle_chat_message(repo, snap, query, writable=False)
+        res = cns_control.handle_chat_message(repo, snap, query, writable=False)
         assert res["provider"] == "local"
         assert "claude-sonnet-4-5" in res["reply"]
         assert "eos top" in res["reply"].lower()

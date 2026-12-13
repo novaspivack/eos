@@ -1,6 +1,6 @@
-# EOS Hot-Path Profiling & Language-Agnostic Speedup Handbook
+# SwarmCNS™ Hot-Path Profiling & Language-Agnostic Speedup Handbook
 
-This handbook explains how to run disciplined, profile-guided performance optimization loops in **EOS (Epic Operating System)** across Python, Rust, Go, JavaScript/TypeScript, Java/JVM, and C/C++ without premature native rewrites or benchmark theater. It is written for performance-minded developers, Metaswarm coordinators, and repository maintainers eliminating real bottlenecks safely.
+This handbook explains how to run disciplined, profile-guided performance optimization loops in **SwarmCNS** across Python, Rust, Go, JavaScript/TypeScript, Java/JVM, and C/C++ without premature native rewrites or benchmark theater. It is written for performance-minded developers, Metaswarm coordinators, and repository maintainers eliminating real bottlenecks safely.
 
 ## Table of Contents
 
@@ -17,11 +17,11 @@ This handbook explains how to run disciplined, profile-guided performance optimi
 
 ### What It Is
 
-The **Profile-Guided Speedup Loop** is EOS's repeatable, language-agnostic workflow for measuring real bottlenecks, fixing algorithmic and I/O waste first, proving behavioral parity, and locking latency gains with automated benchmark ratchets. Instead of guessing which function is slow or jumping straight into complex native extensions, EOS pairs stack-aware profiler hints (`eos init --xray`) with a structured multi-card blueprint (`profile-guided-speedup`).
+The **Profile-Guided Speedup Loop** is SwarmCNS's repeatable, language-agnostic workflow for measuring real bottlenecks, fixing algorithmic and I/O waste first, proving behavioral parity, and locking latency gains with automated benchmark ratchets. Instead of guessing which function is slow or jumping straight into complex native extensions, SwarmCNS pairs stack-aware profiler hints (`eos init --xray`) with a structured multi-card blueprint (`profile-guided-speedup`).
 
 ### What Problem It Solves
 
-Most optimization efforts fail for two reasons: engineers tune microbenchmarks that never mattered in production, or they introduce Rust, Cython, or JIT build toolchains to speed up code that is actually stalled on repeated YAML parsing, subprocess spawns, or unindexed disk scans. Even worse, ad-hoc speedups frequently break live-edit cache invalidation or regress silently a few weeks later. EOS enforces measurement, differential parity checks, and explicit human approval before adding native dependencies.
+Most optimization efforts fail for two reasons: engineers tune microbenchmarks that never mattered in production, or they introduce Rust, Cython, or JIT build toolchains to speed up code that is actually stalled on repeated YAML parsing, subprocess spawns, or unindexed disk scans. Even worse, ad-hoc speedups frequently break live-edit cache invalidation or regress silently a few weeks later. SwarmCNS enforces measurement, differential parity checks, and explicit human approval before adding native dependencies.
 
 ### Who It Is For
 
@@ -31,7 +31,7 @@ Most optimization efforts fail for two reasons: engineers tune microbenchmarks t
 
 ### Key Mental Model: The Three-Tier Speedup Ladder
 
-EOS enforces a strict **Measure-First Three-Tier Ladder** where lower tiers must be measured and exhausted before higher tiers are allowed:
+SwarmCNS enforces a strict **Measure-First Three-Tier Ladder** where lower tiers must be measured and exhausted before higher tiers are allowed:
 
 | Tier | Approach | When Allowed |
 | :--- | :--- | :--- |
@@ -144,7 +144,7 @@ python3 eos/epic.py verify S2-04 --epic specs/EPIC_001_PERF -- python3 -m pytest
 
 ### Zero-Dep Profiler Hints (`eos init --xray`)
 
-`eos init --xray` automatically detects project manifests (`pyproject.toml`, `Cargo.toml`, `go.mod`, `package.json`, `pom.xml`/`build.gradle`, `CMakeLists.txt`/`meson.build`, `Makefile`) and outputs zero-dependency profiler commands in `profiler_hints` (using only standard language profilers, zero extra packages required by EOS):
+`eos init --xray` automatically detects project manifests (`pyproject.toml`, `Cargo.toml`, `go.mod`, `package.json`, `pom.xml`/`build.gradle`, `CMakeLists.txt`/`meson.build`, `Makefile`) and outputs zero-dependency profiler commands in `profiler_hints` (using only standard language profilers, zero extra packages required by SwarmCNS):
 
 | Stack | Detected Tools | Standard Command |
 | :--- | :--- | :--- |
@@ -184,7 +184,7 @@ Never introduce a Rust/C/JIT dependency for I/O-bound code, CLI startup scripts,
 Prevent performance regressions from creeping back in after optimization:
 
 1. **Pin baseline & post-fix benchmark snapshots** (`epic.py snapshot`) and record real benchmark verification receipts via `epic.py verify <ID> --epic <EPIC_DIR> -- <benchmark_cmd>`.
-2. **Track longitudinal trends:** Append structured `{commit_sha, target, p50_ms, p95_ms, p99_ms, rss_mb}` entries to a repo benchmark ledger (e.g., `perf_history.jsonl`) or pair with `eos-eval-regression-gate.yml` in CI.
+2. **Track longitudinal trends:** Append structured `{commit_sha, target, p50_ms, p95_ms, p99_ms, rss_mb}` entries to a repo benchmark ledger (e.g., `perf_history.jsonl`) or pair with `cns-eval-regression-gate.yml` in CI.
 3. **Verify zero semantic drift:** Run full correctness + differential parity assertions (comparing optimized output against uncached baseline output on edge cases) before marking `perf-hotpath-audit` or `perf-rust-jit-eval` `done`.
 
 ### Troubleshooting
@@ -203,6 +203,6 @@ Prevent performance regressions from creeping back in after optimization:
 
 - **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full list of all `28` templates, `19` loop blueprints, `13` optional specialist personas, and `9` mandate presets.
 - **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Mechanical-oracle beam/greedy optimization loops (`--with-module experiments`).
-- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** · **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)**
+- **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** · **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)**
 
 [↑ Back to Top](#table-of-contents)

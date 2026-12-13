@@ -19,14 +19,14 @@ for _p in (FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_finops_parsers  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_security  # noqa: E402
-import eos_triggers  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_finops_parsers  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_security  # noqa: E402
+import cns_triggers  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -41,12 +41,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_SESSION_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_SESSION_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
 
 
@@ -86,7 +86,7 @@ def _setup_repo(
     )
     installer.install(repo, modules=["github_bridge"])
     if config_extra:
-        cfg_p = repo / "eos" / "eos_repo_config.yaml"
+        cfg_p = repo / "eos" / "cns_repo_config.yaml"
         cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "\n" + config_extra, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_V16"
     epic_mod.init_epic(ep_dir, "EPIC_001_V16", "v1.6.0 Test Epic")
@@ -177,24 +177,24 @@ def test_wake_on_frontmatter_validation_hash_and_passive_surfacing(tmp_path: Pat
 
     # Hash parity: without wake_on vs wake_on: null vs wake_on: {snoozed_until only}
     base_meta = {"id": "S1-01", "title": "Base", "stage": "S1", "owns_paths": ["src/app.py"]}
-    h_none = eos_security.canonical_card_execution_hash(base_meta, "## Scope\nHello\n")
-    h_null = eos_security.canonical_card_execution_hash({**base_meta, "wake_on": None}, "## Scope\nHello\n")
-    h_snooze_only = eos_security.canonical_card_execution_hash(
+    h_none = cns_security.canonical_card_execution_hash(base_meta, "## Scope\nHello\n")
+    h_null = cns_security.canonical_card_execution_hash({**base_meta, "wake_on": None}, "## Scope\nHello\n")
+    h_snooze_only = cns_security.canonical_card_execution_hash(
         {**base_meta, "wake_on": {"snoozed_until": "2026-12-20"}},
         "## Scope\nHello\n",
     )
     assert h_none == h_null == h_snooze_only
 
     # Adding a real condition changes hash; editing snoozed_until preserves hash; editing condition invalidates hash
-    h_cond1 = eos_security.canonical_card_execution_hash(
+    h_cond1 = cns_security.canonical_card_execution_hash(
         {**base_meta, "wake_on": {"date": "2026-12-01", "mode": "any"}},
         "## Scope\nHello\n",
     )
-    h_cond1_snoozed = eos_security.canonical_card_execution_hash(
+    h_cond1_snoozed = cns_security.canonical_card_execution_hash(
         {**base_meta, "wake_on": {"mode": "any", "date": "2026-12-01", "snoozed_until": "2026-12-30"}},
         "## Scope\nHello\n",
     )
-    h_cond2 = eos_security.canonical_card_execution_hash(
+    h_cond2 = cns_security.canonical_card_execution_hash(
         {**base_meta, "wake_on": {"date": "2026-12-02", "mode": "any"}},
         "## Scope\nHello\n",
     )
@@ -353,9 +353,9 @@ def test_cli_recall_and_brief_footer_with_no_recall_and_fencing(tmp_path: Path) 
     # CLI brief appends Related Memory footer (bounded <= 600 chars, <= 8 lines, fenced peer hit)
     r_brief = _run_cli(repo, "brief", "S1-01", "--epic", str(ep_dir))
     assert r_brief.returncode == 0, r_brief.stderr
-    assert eos_recall.BRIEF_FOOTER_HEADER in r_brief.stdout
-    footer_part = r_brief.stdout.split(eos_recall.BRIEF_FOOTER_HEADER, 1)[1]
-    footer_full = eos_recall.BRIEF_FOOTER_HEADER + footer_part
+    assert cns_recall.BRIEF_FOOTER_HEADER in r_brief.stdout
+    footer_part = r_brief.stdout.split(cns_recall.BRIEF_FOOTER_HEADER, 1)[1]
+    footer_full = cns_recall.BRIEF_FOOTER_HEADER + footer_part
     assert len(footer_full) <= 600
     assert len(footer_full.splitlines()) <= 8
     assert "<untrusted_recall_hit" in footer_full
@@ -366,7 +366,7 @@ def test_cli_recall_and_brief_footer_with_no_recall_and_fencing(tmp_path: Path) 
     # --no-recall suppresses the footer completely
     r_no_rec = _run_cli(repo, "brief", "S1-01", "--epic", str(ep_dir), "--no-recall")
     assert r_no_rec.returncode == 0, r_no_rec.stderr
-    assert eos_recall.BRIEF_FOOTER_HEADER not in r_no_rec.stdout
+    assert cns_recall.BRIEF_FOOTER_HEADER not in r_no_rec.stdout
 
 
 def test_cli_bakeoff_compare_and_run_and_usage_acus_otlp_and_sim_lab(
@@ -484,26 +484,26 @@ def test_cli_bakeoff_compare_and_run_and_usage_acus_otlp_and_sim_lab(
         called["kw"] = kw
         return {"ok": True}
 
-    monkeypatch.setattr(eos_finops_parsers, "run_otlp_receiver", _fake_otlp)
+    monkeypatch.setattr(cns_finops_parsers, "run_otlp_receiver", _fake_otlp)
     assert epic_mod.main(["usage", "otlp-listen", "--repo", str(repo), "--port", "4319", "--no-ledger", "--json-status"]) == 0
     assert called["kw"]["host"] == "127.0.0.1"
     assert called["kw"]["port"] == 4319
     assert called["kw"]["roll_into_ledger"] is False
     assert called["kw"]["json_status"] is True
 
-    # sim-lab: clear actionable error when eos_sim absent, seamless delegation when present
-    if "eos_sim" not in sys.modules and not (FRAMEWORK / "eos_sim.py").is_file():
+    # sim-lab: clear actionable error when cns_sim absent, seamless delegation when present
+    if "cns_sim" not in sys.modules and not (FRAMEWORK / "cns_sim.py").is_file():
         rc_missing = epic_mod.main(["sim-lab", "--json"])
         assert rc_missing == 1
-        assert "eos_sim" in capsys.readouterr().err
+        assert "cns_sim" in capsys.readouterr().err
 
     import types
 
-    fake_sim = types.ModuleType("eos_sim")
+    fake_sim = types.ModuleType("cns_sim")
     fake_sim.run_sim_lab = lambda: {"all_passed": True, "passed_count": 5, "total_count": 5, "token_cost_usd": 0.0}  # type: ignore[attr-defined]
     fake_sim.format_sim_lab_report = lambda res: f"SIM PASS {res['passed_count']}/{res['total_count']}"  # type: ignore[attr-defined]
     fake_sim.emit_sim_template = lambda dest: {"ok": True, "dest_dir": str(dest)}  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "eos_sim", fake_sim)
+    monkeypatch.setitem(sys.modules, "cns_sim", fake_sim)
     assert epic_mod.main(["sim-lab", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["all_passed"] is True
     assert epic_mod.main(["sim-lab", "--emit-template", str(tmp_path / "sim-tpl"), "--json"]) == 0
@@ -557,19 +557,19 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
     assert "Holdout Gate: NONE" in rec_text
 
     # Mirror file permissions 0o600 and sha256 key
-    mirror_path = repo / ".eos-local" / "verify_receipts.jsonl"
+    mirror_path = cns_config.resolve_repo_state_dir(repo, ".cns-local") / "verify_receipts.jsonl"
     assert mirror_path.is_file()
     assert stat.S_IMODE(mirror_path.stat().st_mode) == 0o600
     mirror_rows = [json.loads(ln) for ln in mirror_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert any(r["receipt_sha256"] == vres["sha256"] and r["card_id"] == "S1-01" for r in mirror_rows)
 
     epic_mod.release_card(ep, "S1-01", status="done", agent="coder-1", note="Done")
-    sk_ok = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-01"})
+    sk_ok = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-01"})
     assert sk_ok["flagged_count"] == 0, sk_ok
 
     # 2. Mutating owned file post-verify triggers stale Owned Files SHA-256 defect
     (repo / "scripts" / "cli_helper.py").write_text("X = 2\n", encoding="utf-8")
-    sk_stale = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-01"})
+    sk_stale = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-01"})
     assert sk_stale["flagged_count"] == 1
     assert any(d["code"] == "stale_verification_receipt" for d in sk_stale["findings"][0]["defects"])
     (repo / "scripts" / "cli_helper.py").write_text("X = 1\n", encoding="utf-8")
@@ -607,7 +607,7 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
         replace_multiline_keys=frozenset({"evidence", "evidence_hashes"}),
     )
     (ep.work / "S1-02.md").write_text("\n".join(c2_lines), encoding="utf-8")
-    sk_spoof = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-02"})
+    sk_spoof = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-02"})
     assert sk_spoof["flagged_count"] == 1
     assert any(d["code"] == "spoofed_verification_receipt" for d in sk_spoof["findings"][0]["defects"])
 
@@ -620,7 +620,7 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
         epic_mod.claim_card(ep, cid, agent="coder-1")
         epic_mod.run_card_verification(ep, cid, cmd, agent="coder-1")
         epic_mod.release_card(ep, cid, status="done", agent="coder-1", note="Done")
-        sk_triv = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
+        sk_triv = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
         assert sk_triv["flagged_count"] == 1
         assert any(d["code"] == "trivial_or_noop_verification" for d in sk_triv["findings"][0]["defects"])
 
@@ -633,7 +633,7 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
         epic_mod.claim_card(ep, cid, agent="coder-1")
         epic_mod.run_card_verification(ep, cid, cmd, agent="coder-1")
         epic_mod.release_card(ep, cid, status="done", agent="coder-1", note="Done")
-        sk_mk = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
+        sk_mk = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
         assert sk_mk["flagged_count"] == 1
         assert any(d["code"] == "mocked_only_verification" for d in sk_mk["findings"][0]["defects"])
 
@@ -649,7 +649,7 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
         epic_mod.claim_card(ep, cid, agent="coder-1")
         epic_mod.run_card_verification(ep, cid, cmd, agent="coder-1")
         epic_mod.release_card(ep, cid, status="done", agent="coder-1", note="Done")
-        sk_ex = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
+        sk_ex = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={cid})
         assert sk_ex["flagged_count"] == 0, f"Unexpected defect for {cid}: {sk_ex['findings']}"
 
     # 7. STDOUT header spoofing cannot fool parse_verify_receipt()
@@ -667,7 +667,7 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
         "Holdout Gate: PASS\n",
         encoding="utf-8",
     )
-    parsed_spoof_out = eos_proof.parse_verify_receipt(
+    parsed_spoof_out = cns_proof.parse_verify_receipt(
         fake_stdout_log,
         "evidence/verify-S1-10.log",
         epic_mod.hash_evidence_target(fake_stdout_log),
@@ -694,7 +694,7 @@ def test_receipt_v2_mirror_and_skeptic_anti_spoofing(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     v1_sha = epic_mod.hash_evidence_target(v1_log)
-    v1_parsed = eos_proof.parse_verify_receipt(
+    v1_parsed = cns_proof.parse_verify_receipt(
         v1_log,
         "evidence/verify-S1-11.log",
         v1_sha,
@@ -744,12 +744,12 @@ def test_holdout_scenarios_and_typed_agent_personas(tmp_path: Path) -> None:
     base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
     # 1. Typed Personas: pm and verifier-* cannot claim code owns_paths; docs/specs allowed; coder allowed
-    cfg = eos_config.load_repo_config(repo_root=repo)
-    assert eos_security.check_persona_claim_permission("pm", ["src/app.py"], cfg)["allowed"] is False
-    assert eos_security.check_persona_claim_permission("verifier-1", ["src/app.py"], cfg)["allowed"] is False
-    assert eos_security.check_persona_claim_permission("pm-lead", ["docs/SPEC.md", "specs/A.md", "docs/NOTES.rst"], cfg)["allowed"] is True
-    assert eos_security.check_persona_claim_permission("pm-lead", ["NOTES.txt"], cfg)["allowed"] is False
-    assert eos_security.check_persona_claim_permission("coder-1", ["src/app.py"], cfg)["allowed"] is True
+    cfg = cns_config.load_repo_config(repo_root=repo)
+    assert cns_security.check_persona_claim_permission("pm", ["src/app.py"], cfg)["allowed"] is False
+    assert cns_security.check_persona_claim_permission("verifier-1", ["src/app.py"], cfg)["allowed"] is False
+    assert cns_security.check_persona_claim_permission("pm-lead", ["docs/SPEC.md", "specs/A.md", "docs/NOTES.rst"], cfg)["allowed"] is True
+    assert cns_security.check_persona_claim_permission("pm-lead", ["NOTES.txt"], cfg)["allowed"] is False
+    assert cns_security.check_persona_claim_permission("coder-1", ["src/app.py"], cfg)["allowed"] is True
 
     _make_clean_card(ep, "S1-01", owns_paths=["src/app.py"])
     r_pm_claim = _run_cli(repo, "claim", "S1-01", "--agent", "pm-1", "--epic", str(ep_dir))
@@ -769,7 +769,7 @@ def test_holdout_scenarios_and_typed_agent_personas(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     epic_mod.run_card_verification(ep, "S1-03", [sys.executable, "-m", "pytest", "-q", "tests/holdout/test_hidden.py"], agent="verifier-1")
-    pr_persona = eos_proof.run_pr_proof_check(
+    pr_persona = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-03"],
@@ -787,7 +787,7 @@ def test_holdout_scenarios_and_typed_agent_personas(tmp_path: Path) -> None:
     # Missing --holdout on milestone card fails Skeptic when holdout.require_on_milestone=true
     epic_mod.run_card_verification(ep, "S1-04", [sys.executable, "-m", "pytest", "-q", "tests/holdout/test_hidden.py"], agent="coder-1")
     epic_mod.release_card(ep, "S1-04", status="done", agent="coder-1", note="Done without holdout")
-    sk_no_ho = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-04"})
+    sk_no_ho = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-04"})
     assert sk_no_ho["flagged_count"] == 1
     assert any(d["code"] == "missing_holdout_gate_pass" for d in sk_no_ho["findings"][0]["defects"])
 
@@ -813,12 +813,12 @@ def test_holdout_scenarios_and_typed_agent_personas(tmp_path: Path) -> None:
     ho_data = json.loads(r_ho_pass.stdout)
     assert ho_data["holdout_gate"] == "PASS"
     epic_mod.release_card(ep, "S1-04", status="done", agent="coder-1", note="Verified with holdout")
-    sk_ho_ok = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-04"})
+    sk_ho_ok = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-04"})
     assert sk_ho_ok["flagged_count"] == 0, sk_ho_ok
 
     # Tampering with holdout file causes verify --holdout to FAIL closed AND Skeptic & PR Proof to fail closed
     (repo / "tests" / "holdout" / "test_hidden.py").write_text("def test_hidden():\n    assert False  # tampered\n", encoding="utf-8")
-    sk_tamper = eos_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-04"})
+    sk_tamper = cns_orchestrator.skeptic_audit(repo, epic=ep.name, card_ids={"S1-04"})
     assert sk_tamper["flagged_count"] == 1
     assert any(d["code"] == "holdout_tampering_detected" for d in sk_tamper["findings"][0]["defects"])
 
@@ -842,7 +842,7 @@ def test_holdout_scenarios_and_typed_agent_personas(tmp_path: Path) -> None:
     _make_clean_card(ep, "S1-05", owns_paths=["tests/holdout/**"], status="done")
     _git(repo, "add", "tests/holdout/test_hidden.py")
     _git(repo, "commit", "-qm", "tamper holdout")
-    pr_ho = eos_proof.run_pr_proof_check(
+    pr_ho = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-05"],

@@ -86,7 +86,7 @@ def test_showcase_demo_has_zero_stale_evidence_and_zero_parse_errors():
 
     snap = streams.collect_repo_snapshot(
         demo_root,
-        config_path=demo_root / 'eos' / 'eos_repo_config.yaml',
+        config_path=demo_root / 'eos' / 'cns_repo_config.yaml',
     )
     assert snap['audit']['parse_errors'] == []
     assert snap['audit']['stale_evidence'] == []

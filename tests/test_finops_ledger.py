@@ -22,9 +22,9 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_finops  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_finops  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -33,8 +33,8 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     return fake_home
 
 
@@ -76,7 +76,7 @@ def _write_card(
     completed_at: str | None = None,
     history_lines: list[str] | None = None,
 ) -> Path:
-    work_dir = ep_dir / "_eos" / "work"
+    work_dir = ep_dir / "_cns" / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     meta: dict[str, Any] = {
         "id": card_id,
@@ -113,7 +113,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     now_ep = 1_800_000_000.0
 
     # Seed a legacy v1 ledger entry directly on disk
-    ledger_path = eos_device.usage_ledger_path(repo)
+    ledger_path = cns_device.usage_ledger_path(repo)
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     ledger_path.write_text(
         json.dumps({
@@ -134,7 +134,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     )
 
     # Existing v1 call style remains 100% compatible
-    ev1 = eos_device.record_usage_event(
+    ev1 = cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -147,7 +147,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     assert ev1["attempt_outcome"] == "active"
 
     # Full v2 call with runner, wall_seconds, rework_rewind, and source_fingerprint
-    ev2 = eos_device.record_usage_event(
+    ev2 = cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -177,7 +177,7 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     assert ev2["source_fingerprint"] == "sha256:fp-unique-1"
 
     # Duplicate source_fingerprint must NOT double-count
-    ev2_dup = eos_device.record_usage_event(
+    ev2_dup = cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -188,15 +188,15 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
     )
     assert ev2_dup["tokens"] == 5000
 
-    ledger = eos_device.load_usage_ledger(repo)
+    ledger = cns_device.load_usage_ledger(repo)
     assert len(ledger["events"]) == 3
 
-    roll24 = eos_device.summarize_rolling_24h_usage(repo, now_epoch=now_ep)
+    roll24 = cns_device.summarize_rolling_24h_usage(repo, now_epoch=now_ep)
     assert roll24["claims_24h"] == 1
     assert roll24["tokens_24h"] == 7000
     assert roll24["cost_usd_24h"] == pytest.approx(0.45)
 
-    budget_eval = eos_device.evaluate_card_budget(
+    budget_eval = cns_device.evaluate_card_budget(
         repo,
         "EPIC_000_EOS/S1-01",
         card_budget={"max_tokens": 10000, "max_cost_usd": 1.0, "on_exceed": "warn"},
@@ -207,11 +207,11 @@ def test_v1_v2_record_usage_event_compat_and_fingerprint_dedup(tmp_path: Path) -
 
     # Validation rejects invalid enums and negative numbers
     with pytest.raises(ValueError, match="cost_source"):
-        eos_device.record_usage_event(repo, cost_source="magic")
+        cns_device.record_usage_event(repo, cost_source="magic")
     with pytest.raises(ValueError, match="attempt_outcome"):
-        eos_device.record_usage_event(repo, attempt_outcome="unknown_outcome")
+        cns_device.record_usage_event(repo, attempt_outcome="unknown_outcome")
     with pytest.raises(ValueError, match="wall_seconds"):
-        eos_device.record_usage_event(repo, wall_seconds=-1.0)
+        cns_device.record_usage_event(repo, wall_seconds=-1.0)
 
 
 def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> None:
@@ -228,7 +228,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     old_epoch = base_epoch - (8 * 86400.0)
 
     # Record two old events (>7 days old)
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -241,7 +241,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
         source_fingerprint="fp-old-1",
         now_epoch=old_epoch,
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -255,7 +255,7 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     )
 
     # Recording a current event triggers >7-day prune and durable rollup archive
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -270,23 +270,23 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
     )
 
     # Rolling ledger contains only the new event
-    ledger = eos_device.load_usage_ledger(repo)
+    ledger = cns_device.load_usage_ledger(repo)
     assert len(ledger["events"]) == 1
     assert ledger["events"][0]["source_fingerprint"] == "fp-new-1"
 
     # Durable rollup exists with 0o600 permissions and holds both old events
-    rollup_path = eos_finops.finops_rollup_path(repo)
+    rollup_path = cns_finops.finops_rollup_path(repo)
     assert rollup_path.is_file()
     mode = stat.S_IMODE(rollup_path.stat().st_mode)
     assert mode == 0o600
 
-    rollup = eos_finops.load_finops_rollup(repo)
+    rollup = cns_finops.load_finops_rollup(repo)
     assert rollup["archived_events_count"] == 2
     assert rollup["summary"]["total_tokens"] == 14000
     assert rollup["summary"]["total_cost_usd"] == pytest.approx(0.55)
 
     # Re-recording an already-archived source_fingerprint must not duplicate
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -295,10 +295,10 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
         source_fingerprint="fp-old-1",
         now_epoch=base_epoch + 1.0,
     )
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 1
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 1
 
     # Direct idempotency check on archive_pruned_events with repeated identical batch
-    eos_finops.archive_pruned_events(
+    cns_finops.archive_pruned_events(
         repo,
         [
             {
@@ -314,10 +314,10 @@ def test_pruning_archives_to_finops_rollup_0600_idempotently(tmp_path: Path) -> 
             }
         ],
     )
-    assert eos_finops.load_finops_rollup(repo)["summary"]["total_tokens"] == 14000
+    assert cns_finops.load_finops_rollup(repo)["summary"]["total_tokens"] == 14000
 
     # Leaderboard combines archived rollup (10k + 4k) + live ledger (2k)
-    lb = eos_finops.compute_finops_leaderboard(repo)
+    lb = cns_finops.compute_finops_leaderboard(repo)
     assert lb["summary"]["total_tokens"] == 16000
     assert lb["summary"]["verified_cost_usd"] == pytest.approx(0.50)
     assert lb["summary"]["rework_cost_usd"] == pytest.approx(0.15)
@@ -335,7 +335,7 @@ def test_evaluate_finops_attribution_gate_exhaustive_64_states() -> None:
         is_public_share,
     ) in itertools.product((False, True), repeat=6):
         count += 1
-        decision = eos_finops.evaluate_finops_attribution_gate(
+        decision = cns_finops.evaluate_finops_attribution_gate(
             has_card_uid,
             card_verified_done,
             is_rework_attempt,
@@ -343,7 +343,7 @@ def test_evaluate_finops_attribution_gate_exhaustive_64_states() -> None:
             is_private_card,
             is_public_share,
         )
-        assert decision in eos_finops.FINOPS_ATTRIBUTION_GATE_DECISIONS
+        assert decision in cns_finops.FINOPS_ATTRIBUTION_GATE_DECISIONS
         observed.add(decision)
 
         if is_private_card and is_public_share:
@@ -360,20 +360,20 @@ def test_evaluate_finops_attribution_gate_exhaustive_64_states() -> None:
             assert decision == "attribute_verified_estimated"
 
     assert count == 64
-    assert observed == set(eos_finops.FINOPS_ATTRIBUTION_GATE_DECISIONS)
+    assert observed == set(cns_finops.FINOPS_ATTRIBUTION_GATE_DECISIONS)
 
 
 def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
     repo, _ep_dir = _init_repo(tmp_path)
 
     # 1. Default fallback when neither global nor local pricing.json exists
-    t_fallback = eos_finops.load_pricing_table(repo)
+    t_fallback = cns_finops.load_pricing_table(repo)
     assert t_fallback["source"] == "default_fallback"
     assert t_fallback["cost_source"] == "estimated_fallback"
 
-    fresh_epoch = eos_finops._parse_iso_epoch(eos_finops.DEFAULT_PRICING_EFFECTIVE_DATE)
+    fresh_epoch = cns_finops._parse_iso_epoch(cns_finops.DEFAULT_PRICING_EFFECTIVE_DATE)
     assert fresh_epoch is not None
-    est_fb = eos_finops.estimate_event_cost(
+    est_fb = cns_finops.estimate_event_cost(
         repo,
         model="claude-sonnet-4-5",
         input_tokens=1_000_000,
@@ -385,7 +385,7 @@ def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
     assert est_fb["pricing_warnings"]
 
     # 2. >90-day staleness triggers warning even with user table
-    global_path = eos_finops.global_pricing_path()
+    global_path = cns_finops.global_pricing_path()
     global_path.parent.mkdir(parents=True, exist_ok=True)
     global_path.write_text(
         json.dumps({
@@ -402,17 +402,17 @@ def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
         }),
         encoding="utf-8",
     )
-    t_global = eos_finops.load_pricing_table(repo)
+    t_global = cns_finops.load_pricing_table(repo)
     assert t_global["source"] == "user_global"
     assert t_global["cost_source"] == "user_pricing_table"
 
-    jan_epoch = eos_finops._parse_iso_epoch("2026-01-01")
+    jan_epoch = cns_finops._parse_iso_epoch("2026-01-01")
     assert jan_epoch is not None
-    stale_check = eos_finops.check_pricing_staleness(t_global, now_epoch=jan_epoch + 95 * 86400.0)
+    stale_check = cns_finops.check_pricing_staleness(t_global, now_epoch=jan_epoch + 95 * 86400.0)
     assert stale_check["is_stale"] is True
     assert any("95 days old" in w for w in stale_check["warnings"])
 
-    est_stale = eos_finops.estimate_event_cost(
+    est_stale = cns_finops.estimate_event_cost(
         repo,
         model="claude-sonnet-4-5",
         input_tokens=1_000_000,
@@ -423,7 +423,7 @@ def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
     assert est_stale["cost_usd"] == pytest.approx(2.0)
 
     # 3. Repo-local .eos-local/pricing.json overrides ~/.eos/pricing.json and supports subscription/local $0.00
-    local_path = eos_finops.local_pricing_path(repo)
+    local_path = cns_finops.local_pricing_path(repo)
     local_path.parent.mkdir(parents=True, exist_ok=True)
     local_path.write_text(
         json.dumps({
@@ -438,10 +438,10 @@ def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
         }),
         encoding="utf-8",
     )
-    t_local = eos_finops.load_pricing_table(repo)
+    t_local = cns_finops.load_pricing_table(repo)
     assert t_local["source"] == "repo_local"
 
-    est_sub = eos_finops.estimate_event_cost(
+    est_sub = cns_finops.estimate_event_cost(
         repo,
         model="claude-sonnet-4-5",
         input_tokens=500_000,
@@ -452,7 +452,7 @@ def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
     assert est_sub["cost_usd"] == 0.0
     assert est_sub["cost_source"] == "user_pricing_table"
 
-    est_loc = eos_finops.estimate_event_cost(
+    est_loc = cns_finops.estimate_event_cost(
         repo,
         model="qwen2.5-coder",
         input_tokens=200_000,
@@ -463,7 +463,7 @@ def test_pricing_precedence_billing_modes_and_staleness(tmp_path: Path) -> None:
     assert est_loc["cost_usd"] == 0.0
     assert est_loc["cost_source"] == "user_pricing_table"
 
-    est_devin = eos_finops.estimate_event_cost(
+    est_devin = cns_finops.estimate_event_cost(
         repo,
         tool="devin",
         acus=2.0,
@@ -511,7 +511,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     _write_card(ep_dir, "S2-02", status="in_progress", stage="S2")
 
     # S1-01: Claude attempt 1 fails & reclaimed -> Codex attempt 2 finishes
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="claim",
         card_uid="EPIC_000_EOS/S1-01",
@@ -523,7 +523,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         attempt_outcome="rework_reclaim",
         now_epoch=now_ep - 500,
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -537,7 +537,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         now_epoch=now_ep - 400,
     )
     # S1-02 & S1-03: Codex first-pass passes
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-02",
@@ -549,7 +549,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         attempt_outcome="verified_done",
         now_epoch=now_ep - 300,
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-03",
@@ -562,7 +562,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         now_epoch=now_ep - 200,
     )
     # S2-01: in_progress Claude work + retry-loop stall (unattributed because not done)
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="claim",
         card_uid="EPIC_000_EOS/S2-01",
@@ -573,7 +573,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         attempt_outcome="active",
         now_epoch=now_ep - 150,
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="retry_loop_stall",
         card_uid="EPIC_000_EOS/S2-01",
@@ -585,7 +585,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         now_epoch=now_ep - 120,
     )
     # S2-02: rewind rework
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S2-02",
@@ -597,7 +597,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         now_epoch=now_ep - 100,
     )
     # Unattributed empty card_uid
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="",
@@ -609,7 +609,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
         now_epoch=now_ep - 50,
     )
 
-    lb = eos_finops.compute_finops_leaderboard(repo)
+    lb = cns_finops.compute_finops_leaderboard(repo)
     codex_row = next(r for r in lb["rows"] if r["tool"] == "codex")
     assert codex_row["verified_cards"] == 3
     assert codex_row["verified_cost_usd"] == pytest.approx(0.60)
@@ -630,7 +630,7 @@ def test_leaderboard_multi_agent_rework_verify_rate_and_median_cycle(tmp_path: P
     assert s1_stage["verified_cost_usd"] == pytest.approx(0.60)
     assert s1_stage["rework_cost_usd"] == pytest.approx(0.40)
 
-    filtered = eos_finops.compute_finops_leaderboard(repo, card_filter="S1-02")
+    filtered = cns_finops.compute_finops_leaderboard(repo, card_filter="S1-02")
     assert filtered["summary"]["total_verified_cards"] == 1
     assert filtered["summary"]["verified_cost_usd"] == pytest.approx(0.15)
 
@@ -650,9 +650,9 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
 
     # Private stream & private epic inside .eos-local/streams/
     priv_ep_dir = repo / ".eos-local" / "streams" / "stealth-advisory"
-    (priv_ep_dir / "_eos" / "work").mkdir(parents=True, exist_ok=True)
-    (priv_ep_dir / "_eos" / "EPIC.md").write_text("# Private Advisory\n", encoding="utf-8")
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (priv_ep_dir / "_cns" / "work").mkdir(parents=True, exist_ok=True)
+    (priv_ep_dir / "_cns" / "EPIC.md").write_text("# Private Advisory\n", encoding="utf-8")
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         yaml.safe_dump({
             "streams": [
                 {
@@ -675,7 +675,7 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
         evidence_hashes={"evidence/verify-S1-99.log": "sha256:" + "b" * 64},
     )
 
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -686,7 +686,7 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
         attempt_outcome="verified_done",
         now_epoch=now_ep,
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="stealth-advisory/S1-99",
@@ -699,7 +699,7 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
     )
     # Also inject a hostile local home path & .eos-local path in an unattributed tool string
     host_prefix = "/Users/" + "alice/"
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="",
@@ -710,15 +710,15 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
         now_epoch=now_ep,
     )
 
-    lb_public = eos_finops.compute_finops_leaderboard(repo, include_private=False)
+    lb_public = cns_finops.compute_finops_leaderboard(repo, include_private=False)
     assert lb_public["summary"]["total_verified_cards"] == 1
     assert lb_public["summary"]["verified_cost_usd"] == pytest.approx(0.20)
     assert lb_public["summary"]["redacted_private_cards"] == 1
     assert lb_public["summary"]["redacted_private_events"] == 1
 
     # Passing even an include_private=True leaderboard with repo_root still auto-redacts private data!
-    lb_full = eos_finops.compute_finops_leaderboard(repo, include_private=True)
-    share_md = eos_finops.format_share_card(lb_full, repo_root=repo, anonymize=True, include_repo_name=False)
+    lb_full = cns_finops.compute_finops_leaderboard(repo, include_private=True)
+    share_md = cns_finops.format_share_card(lb_full, repo_root=repo, anonymize=True, include_repo_name=False)
 
     assert "secret-client-repo" not in share_md
     assert "stealth-advisory" not in share_md
@@ -757,7 +757,7 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
             }
         ],
     }
-    pipe_md = eos_finops.format_share_card(lb_pipe, anonymize=False, include_repo_name=True)
+    pipe_md = cns_finops.format_share_card(lb_pipe, anonymize=False, include_repo_name=True)
     assert "**Repository:** pipe/repo" in pipe_md
     pipe_rows = [ln for ln in pipe_md.splitlines() if ln.startswith("|")]
     assert len(pipe_rows) == 3

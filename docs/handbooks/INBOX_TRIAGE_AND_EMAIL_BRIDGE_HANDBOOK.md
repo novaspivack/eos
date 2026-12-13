@@ -1,6 +1,6 @@
-# EOS Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook
+# SwarmCNS™ Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook
 
-Accept external ideas, bug reports, Slack/bot drops, and authenticated emails safely into EOS's quarantined **#1 Inbox** stream without exposing coding agents to prompt injection or polluting `OWNER_INBOX.md`. This handbook is written for both human operators triaging incoming work and automation builders wiring Gmail, Cloudflare Email Routing, or blind write-only MCP bots.
+Accept external ideas, bug reports, Slack/bot drops, and authenticated emails safely into SwarmCNS's quarantined **#1 Inbox** stream without exposing coding agents to prompt injection or polluting `OWNER_INBOX.md`. This handbook is written for both human operators triaging incoming work and automation builders wiring Gmail, Cloudflare Email Routing, or blind write-only MCP bots.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Accept external ideas, bug reports, Slack/bot drops, and authenticated emails sa
 
 ### What It Is
 
-The **EOS Inbox & Dual Email Bridge** provides a strictly quarantined entry funnel—**Stream #1 `Inbox`** (labeled **Attention** in the Dashboard topbar)—for external messages arriving from email, webhooks, Slack/Discord bots, or Google Workspace assistants.
+The **SwarmCNS Inbox & Dual Email Bridge** provides a strictly quarantined entry funnel—**Stream #1 `Inbox`** (labeled **Attention** in the Dashboard topbar)—for external messages arriving from email, webhooks, Slack/Discord bots, or Google Workspace assistants.
 
 Every external drop lands as a quarantined `INB-*` card in private, gitignored storage and never enters active coding queues until a human explicitly reviews and promotes or routes it.
 
@@ -28,7 +28,7 @@ External messages are untrusted input until a human inspects them. Feeding raw e
 - **Prompt injection into coding workers:** Malicious or malformed HTML emails, tracking links, or crafted titles could trick an autonomous coding agent into executing unintended commands.
 - **Priority-queue claim Denial-of-Service:** Mixing untrusted external drops with high-trust human directives in `OWNER_INBOX.md` would allow noisy bots to trigger `QueuePrecedenceError` and stall active engineering work.
 
-EOS prevents both failure modes through **quarantine-first intake**, strict sender and cryptographic authentication, HTML/beacon sanitization, and blind write-only MCP access for external bots.
+SwarmCNS prevents both failure modes through **quarantine-first intake**, strict sender and cryptographic authentication, HTML/beacon sanitization, and blind write-only MCP access for external bots.
 
 ### Who It Is For
 
@@ -41,10 +41,10 @@ EOS prevents both failure modes through **quarantine-first intake**, strict send
 Think of Stream #1 `Inbox` as a **locked mailroom airlock** outside your engineering workspace:
 
 - **Quarantine-First Intake (`INB-*`):** Every external item is fenced inside `<untrusted_external>`, marked `hold: true` and `auto_dispatch: false`, and blocked from coding workers by a formally verified gate.
-- **Dual Email Address Format:** Dedicated `+eos-inbox` and `+eos-inbox-<repo>` aliases keep personal/research mailboxes isolated from organization/work repositories.
+- **Dual Email Address Format:** Dedicated `+cns-inbox` and `+cns-inbox-<repo>` aliases keep personal/research mailboxes isolated from organization/work repositories.
 - **Transport A vs. Transport B:** Pull authenticated emails locally with zero open ports (`eos intake sync-email`) or filter and sign custom-domain mail at the edge using the Cloudflare Email Routing Worker.
 - **Push-on-Intake & `$0` Fallback:** New drops emit metadata-only board notices immediately for active agents and fall back to a zero-token `os.stat()` poll every 60 seconds.
-- **Blind `inbox_only` MCP Profile:** An ultra-restricted MCP profile exposing only `eos_intake_add` so intake bots can drop mail into the airlock without seeing anything inside.
+- **Blind `inbox_only` MCP Profile:** An ultra-restricted MCP profile exposing only `cns_intake_add` so intake bots can drop mail into the airlock without seeing anything inside.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -54,9 +54,9 @@ Think of Stream #1 `Inbox` as a **locked mailroom airlock** outside your enginee
 
 | Role / Builder | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
-| **Founder / Operator** | Spots an idea or bug while away from the terminal and emails `+eos-inbox` | Mail is authenticated against allowlist + DKIM/SPF/DMARC, sanitized, and waiting in Dashboard **#1 Inbox** (`✨ Triage`) |
-| **Custom-Domain Team** | Wants `support+eos-inbox@company.com` routed into a private repo | Cloudflare Email Worker verifies sender allowlist, strips HTML/beacons, signs with HMAC-SHA256, and forwards cleanly |
-| **Workspace / Slack Bot Integrator** | Needs an external bot to submit bug reports into EOS | Connects the bot with `--profile inbox_only`, granting blind write-only `eos_intake_add` with zero read or claim rights |
+| **Founder / Operator** | Spots an idea or bug while away from the terminal and emails `+cns-inbox` | Mail is authenticated against allowlist + DKIM/SPF/DMARC, sanitized, and waiting in Dashboard **#1 Inbox** (`✨ Triage`) |
+| **Custom-Domain Team** | Wants `support+cns-inbox@company.com` routed into a private repo | Cloudflare Email Worker verifies sender allowlist, strips HTML/beacons, signs with HMAC-SHA256, and forwards cleanly |
+| **Workspace / Slack Bot Integrator** | Needs an external bot to submit bug reports into SwarmCNS | Connects the bot with `--profile inbox_only`, granting blind write-only `cns_intake_add` with zero read or claim rights |
 | **Active Coding Metaswarm** | An urgent external drop arrives mid-session | Metadata-only `<untrusted_intake_notice>` triggers `PreInvocation` on the next turn (or `--watch-inbox` exits `13`) at `$0` LLM token cost |
 | **Morning Triage Reviewer** | Reviews overnight intake drops in `#1 Inbox` | Promotes real bugs with `--confirm`, routes non-code ideas to `ideas`, or drops duplicates into negative memory for `eos recall` |
 
@@ -68,10 +68,10 @@ Think of Stream #1 `Inbox` as a **locked mailroom airlock** outside your enginee
 
 Follow how an external email report travels safely from a sender's inbox into an approved engineering card:
 
-1. **Authenticated email arrives:** You email a webhook retry anomaly to `you+eos-inbox-myrepo@example.com`.
+1. **Authenticated email arrives:** You email a webhook retry anomaly to `you+cns-inbox-myrepo@example.com`.
 2. **Gate evaluation & sanitization:** Running `eos intake sync-email` (or your Cloudflare Email Worker) verifies your address against `sender_allowlist`, checks `dkim=pass` plus `spf=pass`/`dmarc=pass`, strips HTML scripts and tracking pixels, hashes any attachments strictly as metadata, and caps the body at `<= 32 KiB`.
-3. **Quarantined card & metadata-only board notice:** EOS writes `INB-20261209-001.md` into private gitignored storage stamped `trust_tier: untrusted_external` and `quarantine: true`. Coding agents cannot claim it. Simultaneously, EOS coalesces and posts a metadata-only `<untrusted_intake_notice>` (ID, source channel, sanitized `<= 120`-char title, zero raw body) to `.eos-board/messages.jsonl`.
-4. **`$0` Reflex suggestion:** EOS's zero-token Reactive Reflex Tree inspects the notice in suggest-only mode and tags a `suggested_stream` alongside `eos recall` deduplication hints.
+3. **Quarantined card & metadata-only board notice:** SwarmCNS writes `INB-20261209-001.md` into private gitignored storage stamped `trust_tier: untrusted_external` and `quarantine: true`. Coding agents cannot claim it. Simultaneously, SwarmCNS coalesces and posts a metadata-only `<untrusted_intake_notice>` (ID, source channel, sanitized `<= 120`-char title, zero raw body) to `.eos-board/messages.jsonl`.
+4. **`$0` Reflex suggestion:** SwarmCNS's zero-token Reactive Reflex Tree inspects the notice in suggest-only mode and tags a `suggested_stream` alongside `eos recall` deduplication hints.
 5. **Human review & explicit promotion:** You open Dashboard **#1 `Inbox`** (or run `eos intake triage`), inspect the fenced card, and run `intake triage INB-20261209-001 --action promote --to-epic specs/EPIC_001_APP --stage S1 --confirm`—moving verified work into `S1` only after human review.
 
 [↑ Back to Top](#table-of-contents)
@@ -86,8 +86,8 @@ Use plus-addressing so personal/research accounts and organization/work accounts
 
 | Target | Recommended Address Format | Example |
 | :--- | :--- | :--- |
-| **Primary repository** | `<mailbox>+eos-inbox@<domain>` | `intake+eos-inbox@example.com` |
-| **Multi-repo / named repo** | `<mailbox>+eos-inbox-<repo>@<domain>` | `intake+eos-inbox-eos@example.com` |
+| **Primary repository** | `<mailbox>+cns-inbox@<domain>` | `intake+cns-inbox@example.com` |
+| **Multi-repo / named repo** | `<mailbox>+cns-inbox-<repo>@<domain>` | `intake+cns-inbox-eos@example.com` |
 
 Keep separate domains or mailbox profiles for personal/research work vs. corporate/organization repositories, and pin both `account_profile` and `expected_recipient_alias` in your local bridge config.
 
@@ -97,13 +97,13 @@ Create a gitignored, owner-only (`0600`) configuration file at `.eos-local/inbox
 
 ```yaml
 account_profile: personal
-expected_recipient_alias: "you+eos-inbox-myrepo@example.com"
+expected_recipient_alias: "you+cns-inbox-myrepo@example.com"
 sender_allowlist:
   - "you@example.com"
   - "trusted-bot@example.com"
 require_dkim_and_spf_or_dmarc: true
 max_body_bytes: 32768
-hmac_secret_env: EOS_INTAKE_HMAC_SECRET
+hmac_secret_env: CNS_INTAKE_HMAC_SECRET
 replay_window_seconds: 300
 pull_command_argv: []
 ```
@@ -129,14 +129,14 @@ python3 eos/epic.py intake sync-email --from-json /path/to/messages.json --json
 python3 eos/epic.py intake sync-email --from-eml /path/to/message.eml --json
 ```
 
-For custom domains (`<mailbox>+eos-inbox@<domain>`), deploy the turnkey Cloudflare Email Routing Worker in [`examples/integrations/cloudflare-email-to-eos-inbox/`](../../examples/integrations/cloudflare-email-to-eos-inbox/README.md), and see [`examples/integrations/inbox-email-pull-automation.md`](../../examples/integrations/inbox-email-pull-automation.md) for the full Cloudflare + Gmail + `_eos/AUTOMATIONS.md` cron recipe.
+For custom domains (`<mailbox>+cns-inbox@<domain>`), deploy the turnkey Cloudflare Email Routing Worker in [`examples/integrations/cloudflare-email-to-cns-inbox/`](../../examples/integrations/cloudflare-email-to-cns-inbox/README.md), and see [`examples/integrations/inbox-email-pull-automation.md`](../../examples/integrations/inbox-email-pull-automation.md) for the full Cloudflare + Gmail + `_eos/AUTOMATIONS.md` cron recipe.
 
 ### Step 4: Connect Blind Intake Bots (`inbox_only`) & `$0` Inbox Watchers
 
 Connect untrusted external bots (email bridges, Workspace Gemini flows, Slack/Discord intake bots) using the strictly blind write-only **`inbox_only`** MCP profile:
 
 ```sh
-# Print MCP config for a blind write-only intake bot (exposes ONLY eos_intake_add)
+# Print MCP config for a blind write-only intake bot (exposes ONLY cns_intake_add)
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile inbox_only --client gemini-cli --agent intake-bot
 ```
 
@@ -177,8 +177,8 @@ python3 eos/epic.py intake triage INB-20261209-001 --action drop --reason "Dupli
 ### Stream #1 Quarantine Security Model
 
 - **Stream #1 `Inbox` (`kind: triage_inbox`, `auto_dispatch: false`, `deletable: false`):** Pinned at index `0` of the Dashboard Kanban rail. The topbar `#topInboxBtn` button is visibly labeled **Attention** across all 14 locales so **Inbox** unambiguously owns untriaged external drops.
-- **Hard quarantine across all execution paths:** Every `INB-YYYYMMDD-NNN.md` card carries `status: todo`, `hold: true`, `hold_reason: "quarantine:triage_inbox"`, `quarantine: true`, `auto_dispatch: false`, `visibility: private`, and `trust_tier: untrusted_external`. `evaluate_inbox_quarantine_gate()` (verified by `InboxQuarantineGateMatrix.lean`) blocks coding workers across `ready_cards`, `claim_card`, `eos_reflex`, and `autopilot` from claiming or auto-dispatching quarantined drops.
-- **Collision-safe separation from `OWNER_INBOX.md`:** High-trust human directives (`OI-*`) continue to use `epic.py inbox` and MCP `eos_inbox_add`. External drops exclusively use `eos intake add|sync-email|triage` and MCP `eos_intake_add` so external bots can never cause `QueuePrecedenceError` claim-DoS.
+- **Hard quarantine across all execution paths:** Every `INB-YYYYMMDD-NNN.md` card carries `status: todo`, `hold: true`, `hold_reason: "quarantine:triage_inbox"`, `quarantine: true`, `auto_dispatch: false`, `visibility: private`, and `trust_tier: untrusted_external`. `evaluate_inbox_quarantine_gate()` (verified by `InboxQuarantineGateMatrix.lean`) blocks coding workers across `ready_cards`, `claim_card`, `cns_reflex`, and `autopilot` from claiming or auto-dispatching quarantined drops.
+- **Collision-safe separation from `OWNER_INBOX.md`:** High-trust human directives (`OI-*`) continue to use `epic.py inbox` and MCP `cns_inbox_add`. External drops exclusively use `eos intake add|sync-email|triage` and MCP `cns_intake_add` so external bots can never cause `QueuePrecedenceError` claim-DoS.
 - **Symlink-free private storage:** Intake cards resolve to a gitignored private location (default `internal/private/INBOX/_eos/work/` on public repos or `.eos-local/streams/inbox/_eos/work/`), enforced by `enforce_card_write_privacy()` before write.
 
 ### Bridge Configuration Guarantees & Email Gate Internals
@@ -197,13 +197,13 @@ Every ingested message passes `evaluate_email_intake_gate()` (proven by `EmailIn
 
 1. Enforces `ALLOWED_SENDERS` at the Cloudflare edge (fail-closed if empty).
 2. Strips HTML/scripts/beacons and caps body payloads at `<= 32 KiB`.
-3. Signs payloads with HMAC-SHA256 (`X-EOS-Signature-256`, `X-EOS-Timestamp`, `X-EOS-Nonce`) and routes either to your Gmail `+eos-inbox` mailbox or to a private companion GitHub repository via zero-port `repository_dispatch`.
+3. Signs payloads with HMAC-SHA256 (`X-SwarmCNS-Signature-256`, `X-SwarmCNS-Timestamp`, `X-SwarmCNS-Nonce`) and routes either to your Gmail `+cns-inbox` mailbox or to a private companion GitHub repository via zero-port `repository_dispatch`.
 
 ### Push-on-Intake `.eos-board/` Notice & `$0` 60s `--watch-inbox` Fallback
 
 Active agent streams learn about new Inbox drops promptly at `$0` LLM token cost through two complementary layers:
 
-1. **Instant Push-on-Intake (`.eos-board/`):** Every `eos intake add`, `eos intake sync-email`, or MCP `eos_intake_add` call posts a strictly **metadata-only** fenced `<untrusted_intake_notice>` onto `.eos-board/messages.jsonl` (`card_id`, `source_channel`, sanitized `<= 120` char title, optional `suggested_stream` — **zero raw body text**), coalesced per 10-second window so active IDE hooks (`PreInvocation`) surface it on the next turn.
+1. **Instant Push-on-Intake (`.eos-board/`):** Every `eos intake add`, `eos intake sync-email`, or MCP `cns_intake_add` call posts a strictly **metadata-only** fenced `<untrusted_intake_notice>` onto `.eos-board/messages.jsonl` (`card_id`, `source_channel`, sanitized `<= 120` char title, optional `suggested_stream` — **zero raw body text**), coalesced per 10-second window so active IDE hooks (`PreInvocation`) surface it on the next turn.
 2. **`$0` 60s `--watch-inbox` Fallback:** Pure-stdlib `os.stat()` polling checks the Inbox `_eos/work/` directory every `60s` (`--inbox-poll-seconds 60`, floor `>= 5s`, zero subprocesses inside the poll loop) and exits with code **`13`** (`NEW_INBOX_DROP`) when out-of-band `INB-*.md` drops appear (compared to exit code **`12`** for unread board messages).
 
 ### MCP Profile Matrix & `$0` Reflex Triage Boundaries
@@ -211,12 +211,12 @@ Active agent streams learn about new Inbox drops promptly at `$0` LLM token cost
 | MCP Profile | Allowed Tools | Capabilities |
 | :--- | :---: | :--- |
 | `readonly` | `25` | Read-only inspection; zero mutations |
-| `owner_readonly` | `25` | Owner read-only inspection (including `eos://` private-stream reads over authenticated loopback HTTP MCP); zero mutations |
-| `inbox_only` | `1` | Blind write-only `eos_intake_add` (`inbox_intake` tier); denies `read`, `cos_write`, `execution_claim`, `human_only_escape` |
+| `owner_readonly` | `25` | Owner read-only inspection (including `cns://` private-stream reads over authenticated loopback HTTP MCP); zero mutations |
+| `inbox_only` | `1` | Blind write-only `cns_intake_add` (`inbox_intake` tier); denies `read`, `cos_write`, `execution_claim`, `human_only_escape` |
 | `cos` | `58` | Chief of Staff triage, intake, carding, board steering, verification |
 | `full` | `60` | Full local operator surface (`HUMAN_ONLY_ESCAPE_TOOLS` denied across all 5 profiles) |
 
-**`$0` Reflex Triage:** When new drops arrive, EOS's `$0` Reactive Reflex Tree defaults strictly to **suggest-only** (`suggested_stream:` tag + `ready --score` + `eos recall` deduplication hint). Optional `auto_route_allowlisted_intel: true` routing is restricted exclusively to sender-allowlisted, non-code `auto_dispatch: false` ledger streams (`Competitors` / `Watchlist`).
+**`$0` Reflex Triage:** When new drops arrive, SwarmCNS's `$0` Reactive Reflex Tree defaults strictly to **suggest-only** (`suggested_stream:` tag + `ready --score` + `eos recall` deduplication hint). Optional `auto_route_allowlisted_intel: true` routing is restricted exclusively to sender-allowlisted, non-code `auto_dispatch: false` ledger streams (`Competitors` / `Watchlist`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -225,7 +225,7 @@ Active agent streams learn about new Inbox drops promptly at `$0` LLM token cost
 ## Related Documentation
 
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** · **[Autopilot & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)**
-- **[Email-to-Inbox Automation Guide](../../examples/integrations/inbox-email-pull-automation.md)** · **[Google Workspace Gemini Guide](../../examples/integrations/google-workspace-gemini-eos.md)**
-- **[Cloudflare Email Worker](../../examples/integrations/cloudflare-email-to-eos-inbox/README.md)** · **[Security Model](../../SECURITY.md)**
+- **[Email-to-Inbox Automation Guide](../../examples/integrations/inbox-email-pull-automation.md)** · **[Google Workspace Gemini Guide](../../examples/integrations/google-workspace-gemini-cns.md)**
+- **[Cloudflare Email Worker](../../examples/integrations/cloudflare-email-to-cns-inbox/README.md)** · **[Security Model](../../SECURITY.md)**
 
 [↑ Back to Top](#table-of-contents)

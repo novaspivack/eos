@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 class StoreError(ValueError): pass
-class Loader(yaml.CSafeLoader): pass
+class Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)): pass
 def unique(loader,node,deep=False):
     loader.flatten_mapping(node);out={}
     for k,v in node.value:
@@ -36,7 +36,21 @@ def safe(base,rel):
         if cur.is_symlink():raise StoreError('symlink refused')
     return cur
 
-def layout(epic):return Path(epic)/'_eos/audit'
+def layout(epic):
+    ep = Path(epic)
+    for meta_name in ('_cns', '_eos'):
+        aud = ep / meta_name / 'audit'
+        if (aud / 'claims.yaml').is_file() or (aud / 'AUTHORITY.json').is_file():
+            return aud
+    for meta_name in ('_cns', '_eos'):
+        aud = ep / meta_name / 'audit'
+        if aud.is_dir():
+            return aud
+    for meta_name in ('_cns', '_eos'):
+        cand = ep / meta_name
+        if cand.is_dir():
+            return cand / 'audit'
+    return ep / '_cns/audit'
 def pointer(base):
     p=base/'AUTHORITY.json'
     return p.read_bytes() if p.exists() else b''
@@ -109,7 +123,7 @@ def writer(base):
         if p.exists() and p.read_bytes()==json_bytes(token):p.unlink();syncdir(base)
 
 def inject(point):
-    if os.environ.get('EOS_TEST_CRASH')==point:os._exit(97)
+    if os.environ.get('CNS_TEST_CRASH')==point:os._exit(97)
 
 def switch(base,expected,new):
     if pointer(base)!=expected:raise StoreError('authority preimage conflict')

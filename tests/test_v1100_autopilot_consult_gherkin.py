@@ -1,12 +1,12 @@
 """Tests for EOS v1.10.0 S1-13:
 - Autopilot persona routing, fail-closed unknown personas, read-only diff enforcement,
   and strict_v2 zero-diff audit support (no code PRs)
-- resolve_headless_worker_model_route() + EOS_PERSONA*/EOS_MODEL_* env + writer_model_family
+- resolve_headless_worker_model_route() + CNS_PERSONA*/CNS_MODEL_* env + writer_model_family
   propagation + StartupContextMiddleware bounded persona guidance
-- Opt-in loop-safe consult_before_reject (--kind consult) in Autopilot, eos_board.py,
-  eos_reflex.py, and eos_board_poll.py
+- Opt-in loop-safe consult_before_reject (--kind consult) in Autopilot, cns_board.py,
+  cns_reflex.py, and cns_board_poll.py
 - Optional deterministic $0 Gherkin AC validator & monotonic require_gherkin_ac in
-  eos_plan_gate.py preserving 256-state Lean 4 #63
+  cns_plan_gate.py preserving 256-state Lean 4 #63
 """
 
 from __future__ import annotations
@@ -27,18 +27,18 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK_DIR = REPO_ROOT / "framework"
-HOOKS_DIR = REPO_ROOT / "plugins" / "antigravity-eos" / "hooks"
+HOOKS_DIR = REPO_ROOT / "plugins" / "antigravity-swarmcns" / "hooks"
 for _p in (REPO_ROOT, FRAMEWORK_DIR, HOOKS_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_board_poll  # noqa: E402
-import eos_config  # noqa: E402
-import eos_llm_router  # noqa: E402
-import eos_plan_gate as epg  # noqa: E402
-import eos_reflex  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_board_poll  # noqa: E402
+import cns_config  # noqa: E402
+import cns_llm_router  # noqa: E402
+import cns_plan_gate as epg  # noqa: E402
+import cns_reflex  # noqa: E402
 import epic as epic_mod  # noqa: E402
 from modules.autopilot import autopilot, runners  # noqa: E402
 
@@ -58,9 +58,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
     epic_mod.clear_repo_config_cache()
     return fake_home
@@ -90,9 +90,9 @@ def _init_repo(
     (repo / "docs" / "GUIDE.md").write_text("# Guide\n", encoding="utf-8")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n", encoding="utf-8")
 
-    eos_dir = repo / "eos"
-    (eos_dir / "footers").mkdir(parents=True, exist_ok=True)
-    (eos_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
+    cns_dir = repo / "eos"
+    (cns_dir / "footers").mkdir(parents=True, exist_ok=True)
+    (cns_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
 
     rc_data: dict[str, Any] = {
         "repo_id": f"{name}-id",
@@ -112,7 +112,7 @@ def _init_repo(
         rc_data["personas"] = personas_cfg
     if extra_cfg:
         rc_data.update(extra_cfg)
-    (eos_dir / "eos_repo_config.yaml").write_text(yaml.safe_dump(rc_data, sort_keys=False), encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(yaml.safe_dump(rc_data, sort_keys=False), encoding="utf-8")
 
     epic_dir = repo / "specs" / "EPIC_001_S13"
     epic_mod.init_epic(epic_dir, "EPIC_001_S13", "S1-13 Test Epic", light=False, scope="Test scope.")
@@ -305,7 +305,7 @@ def test_autopilot_readonly_persona_diff_rejection_and_zero_diff_audit_pass(tmp_
         card_id="S1-01",
         strict_v2=True,
         auto_pr_enabled=True,
-        auto_pr_owner_repo="novaspivack/eos",
+        auto_pr_owner_repo="swarmcns/swarmcns",
         auto_pr_transport_fn=lambda *a, **kw: pr_calls.append((a, kw)) or {"ok": True},
         verify_cmd=[sys.executable, "-c", "print('2 passed')"],
         cross_model_verifier=lambda _ctx: {"passed": True, "auditor_model_family": "google_gemini"},
@@ -343,7 +343,7 @@ def test_autopilot_readonly_persona_diff_rejection_and_zero_diff_audit_pass(tmp_
 
 
 # ---------------------------------------------------------------------------
-# 2. Model Router Wiring, EOS_MODEL_* Env, writer_model_family & Context
+# 2. Model Router Wiring, CNS_MODEL_* Env, writer_model_family & Context
 # ---------------------------------------------------------------------------
 
 
@@ -367,7 +367,7 @@ def test_model_route_persona_surface_untrusted_denial_env_and_same_family(tmp_pa
         persona="coder",
         owns_paths=["src/app.py"],
     )
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "profiles": {
@@ -398,7 +398,7 @@ def test_model_route_persona_surface_untrusted_denial_env_and_same_family(tmp_pa
     )
 
     # 1. Surface selection: auditor/verifier/critic -> cross_model_verifier; else headless_worker
-    r_aud = eos_autopilot_kernel.resolve_headless_worker_model_route(
+    r_aud = cns_autopilot_kernel.resolve_headless_worker_model_route(
         repo,
         persona={"slug": "security_auditor", "role": "auditor", "model_profile": "claude_auditor"},
     )
@@ -407,7 +407,7 @@ def test_model_route_persona_surface_untrusted_denial_env_and_same_family(tmp_pa
     assert r_aud["selected_profile"] == "claude_auditor"
     assert r_aud["model_family"] == "anthropic_claude"
 
-    r_cod = eos_autopilot_kernel.resolve_headless_worker_model_route(
+    r_cod = cns_autopilot_kernel.resolve_headless_worker_model_route(
         repo,
         persona={"slug": "coder", "role": "coder", "model_profile": "claude_writer"},
     )
@@ -417,7 +417,7 @@ def test_model_route_persona_surface_untrusted_denial_env_and_same_family(tmp_pa
     assert r_cod["model_family"] == "anthropic_claude"
 
     # 2. Untrusted/quarantined card trying to override model_profile fails closed
-    r_untrusted = eos_autopilot_kernel.resolve_headless_worker_model_route(
+    r_untrusted = cns_autopilot_kernel.resolve_headless_worker_model_route(
         repo,
         card_meta={"id": "INB-1", "model_profile": "gemini_worker"},
         is_quarantined=True,
@@ -449,7 +449,7 @@ def test_model_route_persona_surface_untrusted_denial_env_and_same_family(tmp_pa
         encoding="utf-8",
     )
 
-    # 3. Runner receives EOS_PERSONA* and EOS_MODEL_* env vars with ZERO secret leaks,
+    # 3. Runner receives CNS_PERSONA* and CNS_MODEL_* env vars with ZERO secret leaks,
     #    AND resolved writer_model_family propagates to _invoke_cross_model_verifier!
     env_dump_file = repo / ".eos-local" / "captured_env.json"
     _write_custom_local_runner(
@@ -490,14 +490,14 @@ def test_model_route_persona_surface_untrusted_denial_env_and_same_family(tmp_pa
     assert seen_writer_families == ["anthropic_claude"]
 
     captured_env = json.loads(env_dump_file.read_text(encoding="utf-8"))
-    assert captured_env["EOS_PERSONA"] == "coder"
-    assert captured_env["EOS_PERSONA_CAN_EDIT_CODE"] == "true"
-    assert captured_env["EOS_MODEL_PROFILE"] == "claude_writer"
-    assert captured_env["EOS_MODEL_PROVIDER"] == "anthropic"
-    assert captured_env["EOS_MODEL_ID"] == "claude-sonnet-4-20250514"
-    assert captured_env["EOS_MODEL_FAMILY"] == "anthropic_claude"
+    assert captured_env["CNS_PERSONA"] == "coder"
+    assert captured_env["CNS_PERSONA_CAN_EDIT_CODE"] == "true"
+    assert captured_env["CNS_MODEL_PROFILE"] == "claude_writer"
+    assert captured_env["CNS_MODEL_PROVIDER"] == "anthropic"
+    assert captured_env["CNS_MODEL_ID"] == "claude-sonnet-4-20250514"
+    assert captured_env["CNS_MODEL_FAMILY"] == "anthropic_claude"
     for k in captured_env:
-        assert not k.endswith(("_API_KEY", "_TOKEN", "_SECRET")) or k == "EOS_RUN_TOKEN"
+        assert not k.endswith(("_API_KEY", "_TOKEN", "_SECRET")) or k == "CNS_RUN_TOKEN"
 
 
 def test_startup_context_injects_bounded_persona_guidance(tmp_path: Path) -> None:
@@ -513,7 +513,7 @@ def test_startup_context_injects_bounded_persona_guidance(tmp_path: Path) -> Non
             }
         },
     )
-    mw = eos_autopilot_kernel.StartupContextMiddleware(repo)
+    mw = cns_autopilot_kernel.StartupContextMiddleware(repo)
     pkt = mw.build_context(
         active_card={
             "id": "S1-01",
@@ -561,7 +561,7 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
     )
     assert res_off["dispatched"][0]["phase"] == "HELD"
     assert res_off["dispatched"][0]["consult"] is None
-    assert eos_board.read_messages(repo_off, kind="consult", limit=20) == []
+    assert cns_board.read_messages(repo_off, kind="consult", limit=20) == []
 
     # 2. Opt-in async default (consult_before_reject=True, consult_wait_seconds=0)
     repo_async, ep_async = _init_repo(
@@ -594,7 +594,7 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
     assert item_async["consult"]["posted"] is True
     assert item_async["consult"]["wait_seconds"] == 0.0
     assert item_async["consult"]["thread_id"].startswith("consult:EPIC_001_S13:S1-01:e")
-    consult_msgs = eos_board.read_messages(repo_async, kind="consult", limit=20, fence=False)
+    consult_msgs = cns_board.read_messages(repo_async, kind="consult", limit=20, fence=False)
     assert len(consult_msgs) == 1
     assert consult_msgs[0]["priority"] == "normal"
     assert consult_msgs[0]["thread_id"] == item_async["consult"]["thread_id"]
@@ -653,9 +653,9 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
     def _reply_thread_worker() -> None:
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
-            cmsgs = eos_board.read_messages(repo_reply, kind="consult", limit=10, fence=False)
+            cmsgs = cns_board.read_messages(repo_reply, kind="consult", limit=10, fence=False)
             if cmsgs:
-                eos_board.post_message(
+                cns_board.post_message(
                     repo_reply,
                     from_agent="coordinator",
                     to=f"@{cmsgs[0]['from_agent']}",
@@ -696,11 +696,11 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
 
 def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
     repo, _ = _init_repo(tmp_path, "board_consult")
-    assert "consult" in eos_board.VALID_MESSAGE_KINDS
-    assert "consult" not in eos_board.PAUSE_ALLOWED_MESSAGE_KINDS
+    assert "consult" in cns_board.VALID_MESSAGE_KINDS
+    assert "consult" not in cns_board.PAUSE_ALLOWED_MESSAGE_KINDS
 
     # 1. Force priority="normal" even if caller passes "high"/"critical"
-    m1 = eos_board.post_message(
+    m1 = cns_board.post_message(
         repo,
         from_agent="worker-1",
         to="@coordinator",
@@ -716,7 +716,7 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
 
     # 2. Hard mechanical cap: 4 consult messages (2 round-trips) allowed, 5th raises BoardPolicyError
     for idx in range(2, 5):
-        eos_board.post_message(
+        cns_board.post_message(
             repo,
             from_agent="coordinator" if idx % 2 == 0 else "worker-1",
             to="@worker-1" if idx % 2 == 0 else "@coordinator",
@@ -728,8 +728,8 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
             master_policy={},
         )
     # 5th on same thread_id fails
-    with pytest.raises(eos_board.BoardPolicyError):
-        eos_board.post_message(
+    with pytest.raises(cns_board.BoardPolicyError):
+        cns_board.post_message(
             repo,
             from_agent="worker-1",
             to="@coordinator",
@@ -741,8 +741,8 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
             master_policy={},
         )
     # Even a NEW thread_id on the SAME (epic, card) fails once per-(epic, card) cap is hit!
-    with pytest.raises(eos_board.BoardPolicyError):
-        eos_board.post_message(
+    with pytest.raises(cns_board.BoardPolicyError):
+        cns_board.post_message(
             repo,
             from_agent="worker-1",
             to="@coordinator",
@@ -755,7 +755,7 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
         )
 
     # 3. master_policy downward clamp (max_consult_rounds: 1 -> max 2 messages)
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="worker-2",
         to="@coordinator",
@@ -766,7 +766,7 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
         message="Clamp test 1",
         master_policy={"max_consult_rounds": 1},
     )
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="coordinator",
         to="@worker-2",
@@ -777,8 +777,8 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
         message="Clamp test 2",
         master_policy={"max_consult_rounds": 1},
     )
-    with pytest.raises(eos_board.BoardPolicyError):
-        eos_board.post_message(
+    with pytest.raises(cns_board.BoardPolicyError):
+        cns_board.post_message(
             repo,
             from_agent="worker-2",
             to="@coordinator",
@@ -790,9 +790,9 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
             master_policy={"max_consult_rounds": 1},
         )
 
-    # 4. Excluded from unread_coordinator_directives() AND eos_board_poll._collect_unread_directives()
+    # 4. Excluded from unread_coordinator_directives() AND cns_board_poll._collect_unread_directives()
     #    even if a legacy/hand-crafted consult message had priority=high
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     msg_file = bdir / "messages.jsonl"
     crafted = {
         "id": "MSG-20261211-999999-aaaaaa",
@@ -805,20 +805,20 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
         "message": "Crafted high-priority consult",
     }
     msg_file.write_text(msg_file.read_text(encoding="utf-8") + json.dumps(crafted) + "\n", encoding="utf-8")
-    assert eos_board.unread_coordinator_directives(repo, epic_id="EPIC_001_S13") == []
-    assert eos_board_poll._collect_unread_directives(bdir) == []
+    assert cns_board.unread_coordinator_directives(repo, epic_id="EPIC_001_S13") == []
+    assert cns_board_poll._collect_unread_directives(bdir) == []
 
-    # 5. eos_reflex classifies kind="consult" as non-waking board_noise (no ping-pong loop!)
+    # 5. cns_reflex classifies kind="consult" as non-waking board_noise (no ping-pong loop!)
     ep_rx = epic_mod.load_epic(repo / "specs" / "EPIC_001_S13")
     epic_mod.claim_card(ep_rx, "S1-01", agent="worker-1")
-    rx_res = eos_reflex.evaluate_reflexes(repo, epic_dir=repo / "specs" / "EPIC_001_S13", dry_run=True)
+    rx_res = cns_reflex.evaluate_reflexes(repo, epic_dir=repo / "specs" / "EPIC_001_S13", dry_run=True)
     assert rx_res["wake_recommendations"] == []
     assert all(ev.get("event_type") != "board_addressed_message" for ev in rx_res.get("events", []))
 
     # 6. Pause gate denies kind="consult" (not in PAUSE_ALLOWED_MESSAGE_KINDS)
-    eos_board.pause_board(repo, message="Emergency hold", by="owner")
-    with pytest.raises(eos_board.BoardPausedError):
-        eos_board.post_message(
+    cns_board.pause_board(repo, message="Emergency hold", by="owner")
+    with pytest.raises(cns_board.BoardPausedError):
+        cns_board.post_message(
             repo,
             from_agent="worker-3",
             to="@coordinator",
@@ -830,7 +830,7 @@ def test_board_reflex_and_poll_hook_consult_safety(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Optional Deterministic $0 Gherkin AC in eos_plan_gate.py (Lean 4 #63 Intact)
+# 4. Optional Deterministic $0 Gherkin AC in cns_plan_gate.py (Lean 4 #63 Intact)
 # ---------------------------------------------------------------------------
 
 
@@ -882,7 +882,7 @@ def test_plan_gate_gherkin_monotonic_escalations_and_lean_signature(tmp_path: Pa
     # Preserve exact 8-boolean Lean 4 #63 signature & zero network imports
     sig = inspect.signature(epg.evaluate_plan_and_qa_gate)
     assert len(sig.parameters) == 8
-    src_tree = ast.parse((FRAMEWORK_DIR / "eos_plan_gate.py").read_text(encoding="utf-8"))
+    src_tree = ast.parse((FRAMEWORK_DIR / "cns_plan_gate.py").read_text(encoding="utf-8"))
     banned_net = {"urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp"}
     for node in ast.walk(src_tree):
         if isinstance(node, ast.Import):

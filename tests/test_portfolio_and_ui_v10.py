@@ -23,10 +23,10 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic
-import eos_board
-import eos_device
-import eos_sentinel
-import eos_site
+import cns_board
+import cns_device
+import cns_sentinel
+import cns_site
 import streams
 
 
@@ -53,8 +53,8 @@ def _init_repo(
     _git(repo, "init")
     _git(repo, "config", "user.email", user_email)
     _git(repo, "config", "user.name", user_name)
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     cfg = (
         f"repo_id: {repo_id}\n"
         "approval_authority: Owner\n"
@@ -77,7 +77,7 @@ def _init_repo(
             "      git_emails: [bob@example.com]\n"
         )
     cfg += extra_cfg
-    (eos_dir / "eos_repo_config.yaml").write_text(cfg, encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(cfg, encoding="utf-8")
     (repo / "README.md").write_text(f"# {repo_id}\n", encoding="utf-8")
     if commit:
         _git(repo, "add", "-A")
@@ -174,7 +174,7 @@ def test_frozen_registry_and_unknown_repo_404_blocks_traversal(tmp_path: Path) -
     epic.init_epic(repo_a / "specs" / "EPIC_001_AAA", "EPIC_001_AAA", "Alpha", light=True)
     epic.init_epic(repo_b / "specs" / "EPIC_002_BBB", "EPIC_002_BBB", "Beta", light=True)
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -183,9 +183,9 @@ def test_frozen_registry_and_unknown_repo_404_blocks_traversal(tmp_path: Path) -
         epic_mod=epic,
     )
     try:
-        assert isinstance(srv.eos_repo_registry, MappingProxyType)
+        assert isinstance(srv.cns_repo_registry, MappingProxyType)
         with pytest.raises(TypeError):
-            srv.eos_repo_registry["injected"] = srv.eos_repo_registry["repo-a"]  # type: ignore[index]
+            srv.cns_repo_registry["injected"] = srv.cns_repo_registry["repo-a"]  # type: ignore[index]
 
         bad_gets = (
             "/?repo=nope",
@@ -211,7 +211,7 @@ def test_frozen_registry_and_unknown_repo_404_blocks_traversal(tmp_path: Path) -
                 "POST",
                 bad_post,
                 body={"action": "set", "slug": "x", "status": "READY"},
-                headers={"X-EOS-CSRF": srv.eos_csrf_token},
+                headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
             )
             assert st_p == 404 and data_p["error"] == "unknown_repo"
     finally:
@@ -224,7 +224,7 @@ def test_per_repo_hmac_csrf_isolation_across_writable_repos(tmp_path: Path) -> N
     epic.init_epic(repo_a / "specs" / "EPIC_001_AAA", "EPIC_001_AAA", "Alpha", light=True)
     epic.init_epic(repo_b / "specs" / "EPIC_002_BBB", "EPIC_002_BBB", "Beta", light=True)
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -233,11 +233,11 @@ def test_per_repo_hmac_csrf_isolation_across_writable_repos(tmp_path: Path) -> N
         epic_mod=epic,
     )
     try:
-        tok_a = srv.eos_repo_csrf_tokens["repo-a"]
-        tok_b = srv.eos_repo_csrf_tokens["repo-b"]
+        tok_a = srv.cns_repo_csrf_tokens["repo-a"]
+        tok_b = srv.cns_repo_csrf_tokens["repo-b"]
         assert len(tok_a) == 64 and len(tok_b) == 64
         assert tok_a != tok_b
-        assert srv.eos_csrf_token == tok_a
+        assert srv.cns_csrf_token == tok_a
 
         # Repo A token rejected on Repo B across mutation endpoints
         for route, payload in (
@@ -246,7 +246,7 @@ def test_per_repo_hmac_csrf_isolation_across_writable_repos(tmp_path: Path) -> N
             ("/api/repos/repo-b/card/quick-add", {"epic_id": "EPIC_002_BBB", "title": "Cross CSRF"}),
             ("/api/repos/repo-b/templates/apply-blueprint", {"epic_id": "EPIC_002_BBB", "blueprint": "hardened-epic"}),
         ):
-            st, data = _dispatch(srv, "POST", route, body=payload, headers={"X-EOS-CSRF": tok_a})
+            st, data = _dispatch(srv, "POST", route, body=payload, headers={"X-SwarmCNS-CSRF": tok_a})
             assert st == 403, f"Expected 403 invalid_csrf for {route}, got {st}: {data}"
             assert data["error"] == "invalid_csrf"
 
@@ -256,7 +256,7 @@ def test_per_repo_hmac_csrf_isolation_across_writable_repos(tmp_path: Path) -> N
             "POST",
             "/api/repos/repo-a/sentinels",
             body={"action": "set", "slug": "s2", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_b},
+            headers={"X-SwarmCNS-CSRF": tok_b},
         )
         assert st_ba == 403 and data_ba["error"] == "invalid_csrf"
 
@@ -265,7 +265,7 @@ def test_per_repo_hmac_csrf_isolation_across_writable_repos(tmp_path: Path) -> N
             "POST",
             "/api/sentinels",
             body={"action": "set", "slug": "s3", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_b},
+            headers={"X-SwarmCNS-CSRF": tok_b},
         )
         assert st_leg == 403 and data_leg["error"] == "invalid_csrf"
 
@@ -275,7 +275,7 @@ def test_per_repo_hmac_csrf_isolation_across_writable_repos(tmp_path: Path) -> N
             "POST",
             "/api/repos/repo-b/sentinels",
             body={"action": "set", "slug": "s-ok", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_b},
+            headers={"X-SwarmCNS-CSRF": tok_b},
         )
         assert st_ok == 200 and data_ok["ok"] is True
     finally:
@@ -288,7 +288,7 @@ def test_per_repo_writable_repos_isolation(tmp_path: Path) -> None:
     epic.init_epic(repo_a / "specs" / "EPIC_001_AAA", "EPIC_001_AAA", "Alpha", light=True)
     epic.init_epic(repo_b / "specs" / "EPIC_002_BBB", "EPIC_002_BBB", "Beta", light=True)
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -297,8 +297,8 @@ def test_per_repo_writable_repos_isolation(tmp_path: Path) -> None:
         epic_mod=epic,
     )
     try:
-        tok_a = srv.eos_repo_csrf_tokens["repo-a"]
-        tok_b = srv.eos_repo_csrf_tokens["repo-b"]
+        tok_a = srv.cns_repo_csrf_tokens["repo-a"]
+        tok_b = srv.cns_repo_csrf_tokens["repo-b"]
 
         # Writable repo A succeeds with its token
         st_a, data_a = _dispatch(
@@ -306,7 +306,7 @@ def test_per_repo_writable_repos_isolation(tmp_path: Path) -> None:
             "POST",
             "/api/repos/repo-a/sentinels",
             body={"action": "set", "slug": "a-ready", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_a == 200 and data_a["ok"] is True
 
@@ -318,7 +318,7 @@ def test_per_repo_writable_repos_isolation(tmp_path: Path) -> None:
             ("/api/repos/repo-b/chat", {"message": "hello"}),
             ("/api/repos/repo-b/settings", {"provider": "local", "scope": "repo"}),
         ):
-            st_b, data_b = _dispatch(srv, "POST", route, body=payload, headers={"X-EOS-CSRF": tok_b})
+            st_b, data_b = _dispatch(srv, "POST", route, body=payload, headers={"X-SwarmCNS-CSRF": tok_b})
             assert st_b == 405, f"Expected 405 for read-only {route}, got {st_b}: {data_b}"
             assert data_b["error"] == "read_only_server"
             assert data_b["forced_readonly"] is False
@@ -347,11 +347,11 @@ def test_verify_repo_security_forces_readonly_on_vscode_and_manifest_traps(tmp_p
         encoding="utf-8",
     )
 
-    # Critical trap 2: tampered eos/EOS_MANIFEST.json + vendored eos/epic.py
+    # Critical trap 2: tampered eos/CNS_MANIFEST.json + vendored eos/epic.py
     (manifest_trap / "eos" / "epic.py").write_text("# vendored\n", encoding="utf-8")
-    (manifest_trap / "eos" / "EOS_MANIFEST.json").write_text("{corrupt json!!!", encoding="utf-8")
+    (manifest_trap / "eos" / "CNS_MANIFEST.json").write_text("{corrupt json!!!", encoding="utf-8")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         clean_repo,
         host="127.0.0.1",
         port=0,
@@ -360,7 +360,7 @@ def test_verify_repo_security_forces_readonly_on_vscode_and_manifest_traps(tmp_p
         epic_mod=epic,
     )
     try:
-        reg = srv.eos_repo_registry
+        reg = srv.cns_repo_registry
         assert reg["clean-repo"].writable is True and reg["clean-repo"].forced_readonly is False
 
         for bad_id in ("vscode-trap", "manifest-trap"):
@@ -391,7 +391,7 @@ def test_verify_repo_security_forces_readonly_on_vscode_and_manifest_traps(tmp_p
                 "POST",
                 f"/api/repos/{bad_id}/sentinels",
                 body={"action": "set", "slug": "x", "status": "READY"},
-                headers={"X-EOS-CSRF": srv.eos_repo_csrf_tokens[bad_id]},
+                headers={"X-SwarmCNS-CSRF": srv.cns_repo_csrf_tokens[bad_id]},
             )
             assert st_post == 405
             assert post_data["error"] == "read_only_server"
@@ -411,7 +411,7 @@ def test_verify_repo_security_forces_readonly_on_vscode_and_manifest_traps(tmp_p
 def test_portfolio_trusted_runtime_allows_clean_solo_repos_and_blocks_unverified_multi_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under EOS_TRUSTED_RUNTIME=1 (~/.eos/bin/eos), clean solo repos passing live verify_repo_security
+    """Under CNS_TRUSTED_RUNTIME=1 (~/.eos/bin/eos), clean solo repos passing live verify_repo_security
     must NOT be forced read-only just because .eos-local/trust.json lacks repo_verified_ok, while
     unverified multi_user repos still fail closed to forced_readonly."""
     solo_repo = _init_repo(tmp_path / "solo_clean", repo_id="solo-clean")
@@ -423,8 +423,8 @@ def test_portfolio_trusted_runtime_allows_clean_solo_repos_and_blocks_unverified
     epic.init_epic(solo_repo / "specs" / "EPIC_001_SOL", "EPIC_001_SOL", "Solo", light=True)
     epic.init_epic(mu_repo / "specs" / "EPIC_002_MUL", "EPIC_002_MUL", "Multi", light=True)
 
-    monkeypatch.setenv("EOS_TRUSTED_RUNTIME", "1")
-    srv = eos_site.create_live_server(
+    monkeypatch.setenv("CNS_TRUSTED_RUNTIME", "1")
+    srv = cns_site.create_live_server(
         solo_repo,
         host="127.0.0.1",
         port=0,
@@ -433,7 +433,7 @@ def test_portfolio_trusted_runtime_allows_clean_solo_repos_and_blocks_unverified
         epic_mod=epic,
     )
     try:
-        reg = srv.eos_repo_registry
+        reg = srv.cns_repo_registry
         assert reg["solo-clean"].forced_readonly is False
         assert reg["solo-clean"].writable is True
         assert reg["mu-unverified"].forced_readonly is True
@@ -451,11 +451,11 @@ def test_portfolio_endpoint_reports_counts_swarms_bugs_attention_sentinels(tmp_p
 
     # Seed open bug, active swarm presence, human attention message, and sentinel in repo_a
     epic.new_card(ep_a, "BUG-01", "Cache leak", "BUG", kind="bug", severity="P1", scope="Fix cache leak.")
-    eos_board.record_presence(repo_a, agent="worker-1", role="worker", tool="codex", epic="EPIC_001_AAA", card="BUG-01", status="active")
-    eos_board.post_message(repo_a, from_agent="worker-1", to="@owner", kind="question", message="Approve fix?", needs_human=True)
-    eos_sentinel.set_sentinel(repo_a, "wave-1", status="PENDING", notes="Waiting on CI")
+    cns_board.record_presence(repo_a, agent="worker-1", role="worker", tool="codex", epic="EPIC_001_AAA", card="BUG-01", status="active")
+    cns_board.post_message(repo_a, from_agent="worker-1", to="@owner", kind="question", message="Approve fix?", needs_human=True)
+    cns_sentinel.set_sentinel(repo_a, "wave-1", status="PENDING", notes="Waiting on CI")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -531,7 +531,7 @@ def test_snapshot_enrichments_progress_map_telemetry_sentinels_orchestrator_comm
         encoding="utf-8",
     )
 
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="claim",
         card_uid="EPIC_001_ENR/S1-01",
@@ -539,9 +539,9 @@ def test_snapshot_enrichments_progress_map_telemetry_sentinels_orchestrator_comm
         cost_usd=0.80,
         actor="worker-alpha",
     )
-    eos_sentinel.set_sentinel(repo, "nightly", status="READY", ci_verified_green=True, head_sha="abc12345")
-    eos_board.atomic_write_json(
-        eos_board.board_dir(repo) / "applications.json",
+    cns_sentinel.set_sentinel(repo, "nightly", status="READY", ci_verified_green=True, head_sha="abc12345")
+    cns_board.atomic_write_json(
+        cns_board.board_dir(repo) / "applications.json",
         {
             "schema_version": 1,
             "applications": {
@@ -598,9 +598,9 @@ def test_api_rules_check_sentinels_and_orchestrator(tmp_path: Path) -> None:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "init with lint trigger")
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        tok = srv.eos_csrf_token
+        tok = srv.cns_csrf_token
         st_get, rc_get = _dispatch(srv, "GET", "/api/rules-check")
         assert st_get == 200 and rc_get["ok"] is True
         rep = rc_get["report"]
@@ -610,7 +610,7 @@ def test_api_rules_check_sentinels_and_orchestrator(tmp_path: Path) -> None:
         st_post_no_csrf, d_nocsrf = _dispatch(srv, "POST", "/api/rules-check", body={})
         assert st_post_no_csrf == 403 and d_nocsrf["error"] == "invalid_csrf"
 
-        st_post, rc_post = _dispatch(srv, "POST", "/api/rules-check", body={}, headers={"X-EOS-CSRF": tok})
+        st_post, rc_post = _dispatch(srv, "POST", "/api/rules-check", body={}, headers={"X-SwarmCNS-CSRF": tok})
         assert st_post == 200 and rc_post["ok"] is True and rc_post["report"]["counts"] == rep["counts"]
 
         # Sentinels CRUD + CSRF
@@ -634,7 +634,7 @@ def test_api_rules_check_sentinels_and_orchestrator(tmp_path: Path) -> None:
                 "head_sha": "deadbeef1234",
                 "notes": "Wave 1 passed",
             },
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_s1 == 200 and s1["sentinels"][0]["status"] == "READY"
         assert s1["sentinels"][0]["ci_verified_green"] is True
@@ -644,7 +644,7 @@ def test_api_rules_check_sentinels_and_orchestrator(tmp_path: Path) -> None:
             "POST",
             "/api/sentinels",
             body={"action": "set", "slug": "w1", "status": "BLOCKED", "error_summary": "CI red"},
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_s2 == 200 and s2["sentinels"][0]["status"] == "BLOCKED"
         assert s2["sentinels"][0]["error_summary"] == "CI red"
@@ -654,7 +654,7 @@ def test_api_rules_check_sentinels_and_orchestrator(tmp_path: Path) -> None:
             "POST",
             "/api/sentinels",
             body={"action": "clear", "slug": "w1"},
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_clr == 200 and s_clr["sentinels"] == []
 
@@ -670,7 +670,7 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
     # 1. Disabled community -> 403 on POST
     repo_dis = _init_repo(tmp_path / "repo_dis", repo_id="repo-dis")
     epic.init_epic(repo_dis / "specs" / "EPIC_001_DIS", "EPIC_001_DIS", "Disabled", light=True)
-    srv_dis = eos_site.create_live_server(repo_dis, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    srv_dis = cns_site.create_live_server(repo_dis, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
         st_g, d_g = _dispatch(srv_dis, "GET", "/api/board/applications")
         assert st_g == 200 and d_g["enabled"] is False and d_g["applications"] == []
@@ -679,7 +679,7 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
             "POST",
             "/api/board/applications",
             body={"action": "decline", "application_id": "APP-1"},
-            headers={"X-EOS-CSRF": srv_dis.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_dis.cns_csrf_token},
         )
         assert st_p == 403 and d_p["error"] == "forbidden"
     finally:
@@ -725,8 +725,8 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
         },
         "challenges": {},
     }
-    eos_board.atomic_write_json(eos_board.board_dir(repo_mem) / "applications.json", apps_payload)
-    srv_mem = eos_site.create_live_server(repo_mem, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    cns_board.atomic_write_json(cns_board.board_dir(repo_mem) / "applications.json", apps_payload)
+    srv_mem = cns_site.create_live_server(repo_mem, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
         st_m_g, d_m_g = _dispatch(srv_mem, "GET", "/api/board/applications")
         assert st_m_g == 200 and d_m_g["enabled"] is True and d_m_g["is_leader"] is False
@@ -737,7 +737,7 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
             "POST",
             "/api/board/applications",
             body={"action": "accept", "application_id": "APP-10"},
-            headers={"X-EOS-CSRF": srv_mem.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_mem.cns_csrf_token},
         )
         assert st_m_p == 403 and d_m_p["error"] == "forbidden"
     finally:
@@ -753,10 +753,10 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
         extra_cfg="community:\n  applications_enabled: true\n",
     )
     epic.init_epic(repo_ldr / "specs" / "EPIC_001_LDR", "EPIC_001_LDR", "Leader", light=True)
-    eos_board.atomic_write_json(eos_board.board_dir(repo_ldr) / "applications.json", apps_payload)
-    srv_ldr = eos_site.create_live_server(repo_ldr, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    cns_board.atomic_write_json(cns_board.board_dir(repo_ldr) / "applications.json", apps_payload)
+    srv_ldr = cns_site.create_live_server(repo_ldr, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        tok = srv_ldr.eos_csrf_token
+        tok = srv_ldr.cns_csrf_token
         st_l_g, d_l_g = _dispatch(srv_ldr, "GET", "/api/board/applications")
         assert st_l_g == 200 and d_l_g["enabled"] is True and d_l_g["is_leader"] is True
         assert len(d_l_g["applications"]) == 2
@@ -766,7 +766,7 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
             "POST",
             "/api/board/applications",
             body={"action": "accept", "application_id": "APP-10"},
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_acc == 200 and d_acc["ok"] is True and d_acc["result"]["accepted"] is True
 
@@ -775,7 +775,7 @@ def test_api_board_applications_access_and_review(tmp_path: Path) -> None:
             "POST",
             "/api/board/applications",
             body={"action": "decline", "application_id": "APP-11", "reason": "Full roster"},
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_dec == 200 and d_dec["ok"] is True and d_dec["result"]["declined"] is True
     finally:
@@ -786,9 +786,9 @@ def test_api_templates_apply_blueprint_and_quick_add_template(tmp_path: Path) ->
     repo = _init_repo(tmp_path / "tpl_repo", repo_id="tpl-repo")
     epic.init_epic(repo / "specs" / "EPIC_001_TPL", "EPIC_001_TPL", "Templates", light=True)
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        tok = srv.eos_csrf_token
+        tok = srv.cns_csrf_token
         st_tpl, d_tpl = _dispatch(srv, "GET", "/api/templates")
         assert st_tpl == 200 and d_tpl["ok"] is True
         tpl_names = {t["name"] for t in d_tpl["templates"]}
@@ -812,7 +812,7 @@ def test_api_templates_apply_blueprint_and_quick_add_template(tmp_path: Path) ->
             "POST",
             "/api/card/quick-add",
             body={"epic_id": "EPIC_001_TPL", "template": "crucible", "variables": {"topic": "Rate Limiting"}},
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_qa == 200 and d_qa["ok"] is True
         cid = d_qa["result"]["card_id"]
@@ -824,7 +824,7 @@ def test_api_templates_apply_blueprint_and_quick_add_template(tmp_path: Path) ->
             "POST",
             "/api/templates/apply-blueprint",
             body={"epic_id": "EPIC_001_TPL", "blueprint": "hardened-epic", "variables": {"feature": "Portfolio"}},
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_bp == 200 and d_bp["ok"] is True
         assert len(d_bp["result"]["created_ids"]) >= 2
@@ -837,9 +837,9 @@ def test_p2_01_http_gate_cross_origin_get_readonly_post_and_other_verbs(tmp_path
     epic.init_epic(repo / "specs" / "EPIC_001_GAT", "EPIC_001_GAT", "HTTP Gate", light=True)
 
     # Read-only server (writable=False)
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic)
     try:
-        tok = srv_ro.eos_csrf_token
+        tok = srv_ro.cns_csrf_token
         # 1. Cross-origin GET /api/settings/detect-models -> 403 (blocks blind loopback SSRF probe)
         st_sfs, d_sfs = _dispatch(
             srv_ro,
@@ -880,7 +880,7 @@ def test_p2_01_http_gate_cross_origin_get_readonly_post_and_other_verbs(tmp_path
             "POST",
             "/api/sentinels",
             body={"action": "set", "slug": "x", "status": "READY"},
-            headers={"X-EOS-CSRF": tok, "Origin": "https://evil.example"},
+            headers={"X-SwarmCNS-CSRF": tok, "Origin": "https://evil.example"},
         )
         assert st_ro_orig == 403 and d_ro_orig["error"] == "invalid_origin"
 
@@ -889,7 +889,7 @@ def test_p2_01_http_gate_cross_origin_get_readonly_post_and_other_verbs(tmp_path
             "POST",
             "/api/sentinels",
             body={"action": "set", "slug": "x", "status": "READY"},
-            headers={"X-EOS-CSRF": tok, "Sec-Fetch-Site": "same-site"},
+            headers={"X-SwarmCNS-CSRF": tok, "Sec-Fetch-Site": "same-site"},
         )
         assert st_ro_sfs == 403 and d_ro_sfs["error"] == "invalid_origin"
 
@@ -907,23 +907,23 @@ def test_p2_01_http_gate_cross_origin_get_readonly_post_and_other_verbs(tmp_path
 
 def test_p2_03_quick_add_template_forwards_awaiting_question_acceptance_key_facts_extra_meta(tmp_path: Path) -> None:
     import shutil
-    import eos_config
+    import cns_config
 
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo = _init_repo(tmp_path / "qa_tpl_repo", repo_id="qa-tpl-repo", extra_cfg="modules: [experiments]\n")
     shutil.copytree(
         ROOT / "modules" / "experiments",
         repo / "eos" / "modules" / "experiments",
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
 
     ep_dir = repo / "specs" / "EPIC_001_QAT"
     epic.init_epic(ep_dir, "EPIC_001_QAT", "Quick Add Template Fields", light=True)
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        tok = srv.eos_csrf_token
+        tok = srv.cns_csrf_token
         # 1. human-gate via POST /api/card/quick-add preserves awaiting, question, acceptance, key_facts
         st_hg, d_hg = _dispatch(
             srv,
@@ -934,7 +934,7 @@ def test_p2_03_quick_add_template_forwards_awaiting_question_acceptance_key_fact
                 "template": "human-gate",
                 "variables": {"gate_name": "v1.0 Release"},
             },
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_hg == 200 and d_hg["ok"] is True
         hg_id = d_hg["result"]["card_id"]
@@ -949,7 +949,7 @@ def test_p2_03_quick_add_template_forwards_awaiting_question_acceptance_key_fact
                 "template": "autoresearch-run",
                 "variables": {"wave": "3", "hypothesis": "Cosine LR", "metric_name": "val_loss", "metric_direction": "min"},
             },
-            headers={"X-EOS-CSRF": tok},
+            headers={"X-SwarmCNS-CSRF": tok},
         )
         assert st_exp == 200 and d_exp["ok"] is True
         exp_id = d_exp["result"]["card_id"]
@@ -984,7 +984,7 @@ def test_rendered_html_css_core_tabs_zero_cdn_and_accessibility_invariants(tmp_p
     repo = _init_repo(tmp_path / "html_repo", repo_id="html-repo")
     epic.init_epic(repo / "specs" / "EPIC_001_HTM", "EPIC_001_HTM", "HTML", light=True)
     snap = streams.collect_repo_snapshot(repo, epic_mod=epic, lite=True)
-    html_doc = eos_site.render_site_html(snap, live_api_url="/api/snapshot.json", writable=False, csrf_token="tok")
+    html_doc = cns_site.render_site_html(snap, live_api_url="/api/snapshot.json", writable=False, csrf_token="tok")
 
     # 6 core tabs in <nav class="tabs">
     nav_m = re.search(r'<nav class="tabs"[^>]*>(.*?)</nav>', html_doc, re.S)
@@ -1285,7 +1285,7 @@ function createFakeEnv(initialSnap, initialHash) {
 }
 
 const baseSnap = {
-  meta: { repo_id: "r1", repo_name: "Repo 1", eos_version: "0.9.0", generated_at: "2026-12-06T12:00:00Z", counts: { items: 2, epics: 1 }, enabled_modules: [] },
+  meta: { repo_id: "r1", repo_name: "Repo 1", cns_version: "0.9.0", generated_at: "2026-12-06T12:00:00Z", counts: { items: 2, epics: 1 }, enabled_modules: [] },
   streams: [{ id: "specs", title: "Specs" }],
   epics: [{ id: "EPIC_001_T", title: "Test", stream_id: "specs", stream_title: "Specs", status_summary: { total: 2, done: 1 } }],
   items: [
@@ -1825,7 +1825,7 @@ const gPayload = app.buildTabExportPayload("graphs");
 assert.strictEqual(gPayload.tab, "graphs");
 assert.strictEqual(gPayload.data.submode, "dag");
 const gMd = app.buildTabExportMarkdown(gPayload);
-assert(gMd.includes("EOS Dashboard Export — graphs"));
+assert(gMd.includes("SwarmCNS Dashboard Export — graphs"));
 
 const mPayload = app.buildTabExportPayload("module");
 assert.strictEqual(mPayload.tab, "module");
@@ -2604,7 +2604,7 @@ assert.strictEqual(app.isStreamDeletable(null), false);
 
 const streams = [
   { id: "epics", title: "Build Epics", kind: "epics_dir", color: "#2563eb", custom: false, deletable: false, item_count: 2 },
-  { id: "partner-ops", title: "Partner Ops", kind: "eos_epics", color: "#7c3aed", custom: true, deletable: true, item_count: 2 },
+  { id: "partner-ops", title: "Partner Ops", kind: "cns_epics", color: "#7c3aed", custom: true, deletable: true, item_count: 2 },
   { id: "lab-notes", title: "Lab Notes", kind: "markdown_dir", color: "#059669", custom: true, deletable: true, item_count: 1 },
   { id: "alpha-work", title: "Alpha Work", kind: "epic_stream", color: "#d97706", custom: true, deletable: true, item_count: 0 },
 ];
@@ -2864,7 +2864,7 @@ console.log("S203_STREAM_MANAGER_OK");
 
 
 def test_v108_s301_chat_fab_markup_non_occlusion_css_and_persistence() -> None:
-    """S3-01: #chatFabBtn markup, zero-occlusion CSS rules, .toast-stack offset, eos_chat_fab_hidden persistence."""
+    """S3-01: #chatFabBtn markup, zero-occlusion CSS rules, .toast-stack offset, cns_chat_fab_hidden persistence."""
     index_html = (FRAMEWORK / "site_assets" / "index.html").read_text(encoding="utf-8")
     styles_css = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
 
@@ -2954,7 +2954,7 @@ const chatFabWrap = byId.get("chatFabWrap");
 const chatFabBtn = byId.get("chatFabBtn");
 const chatToggleBtn = byId.get("chatToggleBtn");
 
-const store = new Map([["eos_chat_fab_hidden", "1"]]);
+const store = new Map([["cns_chat_fab_hidden", "1"]]);
 const win = {
   location: { hash: "#overview", search: "", pathname: "/" },
   history: { replaceState() {} },
@@ -3026,20 +3026,20 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), sandbox);
 const mod = sandbox.module.exports;
 
-// Initialized from localStorage("eos_chat_fab_hidden") === "1"
+// Initialized from localStorage("cns_chat_fab_hidden") === "1"
 assert.strictEqual(mod.isChatFabHidden(), true);
 assert.strictEqual(chatFabWrap.hidden, true);
 assert.strictEqual(chatFabBtn.hidden, true);
 
 mod.setChatFabHidden(false);
 assert.strictEqual(mod.isChatFabHidden(), false);
-assert.strictEqual(store.has("eos_chat_fab_hidden"), false);
+assert.strictEqual(store.has("cns_chat_fab_hidden"), false);
 assert.strictEqual(chatFabWrap.hidden, false);
 assert.strictEqual(chatFabBtn.hidden, false);
 assert.strictEqual(chatToggleBtn.getAttribute("aria-expanded"), "false");
 
 mod.setChatFabHidden(true);
-assert.strictEqual(store.get("eos_chat_fab_hidden"), "1");
+assert.strictEqual(store.get("cns_chat_fab_hidden"), "1");
 assert.strictEqual(chatFabWrap.hidden, true);
 assert.strictEqual(chatFabBtn.hidden, true);
 

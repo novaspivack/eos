@@ -1,6 +1,6 @@
-# EOS Knowledge Base and Non-Code Collaboration Handbook
+# SwarmCNS™ Knowledge Base and Non-Code Collaboration Handbook
 
-Use EOS as an open-ended, Git-native knowledge operating system for repositories with zero application code—managing deferred ideas, reading lists, watchlists, editorial pipelines, and shared wikis in plain Markdown alongside the local Dashboard, Knowledge Graph, and Rolling Phased Chat.
+Use SwarmCNS as an open-ended, Git-native knowledge operating system for repositories with zero application code—managing deferred ideas, reading lists, watchlists, editorial pipelines, and shared wikis in plain Markdown alongside the local Dashboard, Knowledge Graph, and Rolling Phased Chat.
 
 ## Table of Contents
 
@@ -17,11 +17,11 @@ Use EOS as an open-ended, Git-native knowledge operating system for repositories
 
 ### What It Is
 
-Nothing in core EOS requires compilers, test suites, or application source code. Built on pure **Python 3.10+ stdlib + `PyYAML`** over Git-versioned Markdown and YAML files, EOS turns any plain-Markdown folder—a personal second brain, a lab wiki, a reading list, an editorial calendar, or a tool watchlist—into a structured, graph-connected workspace with a zero-CDN local **EOS Dashboard**, instant **`⌘K` / `Ctrl+K` Universal Search**, an interactive **Knowledge Graph**, and **Rolling Phased Chat** (`$0` offline or bring-your-own model).
+Nothing in core SwarmCNS requires compilers, test suites, or application source code. Built on pure **Python 3.10+ stdlib + `PyYAML`** over Git-versioned Markdown and YAML files, SwarmCNS turns any plain-Markdown folder—a personal second brain, a lab wiki, a reading list, an editorial calendar, or a tool watchlist—into a structured, graph-connected workspace with a zero-CDN local **SwarmCNS Dashboard**, instant **`⌘K` / `Ctrl+K` Universal Search**, an interactive **Knowledge Graph**, and **Rolling Phased Chat** (`$0` offline or bring-your-own model).
 
 ### What Problem It Solves
 
-Non-code knowledge typically fractures across disconnected notes apps, stale spreadsheets, and forgotten chat threads. Good ideas get lost in flat `IDEAS.md` files without revisit triggers, bookmarks lack links to active projects, and long-running chats run out of context—while migrating everything into proprietary databases risks vendor lock-in. EOS indexes your existing Markdown folders and tables in place while giving substantial ideas and editorial milestones real Git provenance.
+Non-code knowledge typically fractures across disconnected notes apps, stale spreadsheets, and forgotten chat threads. Good ideas get lost in flat `IDEAS.md` files without revisit triggers, bookmarks lack links to active projects, and long-running chats run out of context—while migrating everything into proprietary databases risks vendor lock-in. SwarmCNS indexes your existing Markdown folders and tables in place while giving substantial ideas and editorial milestones real Git provenance.
 
 ### Who It Is For
 
@@ -31,11 +31,11 @@ Non-code knowledge typically fractures across disconnected notes apps, stale spr
 
 ### How Non-Code Knowledge Bases Pair With Knowledge Factory & CRM
 
-EOS keeps everyday knowledge curation cleanly separated from—yet directly linkable to—its two specialized sibling workflows:
+SwarmCNS keeps everyday knowledge curation cleanly separated from—yet directly linkable to—its two specialized sibling workflows:
 
 - **Everyday Notes & Deferred Ideas (this handbook):** Capture raw sparks (`IDE-*`), standing literature notes (`NOT-*`), Markdown directories (`markdown_dir`), GFM reading/watchlist tables (`markdown_table`), and editorial tracks (`EPIC_...`) in open-ended plain Markdown.
 - **Pairing with [Git-Native Knowledge Factory](KNOWLEDGE_FACTORY_HANDBOOK.md):** When insights mature into authoritative team rules, reusable AI skills, or warehouse query playbooks, graduate them into formal `KFL` cards (`knowledge-card`, `ttl_days` / `valid_until` expiration, `governs:` blast-radius links, `supersedes:` lineage, `DEC` decision gates, and `O(N)` GraphRAG `eos recall`).
-- **Pairing with [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md):** When knowledge tracking crosses into partner/investor pipelines, outreach follow-ups, or confidential deal notes, keep those records in dedicated `CRM` streams (or gitignored `eos/eos_local_streams.yaml` with `private: true`) while linking relevant research notes or epics by ID.
+- **Pairing with [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md):** When knowledge tracking crosses into partner/investor pipelines, outreach follow-ups, or confidential deal notes, keep those records in dedicated `CRM` streams (or gitignored `eos/cns_local_streams.yaml` with `private: true`) while linking relevant research notes or epics by ID.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -59,8 +59,8 @@ EOS keeps everyday knowledge curation cleanly separated from—yet directly link
 
 Suppose a research writer maintains a Git-backed knowledge vault (`knowledge-vault`) across solo notes, a reading list, and an editorial track:
 
-1. **Index existing notes & capture an idea:** `eos/eos_repo_config.yaml` registers `wiki/` (`markdown_dir`), `READING_LIST.md` (`markdown_table`), `vault/EPIC_001_IDE` (`epic_stream`), and `projects/` (`epics_dir`). The writer captures `IDE-01` (*"Interactive Glossary Export for Onboarding"*) with `status: deferred` and logs *"How to Take Smart Notes"* in `READING_LIST.md` referencing `IDE-01`.
-2. **Explore connections & query past notes:** Opening the local Dashboard (`epic.py site serve --writable`), the writer presses `⌘K` to jump to `IDE-01`, inspects its SVG **Incoming & Outgoing Neighborhood** in **Graphs → Knowledge Graph**, and asks **EOS Assistant Chat** across prior phases (`GET /api/chat/search`) what spacing research already landed.
+1. **Index existing notes & capture an idea:** `eos/cns_repo_config.yaml` registers `wiki/` (`markdown_dir`), `READING_LIST.md` (`markdown_table`), `vault/EPIC_001_IDE` (`epic_stream`), and `projects/` (`epics_dir`). The writer captures `IDE-01` (*"Interactive Glossary Export for Onboarding"*) with `status: deferred` and logs *"How to Take Smart Notes"* in `READING_LIST.md` referencing `IDE-01`.
+2. **Explore connections & query past notes:** Opening the local Dashboard (`epic.py site serve --writable`), the writer presses `⌘K` to jump to `IDE-01`, inspects its SVG **Incoming & Outgoing Neighborhood** in **Graphs → Knowledge Graph**, and asks **SwarmCNS Assistant Chat** across prior phases (`GET /api/chat/search`) what spacing research already landed.
 3. **Promote the idea without losing history:** Once approved by decision `D-20261124-02`, the writer creates the active editorial card inside `EPIC_003_EDT`, runs `epic.py status IDE-01 moved --moved-to EPIC_003_EDT/S1-01`, and updates the Master Catalog. Both the DAG and Knowledge Graph draw a `moved_to` edge from `IDE-01` to the active card.
 4. **Graduate rules & isolate partner notes:** As the glossary guidelines stabilize into an organization-wide standard, the team promotes the canonical spec into a `KFL` card with a 90-day TTL in the [Git-Native Knowledge Factory](KNOWLEDGE_FACTORY_HANDBOOK.md), while keeping confidential publisher outreach isolated in a gitignored private stream via [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md).
 
@@ -72,7 +72,7 @@ Suppose a research writer maintains a Git-backed knowledge vault (`knowledge-vau
 
 ### Step 1: Initialize a Zero-Code Git Repository & `.gitignore`
 
-Create a Git repository, install EOS with the starter workspace, and add `.gitignore` rules for generated local state:
+Create a Git repository, install SwarmCNS with the starter workspace, and add `.gitignore` rules for generated local state:
 
 ```sh
 # 1. Create and initialize a Git repository
@@ -80,7 +80,7 @@ mkdir my-knowledge-base
 cd my-knowledge-base
 git init
 
-# 2. Install EOS with the starter workspace
+# 2. Install SwarmCNS with the starter workspace
 python3 /path/to/eos/scripts/install.py --destination . --with-starter
 ```
 
@@ -90,12 +90,12 @@ python3 /path/to/eos/scripts/install.py --destination . --with-starter
 .eos-board/
 .eos-local/
 **/.eos.lock
-eos/eos_local_streams.yaml
+eos/cns_local_streams.yaml
 ```
 
-### Step 2: Configure Streams in `eos/eos_repo_config.yaml`
+### Step 2: Configure Streams in `eos/cns_repo_config.yaml`
 
-Point EOS at your editorial projects, deferred ideas vault, reading/watchlist tables, and Markdown directories without renaming existing files:
+Point SwarmCNS at your editorial projects, deferred ideas vault, reading/watchlist tables, and Markdown directories without renaming existing files:
 
 ```yaml
 repo_id: knowledge-vault
@@ -256,21 +256,21 @@ python3 eos/epic.py comment NOT-01 --epic specs/notes/EPIC_002_NOT --by alice --
 
 ### Stream Kinds & Indexing Behavior (`framework/streams.py`)
 
-[`framework/streams.py`](../../framework/streams.py) unifies multiple plain-Markdown formats into one Dashboard and Knowledge Graph via `streams:` in `eos/eos_repo_config.yaml`:
+[`framework/streams.py`](../../framework/streams.py) unifies multiple plain-Markdown formats into one Dashboard and Knowledge Graph via `streams:` in `eos/cns_repo_config.yaml`:
 
-| Stream `kind` | Best For | How EOS Indexes It |
+| Stream `kind` | Best For | How SwarmCNS Indexes It |
 | :--- | :--- | :--- |
-| `epic_stream` | **Deferred Ideas** (`EPIC_001_IDE`), **Standing Notes** (`EPIC_002_NOT`), **Watchlists** (`EPIC_003_WCH`) | Full EOS cards (`_eos/work/<ID>.md`) with tags, statuses, `related`, `external_refs`, `## History`, and `## Comments` |
+| `epic_stream` | **Deferred Ideas** (`EPIC_001_IDE`), **Standing Notes** (`EPIC_002_NOT`), **Watchlists** (`EPIC_003_WCH`) | Full SwarmCNS cards (`_eos/work/<ID>.md`) with tags, statuses, `related`, `external_refs`, `## History`, and `## Comments` |
 | `markdown_dir` | **Team Wikis**, **Reading Notes**, **Research Digests**, **Essays** | Scans all `*.md` files (or custom `glob:`) in a folder; reads optional YAML front matter (`title`, `tags`, `status`, `owner`), headings, excerpts, and any card or `D-YYYYMMDD-NN` decision IDs mentioned |
 | `markdown_table` | **Reading Lists**, **Bookmarks / Knowledge Sites**, **Tool Watchlists** | Parses every GFM Markdown table in a file; turns each row into a searchable item and Knowledge Graph node, extracting status/verdict, tags, URLs, card refs, and decision IDs |
 | `epics_dir` | **Editorial Pipelines**, **Book Chapters**, **Grant/Curriculum Tracks** | Discovers all `EPIC_<EEE>_<XXX>` projects under a folder (`specs/epics` or `projects/`) with full dependency DAGs |
 | `knowledge_index` | **Large Cross-Referenced Archives** | Reads a sharded SHA-256 index created by `knowledge.py inventory` (up to `max_nodes`, default `400`) |
 
-You do **not** have to migrate existing Markdown folders into EOS cards to browse them in the Dashboard: pointing a `markdown_dir` stream at `wiki/` or a `markdown_table` stream at `BOOKMARKS.md` indexes them in place without renaming a single file.
+You do **not** have to migrate existing Markdown folders into SwarmCNS cards to browse them in the Dashboard: pointing a `markdown_dir` stream at `wiki/` or a `markdown_table` stream at `BOOKMARKS.md` indexes them in place without renaming a single file.
 
 ### Deferred Idea Lifecycle & Provenance Rules (`moved` & `dropped`)
 
-EOS models ideas using the **Hybrid Registry Epic** pattern ([User Guide](../USER_GUIDE.md) and [`framework/eos_templates/HYBRID_REGISTRY_CATALOG.md`](../../framework/eos_templates/HYBRID_REGISTRY_CATALOG.md)):
+SwarmCNS models ideas using the **Hybrid Registry Epic** pattern ([User Guide](../USER_GUIDE.md) and [`framework/cns_templates/HYBRID_REGISTRY_CATALOG.md`](../../framework/cns_templates/HYBRID_REGISTRY_CATALOG.md)):
 
 - **One Master Catalog (`README.md`):** Lives inside your ideas epic (`EPIC_001_IDE`) holding a scannable summary table plus a *Quick-Capture Parking Lot* for tiny one-line sparks.
 - **One compact card per substantial idea:** Stored at `_eos/work/IDE-01.md` (or `D-01.md`) with `stage: IDE` (or legacy `D`), `status: deferred`, searchable `tags`, optional `related`, and a concrete **revisit trigger** under `## Remaining`. You can also tell an agent *"Card this idea"* in plain English or click **`+ Quick Add` → `New Deferred Idea Card`** in `--writable` mode.
@@ -280,11 +280,11 @@ EOS models ideas using the **Hybrid Registry Epic** pattern ([User Guide](../USE
 ### Notes, Watchlists, Editorial Pipelines & Knowledge Factory / CRM Pairing
 
 - **Research Notes (`markdown_dir` & `stage: NOT`):** Plain Markdown notes in `wiki/` or `notes/` have card IDs and `D-YYYYMMDD-NN` references extracted automatically; `NOT-<slug>` cards add formal `## History`, `## Comments`, `related:`, and `epic.py ledger` support.
-- **Bookmarks & Watchlists (`markdown_table` & `stage: WCH`):** Keep a curated `BOOKMARKS.md`, `READING_LIST.md`, or [`framework/eos_templates/WATCHLIST.md`](../../framework/eos_templates/WATCHLIST.md) with *Status / Verdict* (`Watch`, `Selective Borrow`, `Ignore`), *What to Watch For*, and *Trigger to Re-Evaluate*. In `--writable` Dashboard mode, **`+ Quick Add` → `Add Watchlist Row`** appends rows directly to your configured `markdown_table` stream without opening an editor.
+- **Bookmarks & Watchlists (`markdown_table` & `stage: WCH`):** Keep a curated `BOOKMARKS.md`, `READING_LIST.md`, or [`framework/cns_templates/WATCHLIST.md`](../../framework/cns_templates/WATCHLIST.md) with *Status / Verdict* (`Watch`, `Selective Borrow`, `Ignore`), *What to Watch For*, and *Trigger to Re-Evaluate*. In `--writable` Dashboard mode, **`+ Quick Add` → `Add Watchlist Row`** appends rows directly to your configured `markdown_table` stream without opening an editor.
 - **Editorial Pipelines (`EPIC_003_EDT`):** Model long-form writing across `S1-01` (Outline & thesis, `spec: drafts/outline.md`), `S2-01` (Source research & citations, `depends_on: [S1-01]`), `S3-01` (First complete draft, `evidence: [drafts/article.md]`), `S4-01` (Editorial approval gate), and `S5-01` (Publication checklist & archive).
 - **Graduating to Knowledge Factory vs. CRM & Business Operations:**
   - Promote evergreen team rules, reusable skills, or private data-access playbooks into `KFL` cards (`knowledge-card`, `ttl_days` / `valid_until`, `governs:`, `supersedes:`, `DEC` gates) via the [Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md).
-  - Route partner outreach, investor pipelines, and confidential call dossiers into `CRM` streams or gitignored `eos/eos_local_streams.yaml` (`private: true`) via [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md).
+  - Route partner outreach, investor pipelines, and confidential call dossiers into `CRM` streams or gitignored `eos/cns_local_streams.yaml` (`private: true`) via [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md).
 
 ### Knowledge Graph Layers & Command Palette Exports
 
@@ -296,19 +296,19 @@ Built by `collect_repo_snapshot()` in [`framework/streams.py`](../../framework/s
 | **Edges** | `card_of`, `spec_of`, `decision_of`, `cites_decision`, `implements_spec`, `depends_on`, `moved_to`, `related`, `supersedes` (decisions), `owned_by` (claims), plus optional `theory` relations when enabled |
 | **Interactive exploration** | Click any node to view its SVG **Incoming & Outgoing Neighborhood** diagram, open its card or decision inspector, filter by `kind`, `stream`, or `stale only`, sort by `newest`, `oldest`, `updated`, or `alpha`, and filter live across IDs, labels, summaries, tags, and paths |
 
-- **Universal Search (`⌘K` / `Ctrl+K`):** Jump across epics, cards, bugs, deferred ideas, notes, and decisions; run quick commands (`Open Chronology Timeline`, `Open EOS Assistant Chat`, `Filter Ready Now in Kanban`, `Switch Theme: Light / Dark`) or quick-capture actions (`Quick Add Idea / Card / Inbox Note`, `Report New Bug`) in `--writable` mode; and export zero-CDN views (`Copy Screenshot (PNG)`, `Download SVG`, `Export Tab JSON`, `Export Tab Markdown`, `Export Full Snapshot JSON`).
+- **Universal Search (`⌘K` / `Ctrl+K`):** Jump across epics, cards, bugs, deferred ideas, notes, and decisions; run quick commands (`Open Chronology Timeline`, `Open SwarmCNS Assistant Chat`, `Filter Ready Now in Kanban`, `Switch Theme: Light / Dark`) or quick-capture actions (`Quick Add Idea / Card / Inbox Note`, `Report New Bug`) in `--writable` mode; and export zero-CDN views (`Copy Screenshot (PNG)`, `Download SVG`, `Export Tab JSON`, `Export Tab Markdown`, `Export Full Snapshot JSON`).
 
-### Rolling Phased Chat Architecture (`framework/eos_chat_store.py`)
+### Rolling Phased Chat Architecture (`framework/cns_chat_store.py`)
 
 - **`$0` Offline Local Mode vs. BYO-LLM:** Default `local` mode runs the `$0` offline deterministic engine (`eos-local`). Via Dashboard **Settings**, optionally connect local `$0` servers (**Ollama** at `http://127.0.0.1:11434/v1` or **LM Studio** at `http://127.0.0.1:1234/v1` with one-click **Detect Local Models**) or cloud providers (**OpenRouter**, **OpenAI** / compatible endpoints, **Anthropic Claude**, or **Google Gemini**).
 - **Zero-leak secret handling:** Settings persist outside Git (`~/.eos/settings.json` globally, optional per-repo override in gitignored `.eos-chat/settings.json`) and store **only environment variable names** (such as `OPENAI_API_KEY` or `OPENROUTER_API_KEY`), never raw API keys.
-- **Per-phase logs & rolling rollover:** Turns append to `<repo>/.eos-chat/sessions/phase-NNN.jsonl`. When a phase nears its soft token budget—or when you click **`+ Phase`** (`POST /api/chat/new-phase`)—EOS seals the phase, writes `phase-NNN.summary.md`, and carries only the rolling summary into `phase-(N+1)` while keeping all history searchable in the **Phases** drawer (`GET /api/chat/search`).
+- **Per-phase logs & rolling rollover:** Turns append to `<repo>/.eos-chat/sessions/phase-NNN.jsonl`. When a phase nears its soft token budget—or when you click **`+ Phase`** (`POST /api/chat/new-phase`)—SwarmCNS seals the phase, writes `phase-NNN.summary.md`, and carries only the rolling summary into `phase-(N+1)` while keeping all history searchable in the **Phases** drawer (`GET /api/chat/search`).
 - **Human-gated proposals:** In `site serve --writable`, chat suggestions never mutate cards silently—you review and click **`[Approve & Apply]`**, while active claimed-card locks (`HTTP 409`) remain strictly enforced.
 
 ### Multi-Device & Multi-User Git Collaboration Model
 
 - **Solo Thinker:** Zero invites and zero sandboxes required; the Cross-Session Board stays silent when `<= 1` session is active. Sync presence and notes across devices via hidden orphan Git refs (`epic.py board sync`), and claim cards with `owns_paths` when running parallel AI chats.
-- **Multi-User Mode:** Supports `leader`, `member`, `reviewer`, `contributor`, and `observer` roles, 10-minute invite URIs (`epic.py team invite`), out-of-repo verification (`eos verify-repo --strict`), persistent timestamped card comments (`epic.py comment`), and gitignored personal scratch notes in `eos/eos_local_streams.yaml` (`private: true`) filtered out of shared exports with `--exclude-private`.
+- **Multi-User Mode:** Supports `leader`, `member`, `reviewer`, `contributor`, and `observer` roles, 10-minute invite URIs (`epic.py team invite`), out-of-repo verification (`eos verify-repo --strict`), persistent timestamped card comments (`epic.py comment`), and gitignored personal scratch notes in `eos/cns_local_streams.yaml` (`private: true`) filtered out of shared exports with `--exclude-private`.
 
 ### Honest Operational Boundaries
 
@@ -316,7 +316,7 @@ Built by `collect_repo_snapshot()` in [`framework/streams.py`](../../framework/s
 - **`markdown_dir` and `markdown_table` are lightweight views:** `markdown_dir` files are indexed read-only into the Dashboard and Knowledge Graph. `markdown_table` supports appending new watchlist rows in `--writable` mode, while full status transitions (`deferred` → `moved`), `depends_on` wiring, `History`, and `## Comments` require `_eos/work/<ID>.md` cards.
 - **Large binary media:** Git-native Markdown shines for text, code snippets, diagrams, and small screenshots. Keep large PDFs, datasets, or video recordings outside raw Git history (using external URLs in `external_refs:` or Git LFS).
 - **Local POSIX locking:** Concurrent multi-agent claiming (`flock`) is designed for macOS and Linux local filesystems.
-- **Dashboard chat context limits:** The `$0` offline local chat mode uses deterministic keyword and snapshot retrieval over your EOS data rather than generative synthesis; configure Ollama, LM Studio, or an API-backed provider in **Settings** when you want open-ended synthesis across long Markdown notes.
+- **Dashboard chat context limits:** The `$0` offline local chat mode uses deterministic keyword and snapshot retrieval over your SwarmCNS data rather than generative synthesis; configure Ollama, LM Studio, or an API-backed provider in **Settings** when you want open-ended synthesis across long Markdown notes.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -329,7 +329,7 @@ Built by `collect_repo_snapshot()` in [`framework/streams.py`](../../framework/s
 - **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — Tracking hypotheses, derivations, and SHA-256 bound claims with `--with-module theory`.
 - **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** — Coordinating multi-bot non-code company operations on a private Git-backed repo.
 - **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Collaborating across devices and teammates with zero central server.
-- **[EOS README](../../README.md)** · **[Quick Start](../../QUICKSTART.md)** · **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)**
-- **[Hybrid Registry Catalog Template](../../framework/eos_templates/HYBRID_REGISTRY_CATALOG.md)** · **[Security Model](../../SECURITY.md)**
+- **[SwarmCNS README](../../README.md)** · **[Quick Start](../../QUICKSTART.md)** · **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)**
+- **[Hybrid Registry Catalog Template](../../framework/cns_templates/HYBRID_REGISTRY_CATALOG.md)** · **[Security Model](../../SECURITY.md)**
 
 [↑ Back to Top](#table-of-contents)

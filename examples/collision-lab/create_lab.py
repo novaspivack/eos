@@ -14,14 +14,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-EOS_ROOT = Path(__file__).resolve().parents[2]
+CNS_ROOT = Path(__file__).resolve().parents[2]
 
 
 GITIGNORE = """.eos-site/
 .eos-chat/
 .eos-board/
 **/.eos.lock
-eos/eos_local_streams.yaml
+eos/cns_local_streams.yaml
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -190,7 +190,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     _run(["git", "config", "user.email", "lab@example.com"], cwd=dest)
     _run(["git", "config", "user.name", "EOS Collision Lab"], cwd=dest)
 
-    _run([python_bin, str(EOS_ROOT / "scripts" / "install.py"), "--destination", str(dest)], cwd=dest)
+    _run([python_bin, str(CNS_ROOT / "scripts" / "install.py"), "--destination", str(dest)], cwd=dest)
 
     (dest / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
     (dest / "app" / "__init__.py").write_text('"""EOS collision lab package."""\n', encoding="utf-8")
@@ -200,7 +200,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     (dest / "scripts" / "stress_race.py").write_text(STRESS_RACE_PY, encoding="utf-8")
 
     # Configure repo config with push_policy: no_push and streams
-    (dest / "eos" / "eos_repo_config.yaml").write_text(
+    (dest / "eos" / "cns_repo_config.yaml").write_text(
         "\n".join([
             "repo_id: eos-collision-lab",
             "approval_authority: Lab Owner",
@@ -236,15 +236,15 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     header = (
         "# Repository Configuration\n\n"
         f"- **Python:** `{python_bin}`\n"
-        "- **EOS directory:** `eos/` (follow `eos/EOS_AGENT_RULES.md`)\n"
-        "- **Specs root:** `specs/` (start at `specs/EOS_HOME.md`)\n\n"
+        "- **EOS directory:** `eos/` (follow `eos/CNS_AGENT_RULES.md`)\n"
+        "- **Specs root:** `specs/` (start at `specs/CNS_HOME.md`)\n\n"
         "---\n\n"
     )
     (dest / "AGENTS.md").write_text(header + example_agents, encoding="utf-8")
     (dest / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
 
-    (dest / "specs" / "EOS_HOME.md").write_text(
-        "# EOS_HOME — Multi-Agent Collision Lab\n\n"
+    (dest / "specs" / "CNS_HOME.md").write_text(
+        "# CNS_HOME — Multi-Agent Collision Lab\n\n"
         "- **Active epic:** `specs/EPIC_001_LAB`\n"
         f"- **Python:** `{python_bin}`\n"
         "- **Next authorized action:** Complete ready cards in `specs/EPIC_001_LAB`.\n",

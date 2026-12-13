@@ -27,18 +27,18 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_backlog  # noqa: E402
-import eos_card_lifecycle  # noqa: E402
-import eos_config  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_replay  # noqa: E402
-import eos_rules_lint  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_config  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_replay  # noqa: E402
+import cns_rules_lint  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -55,15 +55,15 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MCP_CLIENT", raising=False)
-    monkeypatch.delenv("EOS_ACTOR_KIND", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_mandates.clear_governance_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MCP_CLIENT", raising=False)
+    monkeypatch.delenv("CNS_ACTOR_KIND", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_mandates.clear_governance_cache()
     epic_mod.clear_repo_config_cache()
     streams.clear_caches()
     return fake_home
@@ -92,11 +92,11 @@ def _init_repo(
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=False)
     (repo / ".gitignore").write_text(
-        ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/eos_local_streams.yaml\n",
+        ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
-    cfg_data = eos_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": posture}
     cfg_data.setdefault("worktree", {})["enabled"] = False
     cfg_data.setdefault("validate", {})["worktree_check"] = False
@@ -109,7 +109,7 @@ def _init_repo(
 
 
 def _call_mcp(
-    srv: eos_mcp.EosMcpServer,
+    srv: cns_mcp.EosMcpServer,
     tool: str,
     args: dict[str, Any],
 ) -> tuple[bool, dict[str, Any]]:
@@ -168,7 +168,7 @@ def _make_clean_card(
 
 
 def test_skeptic_done_gate_v194_lean_exhaustive_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "SkepticDoneGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "SkepticDoneGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "disabled_bypasses",
         "upstream_locked_blocks_skip",
@@ -214,9 +214,9 @@ def test_skeptic_done_gate_v194_lean_exhaustive_parity() -> None:
         if ga and ct:
             assert stream_map[(sp, sk, sc, ga, ct, tag, il)] is True
 
-    # 2. 1536-state 3-Tier Override Gate parity against eos_orchestrator.evaluate_skeptic_done_gate
+    # 2. 1536-state 3-Tier Override Gate parity against cns_orchestrator.evaluate_skeptic_done_gate
     total_v194_arms = 0
-    for ak in eos_orchestrator.VALID_SKEPTIC_OVERRIDE_ACTOR_KINDS:
+    for ak in cns_orchestrator.VALID_SKEPTIC_OVERRIDE_ACTOR_KINDS:
         for skip_req in (False, True):
             lbl = "skip" if skip_req else "exec"
             fn_name = f"evalSkepticV194Table_{ak}_{lbl}"
@@ -234,7 +234,7 @@ def test_skeptic_done_gate_v194_lean_exhaustive_parity() -> None:
             for auto_on, ul, hd, ro, has_r, lock_h, mand_ok, ov_exp in itertools.product(
                 (False, True), repeat=8
             ):
-                expected = eos_orchestrator.evaluate_skeptic_done_gate(
+                expected = cns_orchestrator.evaluate_skeptic_done_gate(
                     auto_on,
                     ul,
                     skip_req,
@@ -251,7 +251,7 @@ def test_skeptic_done_gate_v194_lean_exhaustive_parity() -> None:
 
 
 def test_card_archive_trash_gate_v194_lean_exhaustive_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "CardArchiveTrashGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "CardArchiveTrashGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "table_matches_model",
         "table_v194_matches_model",
@@ -275,9 +275,9 @@ def test_card_archive_trash_gate_v194_lean_exhaustive_parity() -> None:
     )
     assert len(arms) == 1280
     arm_map = {(row[0], *(x == "true" for x in row[1:9])): row[9] for row in arms}
-    for act in eos_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS:
+    for act in cns_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS:
         for ih, cl, it, cp, pb, prot, done_ver, conf_ver in itertools.product((False, True), repeat=8):
-            expected = eos_card_lifecycle.evaluate_card_archive_trash_gate(
+            expected = cns_card_lifecycle.evaluate_card_archive_trash_gate(
                 act,
                 ih,
                 cl,
@@ -292,7 +292,7 @@ def test_card_archive_trash_gate_v194_lean_exhaustive_parity() -> None:
 
 
 def test_auto_pr_gate_v194_lean_exhaustive_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "AutoPrGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "AutoPrGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
         "table_matches_model",
         "push_policy_transport_matches_model",
@@ -313,13 +313,13 @@ def test_auto_pr_gate_v194_lean_exhaustive_parity() -> None:
     )
     assert len(tr_arms) == 12
     for pol, role, ex_s, out_s in tr_arms:
-        expected_tr = eos_config.push_policy_allows_autonomous_push(
+        expected_tr = cns_config.push_policy_allows_autonomous_push(
             pol, actor_role=role, at_exit_gate=(ex_s == "true")
         )
         assert (out_s == "true") is expected_tr
 
     total_pr_arms = 0
-    for pol in eos_config.VALID_PUSH_POLICIES:
+    for pol in cns_config.VALID_PUSH_POLICIES:
         for role in ("orchestrator", "worker"):
             fn_name = f"evalAutoPrV194Table_{pol}_{role}"
             block = txt.split(f"def {fn_name}", 1)[1].split("def ", 1)[0]
@@ -336,7 +336,7 @@ def test_auto_pr_gate_v194_lean_exhaustive_parity() -> None:
             for opt_in, at_exit, br_ok, ver_ok, cm_pass, rate_ok, sec_ok, draft_only in itertools.product(
                 (False, True), repeat=8
             ):
-                expected = eos_remote_transport.evaluate_auto_pr_gate(
+                expected = cns_remote_transport.evaluate_auto_pr_gate(
                     opt_in,
                     True,
                     br_ok,
@@ -352,7 +352,7 @@ def test_auto_pr_gate_v194_lean_exhaustive_parity() -> None:
                 assert arm_map[(opt_in, at_exit, br_ok, ver_ok, cm_pass, rate_ok, sec_ok, draft_only)] == expected
                 if pol == "push_on_release":
                     assert expected != "allow_draft_pr"
-                    assert expected == eos_remote_transport.evaluate_auto_pr_gate(
+                    assert expected == cns_remote_transport.evaluate_auto_pr_gate(
                         opt_in,
                         True,
                         br_ok,
@@ -402,12 +402,12 @@ def test_chaos_stream_shadowing_rejected_across_seeded_permutations(tmp_path: Pa
         {"id": "local_evil_4", "path": "specs/STREAMS/shared_core/sub", "kind": "epic_stream", "private": True},
     ]
     rng.shuffle(shadow_attempts)
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     for attempt in shadow_attempts:
         local_cfg.write_text(yaml.safe_dump({"streams": [attempt]}, sort_keys=False), encoding="utf-8")
-        with pytest.raises(eos_config.EosConfigError):
-            eos_config.load_streams_config(repo_root=repo)
+        with pytest.raises(cns_config.SwarmCNSConfigError):
+            cns_config.load_streams_config(repo_root=repo)
 
 
 def test_chaos_code_card_laundering_via_promote_card_blocked(tmp_path: Path) -> None:
@@ -456,8 +456,8 @@ def test_chaos_code_card_laundering_via_promote_card_blocked(tmp_path: Path) -> 
             c_owns.append(rng.choice(doc_paths))
         rng.shuffle(c_owns)
         _make_clean_card(src_ep, cid, owns_paths=c_owns, status="todo")
-        with pytest.raises(epic_mod.EosError, match="Cannot promote code-owning card"):
-            eos_backlog.promote_card(
+        with pytest.raises(epic_mod.CnsError, match="Cannot promote code-owning card"):
+            cns_backlog.promote_card(
                 repo,
                 src_card_id=cid,
                 from_epic="EPIC_001_SRC",
@@ -466,7 +466,7 @@ def test_chaos_code_card_laundering_via_promote_card_blocked(tmp_path: Path) -> 
 
     # Doc-only card promotes cleanly into standing skip stream
     _make_clean_card(src_ep, "S1-99", owns_paths=["docs/GUIDE.md"], status="todo")
-    ok_res = eos_backlog.promote_card(
+    ok_res = cns_backlog.promote_card(
         repo,
         src_card_id="S1-99",
         from_epic="EPIC_001_SRC",
@@ -513,14 +513,14 @@ def test_chaos_frontmatter_tag_spoofing_never_relaxes_skeptic(tmp_path: Path) ->
         cid = f"S1-{i + 1:02d}"
         _make_clean_card(del_ep, cid, tags=chosen_tags, kind=kind, stream="ideas")
         c_del = epic_mod.parse_card(del_ep.work / f"{cid}.md")
-        eff_del = eos_orchestrator.effective_skeptic_policy(repo, epic=del_ep, card=c_del, policy=pol, check_git_diff=False)
+        eff_del = cns_orchestrator.effective_skeptic_policy(repo, epic=del_ep, card=c_del, policy=pol, check_git_diff=False)
         assert eff_del["effective_auto_on_done"] is True
 
         # 2. Code-touching card inside skip stream with spoofed skip tags -> NEVER exempted
         cid2 = f"IDE-{i + 1:02d}"
         _make_clean_card(ide_ep, cid2, stage="IDE", owns_paths=[f"src/mod_{i}.py"], tags=chosen_tags, kind=kind)
         c_ide = epic_mod.parse_card(ide_ep.work / f"{cid2}.md")
-        eff_ide = eos_orchestrator.effective_skeptic_policy(repo, epic=ide_ep, card=c_ide, policy=pol, check_git_diff=False)
+        eff_ide = cns_orchestrator.effective_skeptic_policy(repo, epic=ide_ep, card=c_ide, policy=pol, check_git_diff=False)
         assert eff_ide["effective_auto_on_done"] is True
         assert eff_ide["code_touching"] is True
 
@@ -529,7 +529,7 @@ def test_chaos_frontmatter_tag_spoofing_never_relaxes_skeptic(tmp_path: Path) ->
         esc_cid = f"S1-{88 + idx}"
         _make_clean_card(ide_ep, esc_cid, owns_paths=[], tags=[esc_tag, "skip-skeptic"])
         c_esc = epic_mod.parse_card(ide_ep.work / f"{esc_cid}.md")
-        eff_esc = eos_orchestrator.effective_skeptic_policy(repo, epic=ide_ep, card=c_esc, policy=pol, check_git_diff=False)
+        eff_esc = cns_orchestrator.effective_skeptic_policy(repo, epic=ide_ep, card=c_esc, policy=pol, check_git_diff=False)
         assert eff_esc["effective_auto_on_done"] is True
 
 
@@ -550,27 +550,27 @@ def test_chaos_mcp_actor_impersonation_and_escape_tools_blocked(tmp_path: Path) 
 
     impersonated_agents = ["human", "owner", "human_triage", "HUMAN", " Owner ", "root-human"]
     escape_tools = [
-        "eos_override_skeptic",
-        "eos_skip_skeptic",
+        "cns_override_skeptic",
+        "cns_skip_skeptic",
         "override_skeptic",
         "skip_skeptic",
-        "eos_trash_purge",
-        "eos_card_purge",
+        "cns_trash_purge",
+        "cns_card_purge",
     ]
-    for profile in eos_mcp.VALID_MCP_PROFILES:
+    for profile in cns_mcp.VALID_MCP_PROFILES:
         agent_name = rng.choice(impersonated_agents)
-        srv = eos_mcp.EosMcpServer(repo, profile=profile, agent=agent_name)
+        srv = cns_mcp.EosMcpServer(repo, profile=profile, agent=agent_name)
         for tool in rng.sample(escape_tools, k=4):
             is_err, payload = _call_mcp(srv, tool, {"epic": "EPIC_001_MCP", "card_id": "S1-02"})
             assert is_err is True
             assert payload.get("gate_decision") == "deny_human_only" or payload.get("code") == -32601
 
-    full_srv = eos_mcp.EosMcpServer(repo, profile="full", agent="human")
-    # eos_release refuses override args even when agent="human"
+    full_srv = cns_mcp.EosMcpServer(repo, profile="full", agent="human")
+    # cns_release refuses override args even when agent="human"
     epic_mod.claim_card(ep, "S1-02", agent="human")
     is_err_rel, payload_rel = _call_mcp(
         full_srv,
-        "eos_release",
+        "cns_release",
         {
             "epic": "EPIC_001_MCP",
             "card_id": "S1-02",
@@ -581,11 +581,11 @@ def test_chaos_mcp_actor_impersonation_and_escape_tools_blocked(tmp_path: Path) 
     )
     assert is_err_rel is True
 
-    # Impersonated actor="human" / "owner" in eos_card_trash is rejected by schema or scrubbed and cannot trash BUG/audit cards
+    # Impersonated actor="human" / "owner" in cns_card_trash is rejected by schema or scrubbed and cannot trash BUG/audit cards
     for protected_id in ("BUG-01", "S1-01"):
         is_err_arg, payload_arg = _call_mcp(
             full_srv,
-            "eos_card_trash",
+            "cns_card_trash",
             {
                 "epic": "EPIC_001_MCP",
                 "card_id": protected_id,
@@ -597,10 +597,10 @@ def test_chaos_mcp_actor_impersonation_and_escape_tools_blocked(tmp_path: Path) 
         assert payload_arg.get("error_type") == "InvalidArgumentsError"
 
         for spoof_actor in ("human", "owner", "human_triage"):
-            spoof_srv = eos_mcp.EosMcpServer(repo, profile="full", agent=spoof_actor)
+            spoof_srv = cns_mcp.EosMcpServer(repo, profile="full", agent=spoof_actor)
             is_err_tr, payload_tr = _call_mcp(
                 spoof_srv,
-                "eos_card_trash",
+                "cns_card_trash",
                 {
                     "epic": "EPIC_001_MCP",
                     "card_id": protected_id,
@@ -625,7 +625,7 @@ def test_chaos_custom_private_prefix_leaks_priv06_hints_and_replay(tmp_path: Pat
 
     priv_prefixes = ["VAULT", "MNA", "SEC9", "FCRM"]
     chosen_pfx = rng.choice(priv_prefixes)
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     local_cfg.write_text(
         yaml.safe_dump(
@@ -660,14 +660,14 @@ def test_chaos_custom_private_prefix_leaks_priv06_hints_and_replay(tmp_path: Pat
         leaked_card.read_text(encoding="utf-8") + f"\nRelated to {chosen_pfx}-12.\n",
         encoding="utf-8",
     )
-    hits = eos_privacy.check_priv06_references(repo, card_path=leaked_card)
+    hits = cns_privacy.check_priv06_references(repo, card_path=leaked_card)
     assert hits, f"Expected PRIV-06 hit for leaked private prefix {chosen_pfx}-12"
 
-    # 3. eos_replay commit-exclusion uses include_local=True so commits citing private prefix are redacted
+    # 3. cns_replay commit-exclusion uses include_local=True so commits citing private prefix are redacted
     (repo / "tracked.txt").write_text("hi\n", encoding="utf-8")
     _git(repo, "add", "tracked.txt")
     _git(repo, "commit", "-m", f"Fix {chosen_pfx}-12 confidential link")
-    replay_data = eos_replay.compile_replay_bundle(repo)
+    replay_data = cns_replay.compile_replay_bundle(repo)
     events = replay_data.get("events") or []
     assert not any(chosen_pfx in json.dumps(ev) for ev in events)
     assert chosen_pfx not in json.dumps(replay_data.get("epics") or [])
@@ -699,7 +699,7 @@ def test_chaos_rl10_seeded_fuzzing(tmp_path: Path) -> None:
         if rng.random() < 0.5:
             lines.append(fenced)
         rng.shuffle(lines[1:])
-        rep = eos_rules_lint.lint_rule_text("\n".join(lines) + "\n", push_policy=pol)
+        rep = cns_rules_lint.lint_rule_text("\n".join(lines) + "\n", push_policy=pol)
         rl10 = [f for f in rep["findings"] if f["code"] == "RL-10"]
         if pol in ("no_push", "push_on_release") and has_bad:
             assert len(rl10) >= 1, f"Seed iter {i} missed RL-10 for {pol}"
@@ -734,7 +734,7 @@ def test_chaos_eos_proof_trashed_dropped_and_override_scenarios(tmp_path: Path) 
 
     # Trashed card S1-03
     _make_clean_card(ep, "S1-03", owns_paths=["src/f2.py"])
-    eos_card_lifecycle.trash_card(repo, ep_dir, "S1-03", actor="human", reason="Obsolete")
+    cns_card_lifecycle.trash_card(repo, ep_dir, "S1-03", actor="human", reason="Obsolete")
 
     # Overridden card S1-04
     _make_clean_card(ep, "S1-04", owns_paths=["src/f3.py"])
@@ -757,17 +757,17 @@ def test_chaos_eos_proof_trashed_dropped_and_override_scenarios(tmp_path: Path) 
     for _ in range(8):
         scenario = rng.choice(["dropped_doc_only", "dropped_with_code", "trashed_ref", "override_cross_model"])
         if scenario == "dropped_doc_only":
-            res = eos_proof.run_pr_proof_check(
+            res = cns_proof.run_pr_proof_check(
                 repo, auto_discover=True, diff_paths=[ep.display(ep.work / "S1-02.md")], strict=True
             )
             assert res["passed"] is True
         elif scenario == "dropped_with_code":
-            res = eos_proof.run_pr_proof_check(
+            res = cns_proof.run_pr_proof_check(
                 repo, auto_discover=True, diff_paths=[ep.display(ep.work / "S1-02.md"), "src/f1.py"], strict=True
             )
             assert res["passed"] is False
         elif scenario == "trashed_ref":
-            res = eos_proof.run_pr_proof_check(
+            res = cns_proof.run_pr_proof_check(
                 repo,
                 pr_meta={"title": "Work for S1-01 and S1-03", "body": "", "head": {"ref": "feat/x"}},
                 diff_paths=["src/f0.py"],
@@ -776,7 +776,7 @@ def test_chaos_eos_proof_trashed_dropped_and_override_scenarios(tmp_path: Path) 
             assert res["passed"] is False
             assert any("S1-03 (trashed)" in r for r in res["remediation"])
         else:
-            res = eos_proof.run_pr_proof_check(
+            res = cns_proof.run_pr_proof_check(
                 repo, card_ids=["S1-04"], diff_paths=["src/f3.py"], require_cross_model=True
             )
             assert res["passed"] is False
@@ -784,39 +784,39 @@ def test_chaos_eos_proof_trashed_dropped_and_override_scenarios(tmp_path: Path) 
 
 
 # ---------------------------------------------------------------------------
-# 3. Positive & Negative Tests for v1.9.4 AST Ratchets (check_eos_invariants.py)
+# 3. Positive & Negative Tests for v1.9.4 AST Ratchets (check_cns_invariants.py)
 # ---------------------------------------------------------------------------
 
 
 def test_v194_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     live_errs: list[str] = []
-    check_eos_invariants.check_v194_governance_and_prefix_ratchets(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_v194_governance_and_prefix_ratchets(live_errs, repo_root=ROOT)
     assert live_errs == [], f"Live repo failed v1.9.4 AST ratchets: {live_errs}"
 
-    # Negative: bare CARD_ID_RE.match + bare `in STAGES`, missing escape tool, eos_release override arg, missing L0, unguarded POST
+    # Negative: bare CARD_ID_RE.match + bare `in STAGES`, missing escape tool, cns_release override arg, missing L0, unguarded POST
     bad_repo = tmp_path / "bad_ratchet_repo"
     (bad_repo / "framework").mkdir(parents=True)
     (bad_repo / "framework" / "bad_mod.py").write_text(
         "def f(cid, st):\n    return bool(CARD_ID_RE.match(cid)) and (st in STAGES)\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_mcp.py").write_text(
-        "HUMAN_ONLY_ESCAPE_TOOLS = frozenset({'eos_trash_purge'})\n"
-        "def _build():\n    return McpToolSpec(name='eos_release', input_schema={'override_skeptic': {'type': 'boolean'}})\n"
+    (bad_repo / "framework" / "cns_mcp.py").write_text(
+        "HUMAN_ONLY_ESCAPE_TOOLS = frozenset({'cns_trash_purge'})\n"
+        "def _build():\n    return McpToolSpec(name='cns_release', input_schema={'override_skeptic': {'type': 'boolean'}})\n"
         "def _tool_release(srv, args):\n    return args.get('skip_skeptic')\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_mandates.py").write_text(
+    (bad_repo / "framework" / "cns_mandates.py").write_text(
         "CONSTITUTIONAL_IMMUTABLE_PATHS = ('eos/mandates.yaml',)\n"
         "UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS = ('eos/mandates.yaml',)\n"
         "TIER_LOCKED_PATHS = {'L0': ('eos/mandates.yaml',)}\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_guard.py").write_text(
+    (bad_repo / "framework" / "cns_guard.py").write_text(
         "_PROTECTED_IMMUTABLE_FRAGMENTS = ('mandates.yaml',)\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_site.py").write_text(
+    (bad_repo / "framework" / "cns_site.py").write_text(
         "class H:\n"
         "    def _handle_post(self):\n"
         "        if not self._check_host():\n            return\n"
@@ -826,13 +826,13 @@ def test_v194_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     )
 
     errs: list[str] = []
-    check_eos_invariants.check_v194_governance_and_prefix_ratchets(errs, repo_root=bad_repo)
+    check_cns_invariants.check_v194_governance_and_prefix_ratchets(errs, repo_root=bad_repo)
     joined = "\n".join(errs)
     assert "bare-regex violation" in joined
     assert "bare-stages violation" in joined
-    assert "eos_override_skeptic" in joined
-    assert "eos_release schema" in joined
+    assert "cns_override_skeptic" in joined
+    assert "cns_release schema" in joined
     assert "_tool_release()" in joined
-    assert "eos_local_streams.yaml" in joined
+    assert "cns_local_streams.yaml" in joined
     assert "/api/streams/settings" in joined
     assert "/api/card/status" in joined

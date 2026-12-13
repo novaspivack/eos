@@ -1,12 +1,12 @@
-# EOS Installation & Upgrade Guide
+# SwarmCNS™ Installation & Upgrade Guide
 
-This guide covers installing **EOS (Epic Operating System)** into a new or existing Git repository, wiring your AI agent rules, enabling optional domain modules, and performing safe upgrades. It is written for developers and team leads setting up EOS locally on macOS or Linux.
+This guide covers installing **SwarmCNS** into a new or existing Git repository, wiring your AI agent rules, enabling optional domain modules, and performing safe upgrades. It is written for developers and team leads setting up SwarmCNS locally on macOS or Linux.
 
 ## Table of Contents
 
 1. [Requirements](#requirements)
-2. [Run Directly From the EOS Checkout](#run-directly-from-the-eos-checkout)
-3. [Install EOS Into Your Project](#install-eos-into-your-project)
+2. [Run Directly From the SwarmCNS Checkout](#run-directly-from-the-swarmcns-checkout)
+3. [Install SwarmCNS Into Your Project](#install-swarmcns-into-your-project)
 4. [Wire Agent Instructions (Required)](#wire-agent-instructions-required)
 5. [Configure Repo Identity & Create Your First Epic](#configure-repo-identity--create-your-first-epic)
 6. [Install the Global Trusted CLI (External Repos & Multi-User Teams)](#install-the-global-trusted-cli-external-repos--multi-user-teams)
@@ -19,10 +19,10 @@ This guide covers installing **EOS (Epic Operating System)** into a new or exist
 
 ## Requirements
 
-Before installing EOS, verify that your workstation meets these three prerequisites:
+Before installing SwarmCNS, verify that your workstation meets these three prerequisites:
 
-- **Git (required):** EOS is built specifically for Git repositories and should **not** be used without Git. Git enforces append-only decision history (`epic.py validate --strict` checks `_eos/DECISIONS.md` against `HEAD`), preserves rollback history, isolates private files via `.gitignore`, and powers cross-device board sync. Run `git init` before adopting EOS in a new folder.
-- **Python 3.10+ and `PyYAML`:** `PyYAML` (`requirements.txt`) is the only runtime dependency (`pytest` in `requirements-dev.txt` is only for running EOS's own test suite). Use a virtual environment or named Conda environment, and never run Python with `-O` (schema checks rely on `assert` statements).
+- **Git (required):** SwarmCNS is built specifically for Git repositories and should **not** be used without Git. Git enforces append-only decision history (`epic.py validate --strict` checks `_eos/DECISIONS.md` against `HEAD`), preserves rollback history, isolates private files via `.gitignore`, and powers cross-device board sync. Run `git init` before adopting SwarmCNS in a new folder.
+- **Python 3.10+ and `PyYAML`:** `PyYAML` (`requirements.txt`) is the only runtime dependency (`pytest` in `requirements-dev.txt` is only for running SwarmCNS's own test suite). Use a virtual environment or named Conda environment, and never run Python with `-O` (schema checks rely on `assert` statements).
 - **Local macOS or Linux POSIX filesystem:** Locking and lifecycle storage rely on POSIX `flock`, hard links, and `fsync`. Windows and shared network filesystems have not been certified.
 
 The verified installation path uses a source checkout rather than a published package registry. A plain repository install creates no background daemon, global service, credentials, or external database.
@@ -31,12 +31,12 @@ The verified installation path uses a source checkout rather than a published pa
 
 ---
 
-## Run Directly From the EOS Checkout
+## Run Directly From the SwarmCNS Checkout
 
-If you want to evaluate EOS before copying it into your own repository, clone the official repository and run tools directly from the checkout. Keep any experimental state in your own repository or a disposable copy rather than mutating the shipped reference example ([examples/EPIC_001_DEM](../examples/EPIC_001_DEM)).
+If you want to evaluate SwarmCNS before copying it into your own repository, clone the official repository and run tools directly from the checkout. Keep any experimental state in your own repository or a disposable copy rather than mutating the shipped reference example ([examples/EPIC_001_DEM](../examples/EPIC_001_DEM)).
 
 ```sh
-# Create an environment and verify tests inside the EOS checkout
+# Create an environment and verify tests inside the SwarmCNS checkout
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -r requirements-dev.txt
@@ -52,9 +52,9 @@ See [README.md](../README.md) and [QUICKSTART.md](../QUICKSTART.md) for the two-
 
 ---
 
-## Install EOS Into Your Project
+## Install SwarmCNS Into Your Project
 
-The installer copies EOS's lightweight runtime (`eos/`), the agent operating rulebook (`eos/EOS_AGENT_RULES.md`), and a starter rule template (`AGENTS.eos.example.md`) into your target repository. Passing `--with-starter` also scaffolds a 4-card onboarding epic (`specs/EPIC_000_EOS`: `S1-01` through `S2-02`) and `specs/EOS_HOME.md` so your Kanban board and DAG work immediately.
+The installer copies SwarmCNS's lightweight runtime (`eos/`), the agent operating rulebook (`eos/CNS_AGENT_RULES.md`), and a starter rule template (`AGENTS.eos.example.md`) into your target repository. Passing `--with-starter` also scaffolds a 4-card onboarding epic (`specs/EPIC_000_EOS`: `S1-01` through `S2-02`) and `specs/CNS_HOME.md` so your Kanban board and DAG work immediately.
 
 ```sh
 # Fresh install with the 4-card starter epic (recommended for new projects)
@@ -64,9 +64,9 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/project --with-st
 python3 /path/to/eos/scripts/install.py --destination /path/to/project
 ```
 
-The installer checks destination paths up front and refuses to overwrite any existing file or symlink. It never replaces your project's `AGENTS.md` or existing EOS state, and never copies EOS's own top-level `specs/` or `examples/`. If an install is interrupted mid-way, inspect and clean up the partial state before retrying rather than running over it blindly.
+The installer checks destination paths up front and refuses to overwrite any existing file or symlink. It never replaces your project's `AGENTS.md` or existing SwarmCNS state, and never copies SwarmCNS's own top-level `specs/` or `examples/`. If an install is interrupted mid-way, inspect and clean up the partial state before retrying rather than running over it blindly.
 
-Add EOS's generated and local-only paths to your project's `.gitignore`:
+Add SwarmCNS's generated and local-only paths to your project's `.gitignore`:
 
 ```gitignore
 .eos-site/
@@ -74,7 +74,7 @@ Add EOS's generated and local-only paths to your project's `.gitignore`:
 .eos-board/
 .eos-local/
 **/.eos.lock
-eos/eos_local_streams.yaml
+eos/cns_local_streams.yaml
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -83,22 +83,22 @@ eos/eos_local_streams.yaml
 
 ## Wire Agent Instructions (Required)
 
-EOS only stays accurate when your AI coding agents follow its operating contract. After installing into your project, complete these steps:
+SwarmCNS only stays accurate when your AI coding agents follow its operating contract. After installing into your project, complete these steps:
 
-1. **Localize your repo variables:** Open `eos/EOS_AGENT_RULES.md` and complete **Section 1 (Localization Checklist)** with your repository values.
-2. **Merge the starter rule summary:** Add the localized summary from `AGENTS.eos.example.md` (plus a pointer to `eos/EOS_AGENT_RULES.md`) into your coding tool's instruction file.
-3. **Keep the rulebook file intact:** Keep `eos/EOS_AGENT_RULES.md` inside `eos/` so future `--upgrade` runs refresh standard rules without touching your `AGENTS.md`.
+1. **Localize your repo variables:** Open `eos/CNS_AGENT_RULES.md` and complete **Section 1 (Localization Checklist)** with your repository values.
+2. **Merge the starter rule summary:** Add the localized summary from `AGENTS.eos.example.md` (plus a pointer to `eos/CNS_AGENT_RULES.md`) into your coding tool's instruction file.
+3. **Keep the rulebook file intact:** Keep `eos/CNS_AGENT_RULES.md` inside `eos/` so future `--upgrade` runs refresh standard rules without touching your `AGENTS.md`.
 4. **Keep the optional engineering playbook available:** Fresh installs and upgrades also place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` on disk (a passive spec-first numbering, Crucible, resilience, and rule-layering guide with zero always-on context cost; pass `--skip-discipline` on `--upgrade` only if you wish to omit it). Your repo's `AGENTS.md`, `docs/000.*`, and global rules always take precedence.
-5. **Onboard an existing repo (if applicable):** If your project already has PRDs, RFCs, ADRs, or a `ROADMAP.md`, paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent to adopt EOS without renaming existing docs ([Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+5. **Onboard an existing repo (if applicable):** If your project already has PRDs, RFCs, ADRs, or a `ROADMAP.md`, paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent to adopt SwarmCNS without renaming existing docs ([Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
 
-### Localization Placeholders (`eos/EOS_AGENT_RULES.md`)
+### Localization Placeholders (`eos/CNS_AGENT_RULES.md`)
 
 | Placeholder | Meaning |
 | :--- | :--- |
 | `<PYTHON_BIN>` | Python interpreter path (e.g., `python3` or your Conda/venv Python). |
-| `<EOS_DIR>` | Relative path to installed EOS runtime (default `eos`). |
+| `<CNS_DIR>` | Relative path to installed SwarmCNS runtime (default `eos`). |
 | `<SPECS_ROOT>` | Directory holding epics and specs (default `specs`). |
-| `<APPROVAL_AUTHORITY>` | Label for human approval authority matching `eos_repo_config.yaml`. |
+| `<APPROVAL_AUTHORITY>` | Label for human approval authority matching `cns_repo_config.yaml`. |
 | `<PRIVATE_DIR>` | Optional gitignored directory for private streams or confidential notes. |
 | `<PUSH_POLICY>` | Repository policy governing whether agents may `git push` automatically. |
 | `<SITE_OUT_DIR>` | Output folder for static Dashboard builds (default `.eos-site`). |
@@ -113,9 +113,9 @@ EOS only stays accurate when your AI coding agents follow its operating contract
 
 ### Configure Terminal Allowlists (Recommended)
 
-Once your agent rules are wired, configure a safe **Allow + Deny** terminal preset in your coding tool so `eos/epic.py`, `~/.eos/bin/eos`, and routine `git` checks run smoothly without constant approval popups — while keeping destructive `rm`/`git` flags, inline script heredocs, and EOS human-only security escapes blocked.
+Once your agent rules are wired, configure a safe **Allow + Deny** terminal preset in your coding tool so `eos/epic.py`, `~/.eos/bin/eos`, and routine `git` checks run smoothly without constant approval popups — while keeping destructive `rm`/`git` flags, inline script heredocs, and SwarmCNS human-only security escapes blocked.
 
-> **Ready-to-paste presets:** See [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md) for copy-ready configurations across **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf** — plus instructions for [connecting Grok Bot to your live EOS board](AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board).
+> **Ready-to-paste presets:** See [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md) for copy-ready configurations across **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf** — plus instructions for [connecting Grok Bot to your live SwarmCNS board](AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -123,11 +123,11 @@ Once your agent rules are wired, configure a safe **Allow + Deny** terminal pres
 
 ## Configure Repo Identity & Create Your First Epic
 
-Before creating real project records, set `repo_id` and `approval_authority` in `eos/eos_repo_config.yaml`. These identify the repository and expected approval label (they are configuration metadata, not an authentication system).
+Before creating real project records, set `repo_id` and `approval_authority` in `eos/cns_repo_config.yaml`. These identify the repository and expected approval label (they are configuration metadata, not an authentication system).
 
-You can override the config location with the `PORTABLE_EOS_CONFIG` environment variable, and you can customize `eos/ENV_PREFIX` if multiple independent EOS installations share one environment.
+You can override the config location with the `PORTABLE_EOS_CONFIG` environment variable, and you can customize `eos/ENV_PREFIX` if multiple independent SwarmCNS installations share one environment.
 
-If you did not use `--with-starter`, initialize your first epic with a matching directory and epic ID, create your first card, and add a short `specs/EOS_HOME.md` linking to the active epic, owner, next authorized action, holds, and source-owned records (never copy the reference example's state into a real project):
+If you did not use `--with-starter`, initialize your first epic with a matching directory and epic ID, create your first card, and add a short `specs/CNS_HOME.md` linking to the active epic, owner, next authorized action, holds, and source-owned records (never copy the reference example's state into a real project):
 
 ```sh
 # Initialize a new epic and create its first card
@@ -141,13 +141,13 @@ python3 eos/epic.py new S1-01 --epic specs/EPIC_001_DEM --title "Define acceptan
 
 ## Install the Global Trusted CLI (External Repos & Multi-User Teams)
 
-If you plan to inspect third-party repositories or join a multi-user Metaswarm, install EOS's read-only (`0444`) Global Trusted CLI once from the official `novaspivack/eos` checkout. Running `~/.eos/bin/eos` avoids executing untrusted Python inside an unverified checkout ([Security Model](../SECURITY.md)).
+If you plan to inspect third-party repositories or join a multi-user Metaswarm, install SwarmCNS's read-only (`0444`) Global Trusted CLI once from the official `swarmcns/swarmcns` checkout. Running `~/.eos/bin/eos` avoids executing untrusted Python inside an unverified checkout ([Security Model](../SECURITY.md)).
 
 ```sh
 # Install ~/.eos/bin/eos and optional global safety rule (also audits stale global IDE rules/plugins on --upgrade)
 python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
-# Optional: install the official EOS Antigravity plugin or Claude/Cursor/Codex snippets
+# Optional: install the official SwarmCNS Antigravity plugin or Claude/Cursor/Codex snippets
 python3 scripts/install_plugin.py --target antigravity
 
 # Verify any external repository before opening it in an AI IDE
@@ -160,10 +160,10 @@ python3 scripts/install_plugin.py --target antigravity
 
 ## Upgrade Safely & Uninstall Policy
 
-Run upgrades during a quiet window when no agents are actively mutating `_eos/`. Passing `--upgrade` checks `eos/EOS_MANIFEST.json` against local edits and active `in_progress` claims before updating files (pass `--force` only if an abandoned card is still `in_progress`), runs the fast `--no-epics` **Post-Upgrade Doctor** to flag `.gitignore` drift, stale rules, OS junk, or privacy findings without hanging on large multi-epic repos, and automatically refreshes repo-scoped 7-day FinOps telemetry (`--no-ingest` to skip; run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation).
+Run upgrades during a quiet window when no agents are actively mutating `_eos/`. Passing `--upgrade` checks `eos/CNS_MANIFEST.json` against local edits and active `in_progress` claims before updating files (pass `--force` only if an abandoned card is still `in_progress`), runs the fast `--no-epics` **Post-Upgrade Doctor** to flag `.gitignore` drift, stale rules, OS junk, or privacy findings without hanging on large multi-epic repos, and automatically refreshes repo-scoped 7-day FinOps telemetry (`--no-ingest` to skip; run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation).
 
 ```sh
-# 1. Pull the latest EOS release (or run `pip install -U epic-operating-system` for PyPI installs)
+# 1. Pull the latest SwarmCNS release (or run `pip install -U swarmcns` for PyPI installs)
 git -C /path/to/eos pull
 
 # 2. Upgrade framework code, templates, assets, and rules (includes quick doctor + FinOps refresh)
@@ -181,11 +181,11 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade
 
 | Updated by `--upgrade` | Strictly Preserved by `--upgrade` |
 | :--- | :--- |
-| `eos/*.py` core runtime & installed modules | `eos/eos_repo_config.yaml` and `eos/eos_local_streams.yaml` |
+| `eos/*.py` core runtime & installed modules | `eos/cns_repo_config.yaml` and `eos/cns_local_streams.yaml` |
 | `eos/templates/` and `eos/site_assets/` | `eos/ENV_PREFIX` and custom files in `eos/footers/` |
-| `eos/EOS_AGENT_RULES.md` and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` *(unless `--skip-discipline`)* | Existing `AGENTS.md`, `CLAUDE.md`, `AGENTS.eos.example.md` *(unless `--refresh-guide`)*, and all `_eos/` data |
+| `eos/CNS_AGENT_RULES.md` and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` *(unless `--skip-discipline`)* | Existing `AGENTS.md`, `CLAUDE.md`, `AGENTS.eos.example.md` *(unless `--refresh-guide`)*, and all `_eos/` data |
 
-**No automatic uninstall:** The installer deliberately omits an uninstall flag so removing EOS tooling can never accidentally delete `_eos/` records, decisions, or evidence. Public licensing and package-registry distribution remain separate choices.
+**No automatic uninstall:** The installer deliberately omits an uninstall flag so removing SwarmCNS tooling can never accidentally delete `_eos/` records, decisions, or evidence. Public licensing and package-registry distribution remain separate choices.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -203,7 +203,7 @@ python3 scripts/install.py --destination /path/to/project --with-module theory
 python3 scripts/install.py --destination /path/to/project --upgrade --with-module lean --with-module trackers
 ```
 
-Passing `--with-module` copies the module's rules and tools into `eos/modules/<name>/`, appends `<name>` to the `modules:` list in `eos/eos_repo_config.yaml` (leaving every other line untouched), and prints the rule pointer for your agent instructions. Subsequent plain `--upgrade` runs refresh already-installed modules automatically.
+Passing `--with-module` copies the module's rules and tools into `eos/modules/<name>/`, appends `<name>` to the `modules:` list in `eos/cns_repo_config.yaml` (leaving every other line untouched), and prints the rule pointer for your agent instructions. Subsequent plain `--upgrade` runs refresh already-installed modules automatically.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -211,19 +211,19 @@ Passing `--with-module` copies the module's rules and tools into `eos/modules/<n
 
 ## Optional Automated GitHub Actions CI
 
-Copy EOS's drop-in validation workflow into your repository so pull requests and pushes to `main` verify epic schemas, append-only `DECISIONS.md` history, SHA-256 evidence freshness, and rule hygiene automatically:
+Copy SwarmCNS's drop-in validation workflow into your repository so pull requests and pushes to `main` verify epic schemas, append-only `DECISIONS.md` history, SHA-256 evidence freshness, and rule hygiene automatically:
 
 ```sh
 mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/eos-validate.yml .github/workflows/eos-validate.yml
+cp /path/to/eos/examples/ci/cns-validate.yml .github/workflows/cns-validate.yml
 
 # Optional: zero-port inbound repository_dispatch webhook intake & GitHub Issues/PR bridge
-cp /path/to/eos/examples/ci/eos-intake.yml .github/workflows/eos-intake.yml
-cp /path/to/eos/examples/ci/eos-github-bridge.yml .github/workflows/eos-github-bridge.yml
+cp /path/to/eos/examples/ci/cns-intake.yml .github/workflows/cns-intake.yml
+cp /path/to/eos/examples/ci/cns-github-bridge.yml .github/workflows/cns-github-bridge.yml
 ```
 
 > [!TIP]
-> **Keep EOS CI Lightweight & Decoupled on Private Repos:** [examples/ci/eos-validate.yml](../examples/ci/eos-validate.yml) enables `concurrency` (`cancel-in-progress: true`) so rapid swarm or bot pushes cancel superseded runs automatically. Keep this fast ~15-second EOS validation workflow running on every push, and add `paths-ignore: ['specs/**', 'docs/**', '**.md']` to separate heavy application build or deploy workflows so frequent EOS card and doc commits do not burn private GitHub Actions minutes ([EOS Best Practices Handbook](handbooks/EOS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms)).
+> **Keep SwarmCNS CI Lightweight & Decoupled on Private Repos:** [examples/ci/cns-validate.yml](../examples/ci/cns-validate.yml) enables `concurrency` (`cancel-in-progress: true`) so rapid swarm or bot pushes cancel superseded runs automatically. Keep this fast ~15-second SwarmCNS validation workflow running on every push, and add `paths-ignore: ['specs/**', 'docs/**', '**.md']` to separate heavy application build or deploy workflows so frequent SwarmCNS card and doc commits do not burn private GitHub Actions minutes ([SwarmCNS Best Practices Handbook](handbooks/CNS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms)).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -231,7 +231,7 @@ cp /path/to/eos/examples/ci/eos-github-bridge.yml .github/workflows/eos-github-b
 
 ## Optional Worktree Examples
 
-The [worktree walkthrough](../examples/worktrees/README.md) is a standalone Git 2.36+ helper example rather than part of the default `eos/` installation, and can be run directly from the EOS checkout.
+The [worktree walkthrough](../examples/worktrees/README.md) is a standalone Git 2.36+ helper example rather than part of the default `eos/` installation, and can be run directly from the SwarmCNS checkout.
 
 Keep both worktree configuration flags set to `false` in your config: the core's full worktree adapter remains unavailable. The example helper does not alter those settings, modify existing cards, or change the source checkout's branch — follow its preview and exact-base confirmation steps before creating any linked worktree.
 

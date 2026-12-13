@@ -15,8 +15,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -42,7 +42,7 @@ def _init_repo(tmp_path: Path, *, reclaim_yaml: str = "") -> tuple[Path, epic_mo
     (repo / "eos").mkdir()
     (repo / "src").mkdir()
     (repo / "src" / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (repo / "eos" / "eos_repo_config.yaml").write_text("worktree:\n  enabled: false\n" + reclaim_yaml, encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("worktree:\n  enabled: false\n" + reclaim_yaml, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_W2T"
     epic_mod.init_epic(ep_dir, "EPIC_001_W2T", "Wave-2 Transcript Epic", scope="Test Wave-2 transcript parity.")
     ep = epic_mod.load_epic(ep_dir)
@@ -56,9 +56,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 

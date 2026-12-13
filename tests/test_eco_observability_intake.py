@@ -38,7 +38,7 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants as invariants_mod  # noqa: E402
+import check_cns_invariants as invariants_mod  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 import modules.trackers as trackers_pkg  # noqa: E402
@@ -278,7 +278,7 @@ def test_sentry_webhook_and_issue_intake_with_scrubbed_snapshot_and_repro(tmp_pa
     assert item["snapshot_path"].startswith("specs/EPIC_001_OBS/evidence/snapshots/")
     assert item["snapshot_sha256"].startswith("sha256:")
 
-    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-01.md")
+    card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-01.md")
     assert card.error is None
     assert card.stage == "BUG"
     assert card.opt("kind") == "bug"
@@ -340,7 +340,7 @@ def test_sentry_webhook_and_issue_intake_with_scrubbed_snapshot_and_repro(tmp_pa
     res2 = json.loads(out2)
     assert res2["created_count"] == 0
     assert res2["updated_count"] == 1
-    assert [p.name for p in (ep_dir / "_eos" / "work").glob("*.md")] == ["BUG-01.md"]
+    assert [p.name for p in (ep_dir / "_cns" / "work").glob("*.md")] == ["BUG-01.md"]
 
 
 def test_datadog_error_tracking_and_monitor_alert_intake_plus_no_snapshot(tmp_path: Path) -> None:
@@ -378,8 +378,8 @@ def test_datadog_error_tracking_and_monitor_alert_intake_plus_no_snapshot(tmp_pa
 
     res = trk_bridge.sync_import(ep_dir, "datadog", dd_payload, pin_snapshot=False)
     assert res["created_count"] == 2
-    c1 = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-01.md")
-    c2 = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-02.md")
+    c1 = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-01.md")
+    c2 = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-02.md")
     assert c1.stage == "BUG" and c1.opt("kind") == "bug"
     assert c2.stage == "BUG" and c2.opt("kind") == "bug"
     assert "datadog:dd-err-701" in c1.lst("tags")
@@ -469,7 +469,7 @@ def test_ci_log_raw_text_runners_stdin_and_idempotent(
     item = res["items"][0]
     assert item["id"] == "BUG-01"
     assert item["external_id"].startswith("sig-")
-    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-01.md")
+    card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-01.md")
     assert card.stage == "BUG"
     assert card.opt("kind") == "bug"
     assert expected_sig in card.body
@@ -523,15 +523,15 @@ def test_ci_log_structured_json_and_non_ci_json_strictness(tmp_path: Path) -> No
     assert rc == 0
     res = json.loads(out)
     assert res["created_count"] == 2
-    c1 = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-01.md")
-    c2 = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-02.md")
+    c1 = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-01.md")
+    c2 = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-02.md")
     assert "ci-log:884422-unit-tests" in c1.lst("tags")
     assert "ci-log:884422-lint" in c2.lst("tags")
 
     # Non-ci-log providers must still reject non-JSON raw text
     raw_file = tmp_path / "raw.txt"
     raw_file.write_text("FAILED tests/test_x.py::test_y\n", encoding="utf-8")
-    with pytest.raises(epic_mod.EosError, match="Invalid JSON input"):
+    with pytest.raises(epic_mod.CnsError, match="Invalid JSON input"):
         _run_sync_cli(
             ["sync", "import", "--provider", "sentry", "--epic", str(ep_dir), "--from-file", str(raw_file)]
         )
@@ -578,12 +578,12 @@ def test_extended_scan_text_for_pii_and_public_fail_closed(tmp_path: Path) -> No
     assert plan["gate_verdict"] == "deny_pii_or_secret"
     assert plan["summary"]["blocked_pii"] == 1
 
-    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+    with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
         trk_bridge.sync_import(pub_ep, "sentry", unredacted_sentry, allow_pii_private=True)
-    assert list((pub_ep / "_eos" / "work").glob("*.md")) == []
+    assert list((pub_ep / "_cns" / "work").glob("*.md")) == []
 
     # Private gitignored stream blocks without --allow-pii-private, allows with it (and still scrubs snapshot!)
-    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+    with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
         trk_bridge.sync_import(priv_ep, "sentry", unredacted_sentry, allow_pii_private=False)
 
     priv_res = trk_bridge.sync_import(priv_ep, "sentry", unredacted_sentry, allow_pii_private=True)

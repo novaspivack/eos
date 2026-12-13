@@ -39,11 +39,11 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
         break
 
 import _atomic  # noqa: E402
-import eos_config  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_security  # noqa: E402
-import eos_v19_gates  # noqa: E402
+import cns_config  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_security  # noqa: E402
+import cns_v19_gates  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "github_bridge"
@@ -100,7 +100,7 @@ _SUPPORTED_REPLY_TARGET_KINDS: frozenset[str] = frozenset(
 )
 
 
-class GitHubBridgeGateError(epic_mod.EosError, PermissionError):
+class GitHubBridgeGateError(epic_mod.CnsError, PermissionError):
     """Raised when an outbound GitHub reply or Auto-PR gate denies execution."""
 
     def __init__(
@@ -131,6 +131,10 @@ _WALK_SKIP_DIRS = frozenset({
     ".git",
     ".hg",
     ".svn",
+    ".cns-site",
+    ".cns-board",
+    ".cns-chat",
+    ".cns-local",
     ".eos-site",
     ".eos-board",
     ".eos-chat",
@@ -139,6 +143,7 @@ _WALK_SKIP_DIRS = frozenset({
     "__pycache__",
     "node_modules",
     "examples",
+    "cns",
     "eos",
     ".lake",
 })
@@ -146,7 +151,7 @@ _WALK_SKIP_DIRS = frozenset({
 
 def sanitize_external_text(text: str | None) -> str:
     """Strip control/ANSI/bidi/tag chars and neutralize closing fence tags."""
-    cleaned = eos_security.sanitize_untrusted_text(text)
+    cleaned = cns_security.sanitize_untrusted_text(text)
     if not cleaned:
         return ""
     # Also escape any opening/closing untrusted_external variants case-insensitively
@@ -264,17 +269,17 @@ def _infer_stage_kind_severity(
 
 def _parse_issue_record(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
-        raise epic_mod.EosError("GitHub issue payload must be a JSON object")
+        raise epic_mod.CnsError("GitHub issue payload must be a JSON object")
 
     raw_url = str(raw.get("html_url") or "").strip()
     norm_url = _normalize_url(raw_url)
     if not norm_url:
-        raise epic_mod.EosError("GitHub issue payload must include a valid http(s) 'html_url'")
+        raise epic_mod.CnsError("GitHub issue payload must include a valid http(s) 'html_url'")
 
     raw_title = str(raw.get("title") or "")
     clean_title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
     if not clean_title:
-        raise epic_mod.EosError("GitHub issue payload must include a non-empty 'title'")
+        raise epic_mod.CnsError("GitHub issue payload must include a non-empty 'title'")
 
     raw_number = raw.get("number")
     issue_number: int | None = None
@@ -282,7 +287,7 @@ def _parse_issue_record(raw: Any) -> dict[str, Any]:
         try:
             issue_number = int(raw_number)
         except (TypeError, ValueError) as exc:
-            raise epic_mod.EosError(f"Invalid GitHub issue 'number': {raw_number!r}") from exc
+            raise epic_mod.CnsError(f"Invalid GitHub issue 'number': {raw_number!r}") from exc
     if issue_number is None:
         issue_number = _extract_issue_number_from_url(norm_url)
 
@@ -372,7 +377,7 @@ def import_issue(
     def _run_unlocked() -> dict[str, Any]:
         cards, load_errs = epic_mod.load_cards(ep)
         if load_errs:
-            raise epic_mod.EosError("; ".join(load_errs))
+            raise epic_mod.CnsError("; ".join(load_errs))
 
         existing = _find_card_by_external_url(cards, issue["html_url"])
         if existing is not None:
@@ -516,7 +521,7 @@ def _parse_verify_receipt(
     expected_epic_name: str | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, Any] | None:
-    return eos_proof.parse_verify_receipt(
+    return cns_proof.parse_verify_receipt(
         receipt_path,
         raw_ref,
         recorded_hash,
@@ -533,25 +538,25 @@ def format_pr_comment(
     """Render an idempotent Markdown PR status & verification summary for the specified EOS cards."""
     clean_ids = [cid.strip() for cid in card_ids if cid and cid.strip()]
     if not clean_ids:
-        raise epic_mod.EosError("format-pr-comment requires at least one card ID via --cards")
+        raise epic_mod.CnsError("format-pr-comment requires at least one card ID via --cards")
 
     ep = epic_mod.load_epic(epic_path)
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
     eff_root = Path(ep.repo_root or ep.root).resolve()
-    epic_is_priv = eos_proof._is_epic_private(eff_root, ep)
+    epic_is_priv = cns_proof._is_epic_private(eff_root, ep)
     safe_epic_label = "[REDACTED PRIVATE EPIC]" if epic_is_priv else ep.name
 
     rows: list[dict[str, Any]] = []
     for cid in clean_ids:
         if cid not in cards:
-            raise epic_mod.EosError(f"Card {cid!r} not found in {safe_epic_label}")
+            raise epic_mod.CnsError(f"Card {cid!r} not found in {safe_epic_label}")
         card = cards[cid]
         if getattr(card, "error", None):
-            raise epic_mod.EosError(f"{cid}: {card.error}")
+            raise epic_mod.CnsError(f"{cid}: {card.error}")
 
-        is_priv = epic_is_priv or eos_proof._is_card_or_epic_private(eff_root, ep, card)
+        is_priv = epic_is_priv or cns_proof._is_card_or_epic_private(eff_root, ep, card)
         ev_refs = list(card.lst("evidence"))
         ev_hashes = dict(card.evidence_hashes)
         receipts: list[dict[str, Any]] = []
@@ -582,7 +587,7 @@ def format_pr_comment(
                         }
                     receipts.append(rec)
 
-        cm_info = eos_proof._extract_audit_attribution(card, epic_mod)
+        cm_info = cns_proof._extract_audit_attribution(card, epic_mod)
         if is_priv:
             cm_info = {
                 "writer_agent": None,
@@ -596,7 +601,7 @@ def format_pr_comment(
         safe_title = (
             "[REDACTED PRIVATE CARD]"
             if is_priv
-            else " ".join(eos_proof.sanitize_public_text(sanitize_external_text(card.title), repo_root=eff_root).splitlines()).strip()
+            else " ".join(cns_proof.sanitize_public_text(sanitize_external_text(card.title), repo_root=eff_root).splitlines()).strip()
         )
         rows.append(
             {
@@ -697,12 +702,12 @@ def sync_plan(
     elif isinstance(issues_payload, list):
         raw_issues = issues_payload
     else:
-        raise epic_mod.EosError("sync-plan expects a JSON array of GitHub Issue objects (or {'issues': [...]})")
+        raise epic_mod.CnsError("sync-plan expects a JSON array of GitHub Issue objects (or {'issues': [...]})")
 
     ep = epic_mod.load_epic(epic_path)
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
 
     to_create: list[dict[str, Any]] = []
     already_linked: list[dict[str, Any]] = []
@@ -738,13 +743,13 @@ def sync_plan(
         linked_item = {
             **base_item,
             "card_id": card.id,
-            "eos_status": card.status,
-            "eos_stage": card.stage,
+            "cns_status": card.status,
+            "cns_stage": card.stage,
         }
-        eos_closed = card.status in _CLOSED_EOS_STATUSES
-        if eos_closed and issue["state"] == "open":
+        cns_closed = card.status in _CLOSED_EOS_STATUSES
+        if cns_closed and issue["state"] == "open":
             closed_in_eos_open_in_gh.append(linked_item)
-        elif not eos_closed and issue["state"] == "closed":
+        elif not cns_closed and issue["state"] == "closed":
             closed_in_gh_open_in_eos.append(linked_item)
         else:
             already_linked.append(linked_item)
@@ -774,15 +779,15 @@ def _discover_epics(repo_root: Path) -> list[Any]:
     seen: set[Path] = set()
     for dirpath, dirnames, _ in os.walk(root, followlinks=False):
         cur = Path(dirpath)
-        if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+        if any((cur / m / "EPIC.md").is_file() and (cur / m / "work").is_dir() for m in ("_cns", "_eos")):
             resolved = cur.resolve()
             if resolved not in seen:
                 seen.add(resolved)
                 try:
                     epics.append(epic_mod.load_epic(resolved))
-                except epic_mod.EosError:
+                except epic_mod.CnsError:
                     pass
-            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d != "_eos"]
+            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d not in ("_cns", "_eos")]
             continue
         dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS]
     return epics
@@ -849,7 +854,7 @@ def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, An
             created_by = str(c.opt("created_by") or "").strip() or None
             if not gh_urls and created_by != EXTERNAL_ISSUE_AUTHOR:
                 continue
-            is_priv = eos_proof._is_card_or_epic_private(root, ep, c)
+            is_priv = cns_proof._is_card_or_epic_private(root, ep, c)
             if exclude_private and is_priv:
                 continue
             epics_with_links.add(ep.name)
@@ -865,7 +870,7 @@ def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, An
                     "epic": "[REDACTED PRIVATE EPIC]" if is_priv else ep.name,
                     "id": c.id,
                     "title": "[REDACTED PRIVATE CARD]" if is_priv else " ".join(
-                        eos_proof.sanitize_public_text(sanitize_external_text(c.title), repo_root=root).splitlines()
+                        cns_proof.sanitize_public_text(sanitize_external_text(c.title), repo_root=root).splitlines()
                     ).strip(),
                     "stage": c.stage,
                     "status": c.status,
@@ -876,7 +881,7 @@ def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, An
                 }
             )
 
-    pr_snap = eos_proof.compute_proof_readiness_snapshot(root)
+    pr_snap = cns_proof.compute_proof_readiness_snapshot(root)
     if exclude_private and isinstance(pr_snap, dict):
         public_cards = [
             row for row in (pr_snap.get("cards") or [])
@@ -920,16 +925,16 @@ def _read_json_input(from_file: Path | None, use_stdin: bool) -> Any:
     if from_file is not None:
         src = from_file.expanduser().resolve()
         if not src.is_file():
-            raise epic_mod.EosError(f"JSON input file not found: {src}")
+            raise epic_mod.CnsError(f"JSON input file not found: {src}")
         raw_text = src.read_text(encoding="utf-8")
     elif use_stdin:
         raw_text = sys.stdin.read()
     else:
-        raise epic_mod.EosError("Specify --from-file <JSON> or --stdin")
+        raise epic_mod.CnsError("Specify --from-file <JSON> or --stdin")
     try:
         return json.loads(raw_text)
     except json.JSONDecodeError as exc:
-        raise epic_mod.EosError(f"Invalid JSON input: {exc}") from exc
+        raise epic_mod.CnsError(f"Invalid JSON input: {exc}") from exc
 
 
 def _handle_gh_import_issue(args: argparse.Namespace, _epic_mod: Any) -> int:
@@ -975,7 +980,7 @@ def _handle_gh_sync_plan(args: argparse.Namespace, _epic_mod: Any) -> int:
         for bucket in ("to_create", "closed_in_eos_open_in_gh", "closed_in_gh_open_in_eos"):
             for item in res[bucket]:
                 num = f"#{item['number']}" if item.get("number") is not None else item["html_url"]
-                cid = f" -> {item['card_id']} ({item['eos_status']})" if item.get("card_id") else ""
+                cid = f" -> {item['card_id']} ({item['cns_status']})" if item.get("card_id") else ""
                 print(f"  [{bucket}] {num} ({item['gh_state']}){cid}: {item['title']}")
     return 0
 
@@ -992,7 +997,7 @@ def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
     else:
         eff_repo = Path.cwd().resolve()
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         eff_repo,
         epic_path=getattr(args, "epic", None),
         card_ids=card_ids,
@@ -1171,7 +1176,7 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     sc.add_argument("--bot-logins", dest="bot_logins", default="", help="comma-separated bot logins to skip")
     sc.add_argument("--token-env", dest="token_env", default="GITHUB_TOKEN", help="env var name for optional GitHub token")
     sc.add_argument("--max-items", dest="max_items", type=int, default=50, help="maximum new drops to process")
-    sc.add_argument("--ingest", action="store_true", help="create quarantined INB-* drops via eos_intake")
+    sc.add_argument("--ingest", action="store_true", help="create quarantined INB-* drops via cns_intake")
     sc.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing cursors, dedup, or INB cards")
     sc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     sc.set_defaults(_module_handler=_handle_gh_sync_community)
@@ -1453,7 +1458,7 @@ def parse_github_community_events(
     - Enforces ``source_channel="github_community"``, ``source_visibility="public_github"``,
       and ``trust_tier="untrusted_external"``.
     - Sanitizes titles/bodies and fences untrusted prose with
-      ``eos_security.fence_untrusted(..., kind="external", trust_tier="untrusted_external")``.
+      ``cns_security.fence_untrusted(..., kind="external", trust_tier="untrusted_external")``.
     - Skips bot-authored and EOS self-authored items cleanly to prevent reply loops.
     """
     bot_set = set(DEFAULT_BOT_LOGINS)
@@ -1534,7 +1539,7 @@ def parse_github_community_events(
             clean_title = f"GitHub {event_kind}"
 
         sanitized_body = _neutralize_eos_headings(sanitize_external_text(raw_body)).strip()
-        fenced_body = eos_security.fence_untrusted(
+        fenced_body = cns_security.fence_untrusted(
             sanitized_body or "(empty body)",
             kind="external",
             author=clean_author,
@@ -1577,20 +1582,21 @@ def _assert_safe_local_subpath(root: Path, target: Path, *, label: str) -> Path:
     while True:
         try:
             if os.path.islink(str(cur)) or cur.is_symlink():
-                raise epic_mod.EosError(f"Refusing symlinked path component for {label}: {cur}")
+                raise epic_mod.CnsError(f"Refusing symlinked path component for {label}: {cur}")
         except OSError as exc:
-            raise epic_mod.EosError(f"Failed inspecting path for {label} ({cur}): {exc}") from exc
+            raise epic_mod.CnsError(f"Failed inspecting path for {label} ({cur}): {exc}") from exc
         if cur == root or cur.parent == cur:
             break
         cur = cur.parent
     resolved = target.resolve()
     if not resolved.is_relative_to(root):
-        raise epic_mod.EosError(f"{label} escapes repo root: {resolved}")
+        raise epic_mod.CnsError(f"{label} escapes repo root: {resolved}")
     return resolved
 
 
 def _load_community_dedup_keys(root: Path) -> tuple[list[str], Path]:
-    local_dir = _assert_safe_local_subpath(root, root / ".eos-local", label=".eos-local")
+    cand_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+    local_dir = _assert_safe_local_subpath(root, cand_dir, label=cand_dir.name)
     dedup_path = _assert_safe_local_subpath(root, local_dir / "github_community_dedup.json", label="github_community_dedup.json")
     if not dedup_path.exists() and not os.path.islink(str(dedup_path)):
         return [], dedup_path
@@ -1598,11 +1604,11 @@ def _load_community_dedup_keys(root: Path) -> tuple[list[str], Path]:
     try:
         fd = os.open(str(dedup_path), flags)
     except OSError as exc:
-        raise epic_mod.EosError(f"Refusing unsafe open on {dedup_path}: {exc}") from exc
+        raise epic_mod.CnsError(f"Refusing unsafe open on {dedup_path}: {exc}") from exc
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise epic_mod.EosError(f"Dedup store is not a regular file: {dedup_path}")
+            raise epic_mod.CnsError(f"Dedup store is not a regular file: {dedup_path}")
         with os.fdopen(fd, "r", encoding="utf-8") as fh:
             fd = -1
             raw = fh.read()
@@ -1617,9 +1623,9 @@ def _load_community_dedup_keys(root: Path) -> tuple[list[str], Path]:
     try:
         doc = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise epic_mod.EosError(f"Corrupted JSON in {dedup_path}: {exc}") from exc
+        raise epic_mod.CnsError(f"Corrupted JSON in {dedup_path}: {exc}") from exc
     if not isinstance(doc, dict):
-        raise epic_mod.EosError(f"Dedup store {dedup_path} must be a JSON object")
+        raise epic_mod.CnsError(f"Dedup store {dedup_path} must be a JSON object")
     keys = doc.get("keys")
     if not isinstance(keys, list):
         return [], dedup_path
@@ -1627,7 +1633,7 @@ def _load_community_dedup_keys(root: Path) -> tuple[list[str], Path]:
 
 
 def _save_community_dedup_keys(root: Path, dedup_path: Path, keys: list[str]) -> None:
-    local_dir = _assert_safe_local_subpath(root, root / ".eos-local", label=".eos-local")
+    local_dir = _assert_safe_local_subpath(root, dedup_path.parent, label=dedup_path.parent.name)
     if not local_dir.exists():
         local_dir.mkdir(parents=True, exist_ok=True)
         if os.name != "nt":
@@ -1653,22 +1659,22 @@ def _read_offline_json_source(from_json: Any) -> Any:
     ):
         raw_p = Path(from_json).expanduser()
         if raw_p.is_symlink():
-            raise epic_mod.EosError(f"Refusing symlinked from_json file: {raw_p}")
+            raise epic_mod.CnsError(f"Refusing symlinked from_json file: {raw_p}")
         for anc in raw_p.parents:
             if anc.is_symlink():
-                raise epic_mod.EosError(f"Refusing symlinked ancestor on from_json file: {anc}")
+                raise epic_mod.CnsError(f"Refusing symlinked ancestor on from_json file: {anc}")
         resolved = raw_p.resolve()
         if not resolved.is_file():
-            raise epic_mod.EosError(f"from_json file not found: {resolved}")
+            raise epic_mod.CnsError(f"from_json file not found: {resolved}")
         raw_text = resolved.read_text(encoding="utf-8")
     elif isinstance(from_json, str):
         raw_text = from_json
     else:
-        raise epic_mod.EosError(f"Unsupported from_json type: {type(from_json).__name__}")
+        raise epic_mod.CnsError(f"Unsupported from_json type: {type(from_json).__name__}")
     try:
         return json.loads(raw_text)
     except json.JSONDecodeError as exc:
-        raise epic_mod.EosError(f"Invalid JSON in from_json: {exc}") from exc
+        raise epic_mod.CnsError(f"Invalid JSON in from_json: {exc}") from exc
 
 
 def sync_github_community_inbox(
@@ -1690,23 +1696,23 @@ def sync_github_community_inbox(
     """Sync GitHub community Issues/Comments/Discussions/Replies into quarantined drops.
 
     - When ``from_json`` is provided, runs 100% offline deterministically.
-    - Otherwise polls ``api.github.com`` strictly through ``eos_remote_transport.http_request``
+    - Otherwise polls ``api.github.com`` strictly through ``cns_remote_transport.http_request``
       with conditional ``ETag`` / ``If-Modified-Since`` cursors so ``304 Not Modified``
       syncs cost ``$0``.
     - Persists FIFO dedup keys at ``0o600`` in ``.eos-local/github_community_dedup.json``.
-    - Optionally invokes ``eos_intake.create_intake_drop`` when ``ingest=True`` and ``not dry_run``.
+    - Optionally invokes ``cns_intake.create_intake_drop`` when ``ingest=True`` and ``not dry_run``.
     """
     raw_root = Path(repo_root).expanduser()
     if raw_root.is_symlink():
-        raise epic_mod.EosError(f"Refusing symlinked repo_root: {raw_root}")
+        raise epic_mod.CnsError(f"Refusing symlinked repo_root: {raw_root}")
     root = raw_root.resolve()
 
     clean_owner_repo = str(owner_repo or "").strip()
     if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
-        raise epic_mod.EosError(f"Invalid GitHub owner_repo {owner_repo!r}")
+        raise epic_mod.CnsError(f"Invalid GitHub owner_repo {owner_repo!r}")
 
     if isinstance(max_items, bool) or int(max_items) <= 0:
-        raise epic_mod.EosError(f"max_items must be a positive integer (got {max_items!r})")
+        raise epic_mod.CnsError(f"max_items must be a positive integer (got {max_items!r})")
     eff_max = min(500, int(max_items))
     eff_transport = transport_fn if transport_fn is not None else transport
 
@@ -1771,8 +1777,8 @@ def sync_github_community_inbox(
         max_pages = max(1, min(10, eff_max))
         for stream_name, url in endpoints:
             cursor_key = f"github_community:{clean_owner_repo}:{stream_name}"
-            cursor = eos_remote_transport.load_remote_cursor(root, cursor_key) or {}
-            resp = eos_remote_transport.http_request(
+            cursor = cns_remote_transport.load_remote_cursor(root, cursor_key) or {}
+            resp = cns_remote_transport.http_request(
                 url,
                 method="GET",
                 headers={"Accept": "application/vnd.github+json"},
@@ -1792,7 +1798,7 @@ def sync_github_community_inbox(
                     "etag": resp.get("etag") or cursor.get("etag"),
                 }
                 if not dry_run and (cursor or resp.get("etag") or resp.get("last_modified")):
-                    eos_remote_transport.save_remote_cursor(
+                    cns_remote_transport.save_remote_cursor(
                         root,
                         cursor_key,
                         etag=resp.get("etag"),
@@ -1813,7 +1819,7 @@ def sync_github_community_inbox(
             next_url = _parse_next_link(resp.get("headers")) if isinstance(payload_json, list) else None
             pages_fetched = 1
             while next_url and len(stream_items) < eff_max and pages_fetched < max_pages:
-                page_resp = eos_remote_transport.http_request(
+                page_resp = cns_remote_transport.http_request(
                     next_url,
                     method="GET",
                     headers={"Accept": "application/vnd.github+json"},
@@ -1843,7 +1849,7 @@ def sync_github_community_inbox(
                 "pages": pages_fetched,
             }
             if not dry_run:
-                eos_remote_transport.save_remote_cursor(
+                cns_remote_transport.save_remote_cursor(
                     root,
                     cursor_key,
                     etag=resp.get("etag"),
@@ -1855,7 +1861,7 @@ def sync_github_community_inbox(
         if include_discussions:
             gql_owner, gql_repo = clean_owner_repo.split("/", 1)
             disc_cursor_key = f"github_community:{clean_owner_repo}:discussions"
-            disc_cursor = eos_remote_transport.load_remote_cursor(root, disc_cursor_key) or {}
+            disc_cursor = cns_remote_transport.load_remote_cursor(root, disc_cursor_key) or {}
             gql_url = "https://api.github.com/graphql"
             gql_query = (
                 "query($owner: String!, $repo: String!, $first: Int!, $after: String) { "
@@ -1874,7 +1880,7 @@ def sync_github_community_inbox(
             for _page_idx in range(max_pages):
                 page_size = max(1, min(100, eff_max - len(disc_nodes)))
                 try:
-                    gql_resp = eos_remote_transport.http_request(
+                    gql_resp = cns_remote_transport.http_request(
                         gql_url,
                         method="POST",
                         headers={"Accept": "application/vnd.github+json"},
@@ -1892,7 +1898,7 @@ def sync_github_community_inbox(
                         repo_root=root,
                         transport_fn=eff_transport,
                     )
-                except eos_remote_transport.RemoteTransportHTTPError as exc:
+                except cns_remote_transport.RemoteTransportHTTPError as exc:
                     if exc.status in (404, 410):
                         disc_status = exc.status
                         disc_skipped = True
@@ -1954,7 +1960,7 @@ def sync_github_community_inbox(
                         "pages": disc_pages,
                     }
                     if not dry_run:
-                        eos_remote_transport.save_remote_cursor(
+                        cns_remote_transport.save_remote_cursor(
                             root,
                             disc_cursor_key,
                             etag=disc_etag,
@@ -1987,12 +1993,12 @@ def sync_github_community_inbox(
 
     ingested_cards: list[dict[str, Any]] = []
     if ingest and not dry_run and new_drops:
-        import eos_intake  # noqa: E402
+        import cns_intake  # noqa: E402
 
-        valid_channels = tuple(getattr(eos_intake, "VALID_INTAKE_CHANNELS", ()))
+        valid_channels = tuple(getattr(cns_intake, "VALID_INTAKE_CHANNELS", ()))
         drop_channel = COMMUNITY_SOURCE_CHANNEL if COMMUNITY_SOURCE_CHANNEL in valid_channels else "cli"
         for drop in new_drops:
-            created = eos_intake.create_intake_drop(
+            created = cns_intake.create_intake_drop(
                 root,
                 title=drop["title"],
                 body=drop["sanitized_body"],
@@ -2048,7 +2054,7 @@ def canonical_github_reply_hash(
     clean_kind = str(target_kind or "github_comment").strip().lower()
     channel = "local_draft" if clean_kind == "local_draft" else "github_comment"
     gate_vis = _normalize_reply_visibility(visibility)
-    return eos_v19_gates.canonical_outbound_reply_hash(
+    return cns_v19_gates.canonical_outbound_reply_hash(
         channel,
         str(target_ref or "").strip(),
         str(body or ""),
@@ -2094,12 +2100,12 @@ def build_github_reply_payload(
         )
 
     eff_privacy_redacted = bool(privacy_redacted)
-    if eos_remote_transport.scrub_tokens(body_str) != body_str or eos_remote_transport.scan_diff_for_secrets(body_str):
+    if cns_remote_transport.scrub_tokens(body_str) != body_str or cns_remote_transport.scan_diff_for_secrets(body_str):
         eff_privacy_redacted = False
 
     channel = "local_draft" if clean_kind == "local_draft" else "github_comment"
     gate_vis = _normalize_reply_visibility(visibility)
-    expected_hash = eos_v19_gates.canonical_outbound_reply_hash(
+    expected_hash = cns_v19_gates.canonical_outbound_reply_hash(
         channel,
         clean_ref,
         body_str,
@@ -2109,7 +2115,7 @@ def build_github_reply_payload(
     )
     alt_hash: str | None = None
     if str(visibility or "").strip() != gate_vis:
-        alt_hash = eos_v19_gates.canonical_outbound_reply_hash(
+        alt_hash = cns_v19_gates.canonical_outbound_reply_hash(
             channel,
             clean_ref,
             body_str,
@@ -2129,7 +2135,7 @@ def build_github_reply_payload(
             or (alt_hash is not None and hmac.compare_digest(supplied, alt_hash))
         )
 
-    gate_decision = eos_v19_gates.evaluate_outbound_reply_gate(
+    gate_decision = cns_v19_gates.evaluate_outbound_reply_gate(
         actor=str(actor or "").strip(),
         human_approved=bool(human_approved),
         toctou_hash_matched=hash_matched,
@@ -2222,10 +2228,10 @@ def send_github_community_reply(
     limits: Mapping[str, Any] | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Validate, rate-fuse, post via ``eos_remote_transport``, and ledger an irreversible GitHub reply."""
+    """Validate, rate-fuse, post via ``cns_remote_transport``, and ledger an irreversible GitHub reply."""
     raw_root = Path(repo_root).expanduser()
     if raw_root.is_symlink():
-        raise epic_mod.EosError(f"Refusing symlinked repo_root: {raw_root}")
+        raise epic_mod.CnsError(f"Refusing symlinked repo_root: {raw_root}")
     root = raw_root.resolve()
 
     clean_owner_repo = str(owner_repo or "").strip()
@@ -2274,7 +2280,7 @@ def send_github_community_reply(
         disc_num = _resolve_issue_number_for_reply(raw_disc_ref)
         if disc_num is not None and (not dry_run or transport_fn is not None):
             gql_owner, gql_repo = clean_owner_repo.split("/", 1)
-            lookup_resp = eos_remote_transport.http_request(
+            lookup_resp = cns_remote_transport.http_request(
                 api_url,
                 method="POST",
                 headers={"Accept": "application/vnd.github+json"},
@@ -2316,7 +2322,7 @@ def send_github_community_reply(
             "variables": variables,
         }
 
-    fuse_res = eos_remote_transport.check_and_record_outbound_fuse(
+    fuse_res = cns_remote_transport.check_and_record_outbound_fuse(
         root,
         kind="github_reply",
         target_ref=built["target_ref"],
@@ -2328,7 +2334,7 @@ def send_github_community_reply(
         raise_on_deny=False,
     )
     if not fuse_res["allowed"]:
-        gate_denial = eos_v19_gates.evaluate_outbound_reply_gate(
+        gate_denial = cns_v19_gates.evaluate_outbound_reply_gate(
             actor=str(actor or "").strip(),
             human_approved=bool(human_approved),
             toctou_hash_matched=True,
@@ -2353,13 +2359,13 @@ def send_github_community_reply(
             "target_kind": clean_kind,
             "target_ref": built["target_ref"],
             "thread_id": clean_thread,
-            "url": eos_remote_transport.redact_url(api_url),
+            "url": cns_remote_transport.redact_url(api_url),
             "payload": request_json,
             "toctou_hash": built["toctou_hash"],
             "fuse": fuse_res,
         }
 
-    resp = eos_remote_transport.http_request(
+    resp = cns_remote_transport.http_request(
         api_url,
         method="POST",
         headers={"Accept": "application/vnd.github+json"},
@@ -2381,14 +2387,14 @@ def send_github_community_reply(
         posted_ref = api_url
 
     eff_card_uid = str(card_uid or "").strip() or "github-community-reply"
-    effect = eos_remote_transport.record_external_effect(
+    effect = cns_remote_transport.record_external_effect(
         root,
         card_uid=eff_card_uid,
         decision_ids=built["decision_ids"],
         kind="github_community_reply",
         target_ref=built["target_ref"],
         url_or_msg_id=posted_ref,
-        reversibility_class=eos_remote_transport.REVERSIBILITY_IRREVERSIBLE,
+        reversibility_class=cns_remote_transport.REVERSIBILITY_IRREVERSIBLE,
         metadata={
             "owner_repo": clean_owner_repo,
             "target_kind": clean_kind,
@@ -2428,12 +2434,12 @@ def build_autopilot_pr_payload(
 
     Always enforces ``draft: True``, ``auto_merge: False``, and
     ``branch.startswith("eos/autopilot/")``. When ``gate_kwargs`` is provided,
-    evaluates ``eos_v19_gates.evaluate_auto_pr_gate(...)`` and fails closed on
+    evaluates ``cns_v19_gates.evaluate_auto_pr_gate(...)`` and fails closed on
     any denial.
     """
     clean_branch = str(branch or "").strip()
     branch_ok = bool(
-        clean_branch.startswith(eos_remote_transport.AUTOPILOT_BRANCH_PREFIX)
+        clean_branch.startswith(cns_remote_transport.AUTOPILOT_BRANCH_PREFIX)
         and _SAFE_AUTOPILOT_BRANCH_RE.fullmatch(clean_branch)
         and ".." not in clean_branch
         and not clean_branch.endswith("/")
@@ -2452,7 +2458,7 @@ def build_autopilot_pr_payload(
         draft_only_ok = bool(gk.get("draft_only_no_automerge", True))
         if gk.get("draft") is False or gk.get("auto_merge") is True:
             draft_only_ok = False
-        gate_decision = eos_v19_gates.evaluate_auto_pr_gate(
+        gate_decision = cns_v19_gates.evaluate_auto_pr_gate(
             opt_in_enabled=bool(gk.get("opt_in_enabled", False)),
             push_policy_allows=bool(gk.get("push_policy_allows", False)),
             autopilot_branch_prefix=branch_ok,
@@ -2470,7 +2476,7 @@ def build_autopilot_pr_payload(
             )
     elif not branch_ok:
         raise GitHubBridgeGateError(
-            f"Auto-PR branch {branch!r} must start with {eos_remote_transport.AUTOPILOT_BRANCH_PREFIX!r} and be a safe ref",
+            f"Auto-PR branch {branch!r} must start with {cns_remote_transport.AUTOPILOT_BRANCH_PREFIX!r} and be a safe ref",
             decision="deny_invalid_branch_prefix",
         )
 
@@ -2487,7 +2493,7 @@ def build_autopilot_pr_payload(
         raise GitHubBridgeGateError("Auto-PR card must include a non-empty id", decision="deny_invalid_card")
 
     safe_card_title = " ".join(
-        eos_remote_transport.scrub_tokens(sanitize_external_text(raw_title)).splitlines()
+        cns_remote_transport.scrub_tokens(sanitize_external_text(raw_title)).splitlines()
     ).strip() or card_id
     pr_title = f"[EOS Autopilot Draft] {card_id}: {safe_card_title}"[:240]
 
@@ -2496,7 +2502,7 @@ def build_autopilot_pr_payload(
     if isinstance(proof_summary, Mapping):
         mc = proof_summary.get("merge_confidence")
         if not isinstance(mc, Mapping) and ("verdict" in proof_summary or "cards" in proof_summary or "blast_radius" in proof_summary):
-            mc = eos_proof.compute_merge_confidence(proof_summary)
+            mc = cns_proof.compute_merge_confidence(proof_summary)
         if isinstance(mc, Mapping):
             merge_conf_line = str(mc.get("summary_line") or "").strip()
             if not merge_conf_line and mc.get("level"):
@@ -2506,8 +2512,8 @@ def build_autopilot_pr_payload(
         proof_markdown = str(proof_summary or "").strip()
         merge_conf_line = " ".join(proof_markdown.splitlines()).strip()
 
-    safe_conf_line = eos_remote_transport.scrub_tokens(sanitize_external_text(merge_conf_line)).strip()
-    safe_proof_md = eos_remote_transport.scrub_tokens(sanitize_external_text(proof_markdown)).strip()
+    safe_conf_line = cns_remote_transport.scrub_tokens(sanitize_external_text(merge_conf_line)).strip()
+    safe_proof_md = cns_remote_transport.scrub_tokens(sanitize_external_text(proof_markdown)).strip()
 
     diff_summary_lines: list[str] = []
     if isinstance(diff_stats, Mapping):
@@ -2520,9 +2526,9 @@ def build_autopilot_pr_payload(
             diff_summary_lines.append(f"- **Line delta:** +{int(ins_n or 0)} / -{int(del_n or 0)}")
         for k, v in sorted(diff_stats.items()):
             if k not in ("files", "files_changed", "insertions", "loc_added", "deletions", "loc_deleted"):
-                diff_summary_lines.append(f"- **{sanitize_external_text(str(k))}:** {eos_remote_transport.scrub_tokens(sanitize_external_text(str(v)))}")
+                diff_summary_lines.append(f"- **{sanitize_external_text(str(k))}:** {cns_remote_transport.scrub_tokens(sanitize_external_text(str(v)))}")
     elif diff_stats is not None and str(diff_stats).strip():
-        diff_summary_lines.append(eos_remote_transport.scrub_tokens(sanitize_external_text(str(diff_stats))).strip())
+        diff_summary_lines.append(cns_remote_transport.scrub_tokens(sanitize_external_text(str(diff_stats))).strip())
 
     body_lines = [
         PR_COMMENT_MARKER,
@@ -2573,10 +2579,10 @@ def create_autopilot_draft_pr(
     limits: Mapping[str, Any] | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Build and optionally create an always-Draft Autopilot PR via ``eos_remote_transport``."""
+    """Build and optionally create an always-Draft Autopilot PR via ``cns_remote_transport``."""
     raw_root = Path(repo_root).expanduser()
     if raw_root.is_symlink():
-        raise epic_mod.EosError(f"Refusing symlinked repo_root: {raw_root}")
+        raise epic_mod.CnsError(f"Refusing symlinked repo_root: {raw_root}")
     root = raw_root.resolve()
 
     clean_owner_repo = str(owner_repo or "").strip()
@@ -2599,7 +2605,7 @@ def create_autopilot_draft_pr(
         "base": built["base"],
         "draft": True,
     }
-    fuse_res = eos_remote_transport.check_and_record_outbound_fuse(
+    fuse_res = cns_remote_transport.check_and_record_outbound_fuse(
         root,
         kind="pr",
         target_ref=f"{clean_owner_repo}:{built['head']}",
@@ -2622,13 +2628,13 @@ def create_autopilot_draft_pr(
             "dry_run": True,
             "created": False,
             "owner_repo": clean_owner_repo,
-            "url": eos_remote_transport.redact_url(api_url),
+            "url": cns_remote_transport.redact_url(api_url),
             "payload": pr_request,
             "gate_decision": built["gate_decision"],
             "fuse": fuse_res,
         }
 
-    resp = eos_remote_transport.http_request(
+    resp = cns_remote_transport.http_request(
         api_url,
         method="POST",
         headers={"Accept": "application/vnd.github+json"},
@@ -2640,14 +2646,14 @@ def create_autopilot_draft_pr(
     )
     resp_json = resp.get("json") if isinstance(resp.get("json"), dict) else {}
     pr_url = str(resp_json.get("html_url") or resp_json.get("url") or api_url)
-    effect = eos_remote_transport.record_external_effect(
+    effect = cns_remote_transport.record_external_effect(
         root,
         card_uid=built["card_id"],
         decision_ids=(),
         kind="autopilot_draft_pr",
         target_ref=f"{clean_owner_repo}:{built['head']}",
         url_or_msg_id=pr_url,
-        reversibility_class=eos_remote_transport.REVERSIBILITY_IRREVERSIBLE,
+        reversibility_class=cns_remote_transport.REVERSIBILITY_IRREVERSIBLE,
         metadata={"owner_repo": clean_owner_repo, "branch": built["head"], "base": built["base"], "draft": True},
     )
     return {
@@ -2870,7 +2876,7 @@ def _extract_contract_paths(lines: Sequence[str], *, from_constraints_only: bool
 
 def _matches_any_protected_path(path_str: str, patterns: Sequence[str]) -> str | None:
     for pat in patterns:
-        if eos_security._matches_protected_pattern(path_str, str(pat), case_insensitive=True):
+        if cns_security._matches_protected_pattern(path_str, str(pat), case_insensitive=True):
             return str(pat)
     return None
 
@@ -2886,16 +2892,16 @@ def parse_issue_workunit(
 
     Extracts ``Objective``/``Scope``, ``Constraints``/``Owns Paths``, ``Acceptance``,
     and ``Stage``/``Lane`` sections while sanitizing untrusted input via
-    ``eos_security.sanitize_untrusted_text``, fencing body prose inside
+    ``cns_security.sanitize_untrusted_text``, fencing body prose inside
     ``<untrusted_external>``, and checking maintainer label approval.
     """
     if not isinstance(issue_dict, Mapping):
-        raise epic_mod.EosError("GitHub issue payload must be a JSON object")
+        raise epic_mod.CnsError("GitHub issue payload must be a JSON object")
 
     raw_title = str(issue_dict.get("title") or "")
     clean_title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
     if not clean_title:
-        raise epic_mod.EosError("GitHub issue payload must include a non-empty 'title'")
+        raise epic_mod.CnsError("GitHub issue payload must include a non-empty 'title'")
 
     raw_url = str(issue_dict.get("html_url") or "").strip()
     norm_url = _normalize_url(raw_url)
@@ -2905,7 +2911,7 @@ def parse_issue_workunit(
         try:
             issue_number = int(raw_number)
         except (TypeError, ValueError) as exc:
-            raise epic_mod.EosError(f"Invalid GitHub issue 'number': {raw_number!r}") from exc
+            raise epic_mod.CnsError(f"Invalid GitHub issue 'number': {raw_number!r}") from exc
     if issue_number is None and norm_url:
         issue_number = _extract_issue_number_from_url(norm_url)
 
@@ -3055,13 +3061,13 @@ def parse_issue_workunit(
         state=state,
     )
 
-    eff_protected = tuple(protected_paths) if protected_paths is not None else eos_security.DEFAULT_PROTECTED_PATHS
+    eff_protected = tuple(protected_paths) if protected_paths is not None else cns_security.DEFAULT_PROTECTED_PATHS
     protected_hits: list[str] = []
     for p in safe_owns_paths:
         matched_pat = _matches_any_protected_path(p, eff_protected)
         if (
             matched_pat is not None
-            or eos_security.matches_holdout_path(p, eff_protected, case_insensitive=True)
+            or cns_security.matches_holdout_path(p, eff_protected, case_insensitive=True)
         ) and p not in protected_hits:
             protected_hits.append(p)
     for rej in rejected_paths:
@@ -3134,7 +3140,7 @@ def count_active_contributor_claims(
         resolved_repo_root = Path(epic_or_root.repo_root).resolve()
     elif isinstance(epic_or_root, (Path, str)):
         cand = Path(epic_or_root).expanduser().resolve()
-        if (cand / "_eos" / "EPIC.md").is_file():
+        if (cand / "_cns" / "EPIC.md").is_file() or (cand / "_eos" / "EPIC.md").is_file():
             ep = epic_mod.load_epic(cand)
             epics_to_scan.append(ep)
             seen_roots.add(ep.root.resolve())
@@ -3260,7 +3266,7 @@ def work_issue(
 ) -> dict[str, Any]:
     """Turnkey GitHub Issue -> claimed EOS card + optional worktree + Draft PR Proof Packet."""
     if isinstance(issue_number, bool) or not isinstance(issue_number, int) or issue_number <= 0:
-        raise epic_mod.EosError(f"GitHub issue number must be a positive integer (got {issue_number!r})")
+        raise epic_mod.CnsError(f"GitHub issue number must be a positive integer (got {issue_number!r})")
 
     ep = epic_mod.load_epic(epic_path)
     board_root = Path(ep.repo_root or ep.root).resolve()
@@ -3279,13 +3285,13 @@ def work_issue(
     eff_protected_paths = tuple(
         dict.fromkeys(
             [
-                *eos_config.get_protected_paths(repo_cfg),
-                *eos_security.get_holdout_paths(repo_cfg),
+                *cns_config.get_protected_paths(repo_cfg),
+                *cns_security.get_holdout_paths(repo_cfg),
             ]
         )
     )
 
-    # 1. Load issue payload (offline fixture or live GitHub API via eos_remote_transport)
+    # 1. Load issue payload (offline fixture or live GitHub API via cns_remote_transport)
     eff_owner_repo = str(owner_repo or gh_cfg.get("owner_repo") or "").strip() or _infer_owner_repo_from_git(board_root)
     if issue_json is not None:
         if isinstance(issue_json, Mapping):
@@ -3293,23 +3299,23 @@ def work_issue(
         elif isinstance(issue_json, Path) or (isinstance(issue_json, str) and not issue_json.lstrip().startswith("{")):
             src = Path(issue_json).expanduser().resolve()
             if not src.is_file():
-                raise epic_mod.EosError(f"Issue JSON fixture file not found: {src}")
+                raise epic_mod.CnsError(f"Issue JSON fixture file not found: {src}")
             try:
                 payload = json.loads(src.read_text(encoding="utf-8"))
             except json.JSONDecodeError as exc:
-                raise epic_mod.EosError(f"Invalid issue JSON fixture {src}: {exc}") from exc
+                raise epic_mod.CnsError(f"Invalid issue JSON fixture {src}: {exc}") from exc
         else:
             try:
                 payload = json.loads(str(issue_json))
             except json.JSONDecodeError as exc:
-                raise epic_mod.EosError(f"Invalid inline issue JSON: {exc}") from exc
+                raise epic_mod.CnsError(f"Invalid inline issue JSON: {exc}") from exc
     else:
         if not eff_owner_repo or not _SAFE_OWNER_REPO_RE.fullmatch(eff_owner_repo):
-            raise epic_mod.EosError(
+            raise epic_mod.CnsError(
                 "Could not determine GitHub owner/repo for live issue fetch; pass --owner-repo <owner/repo> or --issue-json <fixture>"
             )
         api_url = f"https://api.github.com/repos/{eff_owner_repo}/issues/{issue_number}"
-        resp = eos_remote_transport.http_request(
+        resp = cns_remote_transport.http_request(
             api_url,
             method="GET",
             headers={"Accept": "application/vnd.github+json"},
@@ -3320,14 +3326,14 @@ def work_issue(
         )
         payload = resp.get("json") if isinstance(resp.get("json"), dict) else None
         if not isinstance(payload, dict):
-            raise epic_mod.EosError(f"Unexpected GitHub API response fetching issue #{issue_number}")
+            raise epic_mod.CnsError(f"Unexpected GitHub API response fetching issue #{issue_number}")
 
     if not isinstance(payload, dict):
-        raise epic_mod.EosError("GitHub issue payload must be a JSON object")
+        raise epic_mod.CnsError("GitHub issue payload must be a JSON object")
 
     if payload.get("number") is not None and not isinstance(payload.get("number"), bool):
         if int(payload["number"]) != issue_number:
-            raise epic_mod.EosError(
+            raise epic_mod.CnsError(
                 f"Issue number mismatch: requested #{issue_number}, payload has #{payload['number']}"
             )
     else:
@@ -3369,7 +3375,7 @@ def work_issue(
     # 3. Inspect existing cards and evaluate Fork Contributor Claim Gate when fork=True
     cards_snapshot, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
     existing = _find_card_by_external_url(cards_snapshot, parsed["html_url"])
     existing_uid = f"{ep.name}/{existing.id}" if existing is not None else None
 
@@ -3491,7 +3497,7 @@ def work_issue(
     with epic_mod.epic_lock(ep):
         cards, load_errs = epic_mod.load_cards(ep)
         if load_errs:
-            raise epic_mod.EosError("; ".join(load_errs))
+            raise epic_mod.CnsError("; ".join(load_errs))
         existing = _find_card_by_external_url(cards, parsed["html_url"])
         if existing is not None:
             card_id = existing.id
@@ -3581,7 +3587,7 @@ def work_issue(
     if draft_pr_body_out is not None:
         raw_out = Path(draft_pr_body_out).expanduser()
         if raw_out.is_symlink():
-            raise epic_mod.EosError(f"Refusing symlinked draft_pr_body_out path: {raw_out}")
+            raise epic_mod.CnsError(f"Refusing symlinked draft_pr_body_out path: {raw_out}")
         out_path = raw_out.resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         epic_mod.atomic_write_text(out_path, draft_pr_body, encoding="utf-8")

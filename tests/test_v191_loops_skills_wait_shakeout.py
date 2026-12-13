@@ -1,10 +1,10 @@
 """Comprehensive shakeout tests for EOS v1.9.1 S2-06 (5 pillars):
 
-1. Always-On Canonical Per-Epic Auto-Sentinels (`eos_sentinel.py` + `epic.py`)
-2. Pure-Python Destructive-Command Guard & Temporary Edit Freeze (`eos_guard.py` + `epic.py guard`)
+1. Always-On Canonical Per-Epic Auto-Sentinels (`cns_sentinel.py` + `epic.py`)
+2. Pure-Python Destructive-Command Guard & Temporary Edit Freeze (`cns_guard.py` + `epic.py guard`)
 3. First-Class Native `garrytan/gstack` Local-Skill Interop + Passive Skill Context-Bill Audit
 4. Mechanical Specialist-Review Contract Gate (`review_contract:` on `epic.py release --status done`)
-5. Deep Shakeout of `eos_human_wait.py` (`wait-human`/`resume-human` + Capability Preflight)
+5. Deep Shakeout of `cns_human_wait.py` (`wait-human`/`resume-human` + Capability Preflight)
 """
 
 from __future__ import annotations
@@ -25,11 +25,12 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_guard  # noqa: E402
-import eos_human_wait  # noqa: E402
-import eos_methodologies  # noqa: E402
-import eos_sentinel  # noqa: E402
-import eos_skills  # noqa: E402
+import cns_config  # noqa: E402
+import cns_guard  # noqa: E402
+import cns_human_wait  # noqa: E402
+import cns_methodologies  # noqa: E402
+import cns_sentinel  # noqa: E402
+import cns_skills  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -46,27 +47,27 @@ def _init_git_repo_with_epic(
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "schema_version: 1\nrepo_id: test-s206\n", encoding="utf-8"
     )
 
     ep = repo / "specs" / epic_id
-    eos_dir = ep / "_eos"
-    work_dir = eos_dir / "work"
+    cns_dir = ep / "_eos"
+    work_dir = cns_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
-    (eos_dir / "EPIC.md").write_text(
+    (cns_dir / "EPIC.md").write_text(
         f"---\nid: {epic_id}\ntitle: Test Auto Sentinel Epic\nstatus: active\nowner: coordinator\n"
         f"scope: Test auto-sentinel and hardening epic.\nsupersedes: []\nsuperseded_by: []\n"
         f"tracked_by:\n  - _eos/STATE.md\nopen_items: []\n---\n\n"
         "# Test Epic\n\n## Standing rules\n\n- Keep tests green.\n",
         encoding="utf-8",
     )
-    (eos_dir / "STATE.md").write_text(
+    (cns_dir / "STATE.md").write_text(
         "# STATE\n\nLast checkpoint: 2026-12-10 00:00 ET\n\n"
         "<!-- eos:auto:start -->\n<!-- eos:auto:end -->\n",
         encoding="utf-8",
     )
-    (eos_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
+    (cns_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
 
     for idx, cid in enumerate(cards):
         stage = cid.split("-", 1)[0]
@@ -124,7 +125,7 @@ def test_auto_sentinel_lifecycle_claim_release_checkpoint_and_never_downgrades(
 
     # 1. Claim S1-01 -> auto-sentinel created as PENDING with 0/2
     epic_mod.claim_card(ep, "S1-01", agent="worker-1")
-    chk1 = eos_sentinel.check_sentinel(repo, "epic_031_tst")
+    chk1 = cns_sentinel.check_sentinel(repo, "epic_031_tst")
     assert chk1["exists"] is True
     assert chk1["status"] == "PENDING"
     assert chk1["exit_code"] == 2
@@ -133,14 +134,14 @@ def test_auto_sentinel_lifecycle_claim_release_checkpoint_and_never_downgrades(
 
     # 2. Release S1-01 as done -> still PENDING (1/2)
     epic_mod.release_card(ep, "S1-01", status="done", agent="worker-1")
-    chk2 = eos_sentinel.check_sentinel(repo, "epic_031_tst")
+    chk2 = cns_sentinel.check_sentinel(repo, "epic_031_tst")
     assert chk2["status"] == "PENDING"
     assert chk2["sentinel"]["high_water_marks"] == {"completed_cards": 1, "total_cards": 2}
 
     # 3. Claim & release final card S1-02 -> auto-promoted to READY with ci_verified_green=False
     epic_mod.claim_card(ep, "S1-02", agent="worker-2")
     epic_mod.release_card(ep, "S1-02", status="done", agent="worker-2")
-    chk3 = eos_sentinel.check_sentinel(repo, "epic_031_tst")
+    chk3 = cns_sentinel.check_sentinel(repo, "epic_031_tst")
     assert chk3["status"] == "READY"
     assert chk3["exit_code"] == 0
     assert chk3["sentinel"]["completed_epics"] == ["EPIC_031_TST"]
@@ -148,7 +149,7 @@ def test_auto_sentinel_lifecycle_claim_release_checkpoint_and_never_downgrades(
     assert chk3["sentinel"]["high_water_marks"] == {"completed_cards": 2, "total_cards": 2}
 
     # Fail-closed with --require-ci until explicitly confirmed!
-    chk3_ci = eos_sentinel.check_sentinel(repo, "epic_031_tst", require_ci=True)
+    chk3_ci = cns_sentinel.check_sentinel(repo, "epic_031_tst", require_ci=True)
     assert chk3_ci["exit_code"] == 2
     assert chk3_ci["ready"] is False
 
@@ -158,7 +159,7 @@ def test_auto_sentinel_lifecycle_claim_release_checkpoint_and_never_downgrades(
         "--status", "READY", "--ci-green", "--completed-epic", "EPIC_031_TST",
     ]) == 0
     capsys.readouterr()
-    assert eos_sentinel.check_sentinel(repo, "epic_031_tst", require_ci=True)["exit_code"] == 0
+    assert cns_sentinel.check_sentinel(repo, "epic_031_tst", require_ci=True)["exit_code"] == 0
 
     # Add a new open card and run checkpoint -> MUST NEVER downgrade READY+ci_verified_green!
     epic_mod.new_card(
@@ -166,21 +167,21 @@ def test_auto_sentinel_lifecycle_claim_release_checkpoint_and_never_downgrades(
     )
     rc_ckpt, _ = epic_mod.run_checkpoint(ep)
     assert rc_ckpt == 0
-    chk_no_downgrade = eos_sentinel.check_sentinel(repo, "epic_031_tst", require_ci=True)
+    chk_no_downgrade = cns_sentinel.check_sentinel(repo, "epic_031_tst", require_ci=True)
     assert chk_no_downgrade["status"] == "READY"
     assert chk_no_downgrade["ci_verified_green"] is True
     assert chk_no_downgrade["exit_code"] == 0
     assert chk_no_downgrade["sentinel"]["high_water_marks"] == {"completed_cards": 2, "total_cards": 3}
 
     # Explicit BLOCKED sentinel MUST NEVER be downgraded by checkpoint/claim/release
-    eos_sentinel.set_sentinel(
+    cns_sentinel.set_sentinel(
         repo,
         "epic_031_tst",
         status="BLOCKED",
         error_summary="CI integration failure on Postgres",
     )
     epic_mod.run_checkpoint(ep)
-    chk_blocked = eos_sentinel.check_sentinel(repo, "epic_031_tst")
+    chk_blocked = cns_sentinel.check_sentinel(repo, "epic_031_tst")
     assert chk_blocked["status"] == "BLOCKED"
     assert chk_blocked["exit_code"] == 3
     assert "Postgres" in chk_blocked["reason"]
@@ -216,7 +217,7 @@ def test_evaluate_destructive_guard_gate_exhaustive_48_states() -> None:
     seen_outcomes: set[str] = set()
     states = list(
         itertools.product(
-            eos_guard.VALID_COMMAND_RISKS,
+            cns_guard.VALID_COMMAND_RISKS,
             (False, True),
             (False, True),
             (False, True),
@@ -225,10 +226,10 @@ def test_evaluate_destructive_guard_gate_exhaustive_48_states() -> None:
     )
     assert len(states) == 48
     for risk, in_freeze, freeze_active, approved, protected in states:
-        dec = eos_guard.evaluate_destructive_guard_gate(
+        dec = cns_guard.evaluate_destructive_guard_gate(
             risk, in_freeze, freeze_active, approved, protected
         )
-        assert dec in eos_guard.DESTRUCTIVE_GUARD_GATE_DECISIONS
+        assert dec in cns_guard.DESTRUCTIVE_GUARD_GATE_DECISIONS
         seen_outcomes.add(dec)
         if protected:
             assert dec == "block_protected_immutable"
@@ -241,9 +242,9 @@ def test_evaluate_destructive_guard_gate_exhaustive_48_states() -> None:
         else:
             assert dec == "allow"
 
-    assert seen_outcomes == set(eos_guard.DESTRUCTIVE_GUARD_GATE_DECISIONS)
+    assert seen_outcomes == set(cns_guard.DESTRUCTIVE_GUARD_GATE_DECISIONS)
     with pytest.raises(ValueError, match="Invalid command_risk"):
-        eos_guard.evaluate_destructive_guard_gate("unknown", True, False, False, False)
+        cns_guard.evaluate_destructive_guard_gate("unknown", True, False, False, False)
 
 
 @pytest.mark.parametrize(
@@ -274,8 +275,8 @@ def test_evaluate_destructive_guard_gate_exhaustive_48_states() -> None:
         ("bash -c 'rm -rf ./'", "block_destructive"),
         # Protected / Constitutional immutable mutations
         ("rm -f eos/mandates.yaml", "block_protected_immutable"),
-        ("echo tampered > EOS_AI_CONSTITUTION.md", "block_protected_immutable"),
-        ("sed -i '' 's/a/b/' framework/eos_guard.py", "block_protected_immutable"),
+        ("echo tampered > CNS_AI_CONSTITUTION.md", "block_protected_immutable"),
+        ("sed -i '' 's/a/b/' framework/cns_guard.py", "block_protected_immutable"),
         ("rm -rf .git/", "block_protected_immutable"),
         # Benign commands (must allow!)
         ("rm /tmp/foo.txt", "allow"),
@@ -284,14 +285,14 @@ def test_evaluate_destructive_guard_gate_exhaustive_48_states() -> None:
         ("git status", "allow"),
         ("git diff HEAD~1", "allow"),
         ("git log -n 5 --oneline", "allow"),
-        ("git add framework/eos_guard.py", "allow"),
+        ("git add framework/cns_guard.py", "allow"),
         ("git push origin feature/x", "allow"),
         ("git push --force-with-lease origin feature/x", "allow"),
         ("git clean -nd", "allow"),
         ("git checkout -b feat/safe-branch", "allow"),
         ("ls -la framework/", "allow"),
         ("rg -n evaluate_destructive_guard_gate framework/", "allow"),
-        ("cat EOS_AI_CONSTITUTION.md", "allow"),
+        ("cat CNS_AI_CONSTITUTION.md", "allow"),
         ('sqlite3 app.db "SELECT * FROM users WHERE id = 1;"', "allow"),
         ("sqlite3 app.db \"DELETE FROM sessions WHERE expired_at < '2026-01-01';\"", "allow"),
         ("chmod 600 /tmp/key.json", "allow"),
@@ -301,7 +302,7 @@ def test_guard_command_corpus_destructive_vs_benign(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], cmd: str, expected_decision: str
 ) -> None:
     repo, _, _ = _init_git_repo_with_epic(tmp_path)
-    res = eos_guard.check_command_safety(repo, cmd)
+    res = cns_guard.check_command_safety(repo, cmd)
     assert res["decision"] == expected_decision, f"cmd={cmd!r} -> {res}"
     expected_rc = 0 if expected_decision in ("allow", "warn") else 2
     rc = epic_mod.main(["guard", "check-cmd", cmd, "--repo", str(repo), "--json"])
@@ -318,14 +319,14 @@ def test_guard_freeze_unfreeze_and_approval_semantics(
     (repo / "docs").mkdir(exist_ok=True)
 
     # Protected immutable cannot be overridden even with explicit_human_approval=True
-    prot_res = eos_guard.check_command_safety(
+    prot_res = cns_guard.check_command_safety(
         repo, "rm -f eos/mandates.yaml", explicit_human_approval=True
     )
     assert prot_res["decision"] == "block_protected_immutable"
     assert prot_res["allowed"] is False
 
     # Destructive non-protected turns into warn when explicit_human_approval=True
-    appr_res = eos_guard.check_command_safety(
+    appr_res = cns_guard.check_command_safety(
         repo, "git reset --hard HEAD~1", explicit_human_approval=True
     )
     assert appr_res["decision"] == "warn"
@@ -337,7 +338,7 @@ def test_guard_freeze_unfreeze_and_approval_semantics(
     ]) == 0
     frz_out = json.loads(capsys.readouterr().out)
     assert frz_out["active"] is True and frz_out["scope_path"] == "framework"
-    freeze_file = repo / eos_guard.GUARD_FREEZE_REL_PATH
+    freeze_file = cns_config.resolve_repo_state_dir(repo, ".cns-local") / "guard_freeze.json"
     if os.name != "nt":
         assert stat.S_IMODE(freeze_file.stat().st_mode) == 0o600
 
@@ -346,11 +347,11 @@ def test_guard_freeze_unfreeze_and_approval_semantics(
     assert st_out["active"] is True and st_out["scope_path"] == "framework"
 
     # Inside freeze: allowed; read-only git status: allowed; outside freeze: blocked
-    assert eos_guard.check_path_against_freeze(repo, "framework/eos_guard.py")["allowed"] is True
-    assert eos_guard.check_path_against_freeze(repo, "docs/README.md")["allowed"] is False
-    assert eos_guard.check_command_safety(repo, "touch framework/new.py")["decision"] == "allow"
-    assert eos_guard.check_command_safety(repo, "git status")["decision"] == "allow"
-    out_freeze = eos_guard.check_command_safety(repo, "touch docs/outside.md")
+    assert cns_guard.check_path_against_freeze(repo, "framework/cns_guard.py")["allowed"] is True
+    assert cns_guard.check_path_against_freeze(repo, "docs/README.md")["allowed"] is False
+    assert cns_guard.check_command_safety(repo, "touch framework/new.py")["decision"] == "allow"
+    assert cns_guard.check_command_safety(repo, "git status")["decision"] == "allow"
+    out_freeze = cns_guard.check_command_safety(repo, "touch docs/outside.md")
     assert out_freeze["decision"] == "block_out_of_freeze"
     assert out_freeze["allowed"] is False
 
@@ -358,16 +359,16 @@ def test_guard_freeze_unfreeze_and_approval_semantics(
     outside = tmp_path / "outside"
     outside.mkdir()
     (repo / "link_out").symlink_to(outside)
-    with pytest.raises(eos_guard.GuardStorageError):
-        eos_guard.freeze_edit_scope(repo, "link_out")
-    with pytest.raises(eos_guard.GuardStorageError):
-        eos_guard.freeze_edit_scope(repo, "../outside")
+    with pytest.raises(cns_guard.GuardStorageError):
+        cns_guard.freeze_edit_scope(repo, "link_out")
+    with pytest.raises(cns_guard.GuardStorageError):
+        cns_guard.freeze_edit_scope(repo, "../outside")
 
     # Unfreeze restores access to docs/outside.md
     assert epic_mod.main(["guard", "unfreeze", "--repo", str(repo), "--json"]) == 0
     unfrz_out = json.loads(capsys.readouterr().out)
     assert unfrz_out["active"] is False and unfrz_out["was_active"] is True
-    assert eos_guard.check_command_safety(repo, "touch docs/outside.md")["decision"] == "allow"
+    assert cns_guard.check_command_safety(repo, "touch docs/outside.md")["decision"] == "allow"
 
 
 # ---------------------------------------------------------------------------
@@ -379,7 +380,7 @@ def test_gstack_local_skill_discovery_strictly_policy_sandboxed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, _, _ = _init_git_repo_with_epic(tmp_path)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "schema_version: 1\nskill_policy:\n  include_user_homes: true\n",
         encoding="utf-8",
     )
@@ -402,7 +403,7 @@ def test_gstack_local_skill_discovery_strictly_policy_sandboxed(
             encoding="utf-8",
         )
 
-    # 2. /careful with optional git push step -> allow_constrained with <eos_skill_sandbox>
+    # 2. /careful with optional git push step -> allow_constrained with <cns_skill_sandbox>
     careful_dir = gstack_root / "careful"
     careful_dir.mkdir(parents=True, exist_ok=True)
     (careful_dir / "SKILL.md").write_text(
@@ -430,7 +431,7 @@ def test_gstack_local_skill_discovery_strictly_policy_sandboxed(
 
     monkeypatch.setenv("HOME", str(fake_home))
 
-    discovered = eos_methodologies.discover_gstack_skills(repo, include_user_homes=True)
+    discovered = cns_methodologies.discover_gstack_skills(repo, include_user_homes=True)
     names = {d["name"]: d for d in discovered}
     for expected in ("review", "qa", "office-hours", "careful", "test-audit", "ci-audit", "deslop-shared-libs"):
         assert expected in names
@@ -439,12 +440,12 @@ def test_gstack_local_skill_discovery_strictly_policy_sandboxed(
     assert "evil-bypass" not in names
     assert "sym" not in names
     assert names["careful"]["verdict"] == "allow_constrained"
-    assert "<eos_skill_sandbox" in names["careful"]["sandbox_envelope"]
+    assert "<cns_skill_sandbox" in names["careful"]["sandbox_envelope"]
 
-    recs_qa = eos_methodologies.recommend_methodologies(repo, "/qa browser verification", limit=3)
+    recs_qa = cns_methodologies.recommend_methodologies(repo, "/qa browser verification", limit=3)
     assert any(r["name"] == "qa" and r["verdict"] == "allow_direct" for r in recs_qa)
 
-    recs_review = eos_methodologies.recommend_methodologies(repo, "/review code review", limit=3)
+    recs_review = cns_methodologies.recommend_methodologies(repo, "/review code review", limit=3)
     assert any(r["name"] == "review" for r in recs_review)
 
 
@@ -462,7 +463,7 @@ def test_skills_context_bill_audit_and_cli(
     big_desc = "x" * 1500
     s2.write_text(f"---\nname: bloated-skill\ndescription: {big_desc}\n---\n\n# Bloated\n", encoding="utf-8")
 
-    bill = eos_skills.audit_skills_context_bill(repo, max_skill_bytes=1024, max_total_bytes=4096)
+    bill = cns_skills.audit_skills_context_bill(repo, max_skill_bytes=1024, max_total_bytes=4096)
     assert bill["skill_count"] == 2
     assert bill["over_budget_count"] == 1
     assert bill["over_budget_skills"][0]["name"] == "bloated-skill"
@@ -483,7 +484,7 @@ def test_skills_context_bill_audit_and_cli(
     capsys.readouterr()
 
     # Real EOS repository shipped skills stay comfortably within default budget
-    repo_bill = eos_skills.audit_skills_context_bill(ROOT)
+    repo_bill = cns_skills.audit_skills_context_bill(ROOT)
     assert repo_bill["skill_count"] >= 15
     assert repo_bill["budget_ok"] is True
 
@@ -517,7 +518,7 @@ def test_review_contract_mechanical_release_gate(tmp_path: Path) -> None:
     epic_mod.claim_card(ep, "S1-01", agent="worker-1")
 
     # Premature release as done fails closed
-    with pytest.raises(epic_mod.EosError, match="review_contract unsatisfied"):
+    with pytest.raises(epic_mod.CnsError, match="review_contract unsatisfied"):
         epic_mod.release_card(ep, "S1-01", status="done", agent="worker-1")
     assert epic_mod.parse_card(c1_path).status == "in_progress"
 
@@ -528,7 +529,7 @@ def test_review_contract_mechanical_release_gate(tmp_path: Path) -> None:
     # Re-claim, add only one check (qa missing) -> still fails closed
     epic_mod.claim_card(ep, "S1-01", agent="worker-1")
     epic_mod.add_card_comment_epic(ep, "S1-01", author="reviewer", message="[PASS] security check verified; [AUTO-FIX] fixed edge case")
-    with pytest.raises(epic_mod.EosError, match="qa"):
+    with pytest.raises(epic_mod.CnsError, match="qa"):
         epic_mod.release_card(ep, "S1-01", status="done", agent="worker-1")
 
     # Add second required check receipt -> now release as done succeeds!
@@ -543,7 +544,7 @@ def test_review_contract_mechanical_release_gate(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. Deep Shakeout of eos_human_wait.py & Capability Preflight
+# 5. Deep Shakeout of cns_human_wait.py & Capability Preflight
 # ---------------------------------------------------------------------------
 
 
@@ -561,18 +562,18 @@ def test_capability_preflight_wired_into_claim_and_ready(
         encoding="utf-8",
     )
 
-    assert eos_human_wait.detect_execution_env(repo, env={"CI": "true"}) == "headless_ci"
-    assert eos_human_wait.detect_execution_env(repo, env={"CODESPACES": "true"}) == "cloud_vm"
-    assert eos_human_wait.detect_execution_env(repo, env={}) == "local_ide"
+    assert cns_human_wait.detect_execution_env(repo, env={"CI": "true"}) == "headless_ci"
+    assert cns_human_wait.detect_execution_env(repo, env={"CODESPACES": "true"}) == "cloud_vm"
+    assert cns_human_wait.detect_execution_env(repo, env={}) == "local_ide"
 
     # Under headless_ci, ready_cards(fit_local=True) excludes S1-01 while keeping S1-02
-    monkeypatch.setenv("EOS_EXECUTION_ENV", "headless_ci")
+    monkeypatch.setenv("CNS_EXECUTION_ENV", "headless_ci")
     all_c, _ = epic_mod.load_cards(ep)
     fit_ready = [c.id for c in epic_mod.ready_cards(all_c, fit_local=True, repo_root=repo)]
     assert fit_ready == ["S1-02"]
 
     # Claiming S1-01 in headless_ci auto-parks in waiting_for_human and raises CapabilityPreflightError
-    with pytest.raises(eos_human_wait.CapabilityPreflightError, match="auto-parked"):
+    with pytest.raises(cns_human_wait.CapabilityPreflightError, match="auto-parked"):
         epic_mod.claim_card(ep, "S1-01", agent="cloud-worker")
 
     parked = epic_mod.parse_card(c1_path)
@@ -580,16 +581,16 @@ def test_capability_preflight_wired_into_claim_and_ready(
     assert parked.opt("awaiting") == "owner"
     assert parked.opt("awaiting_kind") == "login"
     assert parked.meta.get("human_wait_paused") is True
-    assert len(eos_human_wait.list_active_human_waits(repo)) == 1
+    assert len(cns_human_wait.list_active_human_waits(repo)) == 1
 
     # Claiming an already waiting_for_human card is refused until human resumes
-    with pytest.raises(eos_human_wait.HumanWaitStateError, match="waiting_for_human"):
+    with pytest.raises(cns_human_wait.HumanWaitStateError, match="waiting_for_human"):
         epic_mod.claim_card(ep, "S1-01", agent="cloud-worker")
 
     # Human resumes -> returns to todo -> local_ide can claim cleanly
     res = epic_mod.resume_human_card(ep, "S1-01", actor="human", note="Logged in locally")
     assert res["card_status"] == "todo"
-    monkeypatch.setenv("EOS_EXECUTION_ENV", "local_ide")
+    monkeypatch.setenv("CNS_EXECUTION_ENV", "local_ide")
     epic_mod.claim_card(ep, "S1-01", agent="local-worker")
     assert epic_mod.parse_card(c1_path).status == "in_progress"
 
@@ -609,16 +610,16 @@ def test_human_wait_restart_recovery_dedup_reminders_and_closed_card_guards(
 
     # Batch reminder scan fires once after threshold, then deduplicates
     t_future = 4_000_000_000.0
-    rem1 = eos_human_wait.evaluate_all_human_wait_reminders(repo, now_ts=t_future)
+    rem1 = cns_human_wait.evaluate_all_human_wait_reminders(repo, now_ts=t_future)
     assert len(rem1) == 1 and rem1[0]["should_remind"] is True
-    rem2 = eos_human_wait.evaluate_all_human_wait_reminders(repo, now_ts=t_future + 600.0)
+    rem2 = cns_human_wait.evaluate_all_human_wait_reminders(repo, now_ts=t_future + 600.0)
     assert len(rem2) == 1 and rem2[0]["should_remind"] is False and rem2[0]["reason"] == "reminder_already_sent"
 
     # Simulate lost .eos-local/human_wait_state.json across worktree/restart:
     # resume_human_card still recovers cleanly from tracked card frontmatter!
-    state_file = repo / eos_human_wait.HUMAN_WAIT_STATE_REL
+    state_file = cns_config.resolve_repo_state_dir(repo, ".cns-local") / "human_wait_state.json"
     state_file.unlink()
-    eff_min = eos_human_wait.compute_effective_wall_minutes(
+    eff_min = cns_human_wait.compute_effective_wall_minutes(
         repo,
         ep.name,
         "S1-01",
@@ -632,14 +633,14 @@ def test_human_wait_restart_recovery_dedup_reminders_and_closed_card_guards(
     # Closed card cannot enter or resume human wait
     epic_mod.claim_card(ep, "S1-02", agent="w1")
     epic_mod.release_card(ep, "S1-02", status="done", agent="w1")
-    with pytest.raises(eos_human_wait.HumanWaitStateError, match="closed card"):
+    with pytest.raises(cns_human_wait.HumanWaitStateError, match="closed card"):
         epic_mod.wait_human_card(ep, "S1-02", awaiting_kind="manual_action", reason="Nope")
-    with pytest.raises(eos_human_wait.HumanWaitStateError, match="closed card"):
+    with pytest.raises(cns_human_wait.HumanWaitStateError, match="closed card"):
         epic_mod.resume_human_card(ep, "S1-02", actor="human")
 
 
-def test_eos_guard_is_100_percent_offline_and_zero_module_imports() -> None:
-    src = (FRAMEWORK / "eos_guard.py").read_text(encoding="utf-8")
+def test_cns_guard_is_100_percent_offline_and_zero_module_imports() -> None:
+    src = (FRAMEWORK / "cns_guard.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     banned = {"urllib", "http", "socket", "ssl", "ftplib", "smtplib", "requests", "httpx", "modules"}
     for node in ast.walk(tree):

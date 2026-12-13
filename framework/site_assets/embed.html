@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https:; img-src 'self' data:;">
-  <title>EOS Public Swarm Progress</title>
+  <title>SwarmCNS Public Swarm Progress</title>
   <style>
     html, body {
       margin: 0;
@@ -20,7 +20,7 @@
 </head>
 <body>
   <main id="eos-embed-root"></main>
-  <script src="./eos-widget.js"></script>
+  <script src="./cns-widget.js"></script>
   <script>
     (function () {
       "use strict";
@@ -32,7 +32,7 @@
       var safeApply = w.validateApplyUrl ? w.validateApplyUrl(params.get("apply")) : null;
       var safeSrc = w.validateStatusUrl ? w.validateStatusUrl(params.get("src")) : "./public-status.json";
 
-      var widget = document.createElement("eos-progress-map");
+      var widget = document.createElement("cns-progress-map");
       widget.setAttribute("mode", mode);
       widget.setAttribute("color", color);
       widget.setAttribute("theme", theme);

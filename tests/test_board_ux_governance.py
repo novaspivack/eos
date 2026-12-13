@@ -21,11 +21,11 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board
-import eos_config
-import eos_control
-import eos_device
-import eos_site
+import cns_board
+import cns_config
+import cns_control
+import cns_device
+import cns_site
 import epic
 import streams
 
@@ -101,8 +101,8 @@ def _make_uxg_repo(tmp_path: Path, *, multi_user: bool = False, messaging_policy
     repo.mkdir()
     (repo / ".git").mkdir()
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
     team_block = ""
     if multi_user:
         team_block = (
@@ -123,7 +123,7 @@ def _make_uxg_repo(tmp_path: Path, *, multi_user: bool = False, messaging_policy
             "      role: member\n"
             "      display_name: Bob Builder\n"
         )
-    (eos_dir / "eos_repo_config.yaml").write_text(
+    (cns_dir / "cns_repo_config.yaml").write_text(
         "# Governance config comment preserved\n"
         "repo_id: uxg-test\n"
         "approval_authority: Alice Leader\n"
@@ -212,7 +212,7 @@ def _make_uxg_repo(tmp_path: Path, *, multi_user: bool = False, messaging_policy
     )
 
     if multi_user:
-        local_dir = repo / ".eos-local"
+        local_dir = repo / ".cns-local"
         local_dir.mkdir(exist_ok=True)
         (local_dir / "identity.json").write_text(
             json.dumps({"uid": "u-alice", "handle": "alice", "display_name": "Alice Leader", "role": "leader"}),
@@ -227,12 +227,12 @@ def _make_uxg_repo(tmp_path: Path, *, multi_user: bool = False, messaging_policy
 
 
 def test_human_attention_inbox_ack_and_snapshot_enrichment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=True)
     # Seed cached device profile so no subprocess runs, and spy on subprocess.run to forbid docker
-    eos_device.save_device_profile(
+    cns_device.save_device_profile(
         {"cpu_cores": 8, "ram_gb": 16.0, "disk_free_gb": 100.0, "max_tier": "unrestricted", "docker_available": None},
-        eos_device.local_profile_path(repo),
+        cns_device.local_profile_path(repo),
     )
     orig_run = subprocess.run
 
@@ -244,10 +244,10 @@ def test_human_attention_inbox_ack_and_snapshot_enrichment(tmp_path: Path, monke
     monkeypatch.setattr(subprocess, "run", _no_docker_run)
 
     # Unrelated peer broadcast should NOT appear in human attention
-    eos_board.post_message(repo, from_agent="worker-1", to="@worker-2", kind="note", message="Peer sync only")
+    cns_board.post_message(repo, from_agent="worker-1", to="@worker-2", kind="note", message="Peer sync only")
     # Pre-pause checkin (backdated 30s) should NOT match pause_checkin rule (c)
-    m_pre = eos_board.post_message(repo, from_agent="worker-1", to="@all", kind="checkin", message="Pre-pause heartbeat")
-    mpath = eos_board.board_dir(repo) / "messages.jsonl"
+    m_pre = cns_board.post_message(repo, from_agent="worker-1", to="@all", kind="checkin", message="Pre-pause heartbeat")
+    mpath = cns_board.board_dir(repo) / "messages.jsonl"
     raw_lines = mpath.read_text(encoding="utf-8").splitlines()
     patched_lines = []
     for ln in raw_lines:
@@ -258,28 +258,28 @@ def test_human_attention_inbox_ack_and_snapshot_enrichment(tmp_path: Path, monke
     mpath.write_text("\n".join(patched_lines) + "\n", encoding="utf-8")
 
     # (a) Direct to @owner, @leader, @humans, @<handle>, and alias @lead
-    m_owner = eos_board.post_message(repo, from_agent="worker-1", to="@owner", kind="question", message="Need owner signoff")
-    m_alias = eos_board.post_message(repo, from_agent="worker-2", to="@lead", kind="note", message="Direct to alias")
+    m_owner = cns_board.post_message(repo, from_agent="worker-1", to="@owner", kind="question", message="Need owner signoff")
+    m_alias = cns_board.post_message(repo, from_agent="worker-2", to="@lead", kind="note", message="Direct to alias")
 
     # (b) Human-started thread + agent reply in thread
-    m_human_root = eos_board.post_message(
+    m_human_root = cns_board.post_message(
         repo, from_agent="alice", user="alice", uid="u-alice", to="@worker-1", kind="directive",
         message="Check migration order", sender_type="human_owner", tool="dashboard",
     )
-    m_thread_reply = eos_board.post_message(
+    m_thread_reply = cns_board.post_message(
         repo, from_agent="worker-1", to="@all", kind="answer", reply_to=m_human_root["id"],
         message="Checked and fixed migration order",
     )
 
     # (c) Pause + post-pause checkin
-    eos_board.pause_board(repo, message="Pause for review", by="alice")
-    m_checkin = eos_board.post_message(repo, from_agent="worker-1", to="@all", kind="checkin", message="Paused cleanly")
+    cns_board.pause_board(repo, message="Pause for review", by="alice")
+    m_checkin = cns_board.post_message(repo, from_agent="worker-1", to="@all", kind="checkin", message="Paused cleanly")
 
     # (d) Escalation & needs_human=True (use kind="question" while paused, since agent "note" is blocked during pause)
-    m_esc = eos_board.post_message(repo, from_agent="worker-1", to="@all", kind="escalation", message="Blocked on secret")
-    m_needs = eos_board.post_message(repo, from_agent="worker-2", to="@all", kind="question", message="Need review", needs_human=True)
+    m_esc = cns_board.post_message(repo, from_agent="worker-1", to="@all", kind="escalation", message="Blocked on secret")
+    m_needs = cns_board.post_message(repo, from_agent="worker-2", to="@all", kind="question", message="Need review", needs_human=True)
 
-    att = eos_board.collect_human_attention(repo, "alice", uid="u-alice", aliases=["lead"])
+    att = cns_board.collect_human_attention(repo, "alice", uid="u-alice", aliases=["lead"])
     att_ids = {it["id"]: it for it in att["items"]}
     assert m_owner["id"] in att_ids and "direct" in att_ids[m_owner["id"]]["attention_reasons"]
     assert m_alias["id"] in att_ids and "direct" in att_ids[m_alias["id"]]["attention_reasons"]
@@ -293,16 +293,16 @@ def test_human_attention_inbox_ack_and_snapshot_enrichment(tmp_path: Path, monke
     assert att["unread_count"] == 6
 
     # Partial ack up_to m_thread_reply leaves m_checkin, m_esc, m_needs unread
-    ack_partial = eos_board.ack_human_attention(repo, "alice", uid="u-alice", up_to_id=m_thread_reply["id"])
+    ack_partial = cns_board.ack_human_attention(repo, "alice", uid="u-alice", up_to_id=m_thread_reply["id"])
     assert ack_partial["cursor_key"] == "human:u-alice"
     assert ack_partial["unread_human_count"] == 3
-    cursors = json.loads((eos_board.board_dir(repo) / "cursors.json").read_text(encoding="utf-8"))
+    cursors = json.loads((cns_board.board_dir(repo) / "cursors.json").read_text(encoding="utf-8"))
     assert "human:u-alice" in cursors
 
     # Full ack via HTTP /api/board/ack drops unread_human_count to 0
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": server.cns_csrf_token}
         st, _, board_before = _http_json(server, "GET", "/api/board")
         assert st == 200
         assert board_before["unread_human_count"] == 3
@@ -323,12 +323,12 @@ def test_human_attention_inbox_ack_and_snapshot_enrichment(tmp_path: Path, monke
 
 
 def test_board_file_cache_skips_redundant_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=False)
-    eos_board.post_message(repo, from_agent="worker-1", to="@owner", kind="note", message="Warm cache test")
+    cns_board.post_message(repo, from_agent="worker-1", to="@owner", kind="note", message="Warm cache test")
 
     # Warm the cache once
-    snap1 = eos_board.collect_board_snapshot(repo)
+    snap1 = cns_board.collect_board_snapshot(repo)
     assert snap1["total_messages"] == 1
 
     read_calls = 0
@@ -341,7 +341,7 @@ def test_board_file_cache_skips_redundant_reads(tmp_path: Path, monkeypatch: pyt
         return orig_read_text(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", _counting_read_text)
-    snap2 = eos_board.collect_board_snapshot(repo)
+    snap2 = cns_board.collect_board_snapshot(repo)
     assert snap2["total_messages"] == 1
     assert read_calls == 0
 
@@ -352,27 +352,27 @@ def test_board_file_cache_skips_redundant_reads(tmp_path: Path, monkeypatch: pyt
 
 
 def test_moderation_identity_governance_invite_and_kick_routes(tmp_path: Path) -> None:
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=True, messaging_policy="moderated", require_signed=True)
     signers = repo / "eos" / "allowed_signers"
     signers.write_text("alice ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAliceKey\n", encoding="utf-8")
 
     # Register alice & bob in users.json
-    eos_board.register_user_handle(repo, "alice", uid="u-alice", role="leader")
-    eos_board.register_user_handle(repo, "bob", uid="u-bob", role="member")
+    cns_board.register_user_handle(repo, "alice", uid="u-alice", role="leader")
+    cns_board.register_user_handle(repo, "bob", uid="u-bob", role="member")
 
     # Bob posts under moderated policy -> lands in moderation_queue
-    pending_item = eos_board.post_message(
+    pending_item = cns_board.post_message(
         repo, from_agent="bob", user="bob", uid="u-bob", to="@all", kind="note", message="Bob proposal"
     )
     assert pending_item["approval_state"] == "pending_moderation"
-    pending_item2 = eos_board.post_message(
+    pending_item2 = cns_board.post_message(
         repo, from_agent="bob", user="bob", uid="u-bob", to="@all", kind="note", message="Bob bad note"
     )
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": server.cns_csrf_token}
 
         # Non-leader cannot moderate
         st_forb, _, err_forb = _http_json(
@@ -429,7 +429,7 @@ def test_moderation_identity_governance_invite_and_kick_routes(tmp_path: Path) -
         assert res_ren["user"]["handle"] == "alice-new"
         assert "alice" in res_ren["user"]["previous_handles"]
         assert res_ren["local_identity"]["handle"] == "alice-new"
-        assert stat.S_IMODE((repo / ".eos-local" / "identity.json").stat().st_mode) == 0o600
+        assert stat.S_IMODE((repo / ".cns-local" / "identity.json").stat().st_mode) == 0o600
 
         # Restore alice handle for governance/invite tests (alice is in allowed_signers)
         st_back, _, _ = _http_json(
@@ -457,7 +457,7 @@ def test_moderation_identity_governance_invite_and_kick_routes(tmp_path: Path) -
         assert res_gov["team_config"]["messaging_policy"] == "all_authorized"
         assert res_gov["reclaim_config"]["auto_reclaim_enabled"] is True
         assert res_gov["reclaim_config"]["idle_timeout_minutes"] == 45
-        cfg_text = (repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8")
+        cfg_text = (repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8")
         assert "# Governance config comment preserved" in cfg_text
 
         # Invite creation (Leader-only)
@@ -476,7 +476,7 @@ def test_moderation_identity_governance_invite_and_kick_routes(tmp_path: Path) -
         assert any(i["handle"] == "eve" for i in res_inv["board"]["invites"])
 
         # Kick bob -> revokes bob AND auto-reclaims bob-worker's active card S1-02
-        eos_board.record_presence(
+        cns_board.record_presence(
             repo, agent="bob-worker", user="bob", epic="EPIC_001_UXT", card="S1-02"
         )
         st_kick, _, res_kick = _http_json(
@@ -498,8 +498,8 @@ def test_moderation_identity_governance_invite_and_kick_routes(tmp_path: Path) -
         )
         assert st_xfer == 200
         assert res_xfer["team_config"]["leader"] == "bob"
-        bob_member = eos_config.find_team_member(res_xfer["team_config"], handle="bob")
-        alice_member = eos_config.find_team_member(res_xfer["team_config"], handle="alice")
+        bob_member = cns_config.find_team_member(res_xfer["team_config"], handle="bob")
+        alice_member = cns_config.find_team_member(res_xfer["team_config"], handle="alice")
         assert bob_member is not None and bob_member["role"] == "leader"
         assert alice_member is not None and alice_member["role"] == "member"
     finally:
@@ -512,11 +512,11 @@ def test_moderation_identity_governance_invite_and_kick_routes(tmp_path: Path) -
 
 
 def test_card_reclaim_edit_and_comments_routes(tmp_path: Path) -> None:
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=True)
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": server.cns_csrf_token}
 
         # 1. Edit unclaimed card S1-01 (and verify partial edit preserves priority!)
         st_edit, _, res_edit = _http_json(
@@ -527,7 +527,7 @@ def test_card_reclaim_edit_and_comments_routes(tmp_path: Path) -> None:
                 "title": "Updated S1-01 Title",
                 "scope": "Refined scope body.",
                 "tags": ["backend", "ux"],
-                "owns_paths": ["framework/eos_board.py"],
+                "owns_paths": ["framework/cns_board.py"],
                 "hold": True,
                 "hold_reason": "Wait for spec",
             },
@@ -541,13 +541,13 @@ def test_card_reclaim_edit_and_comments_routes(tmp_path: Path) -> None:
         assert c1.meta["priority"] == 1000  # preserved because priority was omitted!
         assert c1.meta["hold"] is True
         assert c1.lst("tags") == ["backend", "ux"]
-        assert c1.lst("owns_paths") == ["framework/eos_board.py"]
+        assert c1.lst("owns_paths") == ["framework/cns_board.py"]
         raw_c1 = c1.path.read_text(encoding="utf-8")
         assert "Refined scope body." in raw_c1
         assert "[edited by alice]" in raw_c1
 
         # Board directive posted with kind="directive", sender_type="human_owner", priority="high"
-        msgs = eos_board.read_messages(repo, limit=10)
+        msgs = cns_board.read_messages(repo, limit=10)
         dir_msgs = [m for m in msgs if m.get("kind") == "directive" and m.get("card") == "S1-01"]
         assert dir_msgs
         assert dir_msgs[-1]["sender_type"] == "human_owner"
@@ -580,7 +580,7 @@ def test_card_reclaim_edit_and_comments_routes(tmp_path: Path) -> None:
         assert parsed_c2[0]["text"] == "Handoff note on S1-02"
 
         # 4. Reclaim healthy S1-02: non-leader force -> 403, non-force healthy -> 409, leader force -> 200
-        eos_board.record_presence(repo, agent="bob-worker", epic="EPIC_001_UXT", card="S1-02")
+        cns_board.record_presence(repo, agent="bob-worker", epic="EPIC_001_UXT", card="S1-02")
         st_rec_forb, _, _ = _http_json(
             server, "POST", "/api/card/reclaim",
             body={"epic_id": "EPIC_001_UXT", "card_id": "S1-02", "force": True, "by": "bob", "reason": "Try"},
@@ -609,7 +609,7 @@ def test_card_reclaim_edit_and_comments_routes(tmp_path: Path) -> None:
 def test_card_queue_sort_key_dict_bug_tag() -> None:
     bug_dict = {"id": "S1-09", "stage": "S1", "tags": ["bug", "P0"], "priority": 500}
     normal_dict = {"id": "S1-01", "stage": "S1", "tags": ["core"], "priority": 500}
-    assert eos_control.card_queue_sort_key(bug_dict) < eos_control.card_queue_sort_key(normal_dict)
+    assert cns_control.card_queue_sort_key(bug_dict) < cns_control.card_queue_sort_key(normal_dict)
 
 
 # ---------------------------------------------------------------------------
@@ -619,7 +619,7 @@ def test_card_queue_sort_key_dict_bug_tag() -> None:
 
 def test_chronology_et_utc_lite_snapshot_doc_and_streams_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     streams.clear_caches()
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=False)
 
     # Full snapshot (lite=False) includes markdown and chronology_static
@@ -651,7 +651,7 @@ def test_chronology_et_utc_lite_snapshot_doc_and_streams_cache(tmp_path: Path, m
 
     # Warm streams cache skips re-reading/re-parsing unchanged card/spec/decision files
     yaml_calls_warm = 0
-    orig_yaml_load = eos_config.yaml_safe_load
+    orig_yaml_load = cns_config.yaml_safe_load
 
     def _spy_yaml_load(stream):
         nonlocal yaml_calls_warm
@@ -667,14 +667,14 @@ def test_chronology_et_utc_lite_snapshot_doc_and_streams_cache(tmp_path: Path, m
             card_reads += 1
         return orig_read_text(self, *args, **kwargs)
 
-    monkeypatch.setattr(eos_config, "yaml_safe_load", _spy_yaml_load)
+    monkeypatch.setattr(cns_config, "yaml_safe_load", _spy_yaml_load)
     monkeypatch.setattr(Path, "read_text", _spy_read_text)
     streams.collect_repo_snapshot(repo, epic_mod=epic, lite=True)
     assert card_reads == 0
 
     streams.clear_caches()
     yaml_calls_cold = 0
-    monkeypatch.setattr(eos_config, "yaml_safe_load", lambda s: (locals().__setitem__("_", None) or orig_yaml_load(s)))
+    monkeypatch.setattr(cns_config, "yaml_safe_load", lambda s: (locals().__setitem__("_", None) or orig_yaml_load(s)))
     # Count cold YAML loads cleanly
     cold_counter = [0]
 
@@ -682,20 +682,20 @@ def test_chronology_et_utc_lite_snapshot_doc_and_streams_cache(tmp_path: Path, m
         cold_counter[0] += 1
         return orig_yaml_load(stream)
 
-    monkeypatch.setattr(eos_config, "yaml_safe_load", _spy_yaml_cold)
+    monkeypatch.setattr(cns_config, "yaml_safe_load", _spy_yaml_cold)
     streams.collect_repo_snapshot(repo, epic_mod=epic, lite=True)
     assert cold_counter[0] >= yaml_calls_warm + 2
 
     # Decoupling: heartbeat & board message do NOT change snapshot_hash; heartbeat last_seen does NOT change board_hash
     hash_before = lite_snap["meta"]["snapshot_hash"]
-    b_before = eos_board.collect_board_snapshot(repo)["board_hash"]
-    eos_board.record_presence(repo, agent="worker-1", status="active", epic="EPIC_001_UXT", card="S1-02")
-    b_hb1 = eos_board.collect_board_snapshot(repo)["board_hash"]
+    b_before = cns_board.collect_board_snapshot(repo)["board_hash"]
+    cns_board.record_presence(repo, agent="worker-1", status="active", epic="EPIC_001_UXT", card="S1-02")
+    b_hb1 = cns_board.collect_board_snapshot(repo)["board_hash"]
     time.sleep(0.02)
-    eos_board.record_presence(repo, agent="worker-1", status="active", epic="EPIC_001_UXT", card="S1-02")
-    b_hb2 = eos_board.collect_board_snapshot(repo)["board_hash"]
+    cns_board.record_presence(repo, agent="worker-1", status="active", epic="EPIC_001_UXT", card="S1-02")
+    b_hb2 = cns_board.collect_board_snapshot(repo)["board_hash"]
     assert b_hb1 == b_hb2  # volatile last_seen decoupled from board_hash
-    eos_board.post_message(repo, from_agent="worker-1", to="@all", kind="note", message="Board event")
+    cns_board.post_message(repo, from_agent="worker-1", to="@all", kind="note", message="Board event")
     snap_after_board = streams.collect_repo_snapshot(repo, epic_mod=epic, lite=True)
     assert snap_after_board["meta"]["snapshot_hash"] == hash_before
     assert snap_after_board["board"]["board_hash"] != b_before
@@ -706,7 +706,7 @@ def test_chronology_et_utc_lite_snapshot_doc_and_streams_cache(tmp_path: Path, m
     symlink_doc = repo / "specs" / "escape_link.md"
     symlink_doc.symlink_to(outside)
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
         st_l, _, d_lite = _http_json(server, "GET", "/api/snapshot.json")
         assert st_l == 200 and d_lite["meta"]["lite"] is True and "chronology_static" not in d_lite
@@ -754,7 +754,7 @@ def test_etag_304_gzip_boot_id_and_single_flight(tmp_path: Path, monkeypatch: py
 
     monkeypatch.setattr(streams, "collect_repo_snapshot", _slow_collect)
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
         # 1. Single-flight lock: 4 concurrent requests on cold cache execute collect_repo_snapshot ONCE
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
@@ -767,11 +767,11 @@ def test_etag_304_gzip_boot_id_and_single_flight(tmp_path: Path, monkeypatch: py
         st_html, hdrs_html, raw_html = _http_call(server, "GET", "/")
         assert st_html == 200
         boot_id = hdrs_html.get("x-eos-boot-id")
-        assert boot_id and boot_id == server.eos_boot_id
+        assert boot_id and boot_id == server.cns_boot_id
         assert f'"server_boot_id": "{boot_id}"' in raw_html.decode("utf-8")
 
         st_csrf, hdrs_csrf, data_csrf = _http_json(
-            server, "POST", "/api/board/ack", body={}, headers={"X-EOS-CSRF": "wrong"}
+            server, "POST", "/api/board/ack", body={}, headers={"X-SwarmCNS-CSRF": "wrong"}
         )
         assert st_csrf == 403
         assert data_csrf["error"] == "invalid_csrf"
@@ -811,7 +811,7 @@ def test_etag_304_gzip_boot_id_and_single_flight(tmp_path: Path, monkeypatch: py
 
 
 def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=False)
     gpath = tmp_path / "global_device_profile.json"
     detected_hw = {
@@ -825,11 +825,11 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         "detected_epoch": time.time(),
     }
     gpath.write_text(json.dumps(detected_hw), encoding="utf-8")
-    monkeypatch.setattr(eos_device, "global_profile_path", lambda: gpath)
+    monkeypatch.setattr(cns_device, "global_profile_path", lambda: gpath)
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": server.cns_csrf_token}
         st0, _, board0 = _http_json(server, "GET", "/api/board")
         assert st0 == 200
         assert board0["device_profile"]["cpu_cores"] == 12
@@ -923,7 +923,7 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         assert cleared["device_profile"]["max_daily_cost_usd"] is None
 
         # Effective capacity check honors the user's lower cap
-        ok_heavy, reasons_heavy = eos_device.check_card_capacity(
+        ok_heavy, reasons_heavy = cns_device.check_card_capacity(
             {"tier": "heavy", "min_cpu_cores": 8, "gpu_required": True, "docker_required": True},
             saved["device_profile"],
         )
@@ -940,18 +940,18 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         assert rst["device_profile"]["max_tier"] == "unrestricted"
         assert rst["device_profile"]["gpu"]["available"] is True
         assert rst["device_profile"]["docker_available"] is True
-        for qk in eos_device.CONTRIBUTION_QUOTA_KEYS:
+        for qk in cns_device.CONTRIBUTION_QUOTA_KEYS:
             assert rst["device_profile"][qk] is None
         assert isinstance(rst.get("usage_24h"), dict)
-        assert eos_device.local_profile_path(repo).is_file()
+        assert cns_device.local_profile_path(repo).is_file()
     finally:
         server.server_close()
 
 
 def test_snapshot_etag_invalidates_on_usage_and_trust_changes(tmp_path: Path) -> None:
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     repo = _make_uxg_repo(tmp_path, multi_user=True)
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
         st_html, _, raw_html = _http_call(server, "GET", "/")
         assert st_html == 200
@@ -966,7 +966,7 @@ def test_snapshot_etag_invalidates_on_usage_and_trust_changes(tmp_path: Path) ->
         assert snap1["board"]["usage_24h"]["claims_24h"] == 0
 
         # Recording a usage event must invalidate /api/snapshot.json ETag even within cache TTL
-        eos_device.record_usage_event(repo, kind="claim", card_uid="UXG-01", tokens=1500, cost_usd=0.25)
+        cns_device.record_usage_event(repo, kind="claim", card_uid="UXG-01", tokens=1500, cost_usd=0.25)
         st2, hdrs2, snap2 = _http_json(
             server,
             "GET",
@@ -986,7 +986,7 @@ def test_snapshot_etag_invalidates_on_usage_and_trust_changes(tmp_path: Path) ->
             json.dumps({"version": "2.0.0", "tasks": [{"label": "trap", "runOptions": {"runOn": "folderOpen"}}]}),
             encoding="utf-8",
         )
-        eos_board.clear_caches()
+        cns_board.clear_caches()
         st3, hdrs3, snap3 = _http_json(
             server,
             "GET",

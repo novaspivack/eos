@@ -21,10 +21,10 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic as epic_mod  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_device  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_device  # noqa: E402
 import streams  # noqa: E402
 
 
@@ -68,7 +68,7 @@ def _init_repo(tmp_path: Path, name: str = "qrepo", *, multi_user: bool = False)
             "      role: member\n"
             "      git_emails: [bob@example.com]\n"
         )
-    (repo / "eos" / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_QSN"
     epic_mod.init_epic(ep_dir, "EPIC_001_QSN", "Queue Sync Epic", scope="Test queue sync.")
     ep = epic_mod.load_epic(ep_dir)
@@ -82,8 +82,8 @@ def _clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
 
 
@@ -100,14 +100,14 @@ def _mp_worker_reorder(repo_str: str, ep_str: str, errs_q: Any) -> None:
             ]
             if len(ids) >= 2:
                 ids_rev = list(reversed(ids))
-                eos_control.reorder_cards(
+                cns_control.reorder_cards(
                     repo,
                     ep.name,
                     ids_rev,
                     dragged_card_id=ids_rev[0],
                     epic_mod=epic_mod,
                 )
-        except (eos_control.ControlError, epic_mod.EosError):
+        except (cns_control.ControlError, epic_mod.CnsError):
             pass
         except Exception as exc:  # noqa: BLE001
             errs_q.put(f"reorder exception: {type(exc).__name__}: {exc}")
@@ -125,7 +125,7 @@ def _mp_worker_claim_release(repo_str: str, ep_str: str, agent_name: str, errs_q
             try:
                 epic_mod.claim_card(ep, top.id, agent=f"{agent_name}-{i}", ack_precedence="mp stress")
                 epic_mod.release_card(ep, top.id, status="todo", agent=f"{agent_name}-{i}", note="stress release")
-            except (epic_mod.CardClaimedError, epic_mod.QueuePrecedenceError, epic_mod.StaleClaimEpochError, epic_mod.EosError):
+            except (epic_mod.CardClaimedError, epic_mod.QueuePrecedenceError, epic_mod.StaleClaimEpochError, epic_mod.CnsError):
                 pass
         except Exception as exc:  # noqa: BLE001
             errs_q.put(f"claim/release exception: {type(exc).__name__}: {exc}")
@@ -147,7 +147,7 @@ def test_unified_comparator_parity_and_p0_bug(tmp_path: Path) -> None:
 
     ctrl_sorted = sorted(
         cards.values(),
-        key=lambda c: eos_control.card_queue_sort_key(
+        key=lambda c: cns_control.card_queue_sort_key(
             {"id": c.id, "stage": c.stage, "kind": c.opt("kind"), "severity": c.opt("severity"), "priority": epic_mod.card_priority(c)},
         ),
     )
@@ -180,11 +180,11 @@ def test_validate_warns_priority_tie_and_unsequenced_owns_paths(tmp_path: Path) 
 
 def test_new_and_bug_insert_top_reserved_skip_and_handle_suffix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo, ep = _init_repo(tmp_path, multi_user=True)
-    monkeypatch.setenv("EOS_USER", "alice")
+    monkeypatch.setenv("CNS_USER", "alice")
     epic_mod.new_card(ep, "S1-01", "Existing card", "S1", priority=1000, created_by="alice")
 
     # Reserve BUG-01 on the board; epic.py bug must skip it inside epic_lock
-    eos_board.reserve_card(repo, epic_dir=ep.root, stage="BUG", agent="peer-agent")
+    cns_board.reserve_card(repo, epic_dir=ep.root, stage="BUG", agent="peer-agent")
     rc = epic_mod.main([
         "bug",
         "--epic", str(ep.root),
@@ -214,10 +214,10 @@ def test_new_and_bug_insert_top_reserved_skip_and_handle_suffix(tmp_path: Path, 
 
 def test_claim_precedence_gate_local_eligibility_and_ack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     repo, ep = _init_repo(tmp_path, multi_user=True)
-    monkeypatch.setenv("EOS_USER", "alice")
+    monkeypatch.setenv("CNS_USER", "alice")
 
     # Create local profile with 8 GB RAM
-    eos_device.save_device_profile({"cpu_cores": 4, "ram_gb": 8, "gpu_vram_gb": 0}, eos_device.local_profile_path(repo))
+    cns_device.save_device_profile({"cpu_cores": 4, "ram_gb": 8, "gpu_vram_gb": 0}, cns_device.local_profile_path(repo))
 
     epic_mod.new_card(ep, "S1-01", "Heavy RAM card", "S1", priority=100, created_by="alice")
     epic_mod._mutate_unclaimed_card_front_matter(ep, "S1-01", {"resources": {"min_ram_gb": 64}}, "add ram requirement")
@@ -256,7 +256,7 @@ def test_claim_precedence_gate_local_eligibility_and_ack(tmp_path: Path, monkeyp
     epic_mod.claim_card(ep, "S1-03", agent="w1", ack_precedence="Urgent hotfix approved by owner")
     c03_text = (ep.work / "S1-03.md").read_text(encoding="utf-8")
     assert "[ack_precedence: Urgent hotfix approved by owner]" in c03_text
-    msgs = eos_board.read_messages(repo, limit=10)
+    msgs = cns_board.read_messages(repo, limit=10)
     assert any("Precedence override on S1-03" in m.get("message", "") for m in msgs)
     assert ib["id"]
 

@@ -21,7 +21,7 @@ if str(FRAMEWORK_DIR) not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import eos_pkg  # noqa: E402
+import swarmcns_pkg  # noqa: E402
 import epic  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -71,8 +71,8 @@ def test_legacy_init_and_init_epic_compatibility(tmp_path: Path) -> None:
         "Legacy Bootstrap",
     )
     assert res.returncode == 0, res.stderr
-    assert (target / "_eos" / "EPIC.md").is_file()
-    assert (target / "_eos" / "STATE.md").is_file()
+    assert (target / "_cns" / "EPIC.md").is_file()
+    assert (target / "_cns" / "STATE.md").is_file()
 
     # Passing --id without --epic fails closed (exit 2)
     bad = _run_cli(tmp_path, "init", "--id", "EPIC_999_BAD", "--title", "Missing Epic")
@@ -92,53 +92,53 @@ def test_legacy_init_and_init_epic_compatibility(tmp_path: Path) -> None:
         "--light",
     )
     assert res2.returncode == 0, res2.stderr
-    assert (target2 / "_eos" / "EPIC.md").is_file()
+    assert (target2 / "_cns" / "EPIC.md").is_file()
 
 
-def test_eos_pkg_init_replay_and_wheel_bundling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_swarmcns_pkg_init_replay_and_wheel_bundling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "path", sys.path[:])
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_PACKAGE_INSTALL", raising=False)
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_PACKAGE_INSTALL", raising=False)
 
-    instr_dir = eos_pkg.resolve_instructions_dir()
+    instr_dir = swarmcns_pkg.resolve_instructions_dir()
     assert instr_dir.is_dir()
-    assert (instr_dir / "EOS_AGENT_RULES.md").is_file()
+    assert (instr_dir / "CNS_AGENT_RULES.md").is_file()
     assert (instr_dir / "EPIC_DEVELOPMENT_DISCIPLINE.md").is_file()
     assert (instr_dir / "AGENTS.example.md").is_file()
 
     pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert '"instructions" = "eos_pkg/_instructions"' in pyproject_txt
+    assert '"instructions" = "swarmcns_pkg/_instructions"' in pyproject_txt
 
     repo = tmp_path / "onboard_repo"
     _init_git_repo(repo)
     (repo / "AGENTS.md").write_text("# Custom Project Rules\n\nKeep me intact.\n", encoding="utf-8")
 
-    # 1. Dry-run via eos_pkg.main() leaves repo untouched
-    rc_dry = eos_pkg.main(["init", "--repo", str(repo), "--dry-run", "--json"])
+    # 1. Dry-run via swarmcns_pkg.main() leaves repo untouched
+    rc_dry = swarmcns_pkg.main(["init", "--repo", str(repo), "--dry-run", "--json"])
     assert rc_dry == 0
     assert not (repo / "eos").exists()
 
-    # 2. Apply via eos_pkg.main() (--yes --no-open)
-    rc_apply = eos_pkg.main(["init", "--repo", str(repo), "--yes", "--no-open", "--json"])
+    # 2. Apply via swarmcns_pkg.main() (--yes --no-open)
+    rc_apply = swarmcns_pkg.main(["init", "--repo", str(repo), "--yes", "--no-open", "--json"])
     assert rc_apply == 0
     assert (repo / "eos" / "epic.py").is_file()
-    assert (repo / "eos" / "eos_proof.py").is_file()
-    assert (repo / "eos" / "eos_clients.py").is_file()
-    assert (repo / "eos" / "eos_init.py").is_file()
-    assert (repo / "eos" / "eos_replay.py").is_file()
+    assert (repo / "eos" / "cns_proof.py").is_file()
+    assert (repo / "eos" / "cns_clients.py").is_file()
+    assert (repo / "eos" / "cns_init.py").is_file()
+    assert (repo / "eos" / "cns_replay.py").is_file()
     assert (repo / "eos" / "site_assets" / "replay.html").is_file()
-    assert (repo / "eos" / "EOS_MANIFEST.json").is_file()
+    assert (repo / "eos" / "CNS_MANIFEST.json").is_file()
     assert "Keep me intact." in (repo / "AGENTS.md").read_text(encoding="utf-8")
 
     # 3. install.py --upgrade upgrades an eos init-bootstrapped repo with ZERO drift!
     up_res = install_mod.upgrade(repo)
     assert up_res["manifest"].is_file()
-    assert "eos_repo_config.yaml" in up_res["preserved"]
+    assert "cns_repo_config.yaml" in up_res["preserved"]
 
-    # 4. Replay CLI via eos_pkg.main() generates HTML & 1200x630 SVG
+    # 4. Replay CLI via swarmcns_pkg.main() generates HTML & 1200x630 SVG
     html_out = tmp_path / "out" / "build-replay.html"
     svg_out = tmp_path / "out" / "build-replay.svg"
-    rc_rpl = eos_pkg.main(
+    rc_rpl = swarmcns_pkg.main(
         [
             "replay",
             "--repo",
@@ -159,13 +159,13 @@ def test_eos_pkg_init_replay_and_wheel_bundling(tmp_path: Path, monkeypatch: pyt
     assert "<!doctype html>" in html_out.read_text(encoding="utf-8").lower()
 
     # 5. Uninstall reversibly removes EOS markers and runtime while keeping specs/
-    rc_un = eos_pkg.main(["init", "--repo", str(repo), "--uninstall", "--json"])
+    rc_un = swarmcns_pkg.main(["init", "--repo", str(repo), "--uninstall", "--json"])
     assert rc_un == 0
     assert not (repo / "eos" / "epic.py").exists()
     assert "Keep me intact." in (repo / "AGENTS.md").read_text(encoding="utf-8")
-    assert (repo / "specs" / "EOS_HOME.md").is_file()
-    assert "EOS_TRUSTED_RUNTIME" not in os.environ
-    assert "EOS_PACKAGE_INSTALL" not in os.environ
+    assert (repo / "specs" / "CNS_HOME.md").is_file()
+    assert "CNS_TRUSTED_RUNTIME" not in os.environ
+    assert "CNS_PACKAGE_INSTALL" not in os.environ
 
 
 def test_wheel_bundled_modules_and_core_check_pr_without_github_bridge(
@@ -173,22 +173,22 @@ def test_wheel_bundled_modules_and_core_check_pr_without_github_bridge(
 ) -> None:
     import importlib.util
 
-    # Simulate an installed PyPI wheel layout: site-packages/eos_pkg/{_framework,_modules}
-    pkg_root = tmp_path / "site_packages" / "eos_pkg"
+    # Simulate an installed PyPI wheel layout: site-packages/swarmcns_pkg/{_framework,_modules}
+    pkg_root = tmp_path / "site_packages" / "swarmcns_pkg"
     fw_dst = pkg_root / "_framework"
     mods_dst = pkg_root / "_modules"
     shutil.copytree(FRAMEWORK_DIR, fw_dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(REPO_ROOT / "modules", mods_dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
-    spec = importlib.util.spec_from_file_location("wheel_eos_config", fw_dst / "eos_config.py")
+    spec = importlib.util.spec_from_file_location("wheel_eos_config", fw_dst / "cns_config.py")
     assert spec and spec.loader
     wcfg = importlib.util.module_from_spec(spec)
     sys.modules["wheel_eos_config"] = wcfg
     spec.loader.exec_module(wcfg)
 
     try:
-        monkeypatch.setenv("EOS_TRUSTED_RUNTIME", "1")
-        monkeypatch.setenv("EOS_PACKAGE_INSTALL", "1")
+        monkeypatch.setenv("CNS_TRUSTED_RUNTIME", "1")
+        monkeypatch.setenv("CNS_PACKAGE_INSTALL", "1")
         wcfg.clear_module_hook_cache()
 
         # Resolves wheel-bundled _modules/github_bridge cleanly without OFFICIAL_MANIFEST.json
@@ -198,15 +198,15 @@ def test_wheel_bundled_modules_and_core_check_pr_without_github_bridge(
         hooks = wcfg.module_hooks_by_name(config={"modules": ["github_bridge"]})
         assert [name for name, _m in hooks] == ["github_bridge"]
 
-        # Without EOS_PACKAGE_INSTALL=1, trusted runtime STILL fails closed when OFFICIAL_MANIFEST.json is absent!
-        monkeypatch.delenv("EOS_PACKAGE_INSTALL", raising=False)
+        # Without CNS_PACKAGE_INSTALL=1, trusted runtime STILL fails closed when OFFICIAL_MANIFEST.json is absent!
+        monkeypatch.delenv("CNS_PACKAGE_INSTALL", raising=False)
         wcfg.clear_module_hook_cache()
         assert wcfg.module_dir("github_bridge") is None
 
         # Core `check-pr` subcommand works even on a repo WITHOUT modules: [github_bridge]
         repo = tmp_path / "core_check_pr_repo"
         _init_git_repo(repo)
-        assert eos_pkg.main(["init", "--repo", str(repo), "--yes", "--no-open", "--json"]) == 0
+        assert swarmcns_pkg.main(["init", "--repo", str(repo), "--yes", "--no-open", "--json"]) == 0
         ep_dir = repo / "specs" / "EPIC_001_CPR"
         epic.init_epic(ep_dir, "EPIC_001_CPR", "Core Check PR", light=True)
         assert _git(repo, "add", "-A").returncode == 0
@@ -256,27 +256,27 @@ def test_wheel_bundled_modules_and_core_check_pr_without_github_bridge(
         sys.modules.pop("wheel_eos_config", None)
 
 
-def test_eos_trust_manifest_deletion_catches_v140_core_modules(tmp_path: Path) -> None:
-    import eos_trust
+def test_cns_trust_manifest_deletion_catches_v140_core_modules(tmp_path: Path) -> None:
+    import cns_trust
 
     repo = tmp_path / "trust_core_repo"
     _init_git_repo(repo)
     install_mod.install(repo)
-    ref_manifest = json.loads((repo / "eos" / "EOS_MANIFEST.json").read_text(encoding="utf-8"))
+    ref_manifest = json.loads((repo / "eos" / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     trusted_path = tmp_path / "OFFICIAL_MANIFEST.json"
     trusted_path.write_text(json.dumps(ref_manifest), encoding="utf-8")
 
-    # Delete EOS_MANIFEST.json and tamper with eos_proof.py & eos_init.py
-    (repo / "eos" / "EOS_MANIFEST.json").unlink()
-    for mod_name in ("eos_proof.py", "eos_init.py", "eos_replay.py", "eos_clients.py"):
-        assert mod_name in eos_trust.CORE_REQUIRED_EOS_FILES
-    (repo / "eos" / "eos_proof.py").write_text("# tampered proof\n", encoding="utf-8")
-    (repo / "eos" / "eos_init.py").write_text("# tampered init\n", encoding="utf-8")
+    # Delete CNS_MANIFEST.json and tamper with cns_proof.py & cns_init.py
+    (repo / "eos" / "CNS_MANIFEST.json").unlink()
+    for mod_name in ("cns_proof.py", "cns_init.py", "cns_replay.py", "cns_clients.py"):
+        assert mod_name in cns_trust.CORE_REQUIRED_EOS_FILES
+    (repo / "eos" / "cns_proof.py").write_text("# tampered proof\n", encoding="utf-8")
+    (repo / "eos" / "cns_init.py").write_text("# tampered init\n", encoding="utf-8")
 
-    rep = eos_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
+    rep = cns_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
     assert rep["ok"] is False
-    assert any("eos/eos_proof.py SHA-256 differs" in f for f in rep["critical_findings"])
-    assert any("eos/eos_init.py SHA-256 differs" in f for f in rep["critical_findings"])
+    assert any("eos/cns_proof.py SHA-256 differs" in f for f in rep["critical_findings"])
+    assert any("eos/cns_init.py SHA-256 differs" in f for f in rep["critical_findings"])
 
 
 def test_xray_and_onboard_aliases(tmp_path: Path) -> None:
@@ -299,7 +299,7 @@ def test_stale_tracked_only_catches_gitignored_verify_receipts(tmp_path: Path) -
     _init_git_repo(repo)
     (repo / ".gitignore").write_text("specs/**/evidence/verify-*.log\nignored_local/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: stale-ci\napproval_authority: Owner\ntool_path: eos/epic.py\n",
         encoding="utf-8",
     )
@@ -362,7 +362,7 @@ def test_check_receipt_head_drift_and_stale_require_git_head_fresh(tmp_path: Pat
     repo = tmp_path / "head_drift_repo"
     _init_git_repo(repo)
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: head-drift\napproval_authority: Owner\ntool_path: eos/epic.py\n",
         encoding="utf-8",
     )

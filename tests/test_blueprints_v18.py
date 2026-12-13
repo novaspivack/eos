@@ -1,4 +1,4 @@
-"""Tests for EOS v1.8.0 Methodology Packs: 20 Card Templates, 13 Loop Blueprints, /eos-design & Recipes (S1-06)."""
+"""Tests for EOS v1.8.0 Methodology Packs: 20 Card Templates, 13 Loop Blueprints, /cns-design & Recipes (S1-06)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic
-import eos_blueprints
-import eos_config
+import cns_blueprints
+import cns_config
 
 EXPECTED_NEW_TEMPLATES: tuple[tuple[str, str, str], ...] = (
     ("S1-01", "perf-hotpath-audit", "S1"),
@@ -81,8 +81,8 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
     subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "dev@example.com"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Dev"], check=True, capture_output=True)
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
     cfg = (
         "repo_id: bp-v18-test\n"
         "tool_path: eos/epic.py\n"
@@ -93,7 +93,7 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
     if modules:
         cfg += "modules: [" + ", ".join(modules) + "]\n"
         for m in modules:
-            mdir = eos_dir / "modules" / m
+            mdir = cns_dir / "modules" / m
             src_mdir = ROOT / "modules" / m
             if src_mdir.is_dir():
                 shutil.copytree(
@@ -104,33 +104,33 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
             else:
                 mdir.mkdir(parents=True, exist_ok=True)
                 (mdir / "hooks.py").write_text("CARD_KEYS = ()\n", encoding="utf-8")
-    (eos_dir / "eos_repo_config.yaml").write_text(cfg, encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(cfg, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_V18"
     epic.init_epic(ep_dir, "EPIC_001_V18", "v1.8.0 Blueprint Test Epic", light=True)
     return repo, ep_dir
 
 
 def test_all_20_card_templates_and_13_blueprints_discovered() -> None:
-    tpls = eos_blueprints.list_card_templates()
+    tpls = cns_blueprints.list_card_templates()
     tpl_names = {t["name"] for t in tpls}
     assert len(tpl_names) >= 20
     assert EXPECTED_ALL_20_TEMPLATES.issubset(tpl_names)
 
-    bps = eos_blueprints.list_blueprints()
+    bps = cns_blueprints.list_blueprints()
     bp_names = {b["name"] for b in bps}
     assert len(bp_names) >= 13
     assert EXPECTED_ALL_13_BLUEPRINTS.issubset(bp_names)
 
-    rel_tpl = eos_blueprints.load_card_template("release-formal-qa")
+    rel_tpl = cns_blueprints.load_card_template("release-formal-qa")
     assert rel_tpl["stage"] == "REL"
     assert rel_tpl["required_modules"] == ["releases"]
 
-    rel_bp = eos_blueprints.load_blueprint("verified-release")
+    rel_bp = cns_blueprints.load_blueprint("verified-release")
     assert rel_bp["required_modules"] == ["releases"]
 
 
 def test_all_10_new_card_templates_instantiate_and_validate_strictly(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     _, ep_dir = _init_repo(tmp_path, "v18_cards_repo", modules=["releases"])
     ep = epic.load_epic(ep_dir)
 
@@ -155,21 +155,21 @@ def test_all_10_new_card_templates_instantiate_and_validate_strictly(tmp_path: P
 
 
 def test_release_formal_qa_and_verified_release_require_releases_module(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     _, ep_plain_dir = _init_repo(tmp_path, "v18_no_releases")
     ep_plain = epic.load_epic(ep_plain_dir)
 
-    with pytest.raises(eos_blueprints.BlueprintError, match="releases"):
-        eos_blueprints.render_card_from_template("release-formal-qa", repo_root=ep_plain.repo_root)
+    with pytest.raises(cns_blueprints.BlueprintError, match="releases"):
+        cns_blueprints.render_card_from_template("release-formal-qa", repo_root=ep_plain.repo_root)
 
-    with pytest.raises(eos_blueprints.BlueprintError, match="releases"):
-        eos_blueprints.apply_blueprint(ep_plain, "verified-release", epic_mod=epic, dry_run=True)
+    with pytest.raises(cns_blueprints.BlueprintError, match="releases"):
+        cns_blueprints.apply_blueprint(ep_plain, "verified-release", epic_mod=epic, dry_run=True)
 
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     _, ep_rel_dir = _init_repo(tmp_path, "v18_with_releases", modules=["releases"])
     ep_rel = epic.load_epic(ep_rel_dir)
 
-    dry_no_ui = eos_blueprints.apply_blueprint(
+    dry_no_ui = cns_blueprints.apply_blueprint(
         ep_rel,
         "verified-release",
         epic_mod=epic,
@@ -179,7 +179,7 @@ def test_release_formal_qa_and_verified_release_require_releases_module(tmp_path
     assert dry_no_ui["ok"] is True
     assert len(dry_no_ui["cards"]) == 5
 
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         ep_rel,
         "verified-release",
         epic_mod=epic,
@@ -216,17 +216,17 @@ def test_new_loop_blueprints_apply_atomically_and_validate_strictly(
     variables: dict[str, str],
     expected_count: int,
 ) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     slug = f"{bp_name}_{'_'.join(f'{k}_{v}' for k, v in sorted(variables.items())) or 'default'}"
     _, ep_dir = _init_repo(tmp_path, slug)
     ep = epic.load_epic(ep_dir)
 
-    dry = eos_blueprints.apply_blueprint(ep, bp_name, epic_mod=epic, variables=variables, dry_run=True)
+    dry = cns_blueprints.apply_blueprint(ep, bp_name, epic_mod=epic, variables=variables, dry_run=True)
     assert dry["ok"] is True
     assert len(dry["cards"]) == expected_count
     assert not list(ep.work.glob("*.md"))
 
-    res = eos_blueprints.apply_blueprint(ep, bp_name, epic_mod=epic, variables=variables, dry_run=False)
+    res = cns_blueprints.apply_blueprint(ep, bp_name, epic_mod=epic, variables=variables, dry_run=False)
     assert res["ok"] is True
     assert len(res["created_ids"]) == expected_count
 
@@ -235,12 +235,12 @@ def test_new_loop_blueprints_apply_atomically_and_validate_strictly(
     assert rep.errors == [], f"{bp_name} validation errors: {rep.errors}"
 
 
-def test_eos_design_13th_slash_command_content_and_parity() -> None:
-    ag_design = ROOT / "plugins" / "antigravity-eos" / "skills" / "eos-design" / "SKILL.md"
-    ap_design = ROOT / "plugins" / "agent-plugin" / "skills" / "eos-design" / "SKILL.md"
-    cl_design = ROOT / "plugins" / "claude-eos" / "commands" / "eos-design.md"
-    ag_eos = ROOT / "plugins" / "antigravity-eos" / "skills" / "eos" / "SKILL.md"
-    ap_eos = ROOT / "plugins" / "agent-plugin" / "skills" / "eos" / "SKILL.md"
+def test_cns_design_13th_slash_command_content_and_parity() -> None:
+    ag_design = ROOT / "plugins" / "antigravity-swarmcns" / "skills" / "cns-design" / "SKILL.md"
+    ap_design = ROOT / "plugins" / "agent-plugin" / "skills" / "cns-design" / "SKILL.md"
+    cl_design = ROOT / "plugins" / "claude-swarmcns" / "commands" / "cns-design.md"
+    ag_eos = ROOT / "plugins" / "antigravity-swarmcns" / "skills" / "cns" / "SKILL.md"
+    ap_eos = ROOT / "plugins" / "agent-plugin" / "skills" / "cns" / "SKILL.md"
 
     ag_text = ag_design.read_text(encoding="utf-8")
     ap_text = ap_design.read_text(encoding="utf-8")
@@ -248,7 +248,7 @@ def test_eos_design_13th_slash_command_content_and_parity() -> None:
 
     assert ag_text == ap_text
     assert ag_eos.read_text(encoding="utf-8") == ap_eos.read_text(encoding="utf-8")
-    assert "/eos-design" in ag_eos.read_text(encoding="utf-8")
+    assert "/cns-design" in ag_eos.read_text(encoding="utf-8")
     assert "$ARGUMENTS" in cl_text
 
     for text in (ag_text, cl_text):
@@ -266,15 +266,15 @@ def test_eos_design_13th_slash_command_content_and_parity() -> None:
             "Step 2",
             "Step 3",
         ):
-            assert token in text, f"Missing {token!r} in /eos-design prompt"
+            assert token in text, f"Missing {token!r} in /cns-design prompt"
 
 
 def test_opt_in_ci_and_integration_recipes_present_and_safe() -> None:
-    eval_ci = ROOT / "examples" / "ci" / "eos-eval-regression-gate.yml"
-    hygiene_ci = ROOT / "examples" / "ci" / "eos-hygiene-docs-sweep.yml"
+    eval_ci = ROOT / "examples" / "ci" / "cns-eval-regression-gate.yml"
+    hygiene_ci = ROOT / "examples" / "ci" / "cns-hygiene-docs-sweep.yml"
     sre_md = ROOT / "examples" / "integrations" / "sre-ops-round-automation.md"
     inbox_md = ROOT / "examples" / "integrations" / "inbox-email-pull-automation.md"
-    gemini_md = ROOT / "examples" / "integrations" / "google-workspace-gemini-eos.md"
+    gemini_md = ROOT / "examples" / "integrations" / "google-workspace-gemini-cns.md"
 
     for p in (eval_ci, hygiene_ci, sre_md, inbox_md, gemini_md):
         assert p.is_file(), f"Missing recipe {p}"
@@ -295,19 +295,19 @@ def test_opt_in_ci_and_integration_recipes_present_and_safe() -> None:
     assert "IsDaemon: true" in sre_text
 
     inbox_text = inbox_md.read_text(encoding="utf-8")
-    assert "<mailbox>+eos-inbox[-<repo>]@<domain>" in inbox_text or "<mailbox>+eos-inbox@<domain>" in inbox_text
+    assert "<mailbox>+cns-inbox[-<repo>]@<domain>" in inbox_text or "<mailbox>+cns-inbox@<domain>" in inbox_text
     assert "sync-email" in inbox_text
     assert "--watch-inbox" in inbox_text
 
     gemini_text = gemini_md.read_text(encoding="utf-8")
     for token in (
         "workspace.google.com/gemini",
-        "<mailbox>+eos-inbox@<domain>",
-        "<mailbox>+eos-inbox-<repo>@<domain>",
+        "<mailbox>+cns-inbox@<domain>",
+        "<mailbox>+cns-inbox-<repo>@<domain>",
         "epic.py snapshot",
         "repository_dispatch",
         "--client gemini-cli",
         "~/.gemini/settings.json",
         "GEMINI.md",
     ):
-        assert token in gemini_text, f"Missing {token!r} in google-workspace-gemini-eos.md"
+        assert token in gemini_text, f"Missing {token!r} in google-workspace-gemini-cns.md"

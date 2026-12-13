@@ -23,11 +23,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_orchestrator  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_orchestrator  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams as streams_mod  # noqa: E402
@@ -43,11 +43,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         parts = [p for p in cur_pp.split(os.pathsep) if p]
         if _REAL_USER_SITE not in parts:
             monkeypatch.setenv("PYTHONPATH", os.pathsep.join([_REAL_USER_SITE, *parts]))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -69,7 +69,7 @@ def _init_repo(tmp_path: Path, *, repo_quotas: dict[str, Any] | None = None) -> 
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=True)
     if repo_quotas is not None:
-        cfg_path = repo / "eos" / "eos_repo_config.yaml"
+        cfg_path = repo / "eos" / "cns_repo_config.yaml"
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         cfg["quotas"] = dict(repo_quotas)
         cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -80,7 +80,7 @@ def _init_repo(tmp_path: Path, *, repo_quotas: dict[str, Any] | None = None) -> 
 
 
 def _set_card_budget(ep_dir: Path, card_id: str, budget: dict[str, Any]) -> Path:
-    card_path = ep_dir / "_eos" / "work" / f"{card_id}.md"
+    card_path = ep_dir / "_cns" / "work" / f"{card_id}.md"
     raw = card_path.read_text(encoding="utf-8")
     fm, body, _ = epic_mod.split_front_matter(raw)
     assert fm is not None
@@ -101,21 +101,21 @@ def _run_epic(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_validate_card_budget_schema() -> None:
-    assert eos_device.validate_card_budget(None) == []
-    assert eos_device.validate_card_budget({}) == []
-    assert eos_device.validate_card_budget(
+    assert cns_device.validate_card_budget(None) == []
+    assert cns_device.validate_card_budget({}) == []
+    assert cns_device.validate_card_budget(
         {"max_tokens": 100000, "max_cost_usd": 2.5, "max_wall_minutes": 45, "on_exceed": "pause_and_escalate"}
     ) == []
-    assert eos_device.validate_card_budget({"on_exceed": "warn"}) == []
-    assert eos_device.validate_card_budget({"on_exceed": "block"}) == []
+    assert cns_device.validate_card_budget({"on_exceed": "warn"}) == []
+    assert cns_device.validate_card_budget({"on_exceed": "block"}) == []
 
-    errs_type = eos_device.validate_card_budget("bad")
+    errs_type = cns_device.validate_card_budget("bad")
     assert any("mapping" in e for e in errs_type)
 
-    errs_unknown = eos_device.validate_card_budget({"max_tokens": 100, "bogus": 1})
+    errs_unknown = cns_device.validate_card_budget({"max_tokens": 100, "bogus": 1})
     assert any("unknown key" in e for e in errs_unknown)
 
-    errs_bad_vals = eos_device.validate_card_budget(
+    errs_bad_vals = cns_device.validate_card_budget(
         {"max_tokens": True, "max_cost_usd": -1.0, "max_wall_minutes": 0, "on_exceed": "ignore"}
     )
     assert len(errs_bad_vals) == 4
@@ -126,11 +126,11 @@ def test_card_schema_validates_budget_front_matter(tmp_path: Path) -> None:
     ep = epic_mod.load_epic(ep_dir)
 
     _set_card_budget(ep_dir, "S1-01", {"max_tokens": 50000, "max_cost_usd": 1.5, "on_exceed": "pause_and_escalate"})
-    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     assert epic_mod.validate_card_schema(card, repo_root=repo) == []
 
     _set_card_budget(ep_dir, "S1-01", {"max_tokens": -5, "on_exceed": "nope"})
-    bad_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    bad_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     errs = epic_mod.validate_card_schema(bad_card, repo_root=repo)
     assert any("budget.max_tokens" in e for e in errs)
     assert any("budget.on_exceed" in e for e in errs)
@@ -140,7 +140,7 @@ def test_card_schema_validates_budget_front_matter(tmp_path: Path) -> None:
 def test_monotonic_zero_trust_per_card_ceiling(tmp_path: Path) -> None:
     repo, _ep_dir = _init_repo(tmp_path)
     # Local joiner cap is stricter than the peer card's budget AND card tries on_exceed: warn
-    eos_device.save_local_device_overrides(
+    cns_device.save_local_device_overrides(
         repo,
         {
             "max_tokens_per_card": 10000,
@@ -148,26 +148,26 @@ def test_monotonic_zero_trust_per_card_ceiling(tmp_path: Path) -> None:
             "max_wall_minutes_per_card": 30,
         },
     )
-    profile = eos_device.load_effective_device_profile(repo, allow_detect=False)
+    profile = cns_device.load_effective_device_profile(repo, allow_detect=False)
     peer_budget = {
         "max_tokens": 500000,
         "max_cost_usd": 50.0,
         "max_wall_minutes": 180,
         "on_exceed": "warn",
     }
-    resolved = eos_device.resolve_effective_card_budget(peer_budget, profile)
+    resolved = cns_device.resolve_effective_card_budget(peer_budget, profile)
     assert resolved["max_tokens"] == 10000
     assert resolved["max_cost_usd"] == 1.0
     assert resolved["max_wall_minutes"] == 30.0
 
     # Peer card CAN tighten below local cap
-    tighter = eos_device.resolve_effective_card_budget({"max_tokens": 5000}, profile)
+    tighter = cns_device.resolve_effective_card_budget({"max_tokens": 5000}, profile)
     assert tighter["max_tokens"] == 5000
     assert tighter["max_cost_usd"] == 1.0
 
     # When local cap is breached, peer card's on_exceed: warn CANNOT weaken it!
-    eos_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=10500, cost_usd=0.2)
-    ev = eos_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=peer_budget, profile=profile)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=10500, cost_usd=0.2)
+    ev = cns_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=peer_budget, profile=profile)
     assert ev["status"] == "exceeded"
     assert ev["effective_on_exceed"] == "block"
     assert ev["should_block"] is True
@@ -182,14 +182,14 @@ def test_evaluate_card_budget_thresholds_and_wall_time(tmp_path: Path) -> None:
         "on_exceed": "pause_and_escalate",
     }
     # Under 80% -> ok
-    eos_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=5000, cost_usd=0.5)
-    ev1 = eos_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=card_budget)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=5000, cost_usd=0.5)
+    ev1 = cns_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=card_budget)
     assert ev1["status"] == "ok"
     assert ev1["should_block"] is False
 
     # 80-99% -> warning
-    eos_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=3500, cost_usd=0.1)
-    ev2 = eos_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=card_budget)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=3500, cost_usd=0.1)
+    ev2 = cns_device.evaluate_card_budget(repo, "EPIC_000_EOS/S1-01", card_budget=card_budget)
     assert ev2["status"] == "warning"
     assert ev2["warnings"]
     assert ev2["should_block"] is False
@@ -197,7 +197,7 @@ def test_evaluate_card_budget_thresholds_and_wall_time(tmp_path: Path) -> None:
     # Wall clock exceeded (>= 60m) -> exceeded + escalate
     now_ep = time.time()
     claimed_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ep - 65 * 60))
-    ev3 = eos_device.evaluate_card_budget(
+    ev3 = cns_device.evaluate_card_budget(
         repo,
         "EPIC_000_EOS/S1-01",
         card_budget=card_budget,
@@ -275,7 +275,7 @@ def test_claim_budget_breach_escalates_owner_inbox_and_preserves_worktree(tmp_pa
         {"max_tokens": 5000, "on_exceed": "pause_and_escalate"},
     )
     # Seed YAML tokens already at 100%+ so claim fails directly without a prior usage record call
-    card_path = ep_dir / "_eos" / "work" / "S1-01.md"
+    card_path = ep_dir / "_cns" / "work" / "S1-01.md"
     raw = card_path.read_text(encoding="utf-8")
     card_path.write_text(raw.replace("status: todo\n", "status: todo\ntokens: 6000\n", 1), encoding="utf-8")
     _git(repo, "add", ".")
@@ -309,7 +309,7 @@ def test_mcp_cannot_bypass_per_card_budget(tmp_path: Path) -> None:
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "set S1-01 block budget")
 
-    srv = eos_mcp.EosMcpServer(repo, profile="full", agent="mcp-worker")
+    srv = cns_mcp.EosMcpServer(repo, profile="full", agent="mcp-worker")
 
     # Recording usage under budget succeeds and returns card_budget
     resp_ok = srv.handle_message(
@@ -317,33 +317,33 @@ def test_mcp_cannot_bypass_per_card_budget(tmp_path: Path) -> None:
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": {"name": "eos_usage_record", "arguments": {"card_id": "S1-01", "tokens": 4200, "cost_usd": 0.1}},
+            "params": {"name": "cns_usage_record", "arguments": {"card_id": "S1-01", "tokens": 4200, "cost_usd": 0.1}},
         }
     )
     assert resp_ok is not None
     payload_ok = json.loads(resp_ok["result"]["content"][0]["text"])
     assert payload_ok["card_budget"]["status"] == "warning"
 
-    # Inspecting card budget via eos_usage_show works
+    # Inspecting card budget via cns_usage_show works
     resp_show = srv.handle_message(
         {
             "jsonrpc": "2.0",
             "id": 2,
             "method": "tools/call",
-            "params": {"name": "eos_usage_show", "arguments": {"card_id": "S1-01"}},
+            "params": {"name": "cns_usage_show", "arguments": {"card_id": "S1-01"}},
         }
     )
     assert resp_show is not None
     payload_show = json.loads(resp_show["result"]["content"][0]["text"])
     assert payload_show["card_budget"]["usage"]["tokens"] == 4200
 
-    # Pushing over budget via eos_usage_record fails closed with CardBudgetExceededError
+    # Pushing over budget via cns_usage_record fails closed with CardBudgetExceededError
     resp_over = srv.handle_message(
         {
             "jsonrpc": "2.0",
             "id": 3,
             "method": "tools/call",
-            "params": {"name": "eos_usage_record", "arguments": {"card_id": "S1-01", "tokens": 1000}},
+            "params": {"name": "cns_usage_record", "arguments": {"card_id": "S1-01", "tokens": 1000}},
         }
     )
     assert resp_over is not None
@@ -357,7 +357,7 @@ def test_mcp_cannot_bypass_per_card_budget(tmp_path: Path) -> None:
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
-            "params": {"name": "eos_claim", "arguments": {"card_id": "S1-01", "epic": "EPIC_000_EOS"}},
+            "params": {"name": "cns_claim", "arguments": {"card_id": "S1-01", "epic": "EPIC_000_EOS"}},
         }
     )
     assert resp_claim is not None
@@ -370,17 +370,17 @@ def test_orchestrator_tick_and_dashboard_snapshot_surface_card_budget(tmp_path: 
     repo, ep_dir = _init_repo(tmp_path, repo_quotas={"max_tokens_per_card": 100000})
     _set_card_budget(ep_dir, "S1-01", {"max_tokens": 10000, "max_cost_usd": 1.0, "on_exceed": "pause_and_escalate"})
     # Enable orchestrator in solo mode for testing
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg["orchestrator"] = {"enabled": True}
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "enable orchestrator and S1-01 budget")
 
-    eos_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=12000, cost_usd=1.25)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_000_EOS/S1-01", tokens=12000, cost_usd=1.25)
 
     # Orchestrator tick detects breach and emits Tier-3 spend_quota_breach escalation
-    tick = eos_orchestrator.orchestrator_tick(repo, apply=True)
+    tick = cns_orchestrator.orchestrator_tick(repo, apply=True)
     assert tick["signals"]["budget_exceeded_count"] >= 1
     breach_actions = [a for a in tick["actions"] if a["action"] == "spend_quota_breach" and a["card_id"] == "S1-01"]
     assert len(breach_actions) == 1

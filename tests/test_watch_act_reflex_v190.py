@@ -18,9 +18,9 @@ for _p in (ROOT, FRAMEWORK):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_intake  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_reflex  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_reflex  # noqa: E402
 
 
 def _init_repo(tmp_path: Path, name: str = "repo") -> Path:
@@ -28,7 +28,7 @@ def _init_repo(tmp_path: Path, name: str = "repo") -> Path:
     (repo / "eos").mkdir(parents=True, exist_ok=True)
     (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
     (repo / ".gitignore").write_text(".eos-local/\n", encoding="utf-8")
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "streams:\n"
         "  - id: inbox\n"
         "    title: Inbox\n"
@@ -87,12 +87,12 @@ def _write_card(
 
 
 def test_canonical_card_hop_key_variants() -> None:
-    assert eos_reflex.canonical_card_hop_key("EPIC_030_V19", "S2-06") == "card:EPIC_030_V19/S2-06"
-    assert eos_reflex.canonical_card_hop_key("card:EPIC_030_V19", "card:S2-06") == "card:EPIC_030_V19/S2-06"
-    assert eos_reflex.canonical_card_hop_key("", "EPIC_030_V19/S2-06") == "card:EPIC_030_V19/S2-06"
-    assert eos_reflex.canonical_card_hop_key(None, "card:EPIC_030_V19/S2-06") == "card:EPIC_030_V19/S2-06"
-    assert eos_reflex.canonical_card_hop_key("", "S2-06") == "card:S2-06"
-    assert eos_reflex.canonical_card_hop_key("", "") == ""
+    assert cns_reflex.canonical_card_hop_key("EPIC_030_V19", "S2-06") == "card:EPIC_030_V19/S2-06"
+    assert cns_reflex.canonical_card_hop_key("card:EPIC_030_V19", "card:S2-06") == "card:EPIC_030_V19/S2-06"
+    assert cns_reflex.canonical_card_hop_key("", "EPIC_030_V19/S2-06") == "card:EPIC_030_V19/S2-06"
+    assert cns_reflex.canonical_card_hop_key(None, "card:EPIC_030_V19/S2-06") == "card:EPIC_030_V19/S2-06"
+    assert cns_reflex.canonical_card_hop_key("", "S2-06") == "card:S2-06"
+    assert cns_reflex.canonical_card_hop_key("", "") == ""
 
 
 def test_fifo_eviction_storm_5000_noise_events_never_evicts_card_hops(tmp_path: Path) -> None:
@@ -104,7 +104,7 @@ def test_fifo_eviction_storm_5000_noise_events_never_evicts_card_hops(tmp_path: 
 
     # Drive EPIC_030_V19/S2-06 up to its 3-hop limit.
     for idx in range(3):
-        res = eos_reflex.evaluate_reflexes(
+        res = cns_reflex.evaluate_reflexes(
             repo,
             dry_run=False,
             event_overrides=[
@@ -142,22 +142,22 @@ def test_fifo_eviction_storm_5000_noise_events_never_evicts_card_hops(tmp_path: 
                     "target_key": f"noise-board-{n}",
                     "chain_id": f"noise-chain-{n}",
                 })
-        eos_reflex.evaluate_reflexes(
+        cns_reflex.evaluate_reflexes(
             repo,
             dry_run=False,
             event_overrides=batch,
             now=2000.0 + start,
         )
 
-    saved = json.loads((repo / eos_reflex.REFLEX_STATE_REL_PATH).read_text(encoding="utf-8"))
-    assert saved["schema_version"] == eos_reflex.REFLEX_SCHEMA_VERSION
-    assert len(saved["hop_counts"]) <= eos_reflex.MAX_HOP_ENTRIES
+    saved = json.loads((repo / cns_reflex.REFLEX_STATE_REL_PATH).read_text(encoding="utf-8"))
+    assert saved["schema_version"] == cns_reflex.REFLEX_SCHEMA_VERSION
+    assert len(saved["hop_counts"]) <= cns_reflex.MAX_HOP_ENTRIES
     assert "EPIC_030_V19/S2-06" not in saved["hop_counts"], "Expected legacy ring to evict old entries"
     assert saved["card_hops"]["card:EPIC_030_V19/S2-06"] == 3
 
     # A 4th event for EPIC_030_V19/S2-06 (even with a brand new event_id & chain_id)
     # MUST still be blocked by card_hops!
-    blocked = eos_reflex.evaluate_reflexes(
+    blocked = cns_reflex.evaluate_reflexes(
         repo,
         dry_run=False,
         event_overrides=[
@@ -177,7 +177,7 @@ def test_fifo_eviction_storm_5000_noise_events_never_evicts_card_hops(tmp_path: 
 
 def test_legacy_v1_reflex_state_migration_preserves_card_hops_and_0600(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "legacy_mig")
-    state_path = repo / eos_reflex.REFLEX_STATE_REL_PATH
+    state_path = repo / cns_reflex.REFLEX_STATE_REL_PATH
     legacy_payload = {
         "schema_version": 1,
         "updated_at": 1700000000.0,
@@ -205,7 +205,7 @@ def test_legacy_v1_reflex_state_migration_preserves_card_hops_and_0600(tmp_path:
     state_path.write_text(json.dumps(legacy_payload), encoding="utf-8")
     os.chmod(state_path, 0o600)
 
-    status = eos_reflex.get_reflex_status(repo)
+    status = cns_reflex.get_reflex_status(repo)
     assert status["ok"] is True
     assert status["card_hops"]["card:EPIC_001_ALP/S1-01"] == 3
     assert status["card_hops"]["card:EPIC_001_ALP/S1-02"] == 2
@@ -214,7 +214,7 @@ def test_legacy_v1_reflex_state_migration_preserves_card_hops_and_0600(tmp_path:
     assert status["hop_counts"]["storm-chain"] == 3
 
     # Migrated hop count=3 blocks S1-01 immediately and persists schema v2 at 0o600
-    tick = eos_reflex.reflex_tick(
+    tick = cns_reflex.reflex_tick(
         repo,
         events=[
             {
@@ -231,7 +231,7 @@ def test_legacy_v1_reflex_state_migration_preserves_card_hops_and_0600(tmp_path:
     assert tick["suppressed_events"][0]["gate_reason"] == "deny_hop_limit"
     assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
     saved = json.loads(state_path.read_text(encoding="utf-8"))
-    assert saved["schema_version"] == eos_reflex.REFLEX_SCHEMA_VERSION
+    assert saved["schema_version"] == cns_reflex.REFLEX_SCHEMA_VERSION
     assert saved["card_hops"]["card:EPIC_001_ALP/S1-01"] == 3
 
 
@@ -250,11 +250,11 @@ def test_global_5_wakes_per_minute_token_bucket_and_downward_clamping(
         encoding="utf-8",
     )
     mp_path = tmp_path / "master_policy.yaml"
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_path))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
 
     # Upward master_policy attempt (20) MUST be ignored — capped at default 5 wakes/min
     mp_path.write_text("dials:\n  max_reflex_wakes_per_minute: 20\n", encoding="utf-8")
-    eos_mandates.clear_governance_cache()
+    cns_mandates.clear_governance_cache()
 
     burst = [
         {
@@ -265,7 +265,7 @@ def test_global_5_wakes_per_minute_token_bucket_and_downward_clamping(
         }
         for i in range(8)
     ]
-    r1 = eos_reflex.reflex_tick(repo, events=burst, now_utc=10_000.0, dry_run=False)
+    r1 = cns_reflex.reflex_tick(repo, events=burst, now_utc=10_000.0, dry_run=False)
     assert r1["max_reflex_wakes_per_minute"] == 5
     assert r1["summary"]["wake_count"] == 5
     assert r1["summary"]["rate_limited_count"] == 3
@@ -274,7 +274,7 @@ def test_global_5_wakes_per_minute_token_bucket_and_downward_clamping(
     assert all(s["gate_reason"] == "deny_rate_limit" for s in r1["suppressed_events"])
 
     # Within 60s window (10030.0) still exhausted
-    r2 = eos_reflex.reflex_tick(
+    r2 = cns_reflex.reflex_tick(
         repo,
         events=[{"event_id": "burst-mid", "event_type": "card_ready_unclaimed", "epic_id": "E1", "card_id": "C99"}],
         now_utc=10_030.0,
@@ -284,7 +284,7 @@ def test_global_5_wakes_per_minute_token_bucket_and_downward_clamping(
     assert r2["suppressed_events"][0]["gate_reason"] == "deny_rate_limit"
 
     # After 60s window expires (10060.0), bucket refills!
-    r3 = eos_reflex.reflex_tick(
+    r3 = cns_reflex.reflex_tick(
         repo,
         events=[{"event_id": "burst-after", "event_type": "card_ready_unclaimed", "epic_id": "E1", "card_id": "C100"}],
         now_utc=10_060.0,
@@ -294,10 +294,10 @@ def test_global_5_wakes_per_minute_token_bucket_and_downward_clamping(
 
     # Downward override via master_policy.yaml (2 wakes/min) strictly clamps downward
     mp_path.write_text("dials:\n  max_reflex_wakes_per_minute: 2\n", encoding="utf-8")
-    eos_mandates.clear_governance_cache()
-    eos_reflex.reset_reflex_state(repo)
+    cns_mandates.clear_governance_cache()
+    cns_reflex.reset_reflex_state(repo)
 
-    r_down = eos_reflex.reflex_tick(
+    r_down = cns_reflex.reflex_tick(
         repo,
         events=burst[:4],
         now_utc=20_000.0,
@@ -325,19 +325,19 @@ def test_cron_tick_coalescing_zero_backfill_and_same_minute_dedup(tmp_path: Path
     ]
 
     # 1. First due tick at 01:00:10Z -> 1 wake
-    t1 = eos_reflex.reflex_tick(repo, cards=cards, now_utc="2026-12-10T01:00:10Z", dry_run=False)
+    t1 = cns_reflex.reflex_tick(repo, cards=cards, now_utc="2026-12-10T01:00:10Z", dry_run=False)
     assert t1["summary"]["wake_count"] == 1
     assert t1["wake_recommendations"][0]["event_type"] == "cron_tick"
     assert t1["wake_recommendations"][0]["card_id"] == "S1-01"
     assert t1["schedule_result"]["summary"]["due_count"] == 1
 
     # 2. Second call in same UTC minute (01:00:45Z) -> 0 ticks
-    t2 = eos_reflex.reflex_tick(repo, cards=cards, now_utc="2026-12-10T01:00:45Z", dry_run=False)
+    t2 = cns_reflex.reflex_tick(repo, cards=cards, now_utc="2026-12-10T01:00:45Z", dry_run=False)
     assert t2["summary"]["wake_count"] == 0
     assert t2["schedule_result"]["summary"]["due_count"] == 0
 
     # 3. Simulate 3-day sleep -> at 2026-12-13T01:00:05Z emits at most 1 coalesced wake (zero backfill!)
-    t3 = eos_reflex.reflex_tick(repo, cards=cards, now_utc="2026-12-13T01:00:05Z", dry_run=False)
+    t3 = cns_reflex.reflex_tick(repo, cards=cards, now_utc="2026-12-13T01:00:05Z", dry_run=False)
     assert t3["summary"]["wake_count"] == 1
     assert t3["schedule_result"]["due_schedules"][0]["coalesced"] is True
     assert t3["card_hops"]["card:EPIC_030_V19/S1-01"] == 2
@@ -349,7 +349,7 @@ def test_new_watch_act_trigger_kinds_and_quarantine_enforcement(tmp_path: Path) 
     _write_card(ep, "S1-01", status="todo")
 
     # Create a real quarantined email intake drop
-    drop = eos_intake.create_intake_drop(
+    drop = cns_intake.create_intake_drop(
         repo,
         title="External feature request via email",
         body="Please add feature X.",
@@ -406,7 +406,7 @@ def test_new_watch_act_trigger_kinds_and_quarantine_enforcement(tmp_path: Path) 
         },
     ]
 
-    res = eos_reflex.reflex_tick(repo, events=events, now_utc="2026-12-10T02:00:00Z", dry_run=False)
+    res = cns_reflex.reflex_tick(repo, events=events, now_utc="2026-12-10T02:00:00Z", dry_run=False)
     assert res["ok"] is True
     assert res["llm_tokens_used"] == 0
 
@@ -451,8 +451,8 @@ def test_governance_freeze_shadow_mode_and_fail_closed_suppression(tmp_path: Pat
         "schema_version: 1\nenforcement_mode: shadow\nrules: []\n",
         encoding="utf-8",
     )
-    eos_mandates.clear_governance_cache()
-    r_shadow = eos_reflex.reflex_tick(
+    cns_mandates.clear_governance_cache()
+    r_shadow = cns_reflex.reflex_tick(
         repo,
         events=[{"event_id": "sh-1", "event_type": "card_ready_unclaimed", "epic_id": "EPIC_001_GOV", "card_id": "S1-01"}],
         now_utc=5000.0,
@@ -475,9 +475,9 @@ def test_governance_freeze_shadow_mode_and_fail_closed_suppression(tmp_path: Pat
         "schema_version: 1\nenforcement_mode: enforced\nrules: []\n",
         encoding="utf-8",
     )
-    frz = eos_mandates.freeze_autopilot(repo, reason="incident hold")
-    eos_mandates.clear_governance_cache()
-    r_freeze = eos_reflex.reflex_tick(
+    frz = cns_mandates.freeze_autopilot(repo, reason="incident hold")
+    cns_mandates.clear_governance_cache()
+    r_freeze = cns_reflex.reflex_tick(
         repo,
         events=[
             {"event_id": "frz-1", "event_type": "cron_tick", "epic_id": "EPIC_001_GOV", "card_id": "S1-01"},
@@ -492,10 +492,10 @@ def test_governance_freeze_shadow_mode_and_fail_closed_suppression(tmp_path: Pat
     assert all(s["gate_reason"] == "deny_governance_freeze" for s in r_freeze["suppressed_events"])
 
     # 3. Corrupt mandates.yaml fails closed (deny_governance_fail_closed)
-    eos_mandates.unfreeze_autopilot(repo, reason="clear", actor="human")
+    cns_mandates.unfreeze_autopilot(repo, reason="clear", actor="human")
     (repo / "eos" / "mandates.yaml").write_text(":::invalid: [yaml", encoding="utf-8")
-    eos_mandates.clear_governance_cache()
-    r_fail = eos_reflex.reflex_tick(
+    cns_mandates.clear_governance_cache()
+    r_fail = cns_reflex.reflex_tick(
         repo,
         events=[{"event_id": "fc-1", "event_type": "card_ready_unclaimed", "epic_id": "EPIC_001_GOV", "card_id": "S1-01"}],
         now_utc=5200.0,
@@ -519,27 +519,27 @@ def test_pending_decision_and_quarantined_card_suppress_cron_and_dispatch(tmp_pa
         ep,
         "S1-02",
         status="todo",
-        extra_yaml='owns_paths: ["framework/eos_reflex.py"]',
+        extra_yaml='owns_paths: ["framework/cns_reflex.py"]',
     )
 
     # Create pending DEC-20261210-01 and DEC-20261210-02 (overlapping owns_paths with S1-02)
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-20261210-01",
         title="Approve schema change",
         summary="Approve?",
         blocked_cards=["S1-01"],
     )
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-20261210-02",
         title="Approve reflex refactor",
         summary="Approve?",
-        target_paths=["framework/eos_reflex.py"],
+        target_paths=["framework/cns_reflex.py"],
     )
 
     # Also test a quarantined inbox card with a cron schedule (must NEVER wake coding worker)
-    inb_drop = eos_intake.create_intake_drop(
+    inb_drop = cns_intake.create_intake_drop(
         repo,
         title="Malicious scheduled intake drop",
         body="Attempt cron dispatch",
@@ -555,7 +555,7 @@ def test_pending_decision_and_quarantined_card_suppress_cron_and_dispatch(tmp_pa
         "trust_tier": "local_self",
     }
 
-    res = eos_reflex.reflex_tick(
+    res = cns_reflex.reflex_tick(
         repo,
         cards=[
             {
@@ -594,14 +594,14 @@ def test_pending_decision_and_quarantined_card_suppress_cron_and_dispatch(tmp_pa
     assert supp[(inb_drop["card_id"], "cron_tick")] == "deny_untrusted_peer"
 
     # Once DEC-20261210-02 is resolved by human, decision_resolved wakes S1-02!
-    eos_mandates.resolve_decision(
+    cns_mandates.resolve_decision(
         repo,
         "DEC-20261210-02",
         resolution="Approve",
         actor="owner",
         actor_type="human",
     )
-    res_unblocked = eos_reflex.reflex_tick(
+    res_unblocked = cns_reflex.reflex_tick(
         repo,
         events=[
             {
@@ -642,7 +642,7 @@ def test_transitive_decision_block_clock_skew_symlink_and_dry_run_safety(
         "---\n\n# S1-02\n",
         encoding="utf-8",
     )
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-20261210-99",
         title="Upstream gate",
@@ -650,7 +650,7 @@ def test_transitive_decision_block_clock_skew_symlink_and_dry_run_safety(
     )
 
     # Dry-run reflex_tick never writes reflex_state.json and still catches transitive DEC-* block
-    dry_res = eos_reflex.reflex_tick(
+    dry_res = cns_reflex.reflex_tick(
         repo,
         events=[
             {"event_id": "trans-1", "event_type": "card_ready_unclaimed", "epic_id": "EPIC_001_EDG", "card_id": "S1-02"},
@@ -660,14 +660,14 @@ def test_transitive_decision_block_clock_skew_symlink_and_dry_run_safety(
         dry_run=True,
     )
     assert dry_res["state_persisted"] is False
-    assert not (repo / eos_reflex.REFLEX_STATE_REL_PATH).exists()
+    assert not (repo / cns_reflex.REFLEX_STATE_REL_PATH).exists()
     supp = {s["event_id"]: s["gate_reason"] for s in dry_res["suppressed_events"]}
     assert supp["trans-1"] == "deny_blocked_by_pending_decision"
     assert supp["gh-disc-untrusted"] == "deny_untrusted_peer"
 
     # Resolve upstream decision and verify master_policy reflex.max_reflex_wakes_per_minute=1
     # + clock skew backwards fails closed
-    eos_mandates.resolve_decision(
+    cns_mandates.resolve_decision(
         repo,
         "DEC-20261210-99",
         resolution="Go",
@@ -676,10 +676,10 @@ def test_transitive_decision_block_clock_skew_symlink_and_dry_run_safety(
     )
     mp_path = tmp_path / "mp_reflex.yaml"
     mp_path.write_text("reflex:\n  max_reflex_wakes_per_minute: 1\n", encoding="utf-8")
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_path))
-    eos_mandates.clear_governance_cache()
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
+    cns_mandates.clear_governance_cache()
 
-    r_ok = eos_reflex.reflex_tick(
+    r_ok = cns_reflex.reflex_tick(
         repo,
         events=[{"event_id": "skew-1", "event_type": "decision_resolved", "epic_id": "EPIC_001_EDG", "card_id": "S1-02"}],
         now_utc=2000.0,
@@ -688,7 +688,7 @@ def test_transitive_decision_block_clock_skew_symlink_and_dry_run_safety(
     assert len(r_ok["wake_recommendations"]) == 1
 
     # Clock skew backwards (1990.0 < 2000.0) keeps wake_timestamps active and denies
-    r_skew = eos_reflex.reflex_tick(
+    r_skew = cns_reflex.reflex_tick(
         repo,
         events=[{"event_id": "skew-2", "event_type": "card_ready_unclaimed", "epic_id": "EPIC_001_EDG", "card_id": "S1-01"}],
         now_utc=1990.0,
@@ -703,6 +703,6 @@ def test_transitive_decision_block_clock_skew_symlink_and_dry_run_safety(
     sym_repo = _init_repo(tmp_path, "sym_repo")
     (sym_repo / ".eos-local").rmdir()
     os.symlink(outside, sym_repo / ".eos-local")
-    with pytest.raises(eos_reflex.ReflexStateError):
-        eos_reflex.reset_reflex_state(sym_repo)
+    with pytest.raises(cns_reflex.ReflexStateError):
+        cns_reflex.reset_reflex_state(sym_repo)
 

@@ -5,7 +5,7 @@
   const _HAS_DOCUMENT = typeof document !== "undefined";
 
   let SNAP = (_HAS_WINDOW && window.__EOS_SNAPSHOT__) || {
-    meta: { repo_name: "EOS Dashboard", counts: {} },
+    meta: { repo_name: "SwarmCNS Dashboard", counts: {} },
     streams: [],
     epics: [],
     items: [],
@@ -48,7 +48,7 @@
     "board.intent_action": "Decision / Reply Needed",
     "board.intent_fyi": "FYI · No Action Needed",
     "board.sentinels": "Overnight Chaining Sentinels",
-    "export.md_heading": "EOS Dashboard Export — {tab}",
+    "export.md_heading": "SwarmCNS Dashboard Export — {tab}",
     "kanban.delete_empty_confirm": "Delete empty custom stream {stream}?",
     "kanban.default_stream_hide_hint": "Default stream — use Hide instead",
     "kanban.drag_disabled_virtual": "Priority drag disabled in virtual Recently Added lane — drag inside an epic/stream column",
@@ -393,7 +393,7 @@
     privacyPostureError: "",
     chatFabHidden: (() => {
       try {
-        return localStorage.getItem("eos_chat_fab_hidden") === "1";
+        return localStorage.getItem("cns_chat_fab_hidden") === "1";
       } catch (e) {
         return false;
       }
@@ -525,14 +525,14 @@
     setupBrowseAllOpen: false,
     dismissedReadonlyBanner: (() => {
       try {
-        return sessionStorage.getItem("eos_ro_banner_dismissed") === "1";
+        return sessionStorage.getItem("cns_ro_banner_dismissed") === "1";
       } catch (e) {
         return false;
       }
     })(),
     dismissedOnboarding: (() => {
       try {
-        return localStorage.getItem("eos_onboarding_dismissed") === "1";
+        return localStorage.getItem("cns_onboarding_dismissed") === "1";
       } catch (e) {
         return false;
       }
@@ -545,7 +545,7 @@
     modelsTestResults: {},
     tokenAdvisoryDismissed: (() => {
       try {
-        return localStorage.getItem("eos_token_advisory_dismissed") === "1";
+        return localStorage.getItem("cns_token_advisory_dismissed") === "1";
       } catch (e) {
         return false;
       }
@@ -554,7 +554,7 @@
     skepticBlockedByUid: {},
     collapsedPanes: (() => {
       try {
-        const raw = localStorage.getItem("eos_collapsed_panes");
+        const raw = localStorage.getItem("cns_collapsed_panes");
         const parsed = raw ? JSON.parse(raw) : {};
         return parsed && typeof parsed === "object" ? parsed : {};
       } catch (e) {
@@ -598,7 +598,7 @@
   let knownBootId = RUNTIME.server_boot_id || null;
   let serverRestartFlagged = false;
   const INITIAL_EOS_VERSION = String(
-    RUNTIME.eos_version || (SNAP && SNAP.meta && SNAP.meta.eos_version) || ""
+    RUNTIME.cns_version || (SNAP && SNAP.meta && SNAP.meta.cns_version) || ""
   ).trim();
   const docCache = new Map();
 
@@ -756,7 +756,7 @@
   }
 
   function getLocalReadAttKey() {
-    return `eos_read_human_att:${getActiveRepoId()}`;
+    return `cns_read_human_att:${getActiveRepoId()}`;
   }
 
   function getLocalReadAttSet() {
@@ -927,7 +927,7 @@
   }
 
   function getNotifiedEventsKey() {
-    return `eos_notified_events:${getActiveRepoId()}`;
+    return `cns_notified_events:${getActiveRepoId()}`;
   }
 
   function getNotifiedEventsSet() {
@@ -1290,7 +1290,7 @@
     dismissBtn.addEventListener("click", () => {
       state.dismissedReadonlyBanner = true;
       try {
-        sessionStorage.setItem("eos_ro_banner_dismissed", "1");
+        sessionStorage.setItem("cns_ro_banner_dismissed", "1");
       } catch (e) {}
       banner.hidden = true;
     });
@@ -1326,7 +1326,7 @@
       current: data.current_version || INITIAL_EOS_VERSION || "?",
     });
     left.appendChild(bodySpan);
-    const upgradeCmd = "pip install -U epic-operating-system";
+    const upgradeCmd = "pip install -U swarmcns";
     left.appendChild(document.createTextNode(" "));
     const codeEl = document.createElement("code");
     codeEl.className = "banner-cmd-code";
@@ -1337,7 +1337,7 @@
     const actions = document.createElement("div");
     actions.className = "banner-actions";
     const relUrl = safeUrl(data.release_url, "local_self");
-    if (relUrl && relUrl.startsWith("https://github.com/novaspivack/eos/releases")) {
+    if (relUrl && relUrl.startsWith("https://github.com/swarmcns/swarmcns/releases")) {
       const link = document.createElement("a");
       link.className = "btn btn-sm";
       link.href = relUrl;
@@ -1380,7 +1380,7 @@
       renderServerUpgradeBanner(svs);
     }
     const srvVer = String(
-      payload.eos_version || (payload.meta && payload.meta.eos_version) || ""
+      payload.cns_version || (payload.meta && payload.meta.cns_version) || ""
     ).trim();
     if (INITIAL_EOS_VERSION && srvVer && srvVer !== INITIAL_EOS_VERSION) {
       showServerRestartBanner({
@@ -1445,7 +1445,7 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-EOS-CSRF": RUNTIME.csrf_token || "",
+        "X-SwarmCNS-CSRF": RUNTIME.csrf_token || "",
       },
       body: JSON.stringify(payload || {}),
     });
@@ -4682,7 +4682,7 @@
     if (/^S[1-9][0-9]*$/.test(clean)) return false;
     return true;
   }
-  const EPIC_BACKED_STREAM_KINDS = new Set(["epic_stream", "epics_dir", "epics_list", "eos_epics"]);
+  const EPIC_BACKED_STREAM_KINDS = new Set(["epic_stream", "epics_dir", "epics_list", "cns_epics"]);
   const CUSTOM_STREAM_PALETTE = [
     "#2563eb",
     "#0ea5e9",
@@ -5735,7 +5735,7 @@
     const isForcedRo = Boolean(RUNTIME.untrusted_forced_readonly || m.untrusted_forced_readonly);
     const metaBits = [
       `<span>${esc(t("topbar.meta_repo"))} <code>${esc(m.repo_id || "")}</code></span>`,
-      m.eos_version ? `<span class="pill pill-mono">EOS v${esc(m.eos_version)}</span>` : "",
+      m.cns_version ? `<span class="pill pill-mono">SwarmCNS v${esc(m.cns_version)}</span>` : "",
       `<span>${esc(t("topbar.meta_generated"))} ${esc(m.generated_at || "")}</span>`,
       `<span class="pill pill-mono">#${esc(m.snapshot_hash || "")}</span>`,
     ].filter(Boolean);
@@ -5890,7 +5890,7 @@
 
   function saveCollapsedPanes() {
     try {
-      localStorage.setItem("eos_collapsed_panes", JSON.stringify(state.collapsedPanes || {}));
+      localStorage.setItem("cns_collapsed_panes", JSON.stringify(state.collapsedPanes || {}));
     } catch (e) {}
   }
 
@@ -7986,14 +7986,14 @@
       widgetAttrs.push(`  apply-url="${esc(safeApply)}"`);
     }
     const widgetHtml = [
-      `<script src="${esc(baseUrl)}/eos-widget.js"><` + `/script>`,
-      `<eos-progress-map`,
+      `<script src="${esc(baseUrl)}/cns-widget.js"><` + `/script>`,
+      `<cns-progress-map`,
       ...widgetAttrs,
-      `></eos-progress-map>`,
+      `></cns-progress-map>`,
     ].join("\n");
 
     const workflowYaml = [
-      `name: Refresh EOS Public Progress Map`,
+      `name: Refresh SwarmCNS Public Progress Map`,
       `on:`,
       `  push:`,
       `    branches: [main]`,
@@ -8011,12 +8011,12 @@
       `        with:`,
       `          python-version: "3.11"`,
       `      - run: pip install pyyaml`,
-      `      - run: python3 eos/epic.py site export-public --out docs/public --with-embed`,
+      `      - run: cns site export-public --out docs/public --with-embed`,
       `      - run: |`,
       `          git config user.name "github-actions[bot]"`,
       `          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"`,
       `          git add docs/public`,
-      `          git diff --cached --quiet || (git commit -m "chore: refresh EOS public progress map" && git push)`,
+      `          git diff --cached --quiet || (git commit -m "chore: refresh SwarmCNS public progress map" && git push)`,
     ].join("\n");
 
     return {
@@ -8028,9 +8028,9 @@
     };
   }
 
-  const PR_PROOF_LOCAL_CMD = "python3 eos/epic.py check-pr --strict";
+  const PR_PROOF_LOCAL_CMD = "cns check-pr --strict";
   const PR_PROOF_WORKFLOW_SNIPPET = [
-    "name: Verified by EOS",
+    "name: Verified by SwarmCNS",
     "on:",
     "  pull_request:",
     "    types: [opened, synchronize, reopened]",
@@ -8042,7 +8042,7 @@
     "  checks: write",
     "jobs:",
     "  eos-proof:",
-    "    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1",
+    "    uses: swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v2",
   ].join("\n");
 
   function getProofReadinessData(snap) {
@@ -8435,7 +8435,7 @@
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                ...(RUNTIME.csrf_token ? { "X-EOS-CSRF": RUNTIME.csrf_token } : {}),
+                ...(RUNTIME.csrf_token ? { "X-SwarmCNS-CSRF": RUNTIME.csrf_token } : {}),
               },
               body: JSON.stringify({
                 format: "html",
@@ -8546,7 +8546,7 @@
 
         <div class="embed-snippet-section">
           <div class="embed-snippet-head">
-            <strong>${esc(t("embed.widget_heading"))} (<code>&lt;eos-progress-map&gt;</code> + <code>eos-widget.js</code>)</strong>
+            <strong>${esc(t("embed.widget_heading"))} (<code>&lt;cns-progress-map&gt;</code> + <code>cns-widget.js</code>)</strong>
             <button type="button" class="btn btn-sm btn-primary" data-embed-copy="widget">${esc(t("embed.copy_widget"))}</button>
           </div>
           <pre class="module-json-pre embed-code-block"><code id="embedCodeWidget"></code></pre>
@@ -10044,7 +10044,7 @@
     if (!trustSummary || trustSummary.ok) return "";
     const findings = Array.isArray(trustSummary.critical_findings) ? trustSummary.critical_findings : [];
     const critCount = Number(trustSummary.critical_count || findings.length || 0);
-    const officialUrl = String(trustSummary.official_eos_url || "https://github.com/novaspivack/eos");
+    const officialUrl = String(trustSummary.official_eos_url || "https://github.com/swarmcns/swarmcns");
     const safeOfficial = safeUrl(officialUrl);
     const listHtml = findings.length
       ? `<ul class="trust-alert-list">${findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`
@@ -10093,7 +10093,7 @@
         card_id: cardId,
         by: getLocalHandle(),
         force: Boolean(forceFlag),
-        reason: "Reclaimed from EOS Dashboard",
+        reason: "Reclaimed from SwarmCNS Dashboard",
       });
       if (res.status === 409 && data && data.error === "card_healthy" && !forceFlag) {
         if (window.confirm(`${data.message || t("board.reclaim_healthy_msg")}\n\n${t("board.reclaim_force_prompt")}`)) {
@@ -10654,24 +10654,24 @@
       ? `<code>${esc(trustOriginRaw)}</code>`
       : `<span style="color:var(--text-muted)">${esc(t("trust.no_origin"))}</span>`;
 
-    const trustOfficialRaw = String(trust.official_eos_url || "https://github.com/novaspivack/eos").trim();
+    const trustOfficialRaw = String(trust.official_cns_url || trust.official_eos_url || "https://github.com/swarmcns/swarmcns").trim();
     const trustOfficialSafe = safeUrl(trustOfficialRaw);
     const trustOfficialHtml = trustOfficialSafe
       ? `<a href="${esc(trustOfficialSafe)}" target="_blank" rel="noopener noreferrer">${esc(trustOfficialRaw)}</a>`
       : `<code>${esc(trustOfficialRaw)}</code>`;
 
     const inviteOriginUrl = String((lastInviteData && lastInviteData.origin_url) || trustOriginRaw || "").trim();
-    const inviteOfficialUrl = String((lastInviteData && lastInviteData.official_eos_url) || trustOfficialRaw || "https://github.com/novaspivack/eos").trim();
-    const inviteCliCmd = (lastInviteData && lastInviteData.cli_command) || `eos team join ${(lastInviteData && (lastInviteData.invite_uri || lastInviteData.token)) || ""}`;
+    const inviteOfficialUrl = String((lastInviteData && (lastInviteData.official_cns_url || lastInviteData.official_eos_url)) || trustOfficialRaw || "https://github.com/swarmcns/swarmcns").trim();
+    const inviteCliCmd = (lastInviteData && lastInviteData.cli_command) || `cns team join ${(lastInviteData && (lastInviteData.invite_uri || lastInviteData.token)) || ""}`;
     const inviteFallbackSnippet = lastInviteData
       ? [
-          `You're invited to collaborate on ${SNAP.meta?.repo_id || "this EOS repo"}${inviteOriginUrl ? ` (${inviteOriginUrl})` : ""} as @${lastInviteData.handle || lastInviteData.github_username} (${lastInviteData.role || "member"}).`,
+          `You're invited to collaborate on ${SNAP.meta?.repo_id || "this SwarmCNS repo"}${inviteOriginUrl ? ` (${inviteOriginUrl})` : ""} as @${lastInviteData.handle || lastInviteData.github_username} (${lastInviteData.role || "member"}).`,
           `Expires in ${Math.round((Number(lastInviteData.ttl_seconds) || 600) / 60)} minute(s).`,
           ``,
-          `Official EOS Source (ONLY install EOS from here): ${inviteOfficialUrl}`,
-          `1. Verify repo before opening in an AI IDE: ~/.eos/bin/eos verify-repo --strict --repo <repo>`,
+          `Official SwarmCNS Source (ONLY install SwarmCNS from here): ${inviteOfficialUrl}`,
+          `1. Verify repo before opening in an AI IDE: ~/.cns/bin/cns verify-repo --strict --repo <repo>`,
           `2. Consent & Resource Notice: Joining connects multi-user board streams and allows teammates to propose cards that—once approved—consume local compute and direct coding agents in this repo.`,
-          `3. Sandbox Protection (ON by default for joiners): ~/.eos/bin/eos sandbox shell --repo <repo>`,
+          `3. Sandbox Protection (ON by default for joiners): ~/.cns/bin/cns sandbox shell --repo <repo>`,
           ``,
           `Redeem invite:`,
           `  ${inviteCliCmd}`,
@@ -10831,7 +10831,7 @@
       </div>
 
       <form id="govPolicyForm" class="gov-section">
-        <h3><span>${esc(t("trust.policy_heading"))}</span><span class="pill">eos_repo_config.yaml</span></h3>
+        <h3><span>${esc(t("trust.policy_heading"))}</span><span class="pill">cns_repo_config.yaml</span></h3>
         <div class="gov-policy-grid">
           <label class="gov-policy-card">
             <input type="radio" name="messaging_policy" value="all_authorized" ${msgPolicy === "all_authorized" ? "checked" : ""} ${isLeader && RUNTIME.writable ? "" : "disabled"}>
@@ -13455,7 +13455,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const postUpgradePillHtml = postUpgradeNotice
       ? `<button type="button" class="overview-sentinel-alert" data-kpi-jump="audit" title="${esc(t("overview.post_upgrade_title"))}">
           <span>
-            <span class="pill pill-sentinel-pending">${esc(t("overview.eos_upgraded_badge", { version: postUpgradeNotice.installed_version || "" }))}</span>
+            <span class="pill pill-sentinel-pending">${esc(t("overview.cns_upgraded_badge", { version: postUpgradeNotice.installed_version || "" }))}</span>
             <strong>${esc(t("overview.post_upgrade_items", { count: postUpgradeNotice.actionable_count || 0 }))}</strong>
             — <code>python3 eos/epic.py doctor</code> (${esc((postUpgradeNotice.categories || []).slice(0, 4).join(", "))})
           </span>
@@ -14084,7 +14084,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       (typeof RUNTIME === "object" && RUNTIME && RUNTIME.active_repo) ||
       (typeof SNAP === "object" && SNAP && SNAP.meta && SNAP.meta.repo_id) ||
       "default";
-    return `eos_kanban_col_prefs:${repoKey}:${mode || "stream"}`;
+    return `cns_kanban_col_prefs:${repoKey}:${mode || "stream"}`;
   }
 
   function loadKanbanColumnPrefs(mode) {
@@ -14505,7 +14505,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   const isMobileViewport = _HAS_WINDOW && Number(window.innerWidth || 1024) <= 720;
                   if (!isMobileViewport) {
                     try {
-                      const widths = JSON.parse(localStorage.getItem("eos_kanban_col_widths") || "{}");
+                      const widths = JSON.parse(localStorage.getItem("cns_kanban_col_widths") || "{}");
                       const w = Number(widths[col.key]);
                       if (Number.isFinite(w) && w >= 260 && w <= 720) savedWidth = w;
                     } catch (e) {}
@@ -14563,10 +14563,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (!colEl || !colKey) return;
       const saveWidth = (w) => {
         try {
-          const widths = JSON.parse(localStorage.getItem("eos_kanban_col_widths") || "{}");
+          const widths = JSON.parse(localStorage.getItem("cns_kanban_col_widths") || "{}");
           if (w === null) delete widths[colKey];
           else widths[colKey] = Math.round(w);
-          localStorage.setItem("eos_kanban_col_widths", JSON.stringify(widths));
+          localStorage.setItem("cns_kanban_col_widths", JSON.stringify(widths));
         } catch (e) {}
       };
       handle.addEventListener("dblclick", (ev) => {
@@ -18340,7 +18340,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const clone = panel ? panel.cloneNode(true) : null;
     if (clone) sanitizeCloneForForeignObject(clone);
     const bodyHtml = clone ? clone.outerHTML : "<p>Empty panel</p>";
-    const title = `${(SNAP.meta && SNAP.meta.repo_name) || "EOS"} — ${tabName}`;
+    const title = `${(SNAP.meta && SNAP.meta.repo_name) || "SwarmCNS"} — ${tabName}`;
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>:root{${varRules}}\n${pageStyles}</style></head><body style="padding:20px">${bodyHtml}</body></html>`;
   }
 
@@ -18637,7 +18637,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const posture = VALID_PRIVACY_POSTURES.includes(rawPosture) ? rawPosture : "private_may_publish";
     const banner = typeof m.privacy_banner === "string" && m.privacy_banner.trim()
       ? m.privacy_banner
-      : `EOS Privacy Posture: ${posture}`;
+      : `SwarmCNS Privacy Posture: ${posture}`;
     const pinValid = m.privacy_pin_valid !== false;
     const pinnedHint = /(?:^|\s)Pin:\s*pinned\b/i.test(banner);
     return {
@@ -18945,7 +18945,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     bannerWrap.id = "privacyPolicyBanner";
     bannerWrap.appendChild(makePrivacyEl("div", "privacy-policy-banner-label", t("settings.privacy_banner_label")));
     const bannerBox = setPrivacyLtrAttrs(
-      makePrivacyEl("pre", "privacy-policy-banner-box", data.banner || `EOS Privacy Posture: ${posture}`)
+      makePrivacyEl("pre", "privacy-policy-banner-box", data.banner || `SwarmCNS Privacy Posture: ${posture}`)
     );
     bannerBox.id = "privacyPolicyBannerText";
     bannerWrap.appendChild(bannerBox);
@@ -19206,7 +19206,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           deletable: Boolean(s.deletable),
           private: isPriv,
           source_scope: isPriv ? "local_private" : "tracked",
-          storage_path: isPriv ? ".eos-local/eos_local_streams.yaml" : "eos/eos_repo_config.yaml",
+          storage_path: isPriv ? ".eos-local/cns_local_streams.yaml" : "eos/cns_repo_config.yaml",
           card_id_prefix: s.card_id_prefix || (s.settings && s.settings.card_id_prefix) || null,
           skeptic_policy: String(s.skeptic_policy || (s.settings && s.settings.skeptic_policy) || (streamKind === "standing_stream" ? "skip_non_code" : "inherit")),
           human_fast_trash: Boolean(s.human_fast_trash != null ? s.human_fast_trash : (s.settings && s.settings.human_fast_trash)),
@@ -19518,7 +19518,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       const storLine = makePrivacyEl("div", "stream-more-meta");
       storLine.appendChild(makePrivacyEl("strong", "", `${t("settings.streams_storage_label")}: `));
-      const storCode = setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", st.storage_path || "eos/eos_repo_config.yaml"));
+      const storCode = setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", st.storage_path || "eos/cns_repo_config.yaml"));
       storCode.dataset.streamStoragePath = sid;
       storLine.appendChild(storCode);
       drawer.appendChild(storLine);
@@ -20976,7 +20976,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "X-EOS-CSRF": RUNTIME.csrf_token || "",
+              "X-SwarmCNS-CSRF": RUNTIME.csrf_token || "",
             },
             body: JSON.stringify(body),
           });
@@ -21046,9 +21046,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-EOS-CSRF": RUNTIME.csrf_token || "",
+          "X-SwarmCNS-CSRF": RUNTIME.csrf_token || "",
         },
-        body: JSON.stringify({ reason: "Manual fresh phase from EOS Dashboard" }),
+        body: JSON.stringify({ reason: "Manual fresh phase from SwarmCNS Dashboard" }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -21138,7 +21138,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   function isChatFabHidden() {
     try {
-      return localStorage.getItem("eos_chat_fab_hidden") === "1";
+      return localStorage.getItem("cns_chat_fab_hidden") === "1";
     } catch (e) {
       return Boolean(state.chatFabHidden);
     }
@@ -21163,8 +21163,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const next = Boolean(hidden);
     state.chatFabHidden = next;
     try {
-      if (next) localStorage.setItem("eos_chat_fab_hidden", "1");
-      else localStorage.removeItem("eos_chat_fab_hidden");
+      if (next) localStorage.setItem("cns_chat_fab_hidden", "1");
+      else localStorage.removeItem("cns_chat_fab_hidden");
     } catch (e) {}
     syncChatFabVisibility();
   }
@@ -21436,7 +21436,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-EOS-CSRF": RUNTIME.csrf_token || "",
+          "X-SwarmCNS-CSRF": RUNTIME.csrf_token || "",
         },
         body: JSON.stringify({
           message: clean,
@@ -21565,7 +21565,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (quickPrioBtn) {
       const it = itemByUid(quickPrioBtn.dataset.quickPrio);
       if (it) {
-        const ok = await executeControlAction("set_priority", { epic_id: it.epic_id, card_id: it.id, priority: 1, note: "Moved to top priority via EOS Dashboard" });
+        const ok = await executeControlAction("set_priority", { epic_id: it.epic_id, card_id: it.id, priority: 1, note: "Moved to top priority via SwarmCNS Dashboard" });
         if (ok) openItemInspector(it.uid);
       }
       return;
@@ -21766,7 +21766,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (e.target.closest("#overviewOnboardingDismissBtn")) {
       state.dismissedOnboarding = true;
       try {
-        localStorage.setItem("eos_onboarding_dismissed", "1");
+        localStorage.setItem("cns_onboarding_dismissed", "1");
       } catch (err) {}
       renderOverview();
       return;
@@ -25318,7 +25318,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       dismissAdvBtn.addEventListener("click", () => {
         state.tokenAdvisoryDismissed = true;
         try {
-          localStorage.setItem("eos_token_advisory_dismissed", "1");
+          localStorage.setItem("cns_token_advisory_dismissed", "1");
         } catch (_err) {}
         const banner = containerEl.querySelector("#apTokenAdvisoryBanner");
         if (banner) banner.hidden = true;

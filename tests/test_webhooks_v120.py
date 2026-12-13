@@ -1,4 +1,4 @@
-"""Tests for EOS v1.2.0 Universal Outbound Signed Webhooks Engine (framework/eos_webhooks.py)."""
+"""Tests for EOS v1.2.0 Universal Outbound Signed Webhooks Engine (framework/cns_webhooks.py)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_webhooks
+import cns_webhooks
 
 
 def _init_git_repo(repo_root: Path) -> None:
@@ -42,7 +42,7 @@ def _mock_public_dns(monkeypatch: pytest.MonkeyPatch, ip: str = "93.184.216.34")
             return real_getaddrinfo(host, port, *args, **kwargs)
         return [(family, socket.SOCK_STREAM, 6, "", (ip, int(port or 443)))]
 
-    monkeypatch.setattr(eos_webhooks.socket, "getaddrinfo", _fake_getaddrinfo)
+    monkeypatch.setattr(cns_webhooks.socket, "getaddrinfo", _fake_getaddrinfo)
 
 
 class _DummyResponse:
@@ -64,7 +64,7 @@ class _DummyResponse:
 
 
 def test_supported_events_exact() -> None:
-    assert eos_webhooks.SUPPORTED_EVENTS == (
+    assert cns_webhooks.SUPPORTED_EVENTS == (
         "needs_human_decision",
         "human_permission_required",
         "budget_exceeded",
@@ -83,19 +83,21 @@ def test_load_webhooks_config_defaults_and_precedence(tmp_path: Path, monkeypatc
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
 
     repo = tmp_path / "repo"
     repo.mkdir()
 
     # Absent everywhere -> clean disabled defaults
-    cfg = eos_webhooks.load_webhooks_config(repo)
+    cfg = cns_webhooks.load_webhooks_config(repo)
     assert cfg["enabled"] is False
     assert cfg["targets"] == []
     assert cfg["source"] == "none"
     assert cfg["config_path"] is None
 
     # User-global fallback
-    global_cfg = fake_home / ".eos" / "webhooks.yaml"
+    global_cfg = fake_home / ".cns" / "webhooks.yaml"
     global_cfg.parent.mkdir(parents=True)
     global_cfg.write_text(
         """
@@ -110,15 +112,15 @@ targets:
 """.lstrip(),
         encoding="utf-8",
     )
-    cfg_global = eos_webhooks.load_webhooks_config(repo)
+    cfg_global = cns_webhooks.load_webhooks_config(repo)
     assert cfg_global["source"] == "user_global"
     assert cfg_global["enabled"] is True
-    assert cfg_global["timeout_seconds"] == eos_webhooks.MAX_TIMEOUT_SECONDS
+    assert cfg_global["timeout_seconds"] == cns_webhooks.MAX_TIMEOUT_SECONDS
     assert len(cfg_global["targets"]) == 1
     assert cfg_global["targets"][0]["id"] == "global-slack"
 
-    # Repo-local (.eos-local/webhooks.yaml) takes precedence over user-global
-    local_cfg = repo / ".eos-local" / "webhooks.yaml"
+    # Repo-local (.cns-local/webhooks.yaml) takes precedence over user-global
+    local_cfg = repo / ".cns-local" / "webhooks.yaml"
     local_cfg.parent.mkdir(parents=True)
     local_cfg.write_text(
         """
@@ -130,21 +132,23 @@ targets:
     url: https://hooks.zapier.com/hooks/catch/123456/abcdef/
     format: zapier
     events: [needs_human_decision]
-    secret_env: EOS_TEST_WEBHOOK_SECRET
+    secret_env: CNS_TEST_WEBHOOK_SECRET
 """.lstrip(),
         encoding="utf-8",
     )
-    cfg_local = eos_webhooks.load_webhooks_config(repo)
+    cfg_local = cns_webhooks.load_webhooks_config(repo)
     assert cfg_local["source"] == "repo_local"
-    assert cfg_local["timeout_seconds"] == eos_webhooks.MIN_TIMEOUT_SECONDS
+    assert cfg_local["timeout_seconds"] == cns_webhooks.MIN_TIMEOUT_SECONDS
     assert cfg_local["targets"][0]["id"] == "local-zapier"
-    assert cfg_local["targets"][0]["secret_env"] == "EOS_TEST_WEBHOOK_SECRET"
+    assert cfg_local["targets"][0]["secret_env"] == "CNS_TEST_WEBHOOK_SECRET"
 
 
 def test_load_webhooks_config_refuses_tracked_or_nonlocal_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -155,15 +159,15 @@ def test_load_webhooks_config_refuses_tracked_or_nonlocal_files(tmp_path: Path, 
     tracked.write_text("enabled: true\ntargets: []\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "webhooks.yaml"], check=True)
 
-    with pytest.raises(eos_webhooks.WebhookConfigError):
-        eos_webhooks.load_webhooks_config(repo, config_path=tracked)
+    with pytest.raises(cns_webhooks.WebhookConfigError):
+        cns_webhooks.load_webhooks_config(repo, config_path=tracked)
 
     # Even untracked repo file outside .eos-local is refused
     untracked_nonlocal = repo / "eos" / "webhooks.yaml"
     untracked_nonlocal.parent.mkdir()
     untracked_nonlocal.write_text("enabled: true\ntargets: []\n", encoding="utf-8")
-    with pytest.raises(eos_webhooks.WebhookConfigError):
-        eos_webhooks.load_webhooks_config(repo, config_path=untracked_nonlocal)
+    with pytest.raises(cns_webhooks.WebhookConfigError):
+        cns_webhooks.load_webhooks_config(repo, config_path=untracked_nonlocal)
 
     # Force-tracked file inside .eos-local is ALSO refused
     local_cfg = repo / ".eos-local" / "webhooks.yaml"
@@ -171,8 +175,8 @@ def test_load_webhooks_config_refuses_tracked_or_nonlocal_files(tmp_path: Path, 
     local_cfg.write_text("enabled: true\ntargets: []\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "-f", ".eos-local/webhooks.yaml"], check=True)
 
-    with pytest.raises(eos_webhooks.WebhookConfigError):
-        eos_webhooks.load_webhooks_config(repo)
+    with pytest.raises(cns_webhooks.WebhookConfigError):
+        cns_webhooks.load_webhooks_config(repo)
 
 
 @pytest.mark.parametrize(
@@ -217,8 +221,8 @@ def test_load_webhooks_config_refuses_tracked_or_nonlocal_files(tmp_path: Path, 
     ],
 )
 def test_validate_webhook_url_blocks_ssrf_and_invalid_schemes(bad_url: str) -> None:
-    with pytest.raises(eos_webhooks.WebhookValidationError):
-        eos_webhooks.validate_webhook_url(bad_url)
+    with pytest.raises(cns_webhooks.WebhookValidationError):
+        cns_webhooks.validate_webhook_url(bad_url)
 
 
 @pytest.mark.parametrize(
@@ -238,40 +242,40 @@ def test_validate_webhook_url_blocks_dns_rebinding_to_private_ips(
     monkeypatch: pytest.MonkeyPatch, resolved_ip: str
 ) -> None:
     _mock_public_dns(monkeypatch, resolved_ip)
-    with pytest.raises(eos_webhooks.WebhookSSRFError):
-        eos_webhooks.validate_webhook_url("https://rebind.example.com/hook")
+    with pytest.raises(cns_webhooks.WebhookSSRFError):
+        cns_webhooks.validate_webhook_url("https://rebind.example.com/hook")
 
 
 def test_validate_webhook_url_allows_public_and_opt_in_private(monkeypatch: pytest.MonkeyPatch) -> None:
     _mock_public_dns(monkeypatch, "93.184.216.34")
     assert (
-        eos_webhooks.validate_webhook_url("https://hooks.zapier.com/hooks/catch/123456/abcdef/")
+        cns_webhooks.validate_webhook_url("https://hooks.zapier.com/hooks/catch/123456/abcdef/")
         == "https://hooks.zapier.com/hooks/catch/123456/abcdef/"
     )
 
     _mock_public_dns(monkeypatch, "2606:2800:220:1:248:1893:25c8:1946")
     assert (
-        eos_webhooks.validate_webhook_url("https://hooks.example.org/v1/eos")
+        cns_webhooks.validate_webhook_url("https://hooks.example.org/v1/eos")
         == "https://hooks.example.org/v1/eos"
     )
 
     # allow_private=True allows private/loopback HTTPS URLs, but NEVER plaintext http:// or file://
     assert (
-        eos_webhooks.validate_webhook_url("https://127.0.0.1:8443/hook", allow_private=True)
+        cns_webhooks.validate_webhook_url("https://127.0.0.1:8443/hook", allow_private=True)
         == "https://127.0.0.1:8443/hook"
     )
     assert (
-        eos_webhooks.validate_webhook_url("https://10.0.0.5/hook", allow_private=True)
+        cns_webhooks.validate_webhook_url("https://10.0.0.5/hook", allow_private=True)
         == "https://10.0.0.5/hook"
     )
     assert (
-        eos_webhooks.validate_webhook_url("https://[::ffff:127.0.0.1]:8443/hook", allow_private=True)
+        cns_webhooks.validate_webhook_url("https://[::ffff:127.0.0.1]:8443/hook", allow_private=True)
         == "https://[::ffff:127.0.0.1]:8443/hook"
     )
-    with pytest.raises(eos_webhooks.WebhookSSRFError):
-        eos_webhooks.validate_webhook_url("http://127.0.0.1:8443/hook", allow_private=True)
-    with pytest.raises(eos_webhooks.WebhookSSRFError):
-        eos_webhooks.validate_webhook_url("file:///etc/passwd", allow_private=True)
+    with pytest.raises(cns_webhooks.WebhookSSRFError):
+        cns_webhooks.validate_webhook_url("http://127.0.0.1:8443/hook", allow_private=True)
+    with pytest.raises(cns_webhooks.WebhookSSRFError):
+        cns_webhooks.validate_webhook_url("file:///etc/passwd", allow_private=True)
 
 
 @pytest.mark.parametrize(
@@ -288,16 +292,16 @@ def test_redirect_handler_blocks_ssrf_redirects(
     monkeypatch: pytest.MonkeyPatch, redirect_target: str, dns_ip: str
 ) -> None:
     _mock_public_dns(monkeypatch, dns_ip)
-    handler = eos_webhooks._SSRFGuardedRedirectHandler(allow_private=False)
+    handler = cns_webhooks._SSRFGuardedRedirectHandler(allow_private=False)
     req = urllib.request.Request("https://hooks.example.com/start", data=b"{}", method="POST")
     fp = io.BytesIO(b"redirect")
 
-    with pytest.raises(eos_webhooks.WebhookSSRFError):
+    with pytest.raises(cns_webhooks.WebhookSSRFError):
         handler.redirect_request(req, fp, 302, "Found", {"Location": redirect_target}, redirect_target)
     assert fp.closed
 
     # Also verify _build_ssrf_safe_opener lacks FileHandler, FTPHandler, and HTTPHandler
-    opener = eos_webhooks._build_ssrf_safe_opener(allow_private=False)
+    opener = cns_webhooks._build_ssrf_safe_opener(allow_private=False)
     handler_types = {type(h).__name__ for h in opener.handlers}
     assert "FileHandler" not in handler_types
     assert "FTPHandler" not in handler_types
@@ -311,6 +315,8 @@ def test_dispatch_event_blocks_302_redirect_from_live_server(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
 
     metadata_hit = {"called": False}
 
@@ -369,11 +375,11 @@ targets:
         opener = urllib.request.OpenerDirector()
         opener.add_handler(_LocalRedirectTestHTTPHandler())
         opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
-        opener.add_handler(eos_webhooks._SSRFGuardedRedirectHandler(allow_private=False))
+        opener.add_handler(cns_webhooks._SSRFGuardedRedirectHandler(allow_private=False))
         opener.add_handler(urllib.request.HTTPErrorProcessor())
 
-        with pytest.raises(eos_webhooks.WebhookSSRFError):
-            eos_webhooks.dispatch_event(
+        with pytest.raises(cns_webhooks.WebhookSSRFError):
+            cns_webhooks.dispatch_event(
                 repo,
                 "custom",
                 summary="Test redirect block",
@@ -388,20 +394,20 @@ targets:
 
 def test_redact_webhook_url() -> None:
     assert (
-        eos_webhooks.redact_webhook_url("https://hooks.zapier.com/hooks/catch/123456/secret-token/")
+        cns_webhooks.redact_webhook_url("https://hooks.zapier.com/hooks/catch/123456/secret-token/")
         == "https://hooks.zapier.com/<redacted>"
     )
     assert (
-        eos_webhooks.redact_webhook_url("https://maker.ifttt.com/trigger/eos/with/key/MY_SECRET_KEY?val=42")
+        cns_webhooks.redact_webhook_url("https://maker.ifttt.com/trigger/eos/with/key/MY_SECRET_KEY?val=42")
         == "https://maker.ifttt.com/<redacted>?<redacted>"
     )
     assert (
-        eos_webhooks.redact_webhook_url("https://user:pass@hooks.example.com:8443/api/webhooks/1/tok?a=b#frag")
+        cns_webhooks.redact_webhook_url("https://user:pass@hooks.example.com:8443/api/webhooks/1/tok?a=b#frag")
         == "https://hooks.example.com:8443/<redacted>?<redacted>"
     )
-    assert eos_webhooks.redact_webhook_url("https://hooks.example.com/") == "https://hooks.example.com/"
-    assert eos_webhooks.redact_webhook_url("") == "<redacted>"
-    assert eos_webhooks.redact_webhook_url("not-a-url") == "<redacted>"
+    assert cns_webhooks.redact_webhook_url("https://hooks.example.com/") == "https://hooks.example.com/"
+    assert cns_webhooks.redact_webhook_url("") == "<redacted>"
+    assert cns_webhooks.redact_webhook_url("not-a-url") == "<redacted>"
 
 
 def test_format_payload_all_five_formats() -> None:
@@ -417,10 +423,10 @@ def test_format_payload_all_five_formats() -> None:
         "metadata": {"priority": "high", "count": 2},
     }
 
-    generic = eos_webhooks.format_payload("generic", base)
+    generic = cns_webhooks.format_payload("generic", base)
     assert generic == base
 
-    zapier = eos_webhooks.format_payload("zapier", base)
+    zapier = cns_webhooks.format_payload("zapier", base)
     assert zapier["event"] == "needs_human_decision"
     assert zapier["repo_id"] == "demo-repo"
     assert zapier["epic"] == "EPIC_017_ECO"
@@ -428,38 +434,40 @@ def test_format_payload_all_five_formats() -> None:
     assert zapier["source"] == "eos"
     assert json.loads(zapier["metadata_json"]) == {"count": 2, "priority": "high"}
 
-    ifttt = eos_webhooks.format_payload("ifttt", base)
+    ifttt = cns_webhooks.format_payload("ifttt", base)
     assert ifttt == {
         "value1": "[EOS] needs_human_decision",
         "value2": "Review Gate G1",
         "value3": "demo-repo/EPIC_017_ECO/S1-01",
     }
 
-    slack = eos_webhooks.format_payload("slack", base)
+    slack = cns_webhooks.format_payload("slack", base)
     assert "needs_human_decision" in slack["text"]
     assert "Review Gate G1" in slack["text"]
     assert isinstance(slack["blocks"], list) and len(slack["blocks"]) == 2
 
-    discord = eos_webhooks.format_payload("discord", base)
+    discord = cns_webhooks.format_payload("discord", base)
     assert "needs_human_decision" in discord["content"]
     assert "Review Gate G1" in discord["content"]
     assert len(discord["content"]) <= 2000
 
-    with pytest.raises(eos_webhooks.WebhookValidationError):
-        eos_webhooks.format_payload("xmlrpc", base)
+    with pytest.raises(cns_webhooks.WebhookValidationError):
+        cns_webhooks.format_payload("xmlrpc", base)
 
 
 def test_sign_payload_hmac_sha256() -> None:
     body = b'{"event":"paused","summary":"Hold"}'
     secret = "super-secret-signing-key"
     expected = "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    assert eos_webhooks.sign_payload(body, secret) == expected
+    assert cns_webhooks.sign_payload(body, secret) == expected
 
 
 def test_dispatch_event_zero_network_when_unconfigured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -467,15 +475,15 @@ def test_dispatch_event_zero_network_when_unconfigured(tmp_path: Path, monkeypat
     def _fail_if_called(*args, **kwargs):
         raise AssertionError("Network or DNS must NOT be called when webhooks are unconfigured")
 
-    monkeypatch.setattr(eos_webhooks.socket, "getaddrinfo", _fail_if_called)
-    monkeypatch.setattr(eos_webhooks.urllib.request, "OpenerDirector", _fail_if_called)
+    monkeypatch.setattr(cns_webhooks.socket, "getaddrinfo", _fail_if_called)
+    monkeypatch.setattr(cns_webhooks.urllib.request, "OpenerDirector", _fail_if_called)
 
-    res = eos_webhooks.dispatch_event(repo, "paused", summary="Paused")
+    res = cns_webhooks.dispatch_event(repo, "paused", summary="Paused")
     assert res["ok"] is True
     assert res["enabled"] is False
     assert res["dispatched"] == 0
     assert res["results"] == []
-    assert not eos_webhooks.webhook_log_path(repo).exists()
+    assert not cns_webhooks.webhook_log_path(repo).exists()
 
 
 def test_dispatch_event_dry_run_and_status_and_log_permissions(
@@ -484,7 +492,9 @@ def test_dispatch_event_dry_run_and_status_and_log_permissions(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_TEST_HMAC_KEY", "test-hmac-secret")
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
+    monkeypatch.setenv("CNS_TEST_HMAC_KEY", "test-hmac-secret")
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -500,7 +510,7 @@ targets:
     url: https://hooks.zapier.com/hooks/catch/999/{secret_path_token}/?api_key=SECRET_QUERY_VAL
     format: zapier
     events: [needs_human_decision, paused]
-    secret_env: EOS_TEST_HMAC_KEY
+    secret_env: CNS_TEST_HMAC_KEY
     enabled: true
   - id: disabled-hook
     url: https://discord.com/api/webhooks/111/DISABLED_SECRET
@@ -515,9 +525,9 @@ targets:
     def _fail_network(*args, **kwargs):
         raise AssertionError("dry_run must not make DNS or network calls")
 
-    monkeypatch.setattr(eos_webhooks.socket, "getaddrinfo", _fail_network)
+    monkeypatch.setattr(cns_webhooks.socket, "getaddrinfo", _fail_network)
 
-    res = eos_webhooks.dispatch_event(
+    res = cns_webhooks.dispatch_event(
         repo,
         "paused",
         epic="EPIC_017_ECO",
@@ -538,7 +548,7 @@ targets:
     assert "SECRET_QUERY_VAL" not in item["redacted_url"]
     assert item["payload"]["event"] == "paused"
 
-    log_file = eos_webhooks.webhook_log_path(repo)
+    log_file = cns_webhooks.webhook_log_path(repo)
     assert log_file.is_file()
     if os.name != "nt":
         assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
@@ -549,7 +559,7 @@ targets:
     assert "test-hmac-secret" not in log_text
 
     # webhooks_status makes zero network calls and exposes zero secrets
-    status = eos_webhooks.webhooks_status(repo)
+    status = cns_webhooks.webhooks_status(repo)
     assert status["enabled"] is True
     assert status["source"] == "repo_local"
     assert len(status["targets"]) == 2
@@ -574,8 +584,10 @@ def test_dispatch_event_with_mock_http_server_and_hmac_verification(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
     signing_secret = "local-server-hmac-secret"
-    monkeypatch.setenv("EOS_LOCAL_HOOK_SECRET", signing_secret)
+    monkeypatch.setenv("CNS_LOCAL_HOOK_SECRET", signing_secret)
 
     received: list[dict[str, object]] = []
 
@@ -586,7 +598,7 @@ def test_dispatch_event_with_mock_http_server_and_hmac_verification(
             received.append({
                 "path": self.path,
                 "body": body,
-                "signature": self.headers.get("X-EOS-Signature-256"),
+                "signature": self.headers.get("X-SwarmCNS-Signature-256"),
                 "event": self.headers.get("X-EOS-Event"),
                 "content_type": self.headers.get("Content-Type"),
             })
@@ -616,7 +628,7 @@ targets:
     url: https://hooks.example.test/catch/secret-token-xyz
     format: generic
     events: [sentinel_ready]
-    secret_env: EOS_LOCAL_HOOK_SECRET
+    secret_env: CNS_LOCAL_HOOK_SECRET
 """.lstrip(),
             encoding="utf-8",
         )
@@ -637,7 +649,7 @@ targets:
                 direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 return direct.open(fwd, timeout=timeout)
 
-        res = eos_webhooks.dispatch_event(
+        res = cns_webhooks.dispatch_event(
             repo,
             "sentinel_ready",
             epic="EPIC_017_ECO",
@@ -677,6 +689,8 @@ def test_dispatch_event_fail_safe_http_error_and_redaction(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
     _mock_public_dns(monkeypatch, "93.184.216.34")
 
     repo = tmp_path / "repo"
@@ -702,7 +716,7 @@ targets:
             raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
 
     # Default raise_on_error=False must NOT raise
-    res = eos_webhooks.dispatch_event(
+    res = cns_webhooks.dispatch_event(
         repo,
         "budget_exceeded",
         summary="Cap hit",
@@ -717,17 +731,17 @@ targets:
     assert "SECRET_Q" not in (err_item["error"] or "")
 
     # Log must also have zero secret token leakage
-    log_text = eos_webhooks.webhook_log_path(repo).read_text(encoding="utf-8")
+    log_text = cns_webhooks.webhook_log_path(repo).read_text(encoding="utf-8")
     assert "SECRET_TOKEN_999" not in log_text
     assert "SECRET_Q" not in log_text
 
-    status = eos_webhooks.webhooks_status(repo)
+    status = cns_webhooks.webhooks_status(repo)
     assert status["deliveries"]["total"] == 1
     assert status["deliveries"]["error"] == 1
 
     # Explicit raise_on_error=True raises WebhookDeliveryError
-    with pytest.raises(eos_webhooks.WebhookDeliveryError):
-        eos_webhooks.dispatch_event(
+    with pytest.raises(cns_webhooks.WebhookDeliveryError):
+        cns_webhooks.dispatch_event(
             repo,
             "budget_exceeded",
             summary="Cap hit",
@@ -758,7 +772,7 @@ targets:
     outside.write_text("", encoding="utf-8")
     (cfg_dir / "webhook_log.jsonl").symlink_to(outside)
 
-    res = eos_webhooks.dispatch_event(
+    res = cns_webhooks.dispatch_event(
         repo,
         "custom",
         summary="Non-JSON metadata & symlinked log",
@@ -771,8 +785,8 @@ targets:
     assert outside.read_text(encoding="utf-8") == ""
 
     # With raise_on_error=True, symlinked log raises WebhookDeliveryError
-    with pytest.raises(eos_webhooks.WebhookDeliveryError):
-        eos_webhooks.dispatch_event(
+    with pytest.raises(cns_webhooks.WebhookDeliveryError):
+        cns_webhooks.dispatch_event(
             repo,
             "custom",
             summary="Symlinked log strict",

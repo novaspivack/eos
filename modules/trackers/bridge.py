@@ -35,10 +35,10 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
-import eos_config  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_secret_patterns  # noqa: E402
-import eos_security  # noqa: E402
+import cns_config  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_secret_patterns  # noqa: E402
+import cns_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 try:
@@ -124,6 +124,10 @@ _WALK_SKIP_DIRS = frozenset({
     ".git",
     ".hg",
     ".svn",
+    ".cns-site",
+    ".cns-board",
+    ".cns-chat",
+    ".cns-local",
     ".eos-site",
     ".eos-board",
     ".eos-chat",
@@ -132,6 +136,7 @@ _WALK_SKIP_DIRS = frozenset({
     "__pycache__",
     "node_modules",
     "examples",
+    "cns",
     "eos",
     ".lake",
 })
@@ -175,7 +180,7 @@ _CREDIT_CARD_RE = re.compile(
 )
 
 _SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    *(("secret_token", pat) for _lbl, pat in eos_secret_patterns.SECRET_PATTERNS),
+    *(("secret_token", pat) for _lbl, pat in cns_secret_patterns.SECRET_PATTERNS),
     ("secret_token", re.compile(r"\b(?:sk|pk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b")),
 )
 
@@ -303,7 +308,7 @@ def evaluate_tracker_import_gate(
 
 def sanitize_external_text(text: str | None) -> str:
     """Strip ANSI/control/bidi/tag chars and neutralize closing fence tags."""
-    cleaned = eos_security.sanitize_untrusted_text(text)
+    cleaned = cns_security.sanitize_untrusted_text(text)
     if not cleaned:
         return ""
     cleaned = re.sub(
@@ -495,7 +500,7 @@ def _private_stream_paths(repo_root: Path) -> set[Path]:
     root = repo_root.resolve()
     priv: set[Path] = set()
     try:
-        scfg = eos_config.load_streams_config(repo_root=root)
+        scfg = cns_config.load_streams_config(repo_root=root)
     except Exception:
         return priv
     for entry in scfg.get("streams") or []:
@@ -694,7 +699,7 @@ def _normalize_jira_item(raw: dict[str, Any]) -> dict[str, Any]:
     raw_title = str(fields.get("summary") or raw.get("summary") or raw.get("title") or key or "")
     title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
     if not key or not title:
-        raise epic_mod.EosError("Jira issue payload requires 'key' (or 'id') and 'fields.summary'")
+        raise epic_mod.CnsError("Jira issue payload requires 'key' (or 'id') and 'fields.summary'")
 
     raw_desc = fields.get("description")
     desc = _extract_adf_text(raw_desc) if isinstance(raw_desc, (dict, list)) else str(raw_desc or "")
@@ -737,7 +742,7 @@ def _normalize_linear_item(raw: dict[str, Any]) -> dict[str, Any]:
     ext_id = str(raw.get("identifier") or raw.get("id") or "").strip()
     title = " ".join(sanitize_external_text(str(raw.get("title") or ext_id or "")).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Linear issue payload requires 'identifier' (or 'id') and 'title'")
+        raise epic_mod.CnsError("Linear issue payload requires 'identifier' (or 'id') and 'title'")
 
     desc = str(raw.get("description") or "")
     state_obj = raw.get("state")
@@ -773,7 +778,7 @@ def _normalize_trello_item(raw: dict[str, Any], list_map: dict[str, str]) -> dic
     ext_id = str(raw.get("id") or raw.get("shortLink") or raw.get("idShort") or "").strip()
     title = " ".join(sanitize_external_text(str(raw.get("name") or raw.get("title") or ext_id or "")).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Trello card payload requires 'id' and 'name'")
+        raise epic_mod.CnsError("Trello card payload requires 'id' and 'name'")
 
     desc = str(raw.get("desc") or raw.get("description") or "")
     closed_flag = bool(raw.get("closed", False))
@@ -852,7 +857,7 @@ def _normalize_notion_item(raw: dict[str, Any]) -> dict[str, Any]:
         title_val = str(raw.get("title") or raw.get("name") or ext_id or "")
     title = " ".join(sanitize_external_text(title_val).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Notion page payload requires 'id' and a title property")
+        raise epic_mod.CnsError("Notion page payload requires 'id' and a title property")
 
     if not ext_status:
         ext_status = str(raw.get("status") or "open").strip() or "open"
@@ -888,7 +893,7 @@ def _normalize_salesforce_item(raw: dict[str, Any]) -> dict[str, Any]:
     raw_title = str(raw.get("Subject") or raw.get("Name") or raw.get("Title") or ext_id or "")
     title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Salesforce record payload requires 'Id' and 'Name' or 'Subject'")
+        raise epic_mod.CnsError("Salesforce record payload requires 'Id' and 'Name' or 'Subject'")
 
     ext_status = str(raw.get("StageName") or raw.get("Status") or raw.get("State") or "open").strip() or "open"
     is_closed = _is_external_status_closed(ext_status, explicit_closed=bool(raw.get("IsClosed", False)))
@@ -987,7 +992,7 @@ def _normalize_hubspot_item(raw: dict[str, Any]) -> dict[str, Any]:
     )
     title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             "HubSpot payload requires 'id' and a subject/dealname/title property "
             f"(keys present: {', '.join(sorted(str(k) for k in raw.keys())[:10])})"
         )
@@ -1081,7 +1086,7 @@ def _normalize_generic_item(raw: dict[str, Any]) -> dict[str, Any]:
         if not title:
             missing.append("'title'/'name'/'summary'")
         present = ", ".join(sorted(str(k) for k in raw.keys())[:10]) or "<empty>"
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Generic item payload missing required field(s): {', '.join(missing)} (keys present: {present})"
         )
 
@@ -1291,11 +1296,11 @@ def _extract_raw_items(provider: str, payload: Any) -> tuple[list[dict[str, Any]
             else:
                 items = [payload]
     else:
-        raise epic_mod.EosError(f"Tracker payload for {provider!r} must be a JSON object or array")
+        raise epic_mod.CnsError(f"Tracker payload for {provider!r} must be a JSON object or array")
 
     for idx, entry in enumerate(items):
         if not isinstance(entry, dict):
-            raise epic_mod.EosError(f"Tracker item [{idx}] for {provider!r} must be a JSON object")
+            raise epic_mod.CnsError(f"Tracker item [{idx}] for {provider!r} must be a JSON object")
     return items, list_map
 
 
@@ -1303,7 +1308,7 @@ def normalize_tracker_items(provider: str, payload: Any) -> list[dict[str, Any]]
     """Normalize a provider payload into a list of thin, sanitized item dicts."""
     clean_provider = str(provider or "").strip().lower()
     if clean_provider not in SUPPORTED_PROVIDERS:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Unsupported provider {provider!r} (deny_invalid_provider; expected one of {', '.join(SUPPORTED_PROVIDERS)})"
         )
     normalized: list[dict[str, Any]] = []
@@ -1355,9 +1360,9 @@ def _validate_limit(limit: int | None) -> int:
     if limit is None:
         return DEFAULT_TRACKER_IMPORT_LIMIT
     if isinstance(limit, bool) or not isinstance(limit, int):
-        raise epic_mod.EosError(f"--limit must be an integer (got {limit!r})")
+        raise epic_mod.CnsError(f"--limit must be an integer (got {limit!r})")
     if limit <= 0 or limit > MAX_TRACKER_IMPORT_LIMIT:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"--limit must be between 1 and {MAX_TRACKER_IMPORT_LIMIT} (got {limit})"
         )
     return limit
@@ -1461,7 +1466,7 @@ def sync_plan(
     """Read-only preview classifying ``to_create``, ``already_linked``, ``status_drift``, ``blocked_pii``, and ``over_limit``."""
     clean_provider = str(provider or "").strip().lower()
     if clean_provider not in SUPPORTED_PROVIDERS:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Unsupported provider {provider!r} (deny_invalid_provider; expected one of {', '.join(SUPPORTED_PROVIDERS)})"
         )
     eff_limit = _validate_limit(limit)
@@ -1471,10 +1476,10 @@ def sync_plan(
     repo_root = (ep.repo_root or ep.root).resolve()
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
 
-    eff_cfg = eos_config.load_repo_config(repo_root=repo_root)
-    is_multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    eff_cfg = cns_config.load_repo_config(repo_root=repo_root)
+    is_multi_user = cns_config.is_multi_user_mode(eff_cfg)
     is_private = _is_epic_private_stream(repo_root, ep)
     over_limit = len(items) > eff_limit
 
@@ -1541,17 +1546,17 @@ def sync_plan(
             )
             continue
 
-        eos_closed = existing.status in _CLOSED_EOS_STATUSES
+        cns_closed = existing.status in _CLOSED_EOS_STATUSES
         ext_closed = bool(it["is_closed"])
         linked_entry = {
             **base,
             "card_id": existing.id,
-            "eos_status": existing.status,
-            "eos_stage": existing.stage,
+            "cns_status": existing.status,
+            "cns_stage": existing.stage,
         }
-        if eos_closed and not ext_closed:
+        if cns_closed and not ext_closed:
             status_drift.append({**linked_entry, "drift": "closed_in_eos_open_in_tracker"})
-        elif not eos_closed and ext_closed:
+        elif not cns_closed and ext_closed:
             status_drift.append({**linked_entry, "drift": "closed_in_tracker_open_in_eos"})
         else:
             already_linked.append(linked_entry)
@@ -1595,7 +1600,7 @@ def sync_import(
     """Import normalized tracker items as quarantined thin EOS cards (idempotent & fail-closed)."""
     clean_provider = str(provider or "").strip().lower()
     if clean_provider not in SUPPORTED_PROVIDERS:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Unsupported provider {provider!r} (deny_invalid_provider; expected one of {', '.join(SUPPORTED_PROVIDERS)})"
         )
     eff_limit = _validate_limit(limit)
@@ -1603,8 +1608,8 @@ def sync_import(
 
     ep = epic_mod.load_epic(epic_path)
     repo_root = (ep.repo_root or ep.root).resolve()
-    eff_cfg = eos_config.load_repo_config(repo_root=repo_root)
-    is_multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    eff_cfg = cns_config.load_repo_config(repo_root=repo_root)
+    is_multi_user = cns_config.is_multi_user_mode(eff_cfg)
     is_private = _is_epic_private_stream(repo_root, ep)
 
     batch_over = len(items) > eff_limit
@@ -1617,7 +1622,7 @@ def sync_import(
             allow_pii_in_private=allow_pii_private,
             is_multi_user_unapproved=is_multi_user,
         )
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Tracker import denied ({verdict}): batch of {len(items)} items exceeds limit {eff_limit}"
         )
 
@@ -1633,7 +1638,7 @@ def sync_import(
             has_secret=True,
         )
         kinds = sorted({f["kind"] for it in secret_items for f in (it.get("secret_findings") or [])})
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Tracker import denied ({verdict}): detected raw secret/credential/SSN/PAN ({', '.join(kinds)}) "
             f"across {len(secret_items)} item(s); raw credentials are never permitted even with --allow-pii-private"
         )
@@ -1651,7 +1656,7 @@ def sync_import(
         )
         if verdict != "allow_quarantined":
             kinds = sorted({f["kind"] for it in pii_items for f in it["pii_findings"]})
-            raise epic_mod.EosError(
+            raise epic_mod.CnsError(
                 f"Tracker import denied ({verdict}): detected unredacted {', '.join(kinds)} across "
                 f"{len(pii_items)} item(s) for non-private/unapproved stream"
             )
@@ -1660,12 +1665,12 @@ def sync_import(
         eff_stages = epic_mod._effective_stages(repo_root)
         req_stage = str(stage).strip().upper()
         if req_stage not in eff_stages:
-            raise epic_mod.EosError(f"--stage {stage!r} not in {', '.join(eff_stages)}")
+            raise epic_mod.CnsError(f"--stage {stage!r} not in {', '.join(eff_stages)}")
 
     def _run_unlocked() -> dict[str, Any]:
         cards, load_errs = epic_mod.load_cards(ep)
         if load_errs:
-            raise epic_mod.EosError("; ".join(load_errs))
+            raise epic_mod.CnsError("; ".join(load_errs))
 
         results: list[dict[str, Any]] = []
         created_count = 0
@@ -1963,30 +1968,30 @@ def export_status(
     """Emit compact JSON, Markdown, Jira ADF, or Linear GraphQL summary citing ``external_refs``, ``status``, SHA-256 ``evidence_hashes``, and verify receipts."""
     clean_provider = str(provider or "").strip().lower()
     if clean_provider not in SUPPORTED_PROVIDERS:
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Unsupported provider {provider!r} (deny_invalid_provider; expected one of {', '.join(SUPPORTED_PROVIDERS)})"
         )
     clean_format = str(output_format or "markdown").strip().lower()
     if clean_format not in ("markdown", "json", "jira-adf", "linear-graphql"):
-        raise epic_mod.EosError(
+        raise epic_mod.CnsError(
             f"Unsupported export-status format {output_format!r} (expected markdown|json|jira-adf|linear-graphql)"
         )
 
     ep = epic_mod.load_epic(epic_path)
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
+        raise epic_mod.CnsError("; ".join(load_errs))
 
     selected_ids: list[str] = []
     if card_ids is not None:
         clean_ids = [cid.strip() for cid in card_ids if cid and cid.strip()]
         if not clean_ids:
-            raise epic_mod.EosError("--cards requires at least one card ID when specified")
+            raise epic_mod.CnsError("--cards requires at least one card ID when specified")
         for cid in clean_ids:
             if cid not in cards:
-                raise epic_mod.EosError(f"Card {cid!r} not found in {ep.name}")
+                raise epic_mod.CnsError(f"Card {cid!r} not found in {ep.name}")
             if getattr(cards[cid], "error", None):
-                raise epic_mod.EosError(f"{cid}: {cards[cid].error}")
+                raise epic_mod.CnsError(f"{cid}: {cards[cid].error}")
             selected_ids.append(cid)
     else:
         for cid in sorted(cards.keys(), key=epic_mod.natural_key):
@@ -2217,11 +2222,12 @@ def _discover_public_epics(repo_root: Path) -> list[Any]:
     seen: set[Path] = set()
     for dirpath, dirnames, _ in os.walk(root, followlinks=False):
         cur = Path(dirpath)
-        if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+        meta_dir = next((cur / m for m in ("_cns", "_eos") if (cur / m / "EPIC.md").is_file() and (cur / m / "work").is_dir()), None)
+        if meta_dir is not None:
             resolved = cur.resolve()
             is_priv = (
                 any(resolved == p or resolved.is_relative_to(p) for p in priv_paths)
-                or eos_privacy.is_epic_meta_private(resolved)
+                or cns_privacy.is_epic_meta_private(resolved)
             )
             try:
                 rel_parts_low = {part.lower() for part in resolved.relative_to(root).parts}
@@ -2232,7 +2238,7 @@ def _discover_public_epics(repo_root: Path) -> list[Any]:
                 and not _is_epic_tracked_in_git(git_root, resolved)
                 and (
                     _is_path_gitignored(git_root, resolved)
-                    or _is_path_gitignored(git_root, resolved / "_eos" / "work")
+                    or _is_path_gitignored(git_root, resolved / meta_dir.name / "work")
                 )
             )
             if (
@@ -2245,9 +2251,9 @@ def _discover_public_epics(repo_root: Path) -> list[Any]:
                 seen.add(resolved)
                 try:
                     epics.append(epic_mod.load_epic(resolved))
-                except epic_mod.EosError:
+                except epic_mod.CnsError:
                     pass
-            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d != "_eos"]
+            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d not in ("_cns", "_eos")]
             continue
         dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS]
     return epics
@@ -2273,7 +2279,7 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
             c = cards[cid]
             if getattr(c, "error", None):
                 continue
-            if eos_privacy.card_matches_private_policy(card_meta=c.meta, repo_root=root):
+            if cns_privacy.card_matches_private_policy(card_meta=c.meta, repo_root=root):
                 continue
             ptags = _card_provider_tags(c)
             norm_refs = [_normalize_url(r) for r in c.lst("external_refs")]
@@ -2336,12 +2342,12 @@ def _read_tracker_input(provider: str, from_file: Path | None, use_stdin: bool) 
     if from_file is not None:
         src = from_file.expanduser().resolve()
         if not src.is_file():
-            raise epic_mod.EosError(f"Input file not found: {src}")
+            raise epic_mod.CnsError(f"Input file not found: {src}")
         raw_text = src.read_text(encoding="utf-8", errors="replace")
     elif use_stdin:
         raw_text = sys.stdin.read()
     else:
-        raise epic_mod.EosError("Specify --from-file <PATH> or --stdin")
+        raise epic_mod.CnsError("Specify --from-file <PATH> or --stdin")
 
     clean_provider = str(provider or "").strip().lower()
     if clean_provider == "ci-log":
@@ -2358,7 +2364,7 @@ def _read_tracker_input(provider: str, from_file: Path | None, use_stdin: bool) 
     try:
         return json.loads(raw_text)
     except json.JSONDecodeError as exc:
-        raise epic_mod.EosError(f"Invalid JSON input: {exc}") from exc
+        raise epic_mod.CnsError(f"Invalid JSON input: {exc}") from exc
 
 
 def _handle_sync_plan(args: argparse.Namespace, _epic_mod: Any) -> int:

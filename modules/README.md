@@ -1,20 +1,20 @@
-# EOS Optional Modules
+# SwarmCNS™ Optional Modules
 
-Optional modules add specialized domain capabilities—such as theoretical research tracking, Lean 4 proof swarms, AutoResearch loops, release gates, or CRM outreach—without adding bloat to ordinary software repositories. Every module is **off by default**, zero-dependency (Python 3.10+ stdlib and `PyYAML` only), and strictly isolated from core EOS unless explicitly installed.
+Optional modules add specialized domain capabilities—such as theoretical research tracking, Lean 4 proof swarms, AutoResearch loops, release gates, or CRM outreach—without adding bloat to ordinary software repositories. Every module is **off by default**, zero-dependency (Python 3.10+ stdlib and `PyYAML` only), and strictly isolated from core SwarmCNS unless explicitly installed.
 
 ## Table of Contents
 
 1. [Available Optional Modules](#available-optional-modules)
 2. [Module Capabilities & Reference](#module-capabilities--reference)
 3. [Install, Enable & Sync Modules](#install-enable--sync-modules)
-4. [How Core EOS Calls a Module](#how-core-eos-calls-a-module)
-5. [Adding a New Module to EOS](#adding-a-new-module-to-eos)
+4. [How Core SwarmCNS Calls a Module](#how-core-swarmcns-calls-a-module)
+5. [Adding a New Module to SwarmCNS](#adding-a-new-module-to-swarmcns)
 
 ---
 
 ## Available Optional Modules
 
-A plain EOS install or upgrade never copies optional modules, and default agent rules never mention them. When a module is off, core EOS never imports it, so validation, rendering, and the Dashboard behave identically to a core-only setup.
+A plain SwarmCNS install or upgrade never copies optional modules, and default agent rules never mention them. When a module is off, core SwarmCNS never imports it, so validation, rendering, and the Dashboard behave identically to a core-only setup.
 
 | Module | Install When | Not For | Rulebook & Handbook |
 | :--- | :--- | :--- | :--- |
@@ -23,7 +23,7 @@ A plain EOS install or upgrade never copies optional modules, and default agent 
 | **`releases`** | Your repo cuts versioned releases, enforces pre-release gates, generates changelogs, or tracks incidents and postmortems. | Early prototypes without versioned releases or incident records | [RELEASES_RULES.md](releases/RELEASES_RULES.md) · [Handbook](../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) |
 | **`lean`** | Your repo runs a 5–100+ agent Lean 4 formalization or proof swarm. | Code-only repositories without Lean 4 theorems | [LEAN_RULES.md](lean/LEAN_RULES.md) · [Handbook](../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) |
 | **`ops`** | Your repo runs founder/team CRM, outreach cadences, Chief of Staff overdue radar, or strict PII-commit guards. | Repositories with no outreach or CRM workflows | [OPS_RULES.md](ops/OPS_RULES.md) · [Handbook](../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
-| **`github_bridge`** | Your repo syncs labeled GitHub Issues into EOS cards and posts PR verification receipt summaries. | Repositories not using GitHub Issues or PR summaries | [GITHUB_BRIDGE_RULES.md](github_bridge/GITHUB_BRIDGE_RULES.md) · [Handbook](../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
+| **`github_bridge`** | Your repo syncs labeled GitHub Issues into SwarmCNS cards and posts PR verification receipt summaries. | Repositories not using GitHub Issues or PR summaries | [GITHUB_BRIDGE_RULES.md](github_bridge/GITHUB_BRIDGE_RULES.md) · [Handbook](../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **`trackers`** | Your repo syncs filtered active working sets from Jira, Linear, Trello, Notion, Salesforce/HubSpot CRM, or custom JSON and exports verification receipts. | Repositories without external issue trackers/CRMs, or full database mirroring | [TRACKERS_RULES.md](trackers/TRACKERS_RULES.md) · [Handbook](../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) |
 | **`autopilot`** | Your repo enables local, bounded `eos dispatch` Autopilot execution over ready cards in isolated sibling Git worktrees with `<= 5s` watchdog termination and budget pacing. | Repositories using only interactive IDE chats or manual card execution | [AUTOPILOT_RULES.md](autopilot/AUTOPILOT_RULES.md) · [Handbook](../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) |
 
@@ -31,8 +31,8 @@ All eight official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`,
 
 ### `autopilot` — Opt-In Local Dispatcher, Declarative Runners & `<= 5s` Watchdog
 
-- **Opt-in & dormant by default:** Enables `epic.py dispatch` without changing core EOS behavior when disabled (`framework/` never imports `modules/autopilot/`).
-- **Layer-1 clamped execution:** Every dispatch passes `evaluate_autopilot_dispatch_gate()`, monotonic `basic`/`engineer` capability clamping from `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, isolated `eos_worktree` lifecycles, scrubbed `FORBIDDEN_CREDENTIAL_ENVS` (`validate_runner_argv` blocking `git push`/`--no-verify`/`rm -rf`), `<= 5s` `os.killpg` watchdog cleanup, `eos rewind` archive-before-reset on failures, and symmetric `ResultsLedger` logging.
+- **Opt-in & dormant by default:** Enables `epic.py dispatch` without changing core SwarmCNS behavior when disabled (`framework/` never imports `modules/autopilot/`).
+- **Layer-1 clamped execution:** Every dispatch passes `evaluate_autopilot_dispatch_gate()`, monotonic `basic`/`engineer` capability clamping from `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, isolated `cns_worktree` lifecycles, scrubbed `FORBIDDEN_CREDENTIAL_ENVS` (`validate_runner_argv` blocking `git push`/`--no-verify`/`rm -rf`), `<= 5s` `os.killpg` watchdog cleanup, `eos rewind` archive-before-reset on failures, and symmetric `ResultsLedger` logging.
 
 ```sh
 # Preview dispatch gates and run one bounded engineer-profile pass
@@ -100,8 +100,8 @@ python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
 ### `ops` — CRM, Outreach Cadences & PII Protection
 
 - **Stages & schema:** Adds typed `cadence_days` and `pii_redacted` schema fields on `CRM-*` cards.
-- **CLI & MCP integration:** Registers `epic.py ops due`, `epic.py ops touch`, and `epic.py ops pii-scan`, plus read-tier MCP tool `eos_ops_due` (excluding private streams and redacting PII in `readonly` profile).
-- **Hard PII/secret guard:** Both `epic.py validate` and `scripts/check_eos_invariants.py` block unredacted PII or secrets from being committed in Git-tracked `CRM-*` cards.
+- **CLI & MCP integration:** Registers `epic.py ops due`, `epic.py ops touch`, and `epic.py ops pii-scan`, plus read-tier MCP tool `cns_ops_due` (excluding private streams and redacting PII in `readonly` profile).
+- **Hard PII/secret guard:** Both `epic.py validate` and `scripts/check_cns_invariants.py` block unredacted PII or secrets from being committed in Git-tracked `CRM-*` cards.
 
 ```sh
 # List overdue outreach items and scan CRM cards for unredacted PII
@@ -111,9 +111,9 @@ python3 eos/epic.py ops pii-scan --strict
 
 ### `github_bridge` — GitHub Issues & PR Two-Way Bridge
 
-- **Offline-deterministic CLI (`epic.py gh`):** Registers `epic.py gh import-issue`, `epic.py gh format-pr-comment`, `epic.py gh check-pr`, and `epic.py gh sync-plan` operating strictly on local/stdin JSON payloads (zero network module imports in core). Note that core EOS also includes standalone `epic.py check-pr` so repositories without `github_bridge` enabled can enforce PR Proof Packets.
+- **Offline-deterministic CLI (`epic.py gh`):** Registers `epic.py gh import-issue`, `epic.py gh format-pr-comment`, `epic.py gh check-pr`, and `epic.py gh sync-plan` operating strictly on local/stdin JSON payloads (zero network module imports in core). Note that core SwarmCNS also includes standalone `epic.py check-pr` so repositories without `github_bridge` enabled can enforce PR Proof Packets.
 - **Idempotency & prompt-injection fencing:** Deduplicates imported GitHub Issues by canonical `html_url` in `external_refs`, marks cards `created_by: external-github-issue` (never auto-approved in `multi_user` mode), and fences untrusted issue text inside `<untrusted_external>`.
-- **GitHub Actions pairing:** Pairs with [examples/ci/eos-github-bridge.yml](../examples/ci/eos-github-bridge.yml) for least-privilege, branch-serialized issue imports and idempotent PR verification comments (`<!-- eos-pr-summary -->`).
+- **GitHub Actions pairing:** Pairs with [examples/ci/cns-github-bridge.yml](../examples/ci/cns-github-bridge.yml) for least-privilege, branch-serialized issue imports and idempotent PR verification comments (`<!-- eos-pr-summary -->`).
 
 ```sh
 # Import a GitHub Issue JSON payload idempotently and format a PR verification comment
@@ -136,8 +136,8 @@ python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 
 ### `autopilot` — Opt-In Local Dispatcher, Declarative Runners & `<= 5s` Watchdog
 
-- **Opt-in & dormant by default:** Enables `epic.py dispatch` without changing core EOS behavior when disabled (`framework/` never imports `modules/autopilot/`).
-- **Layer-1 clamped execution:** Every dispatch passes `evaluate_autopilot_dispatch_gate()`, monotonic `basic`/`engineer` capability clamping from `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, isolated `eos_worktree` lifecycles, scrubbed `FORBIDDEN_CREDENTIAL_ENVS` (`validate_runner_argv` blocking `git push`/`--no-verify`/`rm -rf`), `<= 5s` `os.killpg` watchdog cleanup, `eos rewind` archive-before-reset on failures, and symmetric `ResultsLedger` logging.
+- **Opt-in & dormant by default:** Enables `epic.py dispatch` without changing core SwarmCNS behavior when disabled (`framework/` never imports `modules/autopilot/`).
+- **Layer-1 clamped execution:** Every dispatch passes `evaluate_autopilot_dispatch_gate()`, monotonic `basic`/`engineer` capability clamping from `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, isolated `cns_worktree` lifecycles, scrubbed `FORBIDDEN_CREDENTIAL_ENVS` (`validate_runner_argv` blocking `git push`/`--no-verify`/`rm -rf`), `<= 5s` `os.killpg` watchdog cleanup, `eos rewind` archive-before-reset on failures, and symmetric `ResultsLedger` logging.
 
 ```sh
 # Preview dispatch gates and run one bounded engineer-profile pass
@@ -157,7 +157,7 @@ Use `--with-module <name>` during a fresh install or an `--upgrade` to enable on
 # 1. Fresh install with one or more optional modules
 python3 scripts/install.py --destination /path/to/repo --with-module theory --with-module experiments
 
-# 2. Add optional modules to an existing EOS installation
+# 2. Add optional modules to an existing SwarmCNS installation
 python3 scripts/install.py --destination /path/to/repo --upgrade --with-module releases --with-module ops
 
 # 3. Refresh all already-installed modules later (adds no new modules)
@@ -167,7 +167,7 @@ python3 scripts/install.py --destination /path/to/repo --upgrade
 Passing `--with-module` performs three actions atomically:
 
 - **Copies module files:** Installs `modules/<name>/` (rules and tools) into `<repo>/eos/modules/<name>/`.
-- **Updates config cleanly:** Adds `<name>` to the `modules:` list in `<repo>/eos/eos_repo_config.yaml` without changing any other lines.
+- **Updates config cleanly:** Adds `<name>` to the `modules:` list in `<repo>/eos/cns_repo_config.yaml` without changing any other lines.
 - **Prints rule pointers:** Prints the one-line rule pointer to add to your repository's agent instructions (and appends it to `AGENTS.eos.example.md` on fresh installs, never modifying `AGENTS.md`).
 
 For untrusted or multi-user workflows, running `scripts/install_global.py` also installs all official `modules/*` into read-only (`0444`) `~/.eos/trusted/modules/` and pins every file's SHA-256 digest inside `~/.eos/trusted/OFFICIAL_MANIFEST.json`. See the [Installation Guide](../docs/INSTALLATION.md) for full setup instructions.
@@ -176,11 +176,11 @@ For untrusted or multi-user workflows, running `scripts/install_global.py` also 
 
 ---
 
-## How Core EOS Calls a Module
+## How Core SwarmCNS Calls a Module
 
-At runtime, `eos_config.module_hooks_by_name()` imports `<eos>/modules/<name>/hooks.py` for each module listed in `eos_repo_config.yaml`. Loaded hook modules are cached by `(resolved_dir, name)` to preserve multi-repo isolation; when `EOS_TRUSTED_RUNTIME=1` is active, modules load exclusively from `~/.eos/trusted/modules/<name>/` after SHA-256 verification.
+At runtime, `cns_config.module_hooks_by_name()` imports `<eos>/modules/<name>/hooks.py` for each module listed in `cns_repo_config.yaml`. Loaded hook modules are cached by `(resolved_dir, name)` to preserve multi-repo isolation; when `CNS_TRUSTED_RUNTIME=1` is active, modules load exclusively from `~/.eos/trusted/modules/<name>/` after SHA-256 verification.
 
-If a module is listed in `eos_repo_config.yaml` but missing from disk, validation fails immediately with an error naming the exact install command.
+If a module is listed in `cns_repo_config.yaml` but missing from disk, validation fails immediately with an error naming the exact install command.
 
 | Hook Attribute / Function | Purpose |
 | :--- | :--- |
@@ -195,18 +195,18 @@ If a module is listed in `eos_repo_config.yaml` but missing from disk, validatio
 
 ---
 
-## Adding a New Module to EOS
+## Adding a New Module to SwarmCNS
 
-Follow the [Custom Modules Development Handbook](../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) when building a new domain module for EOS:
+Follow the [Custom Modules Development Handbook](../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) when building a new domain module for SwarmCNS:
 
 1. **Create the module directory:** Add `modules/<name>/` containing `hooks.py`, supporting CLI/validation tools, and a `<NAME>_RULES.md` file explaining when to install it and when not to.
-2. **Register the module:** Add it to `KNOWN_MODULES` in `framework/eos_config.py`, `MODULE_POINTERS` in `scripts/install.py`, and the overview table at the top of this file.
+2. **Register the module:** Add it to `KNOWN_MODULES` in `framework/cns_config.py`, `MODULE_POINTERS` in `scripts/install.py`, and the overview table at the top of this file.
 3. **Preserve stdlib & isolation invariants:** Keep `modules/<name>/` strictly Python stdlib, `PyYAML`, and core `framework/` only (never import sibling modules).
 4. **Add tests and verify:** Add tests proving repositories without the module behave identically and repositories with it pass all checks, then record results in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
 
 ```sh
 # Verify AST isolation invariants and run the full test suite
-python3 scripts/check_eos_invariants.py
+python3 scripts/check_cns_invariants.py
 python3 -m pytest -q
 ```
 

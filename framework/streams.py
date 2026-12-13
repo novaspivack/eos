@@ -30,7 +30,7 @@ import yaml
 def _module_hooks_by_name_or_empty(repo_root: Path | None = None) -> list[tuple[str, Any]]:
     """``[(name, hooks_mod), ...]`` of enabled optional modules; [] when none is enabled or unreadable."""
     try:
-        import eos_config as _cfg
+        import cns_config as _cfg
         return _cfg.module_hooks_by_name(repo_root=repo_root)
     except Exception:  # noqa: BLE001 — the dashboard must still build; `validate` reports module problems
         return []
@@ -49,7 +49,7 @@ def card_id_ref_re(
 ) -> re.Pattern[str]:
     """Return CARD_ID_REF_RE dynamically unioned with enabled modules' EXTRA_STAGES and custom prefixes."""
     try:
-        return eos_config.card_id_ref_re(
+        return cns_config.card_id_ref_re(
             repo_root=repo_root,
             include_modules=True,
             include_local=include_local,
@@ -58,8 +58,8 @@ def card_id_ref_re(
     except Exception:
         return CARD_ID_REF_RE
 
-import eos_config
-from eos_version import EOS_VERSION
+import cns_config
+from cns_version import CNS_VERSION
 
 try:
     import audit_state as _audit_state
@@ -67,27 +67,27 @@ except Exception:  # pragma: no cover - optional sibling module
     _audit_state = None
 
 try:
-    import eos_device as _eos_device
+    import cns_device as _eos_device
 except Exception:  # pragma: no cover - optional sibling module
     _eos_device = None
 
 try:
-    import eos_sentinel as _eos_sentinel
+    import cns_sentinel as _eos_sentinel
 except Exception:  # pragma: no cover - optional sibling module
     _eos_sentinel = None
 
 try:
-    import eos_orchestrator as _eos_orchestrator
+    import cns_orchestrator as _eos_orchestrator
 except Exception:  # pragma: no cover - optional sibling module
     _eos_orchestrator = None
 
 try:
-    import eos_community as _eos_community
+    import cns_community as _eos_community
 except Exception:  # pragma: no cover - optional sibling module
     _eos_community = None
 
 try:
-    import eos_mandates as _eos_mandates
+    import cns_mandates as _eos_mandates
 except Exception:  # pragma: no cover - optional sibling module
     _eos_mandates = None
 
@@ -180,6 +180,10 @@ SKIP_DIRS = frozenset({
     ".mypy_cache",
     ".ruff_cache",
     ".lake",
+    ".cns-site",
+    ".cns-local",
+    ".cns-board",
+    ".cns-chat",
     ".eos-site",
     ".eos-local",
     ".eos-board",
@@ -193,12 +197,12 @@ SKIP_DIRS = frozenset({
     "logs",
 })
 
-BUILTIN_STREAM_IDS: frozenset[str] = eos_config.BUILTIN_STREAM_IDS | frozenset({"inbox"})
+BUILTIN_STREAM_IDS: frozenset[str] = cns_config.BUILTIN_STREAM_IDS | frozenset({"inbox"})
 EPIC_BACKED_REASSIGN_STREAM_KINDS: frozenset[str] = frozenset({
     "epics_dir",
     "epics_list",
     "epic_stream",
-    "eos_epics",
+    "cns_epics",
 })
 
 STREAM_PALETTE: dict[str, str] = {
@@ -247,17 +251,23 @@ def _repo_config_stat_sig(
         return (
             "path",
             _stat_sig(p),
+            _stat_sig(p.parent / "cns_local_streams.yaml"),
             _stat_sig(p.parent / "eos_local_streams.yaml"),
-            _stat_sig(p.parent.parent / ".eos-local" / "eos_local_streams.yaml"),
+            _stat_sig(p.parent.parent / ".cns-local" / "cns_local_streams.yaml"),
+            _stat_sig(p.parent.parent / ".eos-local" / "cns_local_streams.yaml"),
         )
     if repo_root is not None:
         rr = Path(repo_root)
         return (
             "root",
+            _stat_sig(rr / "cns" / "cns_repo_config.yaml"),
+            _stat_sig(rr / "eos" / "cns_repo_config.yaml"),
             _stat_sig(rr / "eos" / "eos_repo_config.yaml"),
-            _stat_sig(rr / "framework" / "eos_repo_config.yaml"),
-            _stat_sig(rr / "eos" / "eos_local_streams.yaml"),
-            _stat_sig(rr / ".eos-local" / "eos_local_streams.yaml"),
+            _stat_sig(rr / "framework" / "cns_repo_config.yaml"),
+            _stat_sig(rr / "cns" / "cns_local_streams.yaml"),
+            _stat_sig(rr / "eos" / "cns_local_streams.yaml"),
+            _stat_sig(rr / ".cns-local" / "cns_local_streams.yaml"),
+            _stat_sig(rr / ".eos-local" / "cns_local_streams.yaml"),
         )
     return ("none", None)
 
@@ -279,16 +289,16 @@ def _snapshot_scoped_caches(
 
     with _SNAPSHOT_PATCH_LOCK:
         if _SNAPSHOT_PATCH_DEPTH == 0:
-            orig_load_repo_config = eos_config.load_repo_config
-            orig_enabled_modules = eos_config.enabled_modules
-            orig_module_hooks_by_name = eos_config.module_hooks_by_name
-            orig_all_stages = eos_config.all_stages
-            orig_all_ledger_stages = eos_config.all_ledger_stages
-            _SNAPSHOT_PATCH_ORIGS[(eos_config, "load_repo_config")] = orig_load_repo_config
-            _SNAPSHOT_PATCH_ORIGS[(eos_config, "enabled_modules")] = orig_enabled_modules
-            _SNAPSHOT_PATCH_ORIGS[(eos_config, "module_hooks_by_name")] = orig_module_hooks_by_name
-            _SNAPSHOT_PATCH_ORIGS[(eos_config, "all_stages")] = orig_all_stages
-            _SNAPSHOT_PATCH_ORIGS[(eos_config, "all_ledger_stages")] = orig_all_ledger_stages
+            orig_load_repo_config = cns_config.load_repo_config
+            orig_enabled_modules = cns_config.enabled_modules
+            orig_module_hooks_by_name = cns_config.module_hooks_by_name
+            orig_all_stages = cns_config.all_stages
+            orig_all_ledger_stages = cns_config.all_ledger_stages
+            _SNAPSHOT_PATCH_ORIGS[(cns_config, "load_repo_config")] = orig_load_repo_config
+            _SNAPSHOT_PATCH_ORIGS[(cns_config, "enabled_modules")] = orig_enabled_modules
+            _SNAPSHOT_PATCH_ORIGS[(cns_config, "module_hooks_by_name")] = orig_module_hooks_by_name
+            _SNAPSHOT_PATCH_ORIGS[(cns_config, "all_stages")] = orig_all_stages
+            _SNAPSHOT_PATCH_ORIGS[(cns_config, "all_ledger_stages")] = orig_all_ledger_stages
 
             def _cached_load_repo_config(
                 path: Path | None = None,
@@ -387,11 +397,11 @@ def _snapshot_scoped_caches(
                 c[key] = (sig, res)
                 return res
 
-            eos_config.load_repo_config = _cached_load_repo_config  # type: ignore[assignment]
-            eos_config.enabled_modules = _cached_enabled_modules  # type: ignore[assignment]
-            eos_config.module_hooks_by_name = _cached_module_hooks_by_name  # type: ignore[assignment]
-            eos_config.all_stages = _cached_all_stages  # type: ignore[assignment]
-            eos_config.all_ledger_stages = _cached_all_ledger_stages  # type: ignore[assignment]
+            cns_config.load_repo_config = _cached_load_repo_config  # type: ignore[assignment]
+            cns_config.enabled_modules = _cached_enabled_modules  # type: ignore[assignment]
+            cns_config.module_hooks_by_name = _cached_module_hooks_by_name  # type: ignore[assignment]
+            cns_config.all_stages = _cached_all_stages  # type: ignore[assignment]
+            cns_config.all_ledger_stages = _cached_all_ledger_stages  # type: ignore[assignment]
 
             if getattr(getattr(epic_mod, "find_repo_root", None), "__module__", "") == "epic":
                 orig_find_repo_root = epic_mod.find_repo_root
@@ -412,7 +422,7 @@ def _snapshot_scoped_caches(
                 epic_mod.find_repo_root = _cached_find_repo_root
 
             if _eos_mandates is not None:
-                if getattr(getattr(_eos_mandates, "_resolve_primary_root", None), "__module__", "") == "eos_mandates":
+                if getattr(getattr(_eos_mandates, "_resolve_primary_root", None), "__module__", "") == "cns_mandates":
                     orig_resolve_primary_root = _eos_mandates._resolve_primary_root
                     _SNAPSHOT_PATCH_ORIGS[(_eos_mandates, "_resolve_primary_root")] = orig_resolve_primary_root
 
@@ -429,7 +439,7 @@ def _snapshot_scoped_caches(
 
                     _eos_mandates._resolve_primary_root = _cached_resolve_primary_root  # type: ignore[assignment]
 
-                if getattr(getattr(_eos_mandates, "_load_private_json_doc", None), "__module__", "") == "eos_mandates":
+                if getattr(getattr(_eos_mandates, "_load_private_json_doc", None), "__module__", "") == "cns_mandates":
                     orig_load_priv_json = _eos_mandates._load_private_json_doc
                     _SNAPSHOT_PATCH_ORIGS[(_eos_mandates, "_load_private_json_doc")] = orig_load_priv_json
 
@@ -736,22 +746,23 @@ def _recursive_md_sig(directory: Path) -> tuple[tuple[str, int, int, int], ...]:
 
 
 def _epic_fingerprint(ep_dir: Path, root: Path, today_str: str) -> tuple[Any, ...]:
-    eos_dir = ep_dir / "_eos"
+    cns_dir = cns_config.resolve_epic_meta_dir(ep_dir)
+    local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
     return (
         today_str,
         _dir_entries_sig(ep_dir),
-        _dir_entries_sig(eos_dir / "work"),
+        _dir_entries_sig(cns_dir / "work"),
         _recursive_md_sig(ep_dir / "specs"),
         _recursive_md_sig(ep_dir / "evidence"),
-        _dir_entries_sig(eos_dir / "audit", suffix=""),
-        _stat_sig(eos_dir / "EPIC.md"),
-        _stat_sig(eos_dir / "DECISIONS.md"),
-        _stat_sig(eos_dir / "STATE.md"),
-        _stat_sig(eos_dir / "OWNER_INBOX.md"),
-        _stat_sig(eos_dir / "INVENTORY.json"),
-        _stat_sig(root / ".eos-local" / "owner_inbox.md"),
-        _stat_sig(root / ".eos-local" / "decision_ledger.json"),
-        _stat_sig(root / ".eos-local" / "rollback_fence.json"),
+        _dir_entries_sig(cns_dir / "audit", suffix=""),
+        _stat_sig(cns_dir / "EPIC.md"),
+        _stat_sig(cns_dir / "DECISIONS.md"),
+        _stat_sig(cns_dir / "STATE.md"),
+        _stat_sig(cns_dir / "OWNER_INBOX.md"),
+        _stat_sig(cns_dir / "INVENTORY.json"),
+        _stat_sig(local_dir / "owner_inbox.md"),
+        _stat_sig(local_dir / "decision_ledger.json"),
+        _stat_sig(local_dir / "rollback_fence.json"),
     )
 
 
@@ -827,7 +838,7 @@ def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
             raw_fm = "\n".join(lines[1:i])
             body = "\n".join(lines[i + 1 :]).lstrip("\n")
             try:
-                parsed = eos_config.yaml_safe_load(raw_fm) or {}
+                parsed = cns_config.yaml_safe_load(raw_fm) or {}
                 if isinstance(parsed, dict):
                     return {str(k): v for k, v in parsed.items()}, body
             except yaml.YAMLError:
@@ -937,8 +948,8 @@ def _is_nested_eos_or_git_project(directory: Path) -> bool:
     except OSError:
         return True
     return (
-        (directory / "eos" / "eos_repo_config.yaml").is_file()
-        or (directory / "framework" / "eos_repo_config.yaml").is_file()
+        (directory / "eos" / "cns_repo_config.yaml").is_file()
+        or (directory / "framework" / "cns_repo_config.yaml").is_file()
     )
 
 
@@ -948,7 +959,7 @@ def _discover_epic_dirs(
     max_depth: int = 5,
     prune_nested_projects: bool = True,
 ) -> list[Path]:
-    """Find all directories under ``base_dir`` containing ``_eos/EPIC.md``."""
+    """Find all directories under ``base_dir`` containing ``_cns/EPIC.md`` or ``_eos/EPIC.md``."""
     found: list[Path] = []
     if not base_dir.is_dir():
         return found
@@ -956,7 +967,7 @@ def _discover_epic_dirs(
     for dirpath, dirnames, _filenames in os.walk(base_dir, followlinks=False):
         current = Path(dirpath)
         depth = len(current.resolve().parts) - base_depth
-        is_epic_dir = (current / "_eos" / "EPIC.md").is_file()
+        is_epic_dir = (current / "_cns" / "EPIC.md").is_file() or (current / "_eos" / "EPIC.md").is_file()
         if is_epic_dir:
             found.append(current)
         if not is_epic_dir and depth >= max_depth:
@@ -966,7 +977,7 @@ def _discover_epic_dirs(
         for d in sorted(dirnames):
             if d in SKIP_DIRS:
                 continue
-            if is_epic_dir and d == "_eos":
+            if is_epic_dir and d in ("_cns", "_eos"):
                 continue
             child = current / d
             if child.is_symlink():
@@ -991,7 +1002,11 @@ def _is_custom_stream_storage_path(
         resolved = ep_dir if ep_dir.is_absolute() else ep_dir.resolve()
         if resolved_bases is None:
             root = repo_root if repo_root.is_absolute() else repo_root.resolve()
-            bases = ((root / "specs" / "STREAMS").resolve(), (root / ".eos-local" / "streams").resolve())
+            bases = (
+                (root / "specs" / "STREAMS").resolve(),
+                (root / ".cns-local" / "streams").resolve(),
+                (root / ".eos-local" / "streams").resolve(),
+            )
         else:
             bases = resolved_bases
     except OSError:
@@ -1013,14 +1028,14 @@ def _collect_claimed_epic_dirs(configured_streams: list[dict[str, Any]], root: P
         raw_path = str(s.get("path") or "").strip()
         if not raw_path:
             continue
-        if kind in ("epic_stream", "eos_epics") or bool(s.get("custom")):
+        if kind in ("epic_stream", "cns_epics") or bool(s.get("custom")):
             try:
                 target = (root / raw_path).resolve()
             except OSError:
                 continue
             if not target.is_relative_to(root):
                 continue
-            if (target / "_eos" / "EPIC.md").is_file():
+            if (target / "_cns" / "EPIC.md").is_file() or (target / "_eos" / "EPIC.md").is_file():
                 claimed.add(target)
             elif target.is_dir():
                 for ep_dir in _discover_epic_dirs(target, max_depth=4, prune_nested_projects=False):
@@ -1033,7 +1048,7 @@ def _auto_discover_streams(
     *,
     exclude_dirs: set[Path] | None = None,
 ) -> list[dict[str, Any]]:
-    """Zero-config stream discovery when ``eos_repo_config.yaml`` defines no streams."""
+    """Zero-config stream discovery when ``cns_repo_config.yaml`` defines no streams."""
     streams: list[dict[str, Any]] = []
     epics = _discover_epic_dirs(repo_root, max_depth=5)
     excluded = {p.resolve() for p in (exclude_dirs or set())}
@@ -1041,6 +1056,7 @@ def _auto_discover_streams(
     grouped: dict[str, list[Path]] = collections.defaultdict(list)
     custom_bases = (
         (repo_root / "specs" / "STREAMS").resolve(),
+        (repo_root / ".cns-local" / "streams").resolve(),
         (repo_root / ".eos-local" / "streams").resolve(),
     )
     for ep_dir in epics:
@@ -1059,7 +1075,7 @@ def _auto_discover_streams(
             "category": "epics",
             "paths": [_rel_display(p, repo_root) for p in grouped["epics"]],
             "private": False,
-            "description": "Auto-discovered EOS build and research epics.",
+            "description": "Auto-discovered SwarmCNS build and research epics.",
         })
 
     cat_meta = [
@@ -1394,13 +1410,13 @@ def _card_matches_private_policy(
     policy: dict[str, Any] | None,
     repo_root: Path,
     *,
-    eos_priv_mod: Any = None,
+    cns_priv_mod: Any = None,
 ) -> bool:
-    """Route card-level privacy checks through ``eos_privacy.card_matches_private_policy``."""
-    if eos_priv_mod is None:
-        import eos_privacy as eos_priv_mod
+    """Route card-level privacy checks through ``cns_privacy.card_matches_private_policy``."""
+    if cns_priv_mod is None:
+        import cns_privacy as cns_priv_mod
     return bool(
-        eos_priv_mod.card_matches_private_policy(
+        cns_priv_mod.card_matches_private_policy(
             visibility=card.opt("visibility"),
             stream_id=card.opt("stream"),
             tags=card.lst("tags"),
@@ -1531,7 +1547,7 @@ def collect_private_board_scope(
     extra_streams_path: Path | None = None,
 ) -> dict[str, Any]:
     """Collect private epic names, card UIDs/IDs, and rel-paths for board/chat redaction."""
-    import eos_privacy as _eos_priv
+    import cns_privacy as _eos_priv
 
     root = Path(repo_root).expanduser().resolve()
     policy = _eos_priv.load_privacy_policy(root)
@@ -1586,12 +1602,14 @@ def collect_private_board_scope(
             rel_sp = _rel_display(sp, root)
             if rel_sp:
                 priv_rel_paths.add(rel_sp)
-            if (sp / "_eos" / "EPIC.md").is_file():
+            if (sp / "_cns" / "EPIC.md").is_file() or (sp / "_eos" / "EPIC.md").is_file():
                 _register_priv_epic_dir(sp)
             elif sp.is_dir():
                 try:
                     for child in sp.iterdir():
-                        if child.is_dir() and not child.is_symlink() and (child / "_eos" / "EPIC.md").is_file():
+                        if child.is_dir() and not child.is_symlink() and (
+                            (child / "_cns" / "EPIC.md").is_file() or (child / "_eos" / "EPIC.md").is_file()
+                        ):
                             _register_priv_epic_dir(child)
                 except OSError:
                     pass
@@ -1607,7 +1625,7 @@ def collect_private_board_scope(
             rel_sp = _rel_display(sp, root)
             if rel_sp:
                 priv_rel_paths.add(rel_sp)
-            if (sp / "_eos" / "EPIC.md").is_file():
+            if (sp / "_cns" / "EPIC.md").is_file() or (sp / "_eos" / "EPIC.md").is_file():
                 _register_priv_epic_dir(sp)
 
     discovered_epics = _eos_priv._discover_epic_dirs_for_privacy(root, all_cfg_streams, policy)
@@ -1615,7 +1633,8 @@ def collect_private_board_scope(
         ep_res = ep_dir.resolve()
         if not ep_res.is_relative_to(root):
             continue
-        epic_md = ep_res / "_eos" / "EPIC.md"
+        ep_meta_dir = cns_config.resolve_epic_meta_dir(ep_res)
+        epic_md = ep_meta_dir / "EPIC.md"
         ep_fm, _ = _eos_priv._split_card_front_matter(epic_md) if epic_md.is_file() else ({}, "")
         ep_private = (
             ep_res in priv_epic_dirs
@@ -1624,7 +1643,7 @@ def collect_private_board_scope(
         )
         if ep_private:
             _register_priv_epic_dir(ep_res)
-        work_dir = ep_res / "_eos" / "work"
+        work_dir = ep_meta_dir / "work"
         if not work_dir.is_dir():
             continue
         try:
@@ -1676,9 +1695,15 @@ def _path_matches_private_scope(raw_path: Any, scope: dict[str, Any]) -> bool:
     p_str = str(raw_path or "").strip().replace("\\", "/")
     if not p_str:
         return False
-    p_norm = p_str.lstrip("./").rstrip("/")
+    p_norm = p_str.lstrip("/")
+    while p_norm.startswith("./"):
+        p_norm = p_norm[2:]
+    p_norm = p_norm.rstrip("/")
     for rel_p in scope.get("priv_rel_paths") or ():
-        rel_norm = str(rel_p).strip().replace("\\", "/").lstrip("./").rstrip("/")
+        rel_norm = str(rel_p).strip().replace("\\", "/").lstrip("/")
+        while rel_norm.startswith("./"):
+            rel_norm = rel_norm[2:]
+        rel_norm = rel_norm.rstrip("/")
         if rel_norm and (p_norm == rel_norm or p_norm.startswith(rel_norm + "/")):
             return True
     parts = {seg for seg in p_norm.split("/") if seg}
@@ -1785,7 +1810,7 @@ def sanitize_archive_entry_for_private(
         rel_file = str(arc.get("file") or "").strip()
         if rel_file:
             try:
-                import eos_board as _eos_board
+                import cns_board as _eos_board
 
                 bdir = _eos_board.board_dir(Path(repo_root).expanduser().resolve()).resolve()
                 apath = (bdir / rel_file).resolve()
@@ -2003,6 +2028,54 @@ def _is_git_untracked_or_ignored(repo_root: Path, rel_paths: list[str]) -> bool:
         return False
 
 
+def _legacy_evidence_path_aliases(candidate: str) -> list[str]:
+    """Return canonical SwarmCNS path aliases for legacy EOS evidence references in historical epics."""
+    norm = candidate.replace("\\", "/")
+    aliases: list[str] = []
+
+    def _add(val: str) -> None:
+        if val and val != norm and val not in aliases:
+            aliases.append(val)
+
+    # Exact historical top-level renames
+    exact_map = {
+        "specs/EOS_HOME.md": "specs/CNS_HOME.md",
+        "framework/EOS_ASSISTANT_KNOWLEDGE.md": "framework/CNS_ASSISTANT_KNOWLEDGE.md",
+        "framework/site_assets/eos-widget.js": "framework/site_assets/cns-widget.js",
+        "scripts/check_eos_invariants.py": "scripts/check_cns_invariants.py",
+        "scripts/export_eos_tables_to_lean.py": "scripts/export_cns_tables_to_lean.py",
+        "formal/lean/EOSFormal.lean": "formal/lean/CnsFormal.lean",
+        "eos/eos_repo_config.yaml": "cns/cns_repo_config.yaml",
+        "eos/cns_repo_config.yaml": "cns/cns_repo_config.yaml",
+    }
+    if norm in exact_map:
+        _add(exact_map[norm])
+
+    # Prefix/pattern renames across framework/, instructions/, formal/, tests/, examples/, plugins/, actions/
+    replacements = [
+        (r"^framework/eos_templates/constitution/EOS_AI_CONSTITUTION\.md$", "framework/cns_templates/constitution/CNS_AI_CONSTITUTION.md"),
+        (r"^framework/eos_templates/constitution/eos_ai_constitution\.yaml$", "framework/cns_templates/constitution/cns_ai_constitution.yaml"),
+        (r"^framework/eos_templates/", "framework/cns_templates/"),
+        (r"^framework/eos_([a-z0-9_]+\.py)$", r"framework/cns_\1"),
+        (r"^instructions/EOS_([A-Z0-9_]+\.md)$", r"instructions/CNS_\1"),
+        (r"^examples/ci/eos-([a-z0-9_.-]+)$", r"examples/ci/cns-\1"),
+        (r"^tests/test_eos_([a-z0-9_]+\.py)$", r"tests/test_cns_\1"),
+        (r"^formal/lean/EOSFormal/", "formal/lean/CnsFormal/"),
+        (r"^formal/tla/EOS([A-Za-z0-9_.-]+)$", r"formal/tla/Cns\1"),
+        (r"^eos_pkg/", "swarmcns_pkg/"),
+        (r"^actions/eos-proof-check/", "actions/cns-proof-check/"),
+        (r"^plugins/antigravity-eos/", "plugins/antigravity-swarmcns/"),
+        (r"^plugins/claude-eos/", "plugins/claude-swarmcns/"),
+        (r"^plugins/hermes-eos/", "plugins/hermes-swarmcns/"),
+        (r"^_eos/", "_cns/"),
+        (r"^_cns/", "_eos/"),
+    ]
+    for pat, repl in replacements:
+        cand = re.sub(pat, repl, norm)
+        _add(cand)
+    return aliases
+
+
 def _check_card_evidence(
     epic_mod: Any,
     epic_obj: Any,
@@ -2099,6 +2172,21 @@ def _check_card_evidence(
             fallback_p = epic_obj.resolve_stored(candidate)
             if fallback_p.exists():
                 found_path = fallback_p
+        if found_path is None:
+            for alias_cand in _legacy_evidence_path_aliases(candidate):
+                alias_checks = [
+                    epic_obj.root / alias_cand,
+                    epic_obj.root / "specs" / alias_cand,
+                    epic_obj.root / "evidence" / alias_cand,
+                ]
+                if repo_root is not None:
+                    alias_checks.append(repo_root / alias_cand)
+                else:
+                    alias_checks.append(epic_obj.resolve_stored(alias_cand))
+                alias_found = next((p for p in alias_checks if p.exists()), None)
+                if alias_found is not None:
+                    found_path = alias_found
+                    break
         if found_path is None:
             if tracked_only and repo_root is not None:
                 repo_rel_cand = _repo_rel_evidence_candidate(epic_obj, repo_root, candidate)
@@ -2344,7 +2432,7 @@ def eligible_reassign_target_streams(
 def _resolve_triage_inbox_rel_path(root: Path) -> str:
     """Resolve relative repository path for the built-in ``triage_inbox`` stream."""
     try:
-        import eos_intake as _eos_intake
+        import cns_intake as _eos_intake
         inbox_dir = _eos_intake.resolve_triage_inbox_epic_dir(root)
         return _rel_display(inbox_dir, root)
     except Exception:
@@ -2406,7 +2494,7 @@ def _resolve_configured_streams(
     extra_streams_path: Path | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Load streams config and merge auto-discovered streams when enabled."""
-    cfg = eos_config.load_streams_config(
+    cfg = cns_config.load_streams_config(
         base_config_path=config_path,
         extra_config_path=extra_streams_path,
         repo_root=root,
@@ -2483,13 +2571,13 @@ def _collect_repo_snapshot_impl(
         config_path=config_path,
         extra_streams_path=extra_streams_path,
     )
-    import eos_security as _eos_security
-    import eos_privacy as _eos_priv
+    import cns_security as _eos_security
+    import cns_privacy as _eos_priv
 
-    repo_full_cfg = eos_config.load_repo_config(config_path, repo_root=root)
+    repo_full_cfg = cns_config.load_repo_config(config_path, repo_root=root)
     privacy_policy = _eos_priv.load_privacy_policy(root)
-    team_cfg = eos_config.load_team_config(repo_full_cfg)
-    local_identity = eos_config.resolve_local_identity(root, repo_full_cfg)
+    team_cfg = cns_config.load_team_config(repo_full_cfg)
+    local_identity = cns_config.resolve_local_identity(root, repo_full_cfg)
     local_handle = str(local_identity.get("handle") or "").strip()
 
     today_str = today_date.isoformat()
@@ -2504,7 +2592,7 @@ def _collect_repo_snapshot_impl(
     )
     cfg_for_mods = repo_full_cfg if repo_full_cfg else None
     try:
-        snapshot_card_ref_re = eos_config.card_id_ref_re(
+        snapshot_card_ref_re = cns_config.card_id_ref_re(
             repo_root=root,
             config=cfg_for_mods,
             include_modules=True,
@@ -2513,16 +2601,17 @@ def _collect_repo_snapshot_impl(
     except Exception:
         snapshot_card_ref_re = CARD_ID_REF_RE
     try:
-        snapshot_mod_hooks = eos_config.module_hooks(repo_root=root, config=cfg_for_mods)
+        snapshot_mod_hooks = cns_config.module_hooks(repo_root=root, config=cfg_for_mods)
     except Exception:  # noqa: BLE001
         snapshot_mod_hooks = []
 
     custom_storage_bases = (
         (root / "specs" / "STREAMS").resolve(),
+        (root / ".cns-local" / "streams").resolve(),
         (root / ".eos-local" / "streams").resolve(),
     )
     priv_stream_fast_path = (
-        getattr(getattr(_eos_priv, "is_epic_in_private_stream", None), "__module__", "") == "eos_privacy"
+        getattr(getattr(_eos_priv, "is_epic_in_private_stream", None), "__module__", "") == "cns_privacy"
         and hasattr(_eos_priv, "_load_all_configured_streams")
         and hasattr(_eos_priv, "_stream_paths")
         and hasattr(_eos_priv, "DEFAULT_PRIVATE_STORAGE_ROOT")
@@ -2542,6 +2631,7 @@ def _collect_repo_snapshot_impl(
         priv_storage_bases = tuple(
             b.resolve()
             for b in (
+                root / ".cns-local" / "streams",
                 root / ".eos-local" / "streams",
                 root / priv_root_rel,
                 root / "internal" / "founder-private",
@@ -2633,7 +2723,11 @@ def _collect_repo_snapshot_impl(
             return 0
         seen_epic_dirs.add(resolved)
 
-        has_audit_claims = (resolved / "_eos" / "audit" / "claims.yaml").is_file() or (resolved / "_eos" / "audit" / "AUTHORITY.json").is_file()
+        ep_meta_dir = cns_config.resolve_epic_meta_dir(resolved)
+        has_audit_claims = any(
+            ((resolved / m / "audit" / "claims.yaml").is_file() or (resolved / m / "audit" / "AUTHORITY.json").is_file())
+            for m in ("_cns", "_eos")
+        )
         ep_fp = _epic_fingerprint(resolved, root, today_str)
         ingest_key = (
             str(root),
@@ -2762,7 +2856,7 @@ def _collect_repo_snapshot_impl(
                 cid
                 for cid, c in valid_cards.items()
                 if bool(eff_is_private) or _card_matches_private_policy(
-                    c, privacy_policy, root, eos_priv_mod=_eos_priv
+                    c, privacy_policy, root, cns_priv_mod=_eos_priv
                 )
             }
             if excluded_private_cids:
@@ -2773,7 +2867,7 @@ def _collect_repo_snapshot_impl(
             if c.error:
                 if exclude_private and (
                     bool(eff_is_private) or _card_matches_private_policy(
-                        c, privacy_policy, root, eos_priv_mod=_eos_priv
+                        c, privacy_policy, root, cns_priv_mod=_eos_priv
                     )
                 ):
                     continue
@@ -2816,9 +2910,13 @@ def _collect_repo_snapshot_impl(
                     "private": eff_is_private,
                 })
 
-        # Audit claims (if _eos/audit registry exists)
+        # Audit claims (if _cns/audit or _eos/audit registry exists)
         epic_stale_claims = 0
-        audit_dir = ep.eos / "audit"
+        audit_dir = (
+            _audit_state._resolve_audit_dir(ep.root)
+            if _audit_state is not None
+            else (ep.eos / "audit")
+        )
         has_audit_registry = (audit_dir / "claims.yaml").is_file() or (audit_dir / "AUTHORITY.json").is_file()
         if _audit_state is not None and has_audit_registry:
             try:
@@ -2939,7 +3037,7 @@ def _collect_repo_snapshot_impl(
             uid = f"{ep.name}/{cid}"
             card_visibility = str(card.opt("visibility") or "").strip().lower()
             item_private = bool(eff_is_private) or _card_matches_private_policy(
-                card, privacy_policy, root, eos_priv_mod=_eos_priv
+                card, privacy_policy, root, cns_priv_mod=_eos_priv
             )
             is_claimed = bool(epic_mod.is_card_claimed(card))
             if is_claimed and getattr(getattr(epic_mod, "claimed_by", None), "__module__", "") == "epic":
@@ -3602,7 +3700,7 @@ def _collect_repo_snapshot_impl(
 
         if kind == "triage_inbox":
             target = (root / rel_path_str).resolve() if rel_path_str else (root / ".eos-local" / "streams" / "inbox").resolve()
-            if (target / "_eos" / "EPIC.md").is_file():
+            if (target / "_cns" / "EPIC.md").is_file() or (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
                     target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                 )
@@ -3638,13 +3736,13 @@ def _collect_repo_snapshot_impl(
                         ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                     )
             source_missing = not any_exists
-        elif kind in ("epic_stream", "eos_epics"):
+        elif kind in ("epic_stream", "cns_epics"):
             target = (root / rel_path_str).resolve() if rel_path_str else root
-            if (target / "_eos" / "EPIC.md").is_file():
+            if (target / "_cns" / "EPIC.md").is_file() or (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
                     target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                 )
-            elif kind == "eos_epics" and target.is_dir():
+            elif kind == "cns_epics" and target.is_dir():
                 for ep_dir in _discover_epic_dirs(
                     target,
                     max_depth=int(raw_stream.get("max_depth", 4)),
@@ -3870,7 +3968,7 @@ def _collect_repo_snapshot_impl(
         is_custom = bool(raw_stream.get("custom", False))
         is_triage_inbox = (kind == "triage_inbox" or sid == "inbox")
         is_deletable = False if is_triage_inbox else bool(is_custom and sid not in BUILTIN_STREAM_IDS)
-        resolved_settings = eos_config.resolve_stream_settings(
+        resolved_settings = cns_config.resolve_stream_settings(
             raw_stream,
             repo_root=root,
             base_config_path=config_path,
@@ -4106,7 +4204,7 @@ def _collect_repo_snapshot_impl(
     try:
         enabled_mods = sorted({
             str(m).strip()
-            for m in eos_config.enabled_modules(
+            for m in cns_config.enabled_modules(
                 repo_root=root,
                 config=repo_full_cfg if repo_full_cfg else None,
             )
@@ -4207,7 +4305,7 @@ def _collect_repo_snapshot_impl(
     }
 
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         board_seed = (cfg.get("board") or {}).get("seed_file")
         board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
@@ -4296,7 +4394,7 @@ def _collect_repo_snapshot_impl(
     post_upgrade_notice = None
     if include_post_upgrade_notice:
         try:
-            import eos_doctor as _eos_doctor
+            import cns_doctor as _eos_doctor
 
             post_upgrade_notice = _eos_doctor.check_post_upgrade_notice(root, auto_ack_if_clean=False)
         except Exception:  # noqa: BLE001
@@ -4316,17 +4414,17 @@ def _collect_repo_snapshot_impl(
     except Exception:  # noqa: BLE001
         _pin_valid = False
     if exclude_private:
-        _priv_banner = f"EOS Privacy Posture: {_repo_posture_val}"
+        _priv_banner = f"SwarmCNS Privacy Posture: {_repo_posture_val}"
     else:
         try:
             _priv_banner = _eos_priv.format_posture_banner(root, privacy_policy)
         except Exception:  # noqa: BLE001
-            _priv_banner = f"EOS Privacy Posture: {_repo_posture_val}"
+            _priv_banner = f"SwarmCNS Privacy Posture: {_repo_posture_val}"
 
     snapshot_out: dict[str, Any] = {
         "schema_version": 1,
         "meta": {
-            "eos_version": EOS_VERSION,
+            "cns_version": CNS_VERSION,
             "repo_id": _effective_rid,
             "repo_name": str((cfg.get("site") or {}).get("title") or _effective_rid or root.name),
             "approval_authority": cfg.get("approval_authority") or "Project Owner",
@@ -4427,7 +4525,7 @@ def collect_chronology(
         board = snap.get("board") if isinstance(snap.get("board"), dict) else {}
         msgs: list[dict[str, Any]] = []
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             bdir = _eos_board.board_dir(root)
             mpath = bdir / "messages.jsonl"
@@ -4570,7 +4668,7 @@ def scan_repo_stale_evidence(
     """
     if epic_mod is None:
         import epic as epic_mod
-    import eos_privacy as _eos_priv
+    import cns_privacy as _eos_priv
 
     root = Path(repo_root).expanduser().resolve()
     privacy_policy = _eos_priv.load_privacy_policy(root)
@@ -4618,12 +4716,12 @@ def scan_repo_stale_evidence(
                         continue
                     seen_epic_dirs.add(resolved)
                     epic_targets.append((sid, resolved))
-        elif kind in ("epic_stream", "eos_epics"):
+        elif kind in ("epic_stream", "cns_epics"):
             target = (root / rel_path_str).resolve() if rel_path_str else root
-            if (target / "_eos" / "EPIC.md").is_file() and target not in seen_epic_dirs:
+            if (cns_config.resolve_epic_meta_dir(target) / "EPIC.md").is_file() and target not in seen_epic_dirs:
                 seen_epic_dirs.add(target)
                 epic_targets.append((sid, target))
-            elif kind == "eos_epics" and target.is_dir():
+            elif kind == "cns_epics" and target.is_dir():
                 for ep_dir in _discover_epic_dirs(
                     target,
                     max_depth=int(raw_stream.get("max_depth", 4)),
@@ -4643,7 +4741,7 @@ def scan_repo_stale_evidence(
 
     for stream_id, ep_dir in epic_targets:
         if exclude_private:
-            ep_md = ep_dir / "_eos" / "EPIC.md"
+            ep_md = cns_config.resolve_epic_meta_dir(ep_dir) / "EPIC.md"
             ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
             if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
                 continue
@@ -4655,7 +4753,11 @@ def scan_repo_stale_evidence(
         cards, _card_errs = epic_mod.load_cards(ep)
         valid_cards = {cid: c for cid, c in cards.items() if not c.error}
 
-        audit_dir = ep.eos / "audit"
+        audit_dir = (
+            _audit_state._resolve_audit_dir(ep.root)
+            if _audit_state is not None
+            else (ep.eos / "audit")
+        )
         has_audit_registry = (audit_dir / "claims.yaml").is_file() or (audit_dir / "AUTHORITY.json").is_file()
         if _audit_state is not None and has_audit_registry:
             try:
@@ -4683,7 +4785,7 @@ def scan_repo_stale_evidence(
 
         for cid, card in valid_cards.items():
             if exclude_private and _card_matches_private_policy(
-                card, privacy_policy, root, eos_priv_mod=_eos_priv
+                card, privacy_policy, root, cns_priv_mod=_eos_priv
             ):
                 continue
             if not card.lst("evidence"):
@@ -4787,7 +4889,7 @@ def scan_repo_stale_evidence(
         by_uid = {item["uid"]: item for item in stale_evidence_out if isinstance(item, dict) and item.get("uid")}
         for stream_id, ep_dir in epic_targets:
             if exclude_private:
-                ep_md = ep_dir / "_eos" / "EPIC.md"
+                ep_md = cns_config.resolve_epic_meta_dir(ep_dir) / "EPIC.md"
                 ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
                 if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
                     continue
@@ -4800,7 +4902,7 @@ def scan_repo_stale_evidence(
                 if card.error or card.status != "done":
                     continue
                 if exclude_private and _card_matches_private_policy(
-                    card, privacy_policy, root, eos_priv_mod=_eos_priv
+                    card, privacy_policy, root, cns_priv_mod=_eos_priv
                 ):
                     continue
                 if not card.lst("evidence"):

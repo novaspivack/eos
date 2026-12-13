@@ -16,9 +16,9 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_blueprints  # noqa: E402
-import eos_config  # noqa: E402
-import eos_methodologies  # noqa: E402
+import cns_blueprints  # noqa: E402
+import cns_config  # noqa: E402
+import cns_methodologies  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 STARTER_WORKFLOWS: tuple[str, ...] = (
@@ -60,7 +60,7 @@ def _init_repo(tmp_path: Path, name: str = "wf-repo") -> tuple[Path, Path]:
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Owner"], check=True, capture_output=True)
     (repo / ".gitignore").write_text(".eos-board/\n.eos-local/\n.eos-site/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: wf-test\nworktree:\n  enabled: false\nvalidate:\n  worktree_check: false\n",
         encoding="utf-8",
     )
@@ -84,9 +84,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -97,7 +97,7 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_list_and_load_starter_workflows_and_blueprint_fallback(tmp_path: Path) -> None:
-    wfs_only = eos_blueprints.list_workflows(include_blueprints=False)
+    wfs_only = cns_blueprints.list_workflows(include_blueprints=False)
     names_only = tuple(w["name"] for w in wfs_only)
     assert names_only == STARTER_WORKFLOWS
     for item in wfs_only:
@@ -112,19 +112,19 @@ def test_list_and_load_starter_workflows_and_blueprint_fallback(tmp_path: Path) 
     assert by_name["research-to-spec"]["has_loop"] is False
 
     # Include blueprints as fallback
-    all_wfs = eos_blueprints.list_workflows(include_blueprints=True)
+    all_wfs = cns_blueprints.list_workflows(include_blueprints=True)
     all_by_name = {w["name"]: w for w in all_wfs}
     assert len(all_by_name) >= len(STARTER_WORKFLOWS) + 18
     assert all_by_name["dialectical-panel"]["kind"] == "blueprint"
 
     # Blueprint loads via load_workflow as fallback
-    bp_via_wf = eos_blueprints.load_workflow("dialectical-panel")
+    bp_via_wf = cns_blueprints.load_workflow("dialectical-panel")
     assert bp_via_wf["name"] == "dialectical-panel"
     assert bp_via_wf["_kind"] == "blueprint"
 
     # Pure-YAML check on all 3 built-in starter workflow YAMLs
     for slug in STARTER_WORKFLOWS:
-        wf_path = FRAMEWORK / "eos_templates" / "workflows" / f"{slug}.yaml"
+        wf_path = FRAMEWORK / "cns_templates" / "workflows" / f"{slug}.yaml"
         doc = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
         _assert_no_forbidden_keys(doc)
         assert "objective" in doc and doc["objective"]
@@ -142,10 +142,10 @@ def test_list_and_load_starter_workflows_and_blueprint_fallback(tmp_path: Path) 
             "steps": [{"key": "only_step", "stage": "S1", "title": "Workflow Override Step"}],
         },
     )
-    loaded_wf = eos_blueprints.load_workflow("rigorous-design-loop", repo_root=repo)
+    loaded_wf = cns_blueprints.load_workflow("rigorous-design-loop", repo_root=repo)
     assert loaded_wf["_kind"] == "workflow"
     assert loaded_wf["title"] == "Custom Workflow Override"
-    loaded_bp = eos_blueprints.load_blueprint("rigorous-design-loop", repo_root=repo)
+    loaded_bp = cns_blueprints.load_blueprint("rigorous-design-loop", repo_root=repo)
     assert loaded_bp["title"] == "Rigorous Multi-Critic Design Loop"
 
 
@@ -156,7 +156,7 @@ def test_list_and_load_starter_workflows_and_blueprint_fallback(tmp_path: Path) 
 
 def test_plan_workflow_nested_expansion_and_entry_exit_wiring() -> None:
     # research-to-spec
-    r2s = eos_blueprints.plan_workflow(
+    r2s = cns_blueprints.plan_workflow(
         "research-to-spec",
         variables={"topic": "Quantum Cache", "problem": "Latency Spike"},
     )
@@ -190,7 +190,7 @@ def test_plan_workflow_nested_expansion_and_entry_exit_wiring() -> None:
     assert "Quantum Cache" in r2s_by_key["panel__compose_panel"]["title"]
 
     # full-sdlc-delivery (<= 25 cards, streamlined single final human gate, conditional pruned)
-    sdlc_full = eos_blueprints.plan_workflow(
+    sdlc_full = cns_blueprints.plan_workflow(
         "full-sdlc-delivery",
         variables={"product": "EOS", "feature": "Workflows", "surface": "CLI"},
     )
@@ -205,7 +205,7 @@ def test_plan_workflow_nested_expansion_and_entry_exit_wiring() -> None:
     assert sdlc_full["objective"] in sdlc_by_key["qa_gate"]["key_facts"]
 
     # Conditional when: inside nested child prunes cleanly and re-wires entry node
-    sdlc_min = eos_blueprints.plan_workflow(
+    sdlc_min = cns_blueprints.plan_workflow(
         "full-sdlc-delivery",
         variables={"has_existing_code": "false", "include_security_precheck": "false", "has_ui": "false"},
     )
@@ -218,7 +218,7 @@ def test_plan_workflow_nested_expansion_and_entry_exit_wiring() -> None:
     assert min_by_key["design__cold_eye"]["depends_on"] == [min_by_key["design__implement"]["id"]]
 
     # iterative-refinement-loop (unroll=false loop metadata & contract)
-    irl = eos_blueprints.plan_workflow("iterative-refinement-loop", variables={"artifact": "Spec Engine"})
+    irl = cns_blueprints.plan_workflow("iterative-refinement-loop", variables={"artifact": "Spec Engine"})
     assert irl["loop"] == {
         "max_iterations": 3,
         "exit_condition": "evaluator_pass == true and zero_p0_p1 == true",
@@ -280,7 +280,7 @@ def test_sibling_inclusions_and_stage_override_and_deep_nesting(tmp_path: Path) 
             ],
         },
     )
-    plan = eos_blueprints.plan_workflow("top-program", repo_root=repo)
+    plan = cns_blueprints.plan_workflow("top-program", repo_root=repo)
     assert plan["depth_reached"] == 2
     assert plan["card_count"] == 8  # start + 3 (left) + 3 (right) + finish
     by_key = {c["key"]: c for c in plan["cards"]}
@@ -316,8 +316,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             "steps": [{"key": "again", "include_workflow": "self-cycle"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="self-cycle -> self-cycle"):
-        eos_blueprints.plan_workflow("self-cycle", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="self-cycle -> self-cycle"):
+        cns_blueprints.plan_workflow("self-cycle", repo_root=repo)
 
     # 3b. Mutual cycle (A -> B -> A)
     _write_repo_workflow(
@@ -330,8 +330,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
         "cycle-b",
         {"name": "cycle-b", "steps": [{"key": "to_a", "include_workflow": "cycle-a"}]},
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="cycle-a -> cycle-b -> cycle-a"):
-        eos_blueprints.plan_workflow("cycle-a", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="cycle-a -> cycle-b -> cycle-a"):
+        cns_blueprints.plan_workflow("cycle-a", repo_root=repo)
 
     # 3c. Bounded base-case `when:` recursion terminates cleanly when vars progress
     _write_repo_workflow(
@@ -352,7 +352,7 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             ],
         },
     )
-    bounded = eos_blueprints.plan_workflow("bounded-when", repo_root=repo)
+    bounded = cns_blueprints.plan_workflow("bounded-when", repo_root=repo)
     assert bounded["card_count"] == 2
     assert bounded["depth_reached"] == 1
 
@@ -365,14 +365,14 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             else {"key": "sub", "include_workflow": nxt}
         )
         _write_repo_workflow(repo, f"d-{idx}", {"name": f"d-{idx}", "steps": [step]})
-    with pytest.raises(eos_blueprints.BlueprintError, match="max_depth=4"):
-        eos_blueprints.plan_workflow("d-0", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="max_depth=4"):
+        cns_blueprints.plan_workflow("d-0", repo_root=repo)
     # Even passing max_depth=99 clamps to HARD_MAX_WORKFLOW_DEPTH=6 and rejects depth 7? Wait: d-0..d-6 is depth 6.
     # Add d-7 so depth=7 > HARD_MAX_WORKFLOW_DEPTH=6
     _write_repo_workflow(repo, "d-6", {"name": "d-6", "steps": [{"key": "sub", "include_workflow": "d-7"}]})
     _write_repo_workflow(repo, "d-7", {"name": "d-7", "steps": [{"key": "leaf", "stage": "S1", "title": "Leaf"}]})
-    with pytest.raises(eos_blueprints.BlueprintError, match="max_depth=6"):
-        eos_blueprints.plan_workflow("d-0", repo_root=repo, max_depth=99)
+    with pytest.raises(cns_blueprints.BlueprintError, match="max_depth=6"):
+        cns_blueprints.plan_workflow("d-0", repo_root=repo, max_depth=99)
 
     # 3e. Card count overflow (> HARD_MAX_WORKFLOW_CARDS = 40)
     _write_repo_workflow(
@@ -391,8 +391,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             "steps": [{"key": f"b{i}", "include_workflow": "five-cards"} for i in range(9)],  # 45 > 40
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="HARD_MAX_WORKFLOW_CARDS=40"):
-        eos_blueprints.plan_workflow("too-many-cards", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="HARD_MAX_WORKFLOW_CARDS=40"):
+        cns_blueprints.plan_workflow("too-many-cards", repo_root=repo)
 
     # 3f. Invalid loop.max_iterations > 10
     _write_repo_workflow(
@@ -404,8 +404,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             "steps": [{"key": "s1", "stage": "S1", "title": "Step"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="max_iterations=11"):
-        eos_blueprints.plan_workflow("bad-loop", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="max_iterations=11"):
+        cns_blueprints.plan_workflow("bad-loop", repo_root=repo)
 
     # 3g. Forbidden exec keys (`shell`, `eval`)
     _write_repo_workflow(
@@ -416,8 +416,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             "steps": [{"key": "s1", "stage": "S1", "title": "Evil", "shell": "rm -rf /"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="forbidden executable key"):
-        eos_blueprints.plan_workflow("evil-shell", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="forbidden executable key"):
+        cns_blueprints.plan_workflow("evil-shell", repo_root=repo)
 
     _write_repo_workflow(
         repo,
@@ -428,8 +428,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             "steps": [{"key": "s1", "stage": "S1", "title": "Evil"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="forbidden executable key"):
-        eos_blueprints.plan_workflow("evil-eval", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="forbidden executable key"):
+        cns_blueprints.plan_workflow("evil-eval", repo_root=repo)
 
     # 3h. Trap / prompt-injection scan on repo-local workflow
     _write_repo_workflow(
@@ -447,8 +447,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
             ],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="Security scan rejected"):
-        eos_blueprints.plan_workflow("trap-wf", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="Security scan rejected"):
+        cns_blueprints.plan_workflow("trap-wf", repo_root=repo)
 
     # 3i. Symlink escape
     outside = tmp_path / "outside.yaml"
@@ -458,8 +458,8 @@ def test_workflow_guardrails_reject_cycles_depth_overflow_exec_keys_and_symlinks
     )
     sym_path = repo / "eos" / "templates" / "workflows" / "sym-wf.yaml"
     sym_path.symlink_to(outside)
-    with pytest.raises(eos_blueprints.BlueprintError, match="symlink"):
-        eos_blueprints.load_workflow("sym-wf", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="symlink"):
+        cns_blueprints.load_workflow("sym-wf", repo_root=repo)
 
 
 # ---------------------------------------------------------------------------
@@ -493,7 +493,7 @@ def test_bounded_loop_unroll_true_chains_iterations(tmp_path: Path) -> None:
             ],
         },
     )
-    plan = eos_blueprints.plan_workflow("unrolled-step-wf", repo_root=repo)
+    plan = cns_blueprints.plan_workflow("unrolled-step-wf", repo_root=repo)
     assert plan["card_count"] == 4
     by_key = {c["key"]: c for c in plan["cards"]}
     assert by_key["refine__iter_1"]["depends_on"] == [by_key["seed"]["id"]]
@@ -516,7 +516,7 @@ def test_apply_workflow_dry_run_real_apply_and_cli_roundtrip(tmp_path: Path) -> 
     repo, ep_dir = _init_repo(tmp_path, "apply-repo")
 
     # Dry run leaves zero card files on disk
-    dry = eos_blueprints.apply_workflow(
+    dry = cns_blueprints.apply_workflow(
         epic_mod.load_epic(ep_dir),
         "research-to-spec",
         epic_mod=epic_mod,
@@ -526,10 +526,10 @@ def test_apply_workflow_dry_run_real_apply_and_cli_roundtrip(tmp_path: Path) -> 
     assert dry["ok"] is True
     assert dry["dry_run"] is True
     assert dry["card_count"] == 11
-    assert list((ep_dir / "_eos" / "work").glob("*.md")) == []
+    assert list((ep_dir / "_cns" / "work").glob("*.md")) == []
 
     # Real atomic apply into temp epic
-    applied = eos_blueprints.apply_workflow(
+    applied = cns_blueprints.apply_workflow(
         epic_mod.load_epic(ep_dir),
         "research-to-spec",
         epic_mod=epic_mod,
@@ -540,7 +540,7 @@ def test_apply_workflow_dry_run_real_apply_and_cli_roundtrip(tmp_path: Path) -> 
     assert applied["dry_run"] is False
     assert len(applied["created_ids"]) == 11
     for cid in applied["created_ids"]:
-        assert (ep_dir / "_eos" / "work" / f"{cid}.md").is_file()
+        assert (ep_dir / "_cns" / "work" / f"{cid}.md").is_file()
 
     # Validate --strict passes with 0 errors
     rep = epic_mod.validate(epic_mod.load_epic(ep_dir), strict=True)
@@ -601,7 +601,7 @@ def test_apply_workflow_dry_run_real_apply_and_cli_roundtrip(tmp_path: Path) -> 
 
 
 def test_methodologies_index_and_recommend_composable_workflows() -> None:
-    items = eos_methodologies.index_available_methodologies(ROOT, include_user_homes=False, max_items=500)
+    items = cns_methodologies.index_available_methodologies(ROOT, include_user_homes=False, max_items=500)
     by_id = {it["id"]: it for it in items}
     for slug in STARTER_WORKFLOWS:
         key = f"composable_workflow:{slug}"
@@ -610,7 +610,7 @@ def test_methodologies_index_and_recommend_composable_workflows() -> None:
         assert by_id[key]["objective"]
         assert "composable" in by_id[key]["keywords"]
 
-    recs = eos_methodologies.recommend_methodologies(
+    recs = cns_methodologies.recommend_methodologies(
         ROOT,
         "research to spec breakthrough discovery dialectical panel",
         include_user_homes=False,
@@ -620,14 +620,14 @@ def test_methodologies_index_and_recommend_composable_workflows() -> None:
     for r in recs:
         assert r["verdict"] == "allow_direct"
 
-    recs_sdlc = eos_methodologies.recommend_methodologies(
+    recs_sdlc = cns_methodologies.recommend_methodologies(
         ROOT,
         "full sdlc delivery product onramp rigorous design qa",
         include_user_homes=False,
     )
     assert "composable_workflow:full-sdlc-delivery" in [r["id"] for r in recs_sdlc]
 
-    recs_irl = eos_methodologies.recommend_methodologies(
+    recs_irl = cns_methodologies.recommend_methodologies(
         ROOT,
         "iterative refinement loop evaluator optimizer bounded recursion",
         include_user_homes=False,
@@ -647,8 +647,8 @@ def test_workflow_unroll_subworkflow_required_modules_and_cli_text(tmp_path: Pat
             "steps": [{"key": "exp", "include_workflow": "autoresearch"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="experiments"):
-        eos_blueprints.plan_workflow("needs-exp", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="experiments"):
+        cns_blueprints.plan_workflow("needs-exp", repo_root=repo)
 
     # Workflow-level unroll: true and include_workflow unroll: true
     _write_repo_workflow(
@@ -676,7 +676,7 @@ def test_workflow_unroll_subworkflow_required_modules_and_cli_text(tmp_path: Pat
             ],
         },
     )
-    inc_plan = eos_blueprints.plan_workflow("unroll-inc", repo_root=repo)
+    inc_plan = cns_blueprints.plan_workflow("unroll-inc", repo_root=repo)
     assert inc_plan["card_count"] == 4
     inc_by_key = {c["key"]: c for c in inc_plan["cards"]}
     assert inc_by_key["opt__iter_2__gen"]["depends_on"] == [inc_by_key["opt__iter_1__chk"]["id"]]
@@ -693,7 +693,7 @@ def test_workflow_unroll_subworkflow_required_modules_and_cli_text(tmp_path: Pat
             ],
         },
     )
-    wf_plan = eos_blueprints.plan_workflow("unroll-wf", repo_root=repo)
+    wf_plan = cns_blueprints.plan_workflow("unroll-wf", repo_root=repo)
     assert wf_plan["card_count"] == 4
     wf_by_key = {c["key"]: c for c in wf_plan["cards"]}
     assert wf_by_key["iter_2__a"]["depends_on"] == [wf_by_key["iter_1__b"]["id"]]
@@ -719,8 +719,8 @@ def test_workflow_unroll_subworkflow_required_modules_and_cli_text(tmp_path: Pat
             "steps": [{"key": "a", "stage": "S1", "title": "A"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="max_iterations"):
-        eos_blueprints.plan_workflow("bad-loop-bool", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="max_iterations"):
+        cns_blueprints.plan_workflow("bad-loop-bool", repo_root=repo)
 
     _write_repo_workflow(
         repo,
@@ -731,8 +731,8 @@ def test_workflow_unroll_subworkflow_required_modules_and_cli_text(tmp_path: Pat
             "steps": [{"key": "a", "stage": "S1", "title": "A"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="exit_condition"):
-        eos_blueprints.plan_workflow("bad-loop-empty-ec", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="exit_condition"):
+        cns_blueprints.plan_workflow("bad-loop-empty-ec", repo_root=repo)
 
     # Symlinked workflows directory rejected loudly
     repo_sym, _ = _init_repo(tmp_path, "sym-dir-repo")
@@ -740,5 +740,5 @@ def test_workflow_unroll_subworkflow_required_modules_and_cli_text(tmp_path: Pat
     ext_dir.mkdir()
     (repo_sym / "eos" / "templates").mkdir(parents=True)
     (repo_sym / "eos" / "templates" / "workflows").symlink_to(ext_dir)
-    with pytest.raises(eos_blueprints.BlueprintError, match="symlink"):
-        eos_blueprints.list_workflows(repo_root=repo_sym)
+    with pytest.raises(cns_blueprints.BlueprintError, match="symlink"):
+        cns_blueprints.list_workflows(repo_root=repo_sym)

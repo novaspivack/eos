@@ -1,0 +1,391 @@
+# SwarmCNS GitHub Issues & PR Bridge Workflow (Copy-Pasteable Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/cns-github-bridge.yml
+#
+# Prerequisites:
+# - Enable `github_bridge` in `cns/cns_repo_config.yaml` (or `eos/cns_repo_config.yaml`,
+#   `modules: [github_bridge]`, installed via `python scripts/install.py --with-module github_bridge`).
+#
+# Behaviour:
+# - `issues` (`labeled`, `closed`):
+#   - On `labeled` (matching SwarmCNS/EOS trigger labels such as `cns`, `eos`, `bug`, `tracked-by-cns`):
+#     imports or idempotently updates the SwarmCNS card via `epic.py gh import-issue`,
+#     then commits and pushes using `github-actions[bot]`.
+#   - On `closed`: runs read-only `epic.py gh sync-plan` and reports any SwarmCNS/EOS cards
+#     still open for the closed issue in the Actions job summary.
+# - `pull_request` (`opened`, `synchronize`, `reopened`):
+#   - Extracts referenced card IDs from PR title/body/branch, runs
+#     `epic.py gh format-pr-comment`, and creates or updates an idempotent PR
+#     comment keyed by `<!-- eos-pr-summary -->`.
+#
+# Security & Concurrency Invariants:
+# - Job-scoped serialized `concurrency` (`cancel-in-progress: false`):
+#   `issue-bridge` serializes per branch so concurrent issue labels never race
+#   on next card ID allocation or `git push`; `pr-summary` serializes per PR.
+# - Strict least-privilege `permissions`: top-level `permissions: {}`;
+#   `issue-bridge` gets only `contents: write` + `issues: read`; `pr-summary`
+#   gets only `contents: read` + `pull-requests: write` (never `contents: write`).
+# - Event payloads are passed strictly via `env:` (`toJson(...)`), never via
+#   inline `github.event.issue.title` or `github.event.issue.body`
+#   shell interpolation.
+name: SwarmCNS GitHub Bridge
+
+on:
+  issues:
+    types: [labeled, closed]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  issue-bridge:
+    name: Sync labeled/closed GitHub issue with SwarmCNS
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cns-github-bridge-issues-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_EVENT_ACTION: ${{ github.event.action }}
+      GH_ISSUE_JSON: ${{ toJson(github.event.issue) }}
+      GH_LABEL_NAME: ${{ github.event.label.name }}
+      CNS_BRIDGE_LABELS: "cns,eos,bug,tracked-by-cns,tracked-by-eos"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
+
+      - name: Import labeled issue or compute sync-plan on close
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          cns_cli = next(
+              (
+                  p
+                  for p in (repo_root / "cns" / "epic.py", repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py")
+                  if p.is_file()
+              ),
+              None,
+          )
+          if cns_cli is None:
+              print("ERROR: Could not locate cns/epic.py, eos/epic.py, or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          epics = sorted(
+              {
+                  p.parent.parent
+                  for pat in ("_cns/EPIC.md", "_eos/EPIC.md")
+                  for p in repo_root.rglob(pat)
+                  if ".git" not in p.parts and "examples" not in p.parts
+              }
+          )
+          if not epics:
+              print("No SwarmCNS epics found; skipping.")
+              sys.exit(0)
+          epic_dir = epics[0]
+
+          action = os.environ.get("GH_EVENT_ACTION", "").strip().lower()
+          issue_raw = os.environ.get("GH_ISSUE_JSON", "{}")
+          issue_obj = json.loads(issue_raw)
+
+          if action == "labeled":
+              allowed_labels = {
+                  lbl.strip().lower()
+                  for lbl in os.environ.get("CNS_BRIDGE_LABELS", "cns,eos,bug,tracked-by-cns,tracked-by-eos").split(",")
+                  if lbl.strip()
+              }
+              added_label = os.environ.get("GH_LABEL_NAME", "").strip().lower()
+              issue_labels = {
+                  str(lbl.get("name", "") if isinstance(lbl, dict) else lbl).strip().lower()
+                  for lbl in (issue_obj.get("labels") or [])
+              }
+              if added_label not in allowed_labels and not (issue_labels & allowed_labels):
+                  print(f"Label {added_label!r} does not match CNS_BRIDGE_LABELS; skipping import.")
+                  sys.exit(0)
+
+              res = subprocess.run(
+                  [sys.executable, str(cns_cli), "gh", "import-issue", "--epic", str(epic_dir), "--stdin", "--json"],
+                  input=issue_raw,
+                  text=True,
+                  check=True,
+                  capture_output=True,
+              )
+              print(res.stdout)
+
+          elif action == "closed":
+              res = subprocess.run(
+                  [sys.executable, str(cns_cli), "gh", "sync-plan", "--epic", str(epic_dir), "--stdin", "--json"],
+                  input=json.dumps([issue_obj]),
+                  text=True,
+                  check=True,
+                  capture_output=True,
+              )
+              print(res.stdout)
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary_path:
+                  plan = json.loads(res.stdout)
+                  open_in_eos = plan.get("closed_in_gh_open_in_eos") or []
+                  lines = ["### SwarmCNS GitHub Bridge Sync Plan", ""]
+                  if open_in_eos:
+                      lines.append("Closed GitHub issue still has open SwarmCNS card(s):")
+                      for row in open_in_eos:
+                          lines.append(f"- `{row['card_id']}` (`{row['cns_status']}`) <- {row['html_url']}")
+                  else:
+                      lines.append("No open SwarmCNS cards remain for closed issue.")
+                  with open(summary_path, "a", encoding="utf-8") as fh:
+                      fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Commit and push imported SwarmCNS card
+        if: github.event.action == 'labeled'
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No SwarmCNS card changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -d specs ] && git add -- specs/
+          [ -d _cns ] && git add -- _cns/
+          [ -d _eos ] && git add -- _eos/
+          if git diff --cached --quiet; then
+            echo "No staged SwarmCNS changes to commit."
+            exit 0
+          fi
+          git commit -m "cns(github-bridge): import linked GitHub issue"
+          for attempt in 1 2 3; do
+            if git push; then
+              exit 0
+            fi
+            git pull --rebase
+          done
+          echo "ERROR: git push failed after 3 attempts" >&2
+          exit 1
+
+  pr-summary:
+    name: Post or update SwarmCNS card verification summary on PR
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cns-github-bridge-pr-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CNS_PR_PROOF_STRICT: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
+
+      - name: Format SwarmCNS PR verification summary and upsert comment
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          cns_cli = next(
+              (
+                  p
+                  for p in (repo_root / "cns" / "epic.py", repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py")
+                  if p.is_file()
+              ),
+              None,
+          )
+          if cns_cli is None:
+              print("ERROR: Could not locate cns/epic.py, eos/epic.py, or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          pr = json.loads(os.environ.get("GH_PR_JSON", "{}"))
+          pr_number = pr.get("number")
+          if not pr_number:
+              print("No PR number found; skipping.")
+              sys.exit(0)
+
+          search_blob = "\n".join([
+              str(pr.get("title") or ""),
+              str(pr.get("body") or ""),
+              str((pr.get("head") or {}).get("ref") or ""),
+          ])
+          referenced_ids = list(dict.fromkeys(re.findall(r"\b([A-Z][A-Z0-9]*-\d+)\b", search_blob)))
+          if not referenced_ids:
+              print("No SwarmCNS card IDs referenced in PR title, body, or branch; skipping comment.")
+              sys.exit(0)
+
+          epics = sorted(
+              {
+                  p.parent.parent
+                  for pat in ("_cns/EPIC.md", "_eos/EPIC.md")
+                  for p in repo_root.rglob(pat)
+                  if ".git" not in p.parts and "examples" not in p.parts
+              }
+          )
+          sections = []
+          marker = "<!-- eos-pr-summary -->"
+          proof_strict = os.environ.get("CNS_PR_PROOF_STRICT", "false").strip().lower() in ("1", "true", "yes", "on")
+          base_sha = str((pr.get("base") or {}).get("sha") or "").strip()
+          head_sha = str((pr.get("head") or {}).get("sha") or "").strip()
+          strict_exit_code = 0
+
+          for epic_dir in epics:
+              matched = [
+                  cid
+                  for cid in referenced_ids
+                  if (epic_dir / "_cns" / "work" / f"{cid}.md").is_file()
+                  or (epic_dir / "_eos" / "work" / f"{cid}.md").is_file()
+              ]
+              if not matched:
+                  continue
+              if proof_strict and base_sha and head_sha:
+                  res = subprocess.run(
+                      [
+                          sys.executable,
+                          str(cns_cli),
+                          "gh",
+                          "check-pr",
+                          "--epic",
+                          str(epic_dir),
+                          "--cards",
+                          ",".join(matched),
+                          "--base",
+                          base_sha,
+                          "--head",
+                          head_sha,
+                          "--strict",
+                          "--format",
+                          "md",
+                      ],
+                      text=True,
+                      check=False,
+                      capture_output=True,
+                  )
+                  if res.returncode != 0:
+                      strict_exit_code = res.returncode
+              else:
+                  res = subprocess.run(
+                      [
+                          sys.executable,
+                          str(cns_cli),
+                          "gh",
+                          "format-pr-comment",
+                          "--epic",
+                          str(epic_dir),
+                          "--cards",
+                          ",".join(matched),
+                      ],
+                      text=True,
+                      check=True,
+                      capture_output=True,
+                  )
+              body_part = res.stdout.strip()
+              if body_part.startswith(marker):
+                  body_part = body_part[len(marker):].lstrip()
+              sections.append(body_part)
+
+          if not sections:
+              print("Referenced card IDs were not found in any epic; skipping comment.")
+              sys.exit(0)
+
+          comment_body = (marker + "\n" + "\n\n---\n\n".join(sections) + "\n")[:65000]
+          head_repo = ((pr.get("head") or {}).get("repo") or {})
+          base_repo = ((pr.get("base") or {}).get("repo") or {})
+          is_fork = bool(head_repo.get("fork", False)) or (
+              bool(head_repo.get("full_name"))
+              and bool(base_repo.get("full_name"))
+              and head_repo.get("full_name") != base_repo.get("full_name")
+          )
+          token = os.environ.get("GH_TOKEN", "").strip()
+          gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          if is_fork:
+              print("Fork PR detected: skipping direct PR comment upsert (read-only GITHUB_TOKEN).")
+              sys.exit(strict_exit_code)
+          if not token or not gh_repo:
+              print(comment_body)
+              sys.exit(strict_exit_code)
+
+          api_base = f"https://api.github.com/repos/{gh_repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "cns-github-bridge",
+          }
+          try:
+              list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
+              existing_id = None
+              with urllib.request.urlopen(list_req, timeout=15) as resp:
+                  comments = json.loads(resp.read().decode("utf-8"))
+                  for c in comments:
+                      if (
+                          (c.get("user") or {}).get("login") == "github-actions[bot]"
+                          and marker in str(c.get("body") or "")
+                      ):
+                          existing_id = c.get("id")
+                          break
+
+              payload_bytes = json.dumps({"body": comment_body}).encode("utf-8")
+              if existing_id is not None:
+                  req = urllib.request.Request(
+                      f"{api_base}/issues/comments/{existing_id}",
+                      data=payload_bytes,
+                      headers={**headers, "Content-Type": "application/json"},
+                      method="PATCH",
+                  )
+              else:
+                  req = urllib.request.Request(
+                      f"{api_base}/issues/{pr_number}/comments",
+                      data=payload_bytes,
+                      headers={**headers, "Content-Type": "application/json"},
+                      method="POST",
+                  )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"Upserted SwarmCNS PR summary comment (HTTP {resp.status})")
+          except urllib.error.HTTPError as exc:
+              if exc.code == 403:
+                  print("WARN: HTTP 403 posting PR comment (read-only token).", file=sys.stderr)
+              else:
+                  raise
+          if strict_exit_code:
+              sys.exit(strict_exit_code)
+          PY

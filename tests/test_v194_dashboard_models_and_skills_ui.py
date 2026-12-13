@@ -30,12 +30,12 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_llm_router  # noqa: E402
-import eos_site  # noqa: E402
-import eos_skills  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_llm_router  # noqa: E402
+import cns_site  # noqa: E402
+import cns_skills  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -65,22 +65,22 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MCP_CLIENT", raising=False)
-    monkeypatch.delenv("EOS_ACTOR_KIND", raising=False)
-    monkeypatch.delenv("EOS_CHAT_PROVIDER", raising=False)
-    monkeypatch.delenv("EOS_CHAT_MODEL", raising=False)
-    monkeypatch.delenv("EOS_CHAT_BASE_URL", raising=False)
-    monkeypatch.delenv("EOS_CHAT_API_KEY_ENV", raising=False)
-    monkeypatch.delenv("EOS_ROUTER_PROFILE", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MCP_CLIENT", raising=False)
+    monkeypatch.delenv("CNS_ACTOR_KIND", raising=False)
+    monkeypatch.delenv("CNS_CHAT_PROVIDER", raising=False)
+    monkeypatch.delenv("CNS_CHAT_MODEL", raising=False)
+    monkeypatch.delenv("CNS_CHAT_BASE_URL", raising=False)
+    monkeypatch.delenv("CNS_CHAT_API_KEY_ENV", raising=False)
+    monkeypatch.delenv("CNS_ROUTER_PROFILE", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
-    eos_llm_router.reset_circuit_breakers()
+    cns_llm_router.reset_circuit_breakers()
     return fake_home
 
 
@@ -186,7 +186,7 @@ def _make_repo(tmp_path: Path, *, with_trusted_catalog: bool = True) -> Path:
                 },
             ],
         }
-    (repo / "eos" / "eos_repo_config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     (repo / "README.md").write_text("# Test Repo\n", encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Test Epic", light=True)
@@ -229,7 +229,7 @@ def _propose_sample_external_skill(
         fm_dict["allowed-tools"] = allowed_tools
     fm_yaml = yaml.safe_dump(fm_dict, sort_keys=False).strip()
     skill_md = f"---\n{fm_yaml}\n---\n\n# Helper\n\nFollow clean coding practices.\n"
-    return eos_skills.propose_external_skill(
+    return cns_skills.propose_external_skill(
         repo,
         repo="example-org/agent-skills",
         commit_sha=COMMIT_SHA_A,
@@ -251,13 +251,13 @@ def test_models_config_get_post_security_and_zero_secret_echo(tmp_path: Path, mo
     monkeypatch.setenv("OPENROUTER_API_KEY", secret_val)
 
     repo = _make_repo(tmp_path)
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
     try:
         st_get, body_get = _dispatch(srv_ro, "GET", "/api/models/config")
         assert st_get == 200
         assert body_get["ok"] is True
         assert len(body_get["providers"]) == 12
-        assert list(body_get["task_surfaces"]) == list(eos_llm_router.TASK_SURFACES)
+        assert list(body_get["task_surfaces"]) == list(cns_llm_router.TASK_SURFACES)
         assert body_get["env_presence"]["OPENROUTER_API_KEY"] is True
         assert secret_val not in json.dumps(body_get)
 
@@ -267,21 +267,21 @@ def test_models_config_get_post_security_and_zero_secret_echo(tmp_path: Path, mo
             "POST",
             "/api/models/config",
             body={"preset": "local_first_3_tier"},
-            headers={"X-EOS-CSRF": srv_ro.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_ro.cns_csrf_token},
         )
         assert st_post_ro == 405
         assert body_post_ro["error"] == "read_only_server"
     finally:
         srv_ro.server_close()
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # Bad Host & missing CSRF rejected
         st_host, _ = _dispatch(srv, "POST", "/api/models/config", body={"preset": "local_only"}, headers=hdrs, host="evil.com:8765")
         assert st_host == 403
-        st_csrf, _ = _dispatch(srv, "POST", "/api/models/config", body={"preset": "local_only"}, headers={"X-EOS-CSRF": "wrong"})
+        st_csrf, _ = _dispatch(srv, "POST", "/api/models/config", body={"preset": "local_only"}, headers={"X-SwarmCNS-CSRF": "wrong"})
         assert st_csrf == 403
 
         # Raw secret rejected and never echoed
@@ -313,7 +313,7 @@ def test_models_config_get_post_security_and_zero_secret_echo(tmp_path: Path, mo
         assert body_3t["caps"]["max_usd_per_day"] == 5.5
         assert body_3t["caps"]["max_usd_per_card"] == 1.25
         assert secret_val not in json.dumps(body_3t)
-        assert (repo / ".eos-local" / "models.json").is_file()
+        assert (cns_config.resolve_repo_state_dir(repo, ".cns-local") / "models.json").is_file()
 
         # Autopilot status exposes model_routing summary
         st_ap, body_ap = _dispatch(srv, "GET", "/api/autopilot/status")
@@ -344,22 +344,22 @@ def test_models_config_get_post_security_and_zero_secret_echo(tmp_path: Path, mo
             headers=hdrs,
         )
         assert st_gl == 200
-        gpath = Path(os.environ["EOS_GLOBAL_HOME"]) / "settings.json"
+        gpath = Path(os.environ["CNS_GLOBAL_HOME"]) / "settings.json"
         assert gpath.is_file()
         assert json.loads(gpath.read_text(encoding="utf-8"))["models"]["active_preset"] == "local_only"
     finally:
         srv.server_close()
 
     # Joined multi-user context blocks scope="global" just like POST /api/settings
-    eos_trust.update_local_trust_policy(repo, joined_multi_user=True)
-    srv_joined = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    cns_trust.update_local_trust_policy(repo, joined_multi_user=True)
+    srv_joined = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
         st_blk, body_blk = _dispatch(
             srv_joined,
             "POST",
             "/api/models/config",
             body={"preset": "local_only", "scope": "global"},
-            headers={"X-EOS-CSRF": srv_joined.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_joined.cns_csrf_token},
         )
         assert st_blk == 403
         assert body_blk["error"] == "global_settings_blocked"
@@ -367,7 +367,7 @@ def test_models_config_get_post_security_and_zero_secret_echo(tmp_path: Path, mo
         srv_joined.server_close()
 
     # exclude_private=True scrubs repo_root and models_config_path
-    srv_priv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+    srv_priv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
     try:
         st_p, body_p = _dispatch(srv_priv, "GET", "/api/models/config")
         assert st_p == 200
@@ -383,22 +383,22 @@ def test_settings_test_connection_ssrf_and_probe_redaction(tmp_path: Path, monke
     monkeypatch.setenv("OPENROUTER_API_KEY", secret_val)
 
     repo = _make_repo(tmp_path)
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
     try:
         st_ro, _ = _dispatch(
             srv_ro,
             "POST",
             "/api/settings/test-connection",
             body={"profile_config": {"provider": "local"}},
-            headers={"X-EOS-CSRF": srv_ro.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_ro.cns_csrf_token},
         )
         assert st_ro == 405
     finally:
         srv_ro.server_close()
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         # Missing CSRF blocked
         st_csrf, _ = _dispatch(srv, "POST", "/api/settings/test-connection", body={"profile_config": {"provider": "local"}})
         assert st_csrf == 403
@@ -438,7 +438,7 @@ def test_settings_test_connection_ssrf_and_probe_redaction(tmp_path: Path, monke
         def _mock_dispatch(*args: Any, **kwargs: Any) -> dict[str, Any]:
             return {"ok": False, "error_code": "http_401", "error": f"Bad key {secret_val}"}
 
-        monkeypatch.setattr(eos_llm_router, "_dispatch_provider_http", _mock_dispatch)
+        monkeypatch.setattr(cns_llm_router, "_dispatch_provider_http", _mock_dispatch)
         st_red, body_red = _dispatch(
             srv,
             "POST",
@@ -464,7 +464,7 @@ def test_governance_external_skill_proposals_and_toctou_decide(tmp_path: Path) -
     con_prop = _propose_sample_external_skill(repo, name="bash-helper", description="Needs sandbox", allowed_tools="Bash")
     priv_prop = _propose_sample_external_skill(repo, name="private-helper", description=f"Private {repo}", is_private=True)
 
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
     try:
         st_g, body_g = _dispatch(srv_ro, "GET", "/api/governance/state")
         assert st_g == 200
@@ -480,22 +480,22 @@ def test_governance_external_skill_proposals_and_toctou_decide(tmp_path: Path) -
             "POST",
             "/api/governance/external-skills/decide",
             body={"proposal_id": pub_prop["proposal_id"], "decision": "approve_direct", "expected_sha256": pub_prop["bundle_sha256"]},
-            headers={"X-EOS-CSRF": srv_ro.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_ro.cns_csrf_token},
         )
         assert st_ro_post == 405
     finally:
         srv_ro.server_close()
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         # Bad CSRF -> 403
         st_csrf, _ = _dispatch(
             srv,
             "POST",
             "/api/governance/external-skills/decide",
             body={"proposal_id": pub_prop["proposal_id"], "decision": "approve_direct", "expected_sha256": pub_prop["bundle_sha256"]},
-            headers={"X-EOS-CSRF": "bad"},
+            headers={"X-SwarmCNS-CSRF": "bad"},
         )
         assert st_csrf == 403
 
@@ -582,9 +582,9 @@ def test_governance_external_skill_proposals_and_toctou_decide(tmp_path: Path) -
     # exclude_private=True refuses private external skill proposals with 403 and sanitizes public decision responses
     priv_prop2 = _propose_sample_external_skill(repo, name="private-helper-2", description=f"Secret {repo}", is_private=True)
     pub_prop2 = _propose_sample_external_skill(repo, name="public-helper-2", description=f"Public path {repo}", is_private=False)
-    srv_priv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    srv_priv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
     try:
-        hdrs_p = {"X-EOS-CSRF": srv_priv.eos_csrf_token}
+        hdrs_p = {"X-SwarmCNS-CSRF": srv_priv.cns_csrf_token}
         st_p_deny, body_p_deny = _dispatch(
             srv_priv,
             "POST",
@@ -657,8 +657,8 @@ def test_node_frontend_models_routing_test_conn_advisories_and_external_skills_r
         description='<img src=x onerror="alert(1)"> Untrusted skill body',
         allowed_tools="Bash",
     )
-    snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
         _, models_payload = _dispatch(srv, "GET", "/api/models/config")
         _, gov_payload = _dispatch(srv, "GET", "/api/governance/state")
@@ -689,7 +689,7 @@ const snap = {json.dumps(snap)};
 const modelsPayload = {json.dumps(models_payload)};
 const govPayload = {json.dumps(gov_payload)};
 const apPayload = {json.dumps(ap_payload)};
-const csrfToken = {json.dumps(srv.eos_csrf_token)};
+const csrfToken = {json.dumps(srv.cns_csrf_token)};
 
 const byId = new Map();
 const makeEl = (tag, props = {{}}) => {{
@@ -808,7 +808,7 @@ const sandbox = {{
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => currentModels }};
     }}
     if (url === "/api/models/config" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       if (bodyObj.preset === "local_first_3_tier") {{
         currentModels.active_preset = "local_first_3_tier";
         currentModels.profiles.local_ollama = {{ name: "local_ollama", provider: "ollama", model: "qwen2.5:14b", base_url: "http://127.0.0.1:11434/v1", api_key_env: "", cost_tier: "zero", allow_card_override: true, enabled: true, model_family: "open_weights", circuit_closed: true }};
@@ -824,7 +824,7 @@ const sandbox = {{
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => currentModels }};
     }}
     if (url === "/api/settings/test-connection" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => ({{ ok: true, provider: "local", model: "eos-local", status: "ok", latency_ms: 4 }}) }};
     }}
     if (url === "/api/streams/settings") {{
@@ -834,7 +834,7 @@ const sandbox = {{
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => currentGov }};
     }}
     if (url === "/api/governance/external-skills/decide" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       if (!toctouTriggeredOnce) {{
         toctouTriggeredOnce = true;
         return {{ ok: false, status: 409, headers: {{ get: () => null }}, json: async () => ({{ ok: false, error: "toctou_sha256_mismatch", message: "SHA changed" }}) }};

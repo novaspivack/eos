@@ -14,7 +14,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_config  # noqa: E402
+import cns_config  # noqa: E402
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -75,7 +75,7 @@ def _sample_multi_user_cfg(**overrides: object) -> dict:
 
 @pytest.mark.parametrize("cfg", [None, {}, {"team": None}, {"team": {}}])
 def test_solo_default_invisibility(cfg: dict | None) -> None:
-    loaded = eos_config.load_team_config(cfg)
+    loaded = cns_config.load_team_config(cfg)
     assert loaded == {
         "mode": "solo",
         "leader": "",
@@ -84,9 +84,9 @@ def test_solo_default_invisibility(cfg: dict | None) -> None:
         "allowed_signers_file": "eos/allowed_signers",
         "members": [],
     }
-    assert eos_config.validate_team_config(cfg) == []
-    assert eos_config.is_multi_user_mode(cfg) is False
-    assert eos_config.member_authority_rank(loaded, handle="anyone") == 3
+    assert cns_config.validate_team_config(cfg) == []
+    assert cns_config.is_multi_user_mode(cfg) is False
+    assert cns_config.member_authority_rank(loaded, handle="anyone") == 3
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +104,7 @@ def test_solo_default_invisibility(cfg: dict | None) -> None:
     ],
 )
 def test_validate_handle_valid(raw: str, expected: str) -> None:
-    assert eos_config.validate_handle(raw) == expected
+    assert cns_config.validate_handle(raw) == expected
 
 
 @pytest.mark.parametrize(
@@ -128,22 +128,22 @@ def test_validate_handle_valid(raw: str, expected: str) -> None:
 )
 def test_validate_handle_rejects_invalid_syntax(bad_handle: str) -> None:
     with pytest.raises(ValueError, match="Invalid handle"):
-        eos_config.validate_handle(bad_handle)
+        cns_config.validate_handle(bad_handle)
 
 
 def test_validate_handle_rejects_non_string() -> None:
     with pytest.raises(ValueError, match="string"):
-        eos_config.validate_handle(None)  # type: ignore[arg-type]
+        cns_config.validate_handle(None)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
     "reserved",
-    sorted(eos_config.RESERVED_HANDLES),
+    sorted(cns_config.RESERVED_HANDLES),
 )
 def test_validate_handle_rejects_all_reserved_tokens(reserved: str) -> None:
-    assert len(eos_config.RESERVED_HANDLES) == 7
+    assert len(cns_config.RESERVED_HANDLES) == 7
     with pytest.raises(ValueError, match="reserved"):
-        eos_config.validate_handle(reserved)
+        cns_config.validate_handle(reserved)
 
 
 # ---------------------------------------------------------------------------
@@ -153,10 +153,10 @@ def test_validate_handle_rejects_all_reserved_tokens(reserved: str) -> None:
 
 def test_load_and_validate_multi_user_config() -> None:
     cfg = _sample_multi_user_cfg()
-    assert eos_config.validate_team_config(cfg) == []
-    assert eos_config.is_multi_user_mode(cfg) is True
+    assert cns_config.validate_team_config(cfg) == []
+    assert cns_config.is_multi_user_mode(cfg) is True
 
-    loaded = eos_config.load_team_config(cfg)
+    loaded = cns_config.load_team_config(cfg)
     assert loaded["mode"] == "multi_user"
     assert loaded["leader"] == "alice"
     assert loaded["messaging_policy"] == "moderated"
@@ -177,7 +177,7 @@ def test_load_and_validate_multi_user_config() -> None:
 
     # Leader referenced by uid also validates cleanly
     cfg_uid_leader = _sample_multi_user_cfg(leader="u-alice")
-    assert eos_config.validate_team_config(cfg_uid_leader) == []
+    assert cns_config.validate_team_config(cfg_uid_leader) == []
 
 
 def test_validate_team_config_catches_duplicates_and_collisions() -> None:
@@ -188,7 +188,7 @@ def test_validate_team_config_catches_duplicates_and_collisions() -> None:
             {"uid": "u2", "handle": "alice", "role": "member"},
         ]
     )
-    errs = eos_config.validate_team_config(dup_handle)
+    errs = cns_config.validate_team_config(dup_handle)
     assert any("handle 'alice' collides" in e for e in errs)
 
     # Duplicate uids
@@ -198,7 +198,7 @@ def test_validate_team_config_catches_duplicates_and_collisions() -> None:
             {"uid": "u1", "handle": "bob", "role": "member"},
         ]
     )
-    errs = eos_config.validate_team_config(dup_uid)
+    errs = cns_config.validate_team_config(dup_uid)
     assert any("duplicate uid 'u1'" in e for e in errs)
 
     # Alias colliding with another member's handle
@@ -208,7 +208,7 @@ def test_validate_team_config_catches_duplicates_and_collisions() -> None:
             {"uid": "u2", "handle": "bob", "aliases": ["alice"], "role": "member"},
         ]
     )
-    errs = eos_config.validate_team_config(alias_vs_handle)
+    errs = cns_config.validate_team_config(alias_vs_handle)
     assert any("alias 'alice' collides" in e for e in errs)
 
     # Alias colliding with another member's alias
@@ -218,7 +218,7 @@ def test_validate_team_config_catches_duplicates_and_collisions() -> None:
             {"uid": "u2", "handle": "bob", "aliases": ["shared_nick"], "role": "member"},
         ]
     )
-    errs = eos_config.validate_team_config(alias_vs_alias)
+    errs = cns_config.validate_team_config(alias_vs_alias)
     assert any("alias 'shared_nick' collides" in e for e in errs)
 
     # Reserved handle in aliases
@@ -227,7 +227,7 @@ def test_validate_team_config_catches_duplicates_and_collisions() -> None:
             {"uid": "u1", "handle": "alice", "aliases": ["admin"], "role": "leader"},
         ]
     )
-    errs = eos_config.validate_team_config(reserved_alias)
+    errs = cns_config.validate_team_config(reserved_alias)
     assert any("reserved" in e for e in errs)
 
 
@@ -240,17 +240,17 @@ def test_validate_team_config_catches_invalid_mode_policy_role_and_leader() -> N
             {"uid": "u1", "handle": "alice", "role": "superuser"},
         ],
     )
-    errs = eos_config.validate_team_config(bad_cfg)
+    errs = cns_config.validate_team_config(bad_cfg)
     assert any("team.mode" in e for e in errs)
     assert any("team.messaging_policy" in e for e in errs)
     assert any("invalid role 'superuser'" in e for e in errs)
 
     missing_leader_cfg = _sample_multi_user_cfg(leader="")
-    errs2 = eos_config.validate_team_config(missing_leader_cfg)
+    errs2 = cns_config.validate_team_config(missing_leader_cfg)
     assert any("team.leader is required" in e for e in errs2)
 
     unknown_leader_cfg = _sample_multi_user_cfg(leader="ghost")
-    errs3 = eos_config.validate_team_config(unknown_leader_cfg)
+    errs3 = cns_config.validate_team_config(unknown_leader_cfg)
     assert any("must match an existing member handle or uid" in e for e in errs3)
 
 
@@ -260,19 +260,19 @@ def test_validate_team_config_catches_invalid_mode_policy_role_and_leader() -> N
 
 
 def test_find_team_member_and_authority_rank() -> None:
-    team_cfg = eos_config.load_team_config(_sample_multi_user_cfg())
+    team_cfg = cns_config.load_team_config(_sample_multi_user_cfg())
 
-    assert eos_config.find_team_member(team_cfg, uid="U-ALICE")["handle"] == "alice"  # type: ignore[index]
-    assert eos_config.find_team_member(team_cfg, handle="BOB")["uid"] == "u-bob"  # type: ignore[index]
-    assert eos_config.find_team_member(team_cfg, handle="ALICE_OLD")["uid"] == "u-alice"  # type: ignore[index]
-    assert eos_config.find_team_member(team_cfg, email="CAROL@EXAMPLE.COM")["handle"] == "carol"  # type: ignore[index]
-    assert eos_config.find_team_member(team_cfg, handle="nobody") is None
+    assert cns_config.find_team_member(team_cfg, uid="U-ALICE")["handle"] == "alice"  # type: ignore[index]
+    assert cns_config.find_team_member(team_cfg, handle="BOB")["uid"] == "u-bob"  # type: ignore[index]
+    assert cns_config.find_team_member(team_cfg, handle="ALICE_OLD")["uid"] == "u-alice"  # type: ignore[index]
+    assert cns_config.find_team_member(team_cfg, email="CAROL@EXAMPLE.COM")["handle"] == "carol"  # type: ignore[index]
+    assert cns_config.find_team_member(team_cfg, handle="nobody") is None
 
-    assert eos_config.member_authority_rank(team_cfg, handle="alice") == 3
-    assert eos_config.member_authority_rank(team_cfg, uid="u-bob") == 2
-    assert eos_config.member_authority_rank(team_cfg, handle="carol") == 1
-    assert eos_config.member_authority_rank(team_cfg, handle="dave") == 0
-    assert eos_config.member_authority_rank(team_cfg, handle="stranger") == -1
+    assert cns_config.member_authority_rank(team_cfg, handle="alice") == 3
+    assert cns_config.member_authority_rank(team_cfg, uid="u-bob") == 2
+    assert cns_config.member_authority_rank(team_cfg, handle="carol") == 1
+    assert cns_config.member_authority_rank(team_cfg, handle="dave") == 0
+    assert cns_config.member_authority_rank(team_cfg, handle="stranger") == -1
 
 
 # ---------------------------------------------------------------------------
@@ -284,9 +284,11 @@ def test_resolve_local_identity_precedence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_home = tmp_path / "home"
-    (fake_home / ".eos").mkdir(parents=True)
+    (fake_home / ".cns").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -297,15 +299,15 @@ def test_resolve_local_identity_precedence(
     cfg = _sample_multi_user_cfg()
 
     # Solo fallback when cfg is empty and no identity files exist
-    solo_ident = eos_config.resolve_local_identity(repo, {})
+    solo_ident = cns_config.resolve_local_identity(repo, {})
     assert solo_ident["handle"] == "owner"
     assert solo_ident["role"] == "leader"
     assert solo_ident["source"] == "solo_fallback"
 
-    # Chat-only ~/.eos/settings.json without identity keys falls through to git email
-    settings_path = fake_home / ".eos" / "settings.json"
+    # Chat-only ~/.cns/settings.json without identity keys falls through to git email
+    settings_path = fake_home / ".cns" / "settings.json"
     settings_path.write_text(json.dumps({"provider": "local", "model": "qwen"}), encoding="utf-8")
-    git_ident = eos_config.resolve_local_identity(repo, cfg)
+    git_ident = cns_config.resolve_local_identity(repo, cfg)
     assert git_ident == {
         "uid": "u-carol",
         "handle": "carol",
@@ -314,34 +316,34 @@ def test_resolve_local_identity_precedence(
         "source": "git_config",
     }
 
-    # Tier 2: ~/.eos/settings.json overrides git config email
+    # Tier 2: ~/.cns/settings.json overrides git config email
     settings_path.write_text(
         json.dumps({"provider": "local", "identity": {"handle": "bob"}}),
         encoding="utf-8",
     )
-    global_ident = eos_config.resolve_local_identity(repo, cfg)
+    global_ident = cns_config.resolve_local_identity(repo, cfg)
     assert global_ident == {
         "uid": "u-bob",
         "handle": "bob",
         "display_name": "Bob Member",
         "role": "member",
-        "source": "~/.eos/settings.json",
+        "source": str(settings_path.resolve()),
     }
 
-    # Tier 1: .eos-local/identity.json overrides ~/.eos/settings.json
-    local_id_path = repo / ".eos-local" / "identity.json"
+    # Tier 1: .cns-local/identity.json overrides ~/.cns/settings.json
+    local_id_path = repo / ".cns-local" / "identity.json"
     local_id_path.parent.mkdir(parents=True)
     local_id_path.write_text(
         json.dumps({"uid": "u-alice", "role": "observer"}),  # cannot override member role
         encoding="utf-8",
     )
-    local_ident = eos_config.resolve_local_identity(repo, cfg)
+    local_ident = cns_config.resolve_local_identity(repo, cfg)
     assert local_ident == {
         "uid": "u-alice",
         "handle": "alice",
         "display_name": "Alice Leader",
         "role": "leader",
-        "source": ".eos-local/identity.json",
+        "source": ".cns-local/identity.json",
     }
 
     # Verify git config was not mutated
@@ -353,13 +355,15 @@ def test_resolve_local_identity_os_user_and_unmatched_multi_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_home = tmp_path / "home"
-    (fake_home / ".eos").mkdir(parents=True)
+    (fake_home / ".cns").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
 
     repo = tmp_path / "repo"
     (repo / "eos").mkdir(parents=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "team:\n"
         "  mode: multi_user\n"
         "  leader: alice\n"
@@ -373,16 +377,16 @@ def test_resolve_local_identity_os_user_and_unmatched_multi_user(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(eos_config.getpass, "getuser", lambda: "bob")
-    os_ident = eos_config.resolve_local_identity(repo)
+    monkeypatch.setattr(cns_config.getpass, "getuser", lambda: "bob")
+    os_ident = cns_config.resolve_local_identity(repo)
     assert os_ident["uid"] == "u-bob"
     assert os_ident["handle"] == "bob"
     assert os_ident["role"] == "member"
     assert os_ident["source"] == "os_user"
 
     # Unmatched user in multi_user mode fails closed with role="unknown"
-    monkeypatch.setattr(eos_config.getpass, "getuser", lambda: "Random.User")
-    unmatched = eos_config.resolve_local_identity(repo)
+    monkeypatch.setattr(cns_config.getpass, "getuser", lambda: "Random.User")
+    unmatched = cns_config.resolve_local_identity(repo)
     assert unmatched["handle"] == "random-user"
     assert unmatched["role"] == "unknown"
     assert unmatched["source"] == "unmatched"
@@ -394,12 +398,12 @@ def test_resolve_local_identity_os_user_and_unmatched_multi_user(
 
 
 def test_get_protected_paths() -> None:
-    assert eos_config.get_protected_paths(None) == eos_config.DEFAULT_PROTECTED_PATHS
-    assert eos_config.get_protected_paths({}) == eos_config.DEFAULT_PROTECTED_PATHS
-    assert eos_config.get_protected_paths({"security": {}}) == eos_config.DEFAULT_PROTECTED_PATHS
-    assert eos_config.get_protected_paths({"security": {"protected_paths": []}}) == eos_config.DEFAULT_PROTECTED_PATHS
+    assert cns_config.get_protected_paths(None) == cns_config.DEFAULT_PROTECTED_PATHS
+    assert cns_config.get_protected_paths({}) == cns_config.DEFAULT_PROTECTED_PATHS
+    assert cns_config.get_protected_paths({"security": {}}) == cns_config.DEFAULT_PROTECTED_PATHS
+    assert cns_config.get_protected_paths({"security": {"protected_paths": []}}) == cns_config.DEFAULT_PROTECTED_PATHS
 
-    custom = eos_config.get_protected_paths(
+    custom = cns_config.get_protected_paths(
         {"security": {"protected_paths": ["eos/**", "secrets/**", "eos/**"]}}
     )
     assert custom == ("eos/**", "secrets/**")
@@ -442,11 +446,11 @@ def test_evaluate_messaging_policy_exhaustive_truth_table() -> None:
         ("observer", "leader_only", False): "denied",
     }
 
-    for role in eos_config.VALID_TEAM_ROLES:
-        for policy in eos_config.VALID_MESSAGING_POLICIES:
+    for role in cns_config.VALID_TEAM_ROLES:
+        for policy in cns_config.VALID_MESSAGING_POLICIES:
             for is_broadcast in (True, False):
                 assert (
-                    eos_config.evaluate_messaging_policy(
+                    cns_config.evaluate_messaging_policy(
                         role, policy, is_broadcast=is_broadcast
                     )
                     == expected[(role, policy, is_broadcast)]
@@ -454,19 +458,19 @@ def test_evaluate_messaging_policy_exhaustive_truth_table() -> None:
 
     # Unknown roles and unknown policies always fail closed to "denied"
     for bad_role in ("unknown", "", "superuser"):
-        for policy in (*eos_config.VALID_MESSAGING_POLICIES, "unknown_policy", ""):
+        for policy in (*cns_config.VALID_MESSAGING_POLICIES, "unknown_policy", ""):
             for is_broadcast in (True, False):
                 assert (
-                    eos_config.evaluate_messaging_policy(
+                    cns_config.evaluate_messaging_policy(
                         bad_role, policy, is_broadcast=is_broadcast
                     )
                     == "denied"
                 )
 
-    for role in eos_config.VALID_TEAM_ROLES:
+    for role in cns_config.VALID_TEAM_ROLES:
         for is_broadcast in (True, False):
             assert (
-                eos_config.evaluate_messaging_policy(
+                cns_config.evaluate_messaging_policy(
                     role, "unknown_policy", is_broadcast=is_broadcast
                 )
                 == "denied"
@@ -474,9 +478,9 @@ def test_evaluate_messaging_policy_exhaustive_truth_table() -> None:
 
 
 def test_moderation_and_pause_authority_helpers() -> None:
-    assert eos_config.can_approve_moderation("leader") is True
-    assert eos_config.can_override_pause("leader") is True
+    assert cns_config.can_approve_moderation("leader") is True
+    assert cns_config.can_override_pause("leader") is True
 
     for non_leader in ("member", "contributor", "observer", "unknown", ""):
-        assert eos_config.can_approve_moderation(non_leader) is False
-        assert eos_config.can_override_pause(non_leader) is False
+        assert cns_config.can_approve_moderation(non_leader) is False
+        assert cns_config.can_override_pause(non_leader) is False

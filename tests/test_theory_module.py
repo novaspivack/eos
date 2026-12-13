@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _installer():
-    spec = importlib.util.spec_from_file_location("eos_install_theory", ROOT / "scripts" / "install.py")
+    spec = importlib.util.spec_from_file_location("cns_install_theory", ROOT / "scripts" / "install.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -47,7 +47,7 @@ def _new(repo: Path, cid: str, stage: str, title: str, *extra: str) -> None:
 
 
 def _add_key(repo: Path, cid: str, line: str) -> None:
-    p = repo / E / "_eos" / "work" / f"{cid}.md"
+    p = repo / E / "_cns" / "work" / f"{cid}.md"
     text = p.read_text(encoding="utf-8")
     p.write_text(text.replace("\ncreated:", f"\n{line}\ncreated:", 1), encoding="utf-8")
 
@@ -70,12 +70,12 @@ def test_code_only_install_has_no_theory_module_and_unchanged_instructions(tmp_p
     repo = _repo(tmp_path, "code_only")
     eos = repo / "eos"
     assert not (eos / "modules").exists()
-    assert "modules" not in (eos / "eos_repo_config.yaml").read_text(encoding="utf-8")
+    assert "modules" not in (eos / "cns_repo_config.yaml").read_text(encoding="utf-8")
     # Agent instructions are byte-identical to the shipped core files (no theory rules added).
-    assert (eos / "EOS_AGENT_RULES.md").read_bytes() == (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_bytes()
+    assert (eos / "CNS_AGENT_RULES.md").read_bytes() == (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_bytes()
     guide = (ROOT / "instructions" / "AGENTS.example.md").read_bytes().replace(b"framework/", b"eos/")
     assert (repo / "AGENTS.eos.example.md").read_bytes() == guide
-    for text in (guide.decode(), (eos / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")):
+    for text in (guide.decode(), (eos / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")):
         low = text.lower()
         for word in ("hypothes", "refut", "supersession", "derives_from", "contradicts"):
             assert word not in low, word
@@ -91,7 +91,7 @@ def test_code_only_install_has_no_theory_module_and_unchanged_instructions(tmp_p
 
 def test_enabling_an_uninstalled_module_is_a_clear_error(tmp_path):
     repo = _repo(tmp_path, "half")
-    cfg = repo / "eos" / "eos_repo_config.yaml"
+    cfg = repo / "eos" / "cns_repo_config.yaml"
     cfg.write_text(cfg.read_text(encoding="utf-8") + "modules: [theory]\n", encoding="utf-8")
     res = _validate(repo)
     assert res.returncode != 0
@@ -109,7 +109,7 @@ def test_with_module_installs_rules_tools_and_flag_together(tmp_path):
     eos = repo / "eos"
     for f in ("THEORY_RULES.md", "relations.py", "hooks.py"):
         assert (eos / "modules" / "theory" / f).read_bytes() == (ROOT / "modules" / "theory" / f).read_bytes()
-    assert "modules: [theory]" in (eos / "eos_repo_config.yaml").read_text(encoding="utf-8")
+    assert "modules: [theory]" in (eos / "cns_repo_config.yaml").read_text(encoding="utf-8")
     assert "eos/modules/theory/THEORY_RULES.md" in (repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
 
     with pytest.raises(ValueError):
@@ -119,7 +119,7 @@ def test_with_module_installs_rules_tools_and_flag_together(tmp_path):
     # Opt in later on an existing code-only install: --upgrade --with-module adds files and the flag,
     # keeps every other config line, and a plain --upgrade afterwards refreshes but adds nothing.
     code = _repo(tmp_path, "later")
-    cfg = code / "eos" / "eos_repo_config.yaml"
+    cfg = code / "eos" / "cns_repo_config.yaml"
     before = cfg.read_text(encoding="utf-8")
     inst.upgrade(code)
     assert cfg.read_text(encoding="utf-8") == before and not (code / "eos" / "modules").exists()
@@ -155,7 +155,7 @@ def theory_repo(tmp_path):
     _add_key(repo, "S2-V2", "supersedes: [S2-V1]")
     _add_key(repo, "S2-V3", "supersedes: [S2-V2]")
     for c in ("S2-V1", "S2-V2"):
-        p = repo / E / "_eos" / "work" / f"{c}.md"
+        p = repo / E / "_cns" / "work" / f"{c}.md"
         p.write_text(p.read_text(encoding="utf-8").replace("status: todo", "status: done"), encoding="utf-8")
     return repo
 
@@ -184,7 +184,7 @@ def test_chain_finds_end_points_and_refutation_along_the_way(theory_repo):
     con = json.loads(_rel(theory_repo, "--format", "json", "contested").stdout)
     assert [r["key"] for r in con["refuted"]] == ["card/EPIC_001_THY/S2-L1"]
     assert {r["key"] for r in con["undermined"]} == {"card/EPIC_001_THY/S2-L2", "card/EPIC_001_THY/S2-T1"}
-    card = (theory_repo / E / "_eos" / "work" / "S2-CX.md").read_text(encoding="utf-8")
+    card = (theory_repo / E / "_cns" / "work" / "S2-CX.md").read_text(encoding="utf-8")
     assert "refutes: [S2-L1]" in card and "refutes S2-L1: n=3 counterexample" in card
     assert _validate(theory_repo).returncode == 0
 
@@ -195,18 +195,18 @@ def test_validation_rejects_forks_cycles_dangling_links_and_circular_support(the
     assert res.returncode != 0 and "superseded by 2 items" in res.stdout
     out = json.loads(_rel(theory_repo, "--format", "json", "latest", "S2-V1", "--epic", E).stdout)
     assert out["status"] == "fork" and out["head"] is None
-    p = theory_repo / E / "_eos" / "work" / "S2-CX.md"
+    p = theory_repo / E / "_cns" / "work" / "S2-CX.md"
     p.write_text(p.read_text(encoding="utf-8").replace("supersedes: [S2-V1]\n", ""), encoding="utf-8")
     assert _validate(theory_repo).returncode == 0
 
     _add_key(theory_repo, "S2-V1", "supersedes: [S2-V3]")  # V3 -> V2 -> V1 -> V3
     assert "supersession cycle" in _validate(theory_repo).stdout
-    p = theory_repo / E / "_eos" / "work" / "S2-V1.md"
+    p = theory_repo / E / "_cns" / "work" / "S2-V1.md"
     p.write_text(p.read_text(encoding="utf-8").replace("supersedes: [S2-V3]\n", ""), encoding="utf-8")
 
     _add_key(theory_repo, "S2-T1", "supports: [S2-L1]")  # L1 -> L2 -> T1 -> L1
     assert "circular support/derivation" in _validate(theory_repo).stdout
-    p = theory_repo / E / "_eos" / "work" / "S2-T1.md"
+    p = theory_repo / E / "_cns" / "work" / "S2-T1.md"
     p.write_text(p.read_text(encoding="utf-8").replace("supports: [S2-L1]\n", ""), encoding="utf-8")
 
     _add_key(theory_repo, "S2-T1", "refutes: [S2-NOPE, EPIC_999_ZZZ/S1-X]")
@@ -233,7 +233,7 @@ def test_claims_relations_verdict_dominance_and_knowledge_graph(theory_repo):
                 f"  summary: s\n  reuse: r\n  remaining: m\n  owners: [S2-L1]\n  papers: []\n  depends_on: []\n{extra}"
                 f"  refs:\n  - path: evidence/r.md\n    heading: {heading}\n    sha256: {h}\n")
 
-    reg = theory_repo / E / "_eos" / "audit"
+    reg = theory_repo / E / "_cns" / "audit"
     reg.mkdir(parents=True, exist_ok=True)
     (reg / "claims.yaml").write_text(
         "schema_version: 1\nupdated: '2026-12-03'\nclaims:\n"
@@ -285,7 +285,7 @@ def _claims_env(repo: Path, names: list[str]):
         h = {n: mod.section_hash(repo / E, {"path": "evidence/v.md", "heading": n}) for n in names}
     finally:
         sys.path.remove(str(repo / "eos"))
-    reg = repo / E / "_eos" / "audit"
+    reg = repo / E / "_cns" / "audit"
     reg.mkdir(parents=True, exist_ok=True)
 
     def write(*rows: tuple) -> None:
@@ -394,7 +394,7 @@ def test_cards_refuted_only_by_a_refuted_card_are_flagged(theory_repo):
 
 
 def _relations_module():
-    name = "eos_theory_relations_src"
+    name = "cns_theory_relations_src"
     if name not in sys.modules:
         spec = importlib.util.spec_from_file_location(name, ROOT / "modules" / "theory" / "relations.py")
         mod = importlib.util.module_from_spec(spec)

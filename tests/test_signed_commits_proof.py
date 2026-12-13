@@ -1,4 +1,4 @@
-"""Tests for opt-in PR signed-commit verification gate in `framework/eos_proof.py`."""
+"""Tests for opt-in PR signed-commit verification gate in `framework/cns_proof.py`."""
 from __future__ import annotations
 
 import shutil
@@ -15,8 +15,8 @@ for _p in (FRAMEWORK, ROOT / "scripts"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_proof  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -47,7 +47,7 @@ def _init_repo(
     )
     installer.install(repo, modules=["github_bridge"])
     if extra_config:
-        cfg_path = repo / "eos" / "eos_repo_config.yaml"
+        cfg_path = repo / "eos" / "cns_repo_config.yaml"
         cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "\n" + extra_config, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_SIG"
     epic_mod.init_epic(ep_dir, "EPIC_001_SIG", "Signed Commit Proof Epic", light=True)
@@ -87,15 +87,15 @@ def _make_done_verified_card(repo: Path, ep_dir: Path, tmp_path: Path, name: str
 def test_default_require_signed_commits_false_zero_friction_and_no_git_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert eos_proof.load_pr_proof_config({})["require_signed_commits"] is False
-    assert eos_proof.load_pr_proof_config(None)["require_signed_commits"] is False
+    assert cns_proof.load_pr_proof_config({})["require_signed_commits"] is False
+    assert cns_proof.load_pr_proof_config(None)["require_signed_commits"] is False
 
     # Disabled helper must not invoke git at all.
     def _boom(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("git should not be invoked when require_signed_commits=False")
 
-    monkeypatch.setattr(eos_proof, "_run_git", _boom)
-    disabled = eos_proof.check_pr_signed_commits(tmp_path, "main", "HEAD", require_signed_commits=False)
+    monkeypatch.setattr(cns_proof, "_run_git", _boom)
+    disabled = cns_proof.check_pr_signed_commits(tmp_path, "main", "HEAD", require_signed_commits=False)
     assert disabled == {
         "enabled": False,
         "ok": True,
@@ -114,7 +114,7 @@ def test_default_require_signed_commits_false_zero_friction_and_no_git_call(
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "verify and mark S1-01 done")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -132,22 +132,22 @@ def test_default_require_signed_commits_false_zero_friction_and_no_git_call(
 
 
 def test_policy_resolution_honors_pr_proof_and_security_require_signed_commits() -> None:
-    assert eos_proof.load_pr_proof_config({"pr_proof": {"require_signed_commits": True}})["require_signed_commits"] is True
-    assert eos_proof.load_pr_proof_config({"security": {"require_signed_commits": True}})["require_signed_commits"] is True
+    assert cns_proof.load_pr_proof_config({"pr_proof": {"require_signed_commits": True}})["require_signed_commits"] is True
+    assert cns_proof.load_pr_proof_config({"security": {"require_signed_commits": True}})["require_signed_commits"] is True
     assert (
-        eos_proof.load_pr_proof_config(
+        cns_proof.load_pr_proof_config(
             {"pr_proof": {"require_signed_commits": False}, "security": {"require_signed_commits": True}}
         )["require_signed_commits"]
         is True
     )
     assert (
-        eos_proof.load_pr_proof_config(
+        cns_proof.load_pr_proof_config(
             {"pr_proof": {"require_signed_commits": True}, "security": {"require_signed_commits": False}}
         )["require_signed_commits"]
         is True
     )
     assert (
-        eos_proof.load_pr_proof_config(
+        cns_proof.load_pr_proof_config(
             {"pr_proof": {"require_signed_commits": False}, "security": {"require_signed_commits": False}}
         )["require_signed_commits"]
         is False
@@ -176,7 +176,7 @@ def test_config_require_signed_commits_fails_closed_on_unsigned_pr_commits(
     _git(repo, "commit", "-qm", "unsigned receipt commit")
     receipt_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -228,7 +228,7 @@ def test_real_ssh_signed_commits_pass_and_mixed_commits_fail_listing_unsigned_sh
     _git(repo, "add", "-A")
     _git(repo, "commit", "-S", "-qm", "signed verify receipt commit")
 
-    res_pass = eos_proof.run_pr_proof_check(
+    res_pass = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -253,14 +253,14 @@ def test_real_ssh_signed_commits_pass_and_mixed_commits_fail_listing_unsigned_sh
     _git(repo, "commit", "--no-gpg-sign", "-qm", "sneaky unsigned commit")
     unsigned_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    mixed_check = eos_proof.check_pr_signed_commits(repo, base_sha, "HEAD", require_signed_commits=True)
+    mixed_check = cns_proof.check_pr_signed_commits(repo, base_sha, "HEAD", require_signed_commits=True)
     assert mixed_check["enabled"] is True
     assert mixed_check["ok"] is False
     assert mixed_check["checked"] == 3
     assert [f["rev"] for f in mixed_check["failed"]] == [unsigned_sha]
     assert signed_sha not in [f["rev"] for f in mixed_check["failed"]]
 
-    res_mixed = eos_proof.run_pr_proof_check(
+    res_mixed = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -309,11 +309,11 @@ def test_mocked_gpg_valid_bad_mixed_and_invalid_ranges_fail_closed(
 
     # 1. All commits valid GPG -> PASS
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "_run_git",
         _mock_worktree_git({sha1: (0, "", good_gpg), sha2: (0, "", good_gpg)}),
     )
-    res_ok = eos_proof.run_pr_proof_check(
+    res_ok = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -330,11 +330,11 @@ def test_mocked_gpg_valid_bad_mixed_and_invalid_ranges_fail_closed(
 
     # 2. Mixed: sha2 valid, sha1 unknown key -> FAIL listing sha1 only
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "_run_git",
         _mock_worktree_git({sha1: (1, "", bad_gpg), sha2: (0, "", good_gpg)}),
     )
-    res_bad = eos_proof.run_pr_proof_check(
+    res_bad = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -350,13 +350,13 @@ def test_mocked_gpg_valid_bad_mixed_and_invalid_ranges_fail_closed(
     assert sha1 in res_bad["markdown"]
 
     # 3. Empty base_ref falls back to [HEAD]
-    res_no_base = eos_proof.check_pr_signed_commits(repo, None, "HEAD", require_signed_commits=True)
+    res_no_base = cns_proof.check_pr_signed_commits(repo, None, "HEAD", require_signed_commits=True)
     assert res_no_base["enabled"] is True
     assert res_no_base["ok"] is True
     assert res_no_base["checked"] == 1
 
     # 4. Invalid / empty git ranges and non-git directories fail closed
-    assert eos_proof.check_pr_signed_commits(repo, "nonexistent_ref_xyz", "HEAD", require_signed_commits=True)["ok"] is False
-    assert eos_proof.check_pr_signed_commits(repo, "HEAD", "HEAD", require_signed_commits=True)["ok"] is False
-    assert eos_proof.check_pr_signed_commits(repo, "--evil", "HEAD", require_signed_commits=True)["ok"] is False
-    assert eos_proof.check_pr_signed_commits(tmp_path / "not_a_repo", "main", "HEAD", require_signed_commits=True)["ok"] is False
+    assert cns_proof.check_pr_signed_commits(repo, "nonexistent_ref_xyz", "HEAD", require_signed_commits=True)["ok"] is False
+    assert cns_proof.check_pr_signed_commits(repo, "HEAD", "HEAD", require_signed_commits=True)["ok"] is False
+    assert cns_proof.check_pr_signed_commits(repo, "--evil", "HEAD", require_signed_commits=True)["ok"] is False
+    assert cns_proof.check_pr_signed_commits(tmp_path / "not_a_repo", "main", "HEAD", require_signed_commits=True)["ok"] is False

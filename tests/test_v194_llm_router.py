@@ -26,22 +26,22 @@ for p in (FRAMEWORK, SCRIPTS):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_chat_store  # noqa: E402
-import eos_control  # noqa: E402
-import eos_device  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_finops  # noqa: E402
-import eos_init  # noqa: E402
-import eos_llm_router  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_secret_patterns  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_chat_store  # noqa: E402
+import cns_control  # noqa: E402
+import cns_device  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_finops  # noqa: E402
+import cns_init  # noqa: E402
+import cns_llm_router  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_secret_patterns  # noqa: E402
+import cns_trust  # noqa: E402
 import epic  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -77,7 +77,7 @@ def _mock_public_dns(monkeypatch: pytest.MonkeyPatch, ip: str = "93.184.216.34")
     def _fake_getaddrinfo(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
         return [(family, socket.SOCK_STREAM, 6, "", (ip, int(port or 443)))]
 
-    monkeypatch.setattr(eos_llm_router.socket, "getaddrinfo", _fake_getaddrinfo)
+    monkeypatch.setattr(cns_llm_router.socket, "getaddrinfo", _fake_getaddrinfo)
 
 
 # ---------------------------------------------------------------------------
@@ -86,12 +86,12 @@ def _mock_public_dns(monkeypatch: pytest.MonkeyPatch, ip: str = "93.184.216.34")
 
 
 def test_12_providers_synced_and_eos_control_deduplicated() -> None:
-    assert len(eos_llm_router.PROVIDER_CATALOG) == 12
-    assert eos_llm_router.PROVIDER_CATALOG is eos_chat_store.PROVIDER_CATALOG
-    assert eos_llm_router.PROVIDER_MAP["mistral"]["default_model"] == "mistral-small-latest"
-    assert not hasattr(eos_control, "_OPENAI_COMPAT_PROVIDER_DEFAULTS")
+    assert len(cns_llm_router.PROVIDER_CATALOG) == 12
+    assert cns_llm_router.PROVIDER_CATALOG is cns_chat_store.PROVIDER_CATALOG
+    assert cns_llm_router.PROVIDER_MAP["mistral"]["default_model"] == "mistral-small-latest"
+    assert not hasattr(cns_control, "_OPENAI_COMPAT_PROVIDER_DEFAULTS")
 
-    ctrl_src = (FRAMEWORK / "eos_control.py").read_text(encoding="utf-8")
+    ctrl_src = (FRAMEWORK / "cns_control.py").read_text(encoding="utf-8")
     tree = ast.parse(ctrl_src)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -102,9 +102,9 @@ def test_12_providers_synced_and_eos_control_deduplicated() -> None:
 def test_config_layering_legacy_compat_worktree_and_zero_key_echo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
-    monkeypatch.delenv("EOS_CHAT_PROVIDER", raising=False)
-    monkeypatch.delenv("EOS_ROUTER_PROFILE", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
+    monkeypatch.delenv("CNS_CHAT_PROVIDER", raising=False)
+    monkeypatch.delenv("CNS_ROUTER_PROFILE", raising=False)
 
     repo = _init_git_repo(tmp_path)
     (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
@@ -115,7 +115,7 @@ def test_config_layering_legacy_compat_worktree_and_zero_key_echo(
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b", "feat/router", str(wt)], check=True)
 
     # Default is $0 built-in local
-    cfg0 = eos_llm_router.load_effective_models_config(wt)
+    cfg0 = cns_llm_router.load_effective_models_config(wt)
     assert cfg0["selected_profile"] == "local_default"
     assert cfg0["selected_profile_config"]["provider"] == "local"
     assert cfg0["selected_profile_config"]["cost_tier"] == "zero"
@@ -132,13 +132,13 @@ def test_config_layering_legacy_compat_worktree_and_zero_key_echo(
         encoding="utf-8",
     )
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-supersecret1234567890abcdef")
-    cfg_global = eos_llm_router.load_effective_models_config(wt)
+    cfg_global = cns_llm_router.load_effective_models_config(wt)
     assert cfg_global["selected_profile"] == "legacy_default"
     assert cfg_global["selected_profile_config"]["provider"] == "openrouter"
     assert cfg_global["selected_profile_config"]["api_key_present"] is True
 
     # Saving models.json from worktree writes 0o600 under primary repo root .eos-local/models.json
-    saved = eos_llm_router.save_models_config(
+    saved = cns_llm_router.save_models_config(
         wt,
         {
             "profiles": {
@@ -152,23 +152,23 @@ def test_config_layering_legacy_compat_worktree_and_zero_key_echo(
             "surfaces": {"email_cos": {"profile": "fast_or", "fallbacks": ["local_default"]}},
         },
     )
-    models_file = repo / ".eos-local" / "models.json"
+    models_file = repo / ".cns-local" / "models.json"
     assert models_file.is_file()
-    assert not (wt / ".eos-local" / "models.json").exists()
+    assert not (wt / ".cns-local" / "models.json").exists()
     assert stat.S_IMODE(models_file.stat().st_mode) == 0o600
     raw_text = models_file.read_text(encoding="utf-8")
     assert "sk-or-v1-supersecret" not in raw_text
     assert "sk-or-v1-supersecret" not in json.dumps(saved)
-    assert "sk-or-v1-supersecret" not in json.dumps(eos_llm_router.summarize_models_status(wt))
+    assert "sk-or-v1-supersecret" not in json.dumps(cns_llm_router.summarize_models_status(wt))
 
     # Raw secrets in api_key_env or api_key field are rejected
-    with pytest.raises(eos_llm_router.LlmRouterConfigError):
-        eos_llm_router.save_models_config(
+    with pytest.raises(cns_llm_router.LlmRouterConfigError):
+        cns_llm_router.save_models_config(
             repo,
             {"profiles": {"bad": {"provider": "groq", "api_key_env": "gsk_rawsecretkey123456789012"}}},
         )
-    with pytest.raises(eos_llm_router.LlmRouterConfigError):
-        eos_llm_router.save_models_config(
+    with pytest.raises(cns_llm_router.LlmRouterConfigError):
+        cns_llm_router.save_models_config(
             repo,
             {"profiles": {"bad2": {"provider": "openai", "api_key": "sk-proj-rawsecret1234567890"}}},
         )
@@ -191,7 +191,7 @@ def test_evaluate_model_routing_budget_gate_all_256_states() -> None:
         circuit_breaker_closed,
         not_truncated_max_tokens,
     ) in itertools.product((False, True), repeat=8):
-        dec = eos_llm_router.evaluate_model_routing_budget_gate(
+        dec = cns_llm_router.evaluate_model_routing_budget_gate(
             provider_configured=provider_configured,
             is_paid_provider=is_paid_provider,
             within_budget_caps=within_budget_caps,
@@ -201,7 +201,7 @@ def test_evaluate_model_routing_budget_gate_all_256_states() -> None:
             circuit_breaker_closed=circuit_breaker_closed,
             not_truncated_max_tokens=not_truncated_max_tokens,
         )
-        assert dec in eos_llm_router.MODEL_ROUTING_BUDGET_GATE_DECISIONS
+        assert dec in cns_llm_router.MODEL_ROUTING_BUDGET_GATE_DECISIONS
         seen_decisions.add(dec)
 
         if not provider_configured:
@@ -231,18 +231,18 @@ def test_evaluate_model_routing_budget_gate_all_256_states() -> None:
         )
         assert (dec == "allow_paid_call") is expected_allow_paid
 
-    assert seen_decisions == set(eos_llm_router.MODEL_ROUTING_BUDGET_GATE_DECISIONS)
+    assert seen_decisions == set(cns_llm_router.MODEL_ROUTING_BUDGET_GATE_DECISIONS)
 
 
 def test_openrouter_headers_explicit_cost_and_finops_recording(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_llm_router.reset_circuit_breakers()
+    cns_llm_router.reset_circuit_breakers()
     _mock_public_dns(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-testkey1234567890abcdef")
     repo = _init_git_repo(tmp_path)
 
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "profiles": {
@@ -276,7 +276,7 @@ def test_openrouter_headers_explicit_cost_and_finops_recording(
             )
 
     with patch("urllib.request.build_opener", return_value=_FakeOpener()):
-        res = eos_llm_router.route_llm_call(
+        res = cns_llm_router.route_llm_call(
             repo,
             surface="dashboard_chat",
             prompt="Summarize readiness",
@@ -293,7 +293,7 @@ def test_openrouter_headers_explicit_cost_and_finops_recording(
     assert captured[-1]["headers"].get("x-title") == "EOS"
     assert captured[-1]["body"].get("provider") == {"data_collection": "deny"}
 
-    usage_24h = eos_device.summarize_rolling_24h_usage(repo)
+    usage_24h = cns_device.summarize_rolling_24h_usage(repo)
     assert usage_24h["tokens_24h"] == 150
     assert usage_24h["cost_usd_24h"] == pytest.approx(0.0042)
 
@@ -301,14 +301,14 @@ def test_openrouter_headers_explicit_cost_and_finops_recording(
 def test_ordered_fallback_circuit_breaker_and_anti_escalation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_llm_router.reset_circuit_breakers()
+    cns_llm_router.reset_circuit_breakers()
     _mock_public_dns(monkeypatch)
     monkeypatch.setenv("GROQ_API_KEY", "gsk_testkey1234567890abcdef")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek1234567890abcdef")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-testkey1234567890abcdef")
     repo = _init_git_repo(tmp_path)
 
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "allow_fallback_cost_escalation": False,
@@ -351,7 +351,7 @@ def test_ordered_fallback_circuit_breaker_and_anti_escalation(
     with patch("urllib.request.build_opener", return_value=_FakeOpener()):
         # Call 1..3: p_low fails 503 -> p_frontier DENIED (anti-escalation) -> p_low_2 succeeds!
         for _ in range(3):
-            res = eos_llm_router.route_llm_call(repo, surface="summarizer_and_digest", prompt="Digest")
+            res = cns_llm_router.route_llm_call(repo, surface="summarizer_and_digest", prompt="Digest")
             assert res.ok is True
             assert res.profile == "p_low_2"
             assert any(h.get("status") == "deny_unapproved_fallback_escalation" for h in res.hops_attempted)
@@ -359,16 +359,16 @@ def test_ordered_fallback_circuit_breaker_and_anti_escalation(
 
         # Call 4 (immediately after 3rd failure): p_low circuit is OPEN -> skipped without hitting groq!
         calls.clear()
-        res4 = eos_llm_router.route_llm_call(repo, surface="summarizer_and_digest", prompt="Digest")
+        res4 = cns_llm_router.route_llm_call(repo, surface="summarizer_and_digest", prompt="Digest")
         assert res4.ok is True
         assert res4.profile == "p_low_2"
         assert res4.hops_attempted[0]["status"] == "deny_circuit_open"
         assert all("api.groq.com" not in u for u in calls)
 
     # Now explicitly approve escalation -> p_frontier IS allowed when p_low circuit is open
-    eos_llm_router.save_models_config(repo, {"allow_fallback_cost_escalation": True})
+    cns_llm_router.save_models_config(repo, {"allow_fallback_cost_escalation": True})
     with patch("urllib.request.build_opener", return_value=_FakeOpener()):
-        res5 = eos_llm_router.route_llm_call(repo, surface="summarizer_and_digest", prompt="Digest")
+        res5 = cns_llm_router.route_llm_call(repo, surface="summarizer_and_digest", prompt="Digest")
         assert res5.ok is True
         assert res5.profile == "p_frontier"
 
@@ -376,14 +376,14 @@ def test_ordered_fallback_circuit_breaker_and_anti_escalation(
 def test_max_tokens_fail_loud_across_all_wire_formats(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_llm_router.reset_circuit_breakers()
+    cns_llm_router.reset_circuit_breakers()
     _mock_public_dns(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai1234567890abcdef")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-1234567890abcdef")
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFakeKeyForRouterTest123456789012")
     repo = _init_git_repo(tmp_path)
 
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "profiles": {
@@ -401,7 +401,7 @@ def test_max_tokens_fail_loud_across_all_wire_formats(
             )
 
     with patch("urllib.request.build_opener", return_value=_TruncOpenAI()):
-        r1 = eos_llm_router.route_llm_call(repo, surface="dashboard_chat", profile_override="oai", prompt="hi")
+        r1 = cns_llm_router.route_llm_call(repo, surface="dashboard_chat", profile_override="oai", prompt="hi")
         assert r1.ok is False and r1.truncated is True and r1.status == "truncated_max_tokens"
         assert r1.gate_decision == "fail_truncated_max_tokens"
 
@@ -412,7 +412,7 @@ def test_max_tokens_fail_loud_across_all_wire_formats(
             )
 
     with patch("urllib.request.build_opener", return_value=_TruncAnthropic()):
-        r2 = eos_llm_router.route_llm_call(repo, surface="dashboard_chat", profile_override="ant", prompt="hi")
+        r2 = cns_llm_router.route_llm_call(repo, surface="dashboard_chat", profile_override="ant", prompt="hi")
         assert r2.ok is False and r2.truncated is True and r2.status == "truncated_max_tokens"
 
     class _TruncGemini:
@@ -422,7 +422,7 @@ def test_max_tokens_fail_loud_across_all_wire_formats(
             )
 
     with patch("urllib.request.build_opener", return_value=_TruncGemini()):
-        r3 = eos_llm_router.route_llm_call(repo, surface="dashboard_chat", profile_override="gem", prompt="hi")
+        r3 = cns_llm_router.route_llm_call(repo, surface="dashboard_chat", profile_override="gem", prompt="hi")
         assert r3.ok is False and r3.truncated is True and r3.status == "truncated_max_tokens"
 
 
@@ -434,7 +434,7 @@ def test_max_tokens_fail_loud_across_all_wire_formats(
 def test_finops_caps_downgrade_to_zero_cost_with_dedup_inbox_alert_and_starter_rates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_llm_router.reset_circuit_breakers()
+    cns_llm_router.reset_circuit_breakers()
     _mock_public_dns(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai1234567890abcdef")
     repo = _init_git_repo(tmp_path)
@@ -446,12 +446,12 @@ def test_finops_caps_downgrade_to_zero_cost_with_dedup_inbox_alert_and_starter_r
 
     # Starter pricing rates for DeepSeek, xAI, Groq, Mistral, GPT-4.1
     for m_name in ("deepseek-chat", "grok-3-mini", "llama-3.3-70b-versatile", "mistral-small-latest", "gpt-4.1"):
-        est = eos_finops.estimate_event_cost(repo, model=m_name, input_tokens=1_000_000, output_tokens=100_000)
+        est = cns_finops.estimate_event_cost(repo, model=m_name, input_tokens=1_000_000, output_tokens=100_000)
         assert est["cost_usd"] > 0.0
         assert est["cost_source"] == "estimated_fallback"
 
     # Configure paid primary + $0.55 daily cap, then simulate $0.06 spent + $0.50 autopilot reservation = $0.56 >= $0.55!
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "profiles": {"std_oai": {"provider": "openai", "model": "gpt-4.1-mini"}},
@@ -459,8 +459,8 @@ def test_finops_caps_downgrade_to_zero_cost_with_dedup_inbox_alert_and_starter_r
             "caps": {"max_usd_per_day": 0.55, "max_usd_per_card": 1.00, "max_tokens_per_call": 4096},
         },
     )
-    eos_device.record_usage_event(repo, kind="llm_call", tokens=1000, cost_usd=0.06, model="gpt-4.1-mini")
-    res_slot = eos_autopilot_kernel.reserve_dispatch_slots(
+    cns_device.record_usage_event(repo, kind="llm_call", tokens=1000, cost_usd=0.06, model="gpt-4.1-mini")
+    res_slot = cns_autopilot_kernel.reserve_dispatch_slots(
         repo,
         candidates=[{"card_uid": "EPIC_001_TST/S1-01", "epic_id": "EPIC_001_TST", "card_id": "S1-01", "runner": "codex"}],
         cap_usd=1.00,
@@ -478,8 +478,8 @@ def test_finops_caps_downgrade_to_zero_cost_with_dedup_inbox_alert_and_starter_r
             return _FakeHttpResp({})
 
     with patch("urllib.request.build_opener", return_value=_NoHttpOpener()):
-        res1 = eos_llm_router.route_llm_call(repo, surface="dashboard_chat", prompt="Check status")
-        res2 = eos_llm_router.route_llm_call(repo, surface="dashboard_chat", prompt="Check status again")
+        res1 = cns_llm_router.route_llm_call(repo, surface="dashboard_chat", prompt="Check status")
+        res2 = cns_llm_router.route_llm_call(repo, surface="dashboard_chat", prompt="Check status again")
 
     assert called_http is False
     assert res1.ok is False and res1.downgraded_to_zero_cost is True
@@ -497,16 +497,16 @@ def test_finops_caps_downgrade_to_zero_cost_with_dedup_inbox_alert_and_starter_r
 def test_openrouter_cross_model_verifier_family_enforcement_every_hop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_llm_router.reset_circuit_breakers()
+    cns_llm_router.reset_circuit_breakers()
     _mock_public_dns(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-testkey1234567890abcdef")
     repo = _init_git_repo(tmp_path)
 
     # Unified family resolution across router, orchestrator, finops
     for fn in (
-        eos_llm_router.resolve_model_family,
-        eos_orchestrator.normalize_model_family,
-        eos_finops.resolve_model_family,
+        cns_llm_router.resolve_model_family,
+        cns_orchestrator.normalize_model_family,
+        cns_finops.resolve_model_family,
     ):
         assert fn("openrouter:anthropic/claude-sonnet-4") == "anthropic_claude"
         assert fn("openrouter/openai/gpt-4.1-mini:free") == "openai"
@@ -514,7 +514,7 @@ def test_openrouter_cross_model_verifier_family_enforcement_every_hop(
         assert fn("openrouter/auto") == "unknown"
         assert fn("openrouter:openrouter/auto") == "unknown"
 
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "profiles": {
@@ -540,7 +540,7 @@ def test_openrouter_cross_model_verifier_family_enforcement_every_hop(
             return _FakeHttpResp({"choices": [{"finish_reason": "stop", "message": {"content": "PASS"}}]})
 
     with patch("urllib.request.build_opener", return_value=_FakeOpener()):
-        res = eos_llm_router.route_llm_call(
+        res = cns_llm_router.route_llm_call(
             repo,
             surface="cross_model_verifier",
             prompt="Audit diff",
@@ -556,7 +556,7 @@ def test_openrouter_cross_model_verifier_family_enforcement_every_hop(
 
 def test_untrusted_card_model_profile_override_and_frontier_default(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
-    eos_llm_router.save_models_config(
+    cns_llm_router.save_models_config(
         repo,
         {
             "profiles": {
@@ -565,13 +565,13 @@ def test_untrusted_card_model_profile_override_and_frontier_default(tmp_path: Pa
             }
         },
     )
-    cfg = eos_llm_router.load_effective_models_config(repo)
+    cfg = cns_llm_router.load_effective_models_config(repo)
     assert cfg["profiles"]["low_or"]["allow_card_override"] is True
     assert cfg["profiles"]["frontier_opus"]["cost_tier"] == "frontier"
     assert cfg["profiles"]["frontier_opus"]["allow_card_override"] is False
 
     # Quarantined/inbox card cannot override model_profile
-    res_q = eos_llm_router.route_llm_call(
+    res_q = cns_llm_router.route_llm_call(
         repo,
         surface="inbox_triage",
         prompt="triage",
@@ -582,7 +582,7 @@ def test_untrusted_card_model_profile_override_and_frontier_default(tmp_path: Pa
     assert res_q.gate_decision == "deny_untrusted_card_override"
 
     # Trusted card requesting frontier profile without explicit allow_card_override is also denied
-    res_f = eos_llm_router.route_llm_call(
+    res_f = cns_llm_router.route_llm_call(
         repo,
         surface="headless_worker",
         prompt="work",
@@ -600,42 +600,42 @@ def test_untrusted_card_model_profile_override_and_frontier_default(tmp_path: Pa
 
 def test_ssrf_loopback_dns_redirect_and_4mib_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     # Loopback HTTP allowed for ollama/lmstudio
-    assert eos_llm_router.validate_outbound_llm_url("http://127.0.0.1:11434/v1", provider="ollama") == "http://127.0.0.1:11434/v1"
-    assert eos_llm_router.validate_outbound_llm_url("http://localhost:1234/v1", provider="lmstudio") == "http://localhost:1234/v1"
+    assert cns_llm_router.validate_outbound_llm_url("http://127.0.0.1:11434/v1", provider="ollama") == "http://127.0.0.1:11434/v1"
+    assert cns_llm_router.validate_outbound_llm_url("http://localhost:1234/v1", provider="lmstudio") == "http://localhost:1234/v1"
 
     # Non-loopback rejected for ollama/lmstudio; HTTP rejected for remote; metadata/private IPs rejected
-    with pytest.raises(eos_llm_router.LlmRouterSSRFError):
-        eos_llm_router.validate_outbound_llm_url("https://api.openai.com/v1", provider="ollama")
-    with pytest.raises(eos_llm_router.LlmRouterSSRFError):
-        eos_llm_router.validate_outbound_llm_url("http://api.openai.com/v1", provider="openai")
-    with pytest.raises(eos_llm_router.LlmRouterSSRFError):
-        eos_llm_router.validate_outbound_llm_url("https://169.254.169.254/latest/meta-data/", provider="openai_compat")
-    with pytest.raises(eos_llm_router.LlmRouterSSRFError):
-        eos_llm_router.validate_outbound_llm_url("https://metadata.google.internal/v1", provider="openai_compat")
+    with pytest.raises(cns_llm_router.LlmRouterSSRFError):
+        cns_llm_router.validate_outbound_llm_url("https://api.openai.com/v1", provider="ollama")
+    with pytest.raises(cns_llm_router.LlmRouterSSRFError):
+        cns_llm_router.validate_outbound_llm_url("http://api.openai.com/v1", provider="openai")
+    with pytest.raises(cns_llm_router.LlmRouterSSRFError):
+        cns_llm_router.validate_outbound_llm_url("https://169.254.169.254/latest/meta-data/", provider="openai_compat")
+    with pytest.raises(cns_llm_router.LlmRouterSSRFError):
+        cns_llm_router.validate_outbound_llm_url("https://metadata.google.internal/v1", provider="openai_compat")
 
     # DNS resolving to private/metadata IP blocked
     _mock_public_dns(monkeypatch, ip="169.254.169.254")
-    with pytest.raises(eos_llm_router.LlmRouterSSRFError, match="link-local/metadata"):
-        eos_llm_router.validate_outbound_llm_url("https://evil.example.com/v1", provider="openai_compat")
+    with pytest.raises(cns_llm_router.LlmRouterSSRFError, match="link-local/metadata"):
+        cns_llm_router.validate_outbound_llm_url("https://evil.example.com/v1", provider="openai_compat")
 
     # _NoRedirectHandler blocks POST redirects
-    handler = eos_llm_router._NoRedirectHandler()
+    handler = cns_llm_router._NoRedirectHandler()
     req = urllib.request.Request("https://api.openai.com/v1/chat/completions", method="POST")
-    with pytest.raises(eos_llm_router.LlmRouterSSRFError, match="redirect"):
+    with pytest.raises(cns_llm_router.LlmRouterSSRFError, match="redirect"):
         handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/steal")
 
     # 4 MiB response cap fails loud
-    oversize_resp = _FakeHttpResp(b"x" * (eos_llm_router.MAX_RESPONSE_BYTES + 1))
-    with pytest.raises(eos_llm_router.LlmRouterError, match="4 MiB"):
-        eos_llm_router._read_bounded_response(oversize_resp)
+    oversize_resp = _FakeHttpResp(b"x" * (cns_llm_router.MAX_RESPONSE_BYTES + 1))
+    with pytest.raises(cns_llm_router.LlmRouterError, match="4 MiB"):
+        cns_llm_router._read_bounded_response(oversize_resp)
 
 
 def test_remote_transport_strips_x_goog_api_key_on_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
     def _fake_dns(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.112.6", 443))]
 
-    monkeypatch.setattr(eos_remote_transport.socket, "getaddrinfo", _fake_dns)
-    rh = eos_remote_transport._SSRFGuardedRedirectHandler(
+    monkeypatch.setattr(cns_remote_transport.socket, "getaddrinfo", _fake_dns)
+    rh = cns_remote_transport._SSRFGuardedRedirectHandler(
         allowed_hosts=frozenset({"api.github.com", "api.resend.com"}),
         resolve_dns=True,
     )
@@ -661,24 +661,24 @@ def test_secret_patterns_privacy_mandates_and_packaging() -> None:
     xai_tok = "xai-" + "A1b2C3d4E5f6G7h8I9j0K1l2"
     or_tok = "sk-or-v1-" + "a1b2c3d4e5f6a1b2c3d4e5f6"
     sample = f"groq={groq_tok} xai={xai_tok} or={or_tok}"
-    kinds = {f["kind"] for f in eos_secret_patterns.scan_secrets(sample)}
+    kinds = {f["kind"] for f in cns_secret_patterns.scan_secrets(sample)}
     assert {"groq_api_key", "xai_api_key", "openrouter_api_key"}.issubset(kinds)
-    redacted = eos_secret_patterns.redact_secrets(sample)
+    redacted = cns_secret_patterns.redact_secrets(sample)
     assert groq_tok not in redacted and xai_tok not in redacted and or_tok not in redacted
 
-    assert ".eos-local/models.json" in eos_privacy._PRIVATE_META_FILES
-    assert ".eos-chat/settings.json" in eos_privacy._PRIVATE_META_FILES
+    assert ".eos-local/models.json" in cns_privacy._PRIVATE_META_FILES
+    assert ".eos-chat/settings.json" in cns_privacy._PRIVATE_META_FILES
 
-    assert "framework/eos_llm_router.py" in eos_mandates.CONSTITUTIONAL_IMMUTABLE_PATHS
-    assert "framework/eos_llm_router.py" in eos_mandates.UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS
-    assert "framework/eos_llm_router.py" in eos_mandates.TIER_LOCKED_PATHS["L0"]
-    assert ".eos-local/models.json" in eos_mandates.TIER_LOCKED_PATHS["L4"]
-    assert eos_mandates.classify_artifact_path(".eos-local/models.json") == "L4"
-    assert eos_mandates.is_constitutional_immutable_path(".eos-local/models.json") is True
-    assert eos_mandates.is_constitutional_immutable_path("framework/eos_llm_router.py") is True
+    assert "framework/cns_llm_router.py" in cns_mandates.CONSTITUTIONAL_IMMUTABLE_PATHS
+    assert "framework/cns_llm_router.py" in cns_mandates.UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS
+    assert "framework/cns_llm_router.py" in cns_mandates.TIER_LOCKED_PATHS["L0"]
+    assert ".eos-local/models.json" in cns_mandates.TIER_LOCKED_PATHS["L4"]
+    assert cns_mandates.classify_artifact_path(".eos-local/models.json") == "L4"
+    assert cns_mandates.is_constitutional_immutable_path(".eos-local/models.json") is True
+    assert cns_mandates.is_constitutional_immutable_path("framework/cns_llm_router.py") is True
 
-    assert "eos_llm_router.py" in eos_trust.CORE_REQUIRED_EOS_FILES
-    assert "eos_llm_router.py" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
+    assert "cns_llm_router.py" in cns_trust.CORE_REQUIRED_EOS_FILES
+    assert "cns_llm_router.py" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
 
 
 # ---------------------------------------------------------------------------
@@ -691,9 +691,9 @@ def test_cli_eos_models_card_schema_mcp_and_zero_net_hooks(
 ) -> None:
     repo = _init_git_repo(tmp_path)
 
-    # Zero direct network imports in eos_email_cos, eos_init, eos_reflex, eos_autopilot_kernel
+    # Zero direct network imports in cns_email_cos, cns_init, cns_reflex, cns_autopilot_kernel
     banned_net = {"urllib.request", "urllib.error", "http", "socket", "ssl", "smtplib", "requests"}
-    for mod_name in ("eos_email_cos.py", "eos_init.py", "eos_reflex.py", "eos_autopilot_kernel.py"):
+    for mod_name in ("cns_email_cos.py", "cns_init.py", "cns_reflex.py", "cns_autopilot_kernel.py"):
         tree = ast.parse((FRAMEWORK / mod_name).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -761,32 +761,32 @@ def test_cli_eos_models_card_schema_mcp_and_zero_net_hooks(
     card_path.write_text(raw_card, encoding="utf-8")
     assert epic.validate_card_schema(epic.parse_card(card_path)) == []
 
-    # MCP read-only eos_models_status tool works in readonly profile
-    srv = eos_mcp.EosMcpServer(repo, profile="readonly")
+    # MCP read-only cns_models_status tool works in readonly profile
+    srv = cns_mcp.EosMcpServer(repo, profile="readonly")
     tools = {t["name"] for t in srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
-    assert "eos_models_status" in tools
+    assert "cns_models_status" in tools
     mcp_resp = srv.handle_message(
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "eos_models_status", "arguments": {}}}
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cns_models_status", "arguments": {}}}
     )
     assert mcp_resp is not None and mcp_resp["result"]["isError"] is False
     mcp_payload = json.loads(mcp_resp["result"]["content"][0]["text"])
     assert mcp_payload["surfaces"]["dashboard_chat"]["profile"] == "local_dev"
 
     # Autopilot reflex, headless_worker & email_cos hooks default cleanly to $0 local
-    rx_hook = eos_reflex.evaluate_reflex_llm_hook(repo, prompt="status")
+    rx_hook = cns_reflex.evaluate_reflex_llm_hook(repo, prompt="status")
     assert rx_hook["ok"] is True and rx_hook["status"] == "local_deterministic"
-    ap_hook = eos_autopilot_kernel.resolve_headless_worker_model_route(repo)
+    ap_hook = cns_autopilot_kernel.resolve_headless_worker_model_route(repo)
     assert ap_hook["selected_profile"] == "local_default"
-    inb_hook = eos_email_cos.triage_inbox_item_with_router(repo, title="Hello", body="Support inquiry")
+    inb_hook = cns_email_cos.triage_inbox_item_with_router(repo, title="Hello", body="Support inquiry")
     assert inb_hook["ok"] is True and inb_hook["status"] == "local_deterministic"
 
-    # IDE-31 1-line zero-network advisory in eos_init
+    # IDE-31 1-line zero-network advisory in cns_init
     fresh_dir = tmp_path / "fresh_init"
     fresh_dir.mkdir()
-    init_res = eos_init.run_repo_init(fresh_dir, dry_run=True)
-    assert "autopilot_advisory" in init_res and "eos models" in init_res["autopilot_advisory"]
-    summary_txt = eos_init.format_init_summary(init_res)
-    assert "eos models" in summary_txt
+    init_res = cns_init.run_repo_init(fresh_dir, dry_run=True)
+    assert "autopilot_advisory" in init_res and "cns models" in init_res["autopilot_advisory"]
+    summary_txt = cns_init.format_init_summary(init_res)
+    assert "cns models" in summary_txt
 
 
 def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini_cap(
@@ -796,22 +796,22 @@ def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini
 
     # 1. sanitize_profile rejects loopback URLs for remote cloud providers (openai, anthropic, gemini, openrouter)
     for prov in ("openai", "anthropic", "gemini", "openrouter"):
-        with pytest.raises(eos_llm_router.LlmRouterSSRFError) as exc_ssrf:
-            eos_llm_router.sanitize_profile(
+        with pytest.raises(cns_llm_router.LlmRouterSSRFError) as exc_ssrf:
+            cns_llm_router.sanitize_profile(
                 f"evil_{prov}",
                 {"provider": prov, "base_url": "http://127.0.0.1:8765/v1", "api_key_env": "OPENAI_API_KEY"},
             )
         assert exc_ssrf.value.code == "ssrf_loopback_denied"
 
     # Local providers remain allowed on loopback, and loopback opener registers HTTPSHandler too
-    ok_oll = eos_llm_router.sanitize_profile("ok_oll", {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1"})
+    ok_oll = cns_llm_router.sanitize_profile("ok_oll", {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1"})
     assert ok_oll["base_url"] == "http://127.0.0.1:11434/v1"
-    lb_opener = eos_llm_router._build_llm_opener(is_loopback=True)
+    lb_opener = cns_llm_router._build_llm_opener(is_loopback=True)
     assert any(isinstance(h, urllib.request.HTTPSHandler) for h in lb_opener.handlers)
 
     # _send_http_json rejects loopback URL for cloud providers before sending
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-1234567890")
-    data, status, err_code, _ = eos_llm_router._send_http_json(
+    data, status, err_code, _ = cns_llm_router._send_http_json(
         "http://127.0.0.1:9999/v1/messages",
         {"model": "claude-sonnet-4"},
         {"x-api-key": "sk-ant-test-1234567890"},
@@ -822,7 +822,7 @@ def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini
     # 2. Legacy flat settings in ~/.eos/settings.json do NOT clobber global_raw['models'], and
     #    .eos-chat/settings.json does NOT clobber global or repo dashboard_chat
     gpath = tmp_path / "global_settings.json"
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(gpath))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(gpath))
     repo = _init_git_repo(tmp_path)
     gpath.write_text(
         json.dumps(
@@ -830,7 +830,7 @@ def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini
                 "provider": "openai",
                 "model": "gpt-4.1",
                 "api_key_env": "OPENAI_API_KEY",
-                "models": eos_llm_router.apply_preset_config("local_only"),
+                "models": cns_llm_router.apply_preset_config("local_only"),
             }
         ),
         encoding="utf-8",
@@ -841,7 +841,7 @@ def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini
         json.dumps({"provider": "openai", "model": "gpt-4.1", "api_key_env": "OPENAI_API_KEY"}),
         encoding="utf-8",
     )
-    cfg = eos_llm_router.load_effective_models_config(repo, surface="dashboard_chat")
+    cfg = cns_llm_router.load_effective_models_config(repo, surface="dashboard_chat")
     assert cfg["selected_profile"] == "local_default"
     assert cfg["selected_profile_config"]["provider"] == "local"
 
@@ -874,11 +874,11 @@ def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini
 
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaSyTestFakeKey1234567890")
     monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
-    prof_gem = eos_llm_router.sanitize_profile(
+    prof_gem = cns_llm_router.sanitize_profile(
         "gem",
         {"provider": "gemini", "model": "gemini-2.5-flash", "api_key_env": "GEMINI_API_KEY", "max_tokens": 512},
     )
-    res_gem = eos_llm_router._dispatch_provider_http(
+    res_gem = cns_llm_router._dispatch_provider_http(
         prof_gem,
         system_prompt="Return JSON.",
         turns=[{"role": "user", "content": "hi"}],

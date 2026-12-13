@@ -34,7 +34,7 @@ try:
     from . import lean_dag  # noqa: E402
 except ImportError:
     import lean_dag  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_trust  # noqa: E402
 
 STANDARD_AXIOMS: frozenset[str] = frozenset({"propext", "Classical.choice", "Quot.sound"})
 DEFAULT_ALLOW_TACTIC_DIRS: tuple[str, ...] = ("Tactics", "Lib/Tactics", "Macro")
@@ -571,7 +571,7 @@ def check_axioms_with_lake(
     """Run sandboxed ``lake env lean --stdin`` to verify ``#print axioms`` for ``goal_theorems``.
 
     Performs zero workspace writes. Validates every goal/import identifier strictly and
-    refuses to invoke ``lake`` if ``eos_trust._scan_lean_traps()`` detects any critical
+    refuses to invoke ``lake`` if ``cns_trust._scan_lean_traps()`` detects any critical
     Lakefile RCE trap. When ``lake`` is not installed, returns gracefully with
     ``available: False`` and ``checked: False``.
     """
@@ -630,9 +630,9 @@ def check_axioms_with_lake(
 
     lake_critical: list[str] = []
     lake_warnings: list[str] = []
-    eos_trust._scan_lean_traps(root, lake_critical, lake_warnings)
+    cns_trust._scan_lean_traps(root, lake_critical, lake_warnings)
     if l_root != root and not l_root.is_relative_to(root):
-        eos_trust._scan_lean_traps(l_root, lake_critical, lake_warnings)
+        cns_trust._scan_lean_traps(l_root, lake_critical, lake_warnings)
     if lake_critical:
         return {
             "available": bool(shutil.which("lake")),
@@ -817,7 +817,7 @@ def audit_lean_file(
         soundness,
         has_allowlisted_tactic=has_allowlisted_tactic,
     )
-    eff_sandboxed = bool(eos_trust.detect_sandbox_environment().get("is_sandboxed")) if sandboxed is None else bool(sandboxed)
+    eff_sandboxed = bool(cns_trust.detect_sandbox_environment().get("is_sandboxed")) if sandboxed is None else bool(sandboxed)
     dirty_locked = False
     if protected_spec_touched is None and locked and repo_root is not None:
         locked_pats = lean_dag.configured_locked_patterns(root)
@@ -932,24 +932,24 @@ def detect_dirty_locked_lean_paths(
 def _iter_eos_dirs(repo_root: Path, epic: Any | None = None) -> list[Path]:
     if epic is not None and getattr(epic, "eos", None) is not None:
         return [Path(epic.eos)]
-    eos_dirs: list[Path] = []
-    skip = {".git", ".lake", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", "__pycache__", "examples", "node_modules"}
+    cns_dirs: list[Path] = []
+    skip = {".git", ".lake", ".cns-site", ".cns-board", ".cns-chat", ".cns-local", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", "__pycache__", "examples", "node_modules"}
     seen: set[Path] = set()
     for base in (repo_root / "specs", repo_root / "internal" / "specs"):
         if not base.is_dir():
             continue
         for dirpath, dirnames, _ in os.walk(base, followlinks=False):
             cur = Path(dirpath)
-            eos_cand = cur / "_eos"
-            if (eos_cand / "DECISIONS.md").is_file():
-                res = eos_cand.resolve()
+            cns_cand = next((cur / m for m in ("_cns", "_eos") if (cur / m / "DECISIONS.md").is_file()), None)
+            if cns_cand is not None:
+                res = cns_cand.resolve()
                 if res not in seen:
                     seen.add(res)
-                    eos_dirs.append(eos_cand)
-                dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                    cns_dirs.append(cns_cand)
+                dirnames[:] = [d for d in dirnames if d not in skip and d not in ("_cns", "_eos")]
                 continue
             dirnames[:] = [d for d in dirnames if d not in skip]
-    return eos_dirs
+    return cns_dirs
 
 
 def _parse_decisions_sections(dec_path: Path) -> dict[str, str]:
@@ -1012,14 +1012,14 @@ def _authorized_locked_lean_paths(
     authorized: set[str] = set()
     dec_id_re = re.compile(r"^D-\d{8}-\d{2,}$")
 
-    for eos_dir in _iter_eos_dirs(root, epic=epic):
-        dec_sections = _parse_decisions_sections(eos_dir / "DECISIONS.md")
+    for cns_dir in _iter_eos_dirs(root, epic=epic):
+        dec_sections = _parse_decisions_sections(cns_dir / "DECISIONS.md")
         if not dec_sections:
             continue
         valid_ids = set(dec_sections.keys())
 
         # 1. Card-linked authorization: card has valid D-YYYYMMDD-NN in DECISIONS.md and owns the path
-        work_dir = eos_dir / "work"
+        work_dir = cns_dir / "work"
         if work_dir.is_dir():
             for md_file in sorted(work_dir.glob("*.md")):
                 st, decs, owns, lf = _parse_card_front_matter_lists(md_file)
@@ -1135,7 +1135,7 @@ def audit_lean_project(
     protected_touched = bool(unapproved_locked_paths) or any(
         v.get("rule") == "signature_drift" for v in vacuity_errors
     )
-    eff_sandboxed = bool(eos_trust.detect_sandbox_environment().get("is_sandboxed"))
+    eff_sandboxed = bool(cns_trust.detect_sandbox_environment().get("is_sandboxed"))
     gate_decision = evaluate_lean_proof_audit_gate(ax_cls, mp_flag, protected_touched, eff_sandboxed)
     ok = (
         gate_decision != "reject_cheat"
@@ -1329,8 +1329,8 @@ def evaluate_lean_proof_audit_gate(
 ) -> str:
     """Pure finite decision function for Lean 4 proof soundness & human-review gating.
 
-    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
-    ``formal/lean/EOSFormal/LeanProofAuditMatrix.lean``.
+    Exported directly by ``scripts/export_cns_tables_to_lean.py`` into
+    ``formal/lean/CnsFormal/LeanProofAuditMatrix.lean``.
 
     Precedence (fail-closed):
       1. Cheat / non-standard axioms (``sorry_ax``, ``native_decide``, ``custom_axiom``)

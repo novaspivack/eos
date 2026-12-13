@@ -13,13 +13,13 @@ from pathlib import Path
 def _find_eos_sim_module():
     here = Path(__file__).resolve()
     candidates = [
-        Path.cwd() / "eos" / "eos_sim.py",
-        Path.cwd() / "framework" / "eos_sim.py",
+        Path.cwd() / "eos" / "cns_sim.py",
+        Path.cwd() / "framework" / "cns_sim.py",
     ]
     if len(here.parents) > 2:
         candidates = [
-            here.parents[2] / "eos" / "eos_sim.py",
-            here.parents[2] / "framework" / "eos_sim.py",
+            here.parents[2] / "eos" / "cns_sim.py",
+            here.parents[2] / "framework" / "cns_sim.py",
             *candidates,
         ]
     for cand in candidates:
@@ -27,16 +27,16 @@ def _find_eos_sim_module():
             fw_dir = str(cand.parent)
             if fw_dir not in sys.path:
                 sys.path.insert(0, fw_dir)
-            import eos_sim  # type: ignore[import-not-found]
-            return eos_sim
+            import cns_sim  # type: ignore[import-not-found]
+            return cns_sim
     try:
-        import eos_pkg  # type: ignore[import-not-found]
+        import swarmcns_pkg  # type: ignore[import-not-found]
 
-        fw_dir = str(eos_pkg.resolve_framework_dir())
+        fw_dir = str(swarmcns_pkg.resolve_framework_dir())
         if fw_dir not in sys.path:
             sys.path.insert(0, fw_dir)
-        import eos_sim  # type: ignore[import-not-found]
-        return eos_sim
+        import cns_sim  # type: ignore[import-not-found]
+        return cns_sim
     except ImportError:
         return None
 
@@ -53,18 +53,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    eos_sim = _find_eos_sim_module()
-    if eos_sim is not None:
+    cns_sim = _find_eos_sim_module()
+    if cns_sim is not None:
         cli_args: list[str] = []
         if args.json:
             cli_args.append("--json")
         if args.keep_temp:
             cli_args.append("--keep-temp")
-        return int(eos_sim.main(cli_args))
+        return int(cns_sim.main(cli_args))
 
-    eos_bin = shutil.which("eos")
-    if eos_bin:
-        cmd = [eos_bin, "sim-lab"]
+    cns_bin = shutil.which("eos")
+    if cns_bin:
+        cmd = [cns_bin, "sim-lab"]
         if args.json:
             cmd.append("--json")
         if args.keep_temp:
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(proc.returncode)
 
     print(
-        "ERROR: Unable to locate eos_sim (eos/eos_sim.py, framework/eos_sim.py, or eos_pkg).",
+        "ERROR: Unable to locate cns_sim (eos/cns_sim.py, framework/cns_sim.py, or swarmcns_pkg).",
         file=sys.stderr,
     )
     return 1

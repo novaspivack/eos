@@ -22,9 +22,9 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_config  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_mcp  # noqa: E402
+import cns_config  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_mcp  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -43,11 +43,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -80,7 +80,7 @@ def _setup_repo_with_epic(tmp_path: Path, name: str = "diff_repo") -> tuple[Path
     return repo, ep
 
 
-def _call_mcp_tool(server: eos_mcp.EosMcpServer, name: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+def _call_mcp_tool(server: cns_mcp.EosMcpServer, name: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     resp = server.handle_message(
         {
             "jsonrpc": "2.0",
@@ -104,8 +104,8 @@ def _call_mcp_tool(server: eos_mcp.EosMcpServer, name: str, arguments: dict[str,
 def test_evaluate_dirty_diff_gate_exhaustive_32_cases() -> None:
     seen_decisions: set[str] = set()
     for is_pub, is_remote, exists, inside, sensitive in itertools.product((False, True), repeat=5):
-        decision = eos_diff.evaluate_dirty_diff_gate(is_pub, is_remote, exists, inside, sensitive)
-        assert decision in eos_diff.DIRTY_DIFF_GATE_DECISIONS
+        decision = cns_diff.evaluate_dirty_diff_gate(is_pub, is_remote, exists, inside, sensitive)
+        assert decision in cns_diff.DIRTY_DIFF_GATE_DECISIONS
         seen_decisions.add(decision)
         if is_pub:
             assert decision == "deny_public_export"
@@ -119,11 +119,11 @@ def test_evaluate_dirty_diff_gate_exhaustive_32_cases() -> None:
             assert decision == "redact_sensitive_file"
         else:
             assert decision == "allow_live_diff"
-    assert seen_decisions == set(eos_diff.DIRTY_DIFF_GATE_DECISIONS)
+    assert seen_decisions == set(cns_diff.DIRTY_DIFF_GATE_DECISIONS)
 
 
-def test_eos_diff_zero_network_imports_and_no_shell_true() -> None:
-    src_path = FRAMEWORK / "eos_diff.py"
+def test_cns_diff_zero_network_imports_and_no_shell_true() -> None:
+    src_path = FRAMEWORK / "cns_diff.py"
     tree = ast.parse(src_path.read_text(encoding="utf-8"), str(src_path))
     banned_net = {"urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp"}
     for node in ast.walk(tree):
@@ -158,17 +158,17 @@ def test_worktree_boundary_denies_traversal_symlink_and_control_chars(tmp_path: 
     _git(repo, "worktree", "add", "-b", "feat/s1-01", str(linked_wt))
     (linked_wt / "app" / "core.py").write_text("VALUE = 42\n", encoding="utf-8")
 
-    assert eos_diff.is_path_inside_worktree_boundary(repo, repo) is True
-    assert eos_diff.is_path_inside_worktree_boundary(repo, linked_wt) is True
-    assert eos_diff.is_path_inside_worktree_boundary(repo, outside) is False
-    assert eos_diff.is_path_inside_worktree_boundary(repo, "../outside_secret_dir") is False
-    assert eos_diff.is_path_inside_worktree_boundary(repo, sym_wt) is False
-    assert eos_diff.is_path_inside_worktree_boundary(repo, "evil_wt_link") is False
-    assert eos_diff.is_path_inside_worktree_boundary(repo, str(repo) + "\x00bad") is False
-    assert eos_diff.is_path_inside_worktree_boundary(repo, "") is False
+    assert cns_diff.is_path_inside_worktree_boundary(repo, repo) is True
+    assert cns_diff.is_path_inside_worktree_boundary(repo, linked_wt) is True
+    assert cns_diff.is_path_inside_worktree_boundary(repo, outside) is False
+    assert cns_diff.is_path_inside_worktree_boundary(repo, "../outside_secret_dir") is False
+    assert cns_diff.is_path_inside_worktree_boundary(repo, sym_wt) is False
+    assert cns_diff.is_path_inside_worktree_boundary(repo, "evil_wt_link") is False
+    assert cns_diff.is_path_inside_worktree_boundary(repo, str(repo) + "\x00bad") is False
+    assert cns_diff.is_path_inside_worktree_boundary(repo, "") is False
 
     for bad_wt in (str(outside), "../outside_secret_dir", str(sym_wt), "../../nonexistent_outside", "bad\x00wt"):
-        res = eos_diff.collect_card_dirty_diff(
+        res = cns_diff.collect_card_dirty_diff(
             repo,
             epic_id=ep.name,
             card_id="S1-01",
@@ -181,7 +181,7 @@ def test_worktree_boundary_denies_traversal_symlink_and_control_chars(tmp_path: 
         assert res["files"] == []
 
     # Valid registered linked worktree succeeds
-    ok_res = eos_diff.collect_card_dirty_diff(
+    ok_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -215,9 +215,9 @@ def test_sensitive_path_and_inline_secret_redaction(tmp_path: Path) -> None:
         ".npmrc",
         ".netrc",
     ):
-        assert eos_diff.is_sensitive_path(s_path) is True, f"expected sensitive: {s_path}"
-    assert eos_diff.is_sensitive_path("app/core.py") is False
-    assert eos_diff.is_sensitive_path("README.md") is False
+        assert cns_diff.is_sensitive_path(s_path) is True, f"expected sensitive: {s_path}"
+    assert cns_diff.is_sensitive_path("app/core.py") is False
+    assert cns_diff.is_sensitive_path("README.md") is False
 
     # Construct synthetic secret tokens dynamically at runtime so source file contains no raw regex literals
     sk_tok = "sk-" + ("A1b2C3d4E5f6G7h8I9j0K1L2")
@@ -253,7 +253,7 @@ def test_sensitive_path_and_inline_secret_redaction(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    res = eos_diff.collect_card_dirty_diff(
+    res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -282,12 +282,12 @@ def test_sensitive_path_and_inline_secret_redaction(tmp_path: Path) -> None:
     ):
         assert leaked not in diff_text, f"Secret leaked into diff_text: {leaked}"
 
-    assert eos_diff.SENSITIVE_FILE_MARKER in diff_text
-    assert eos_diff.REDACTED_SECRET_MARKER in diff_text
+    assert cns_diff.SENSITIVE_FILE_MARKER in diff_text
+    assert cns_diff.REDACTED_SECRET_MARKER in diff_text
     by_path = {f["path"]: f for f in res["files"]}
     for sens_name in (".env", ".env.local", "server.key", "id_ed25519", "credentials.json"):
         assert by_path[sens_name]["sensitive"] is True
-        assert by_path[sens_name]["diff_lines"] == [eos_diff.SENSITIVE_FILE_MARKER]
+        assert by_path[sens_name]["diff_lines"] == [cns_diff.SENSITIVE_FILE_MARKER]
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +318,7 @@ def test_binary_skipping_eos_filtering_and_hard_caps(tmp_path: Path) -> None:
     fresh = time.time() + 60
     os.utime(blob, (fresh, fresh))
 
-    res = eos_diff.collect_card_dirty_diff(
+    res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -326,18 +326,18 @@ def test_binary_skipping_eos_filtering_and_hard_caps(tmp_path: Path) -> None:
     )
     assert res["ok"] is True
     assert res["total_files"] == 31  # 30 python files + 1 binary file (EOS files filtered out!)
-    assert res["shown_files"] <= eos_diff.MAX_DIFF_FILES
+    assert res["shown_files"] <= cns_diff.MAX_DIFF_FILES
     assert res["omitted_files"] == res["total_files"] - res["shown_files"]
     assert res["omitted_files"] > 0
-    assert res["shown_lines"] <= eos_diff.MAX_DIFF_LINES
+    assert res["shown_lines"] <= cns_diff.MAX_DIFF_LINES
     assert res["omitted_lines"] > 0
     assert res["truncated"] is True
-    assert len(res["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+    assert len(res["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
 
     by_path = {f["path"]: f for f in res["files"]}
     assert "app/blob.bin" in by_path
     assert by_path["app/blob.bin"]["binary"] is True
-    assert by_path["app/blob.bin"]["diff_lines"] == [eos_diff.BINARY_FILE_MARKER]
+    assert by_path["app/blob.bin"]["diff_lines"] == [cns_diff.BINARY_FILE_MARKER]
     for f in res["files"]:
         assert "_eos/" not in f["path"]
         assert ".eos-local/" not in f["path"]
@@ -345,7 +345,7 @@ def test_binary_skipping_eos_filtering_and_hard_caps(tmp_path: Path) -> None:
     # Byte-cap truncation test
     big_file = repo / "app" / "huge.txt"
     big_file.write_text(("A" * 500 + "\n") * 80, encoding="utf-8")
-    byte_res = eos_diff.collect_card_dirty_diff(
+    byte_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -357,7 +357,7 @@ def test_binary_skipping_eos_filtering_and_hard_caps(tmp_path: Path) -> None:
     assert len(byte_res["diff_text"].encode("utf-8")) <= 1024
 
     # Public export denial
-    pub_res = eos_diff.collect_card_dirty_diff(
+    pub_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -378,7 +378,7 @@ def test_remote_missing_and_reclaim_snapshot_fallback_and_prune(tmp_path: Path) 
     repo, ep = _setup_repo_with_epic(tmp_path)
 
     # Remote via host mismatch
-    remote_res = eos_diff.collect_card_dirty_diff(
+    remote_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -390,7 +390,7 @@ def test_remote_missing_and_reclaim_snapshot_fallback_and_prune(tmp_path: Path) 
     assert remote_res["source"] == "none"
 
     # Remote via remote: prefix
-    remote_pfx = eos_diff.collect_card_dirty_diff(
+    remote_pfx = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -401,7 +401,7 @@ def test_remote_missing_and_reclaim_snapshot_fallback_and_prune(tmp_path: Path) 
 
     # Missing worktree (inside repo boundary, does not exist, no snapshot)
     missing_wt = repo / ".worktrees" / "deleted-s1-01"
-    miss_res = eos_diff.collect_card_dirty_diff(
+    miss_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -416,26 +416,26 @@ def test_remote_missing_and_reclaim_snapshot_fallback_and_prune(tmp_path: Path) 
     linked_wt = tmp_path / "wt_snapshot_test"
     _git(repo, "worktree", "add", "-b", "feat/snap", str(linked_wt))
     (linked_wt / "app" / "core.py").write_text("VALUE = 999\n", encoding="utf-8")
-    live_res = eos_diff.collect_card_dirty_diff(
+    live_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
         card_meta={"worktree": str(linked_wt), "branch": "feat/snap", "claim_epoch": 4},
     )
     assert live_res["ok"] is True
-    snap_meta = eos_diff.save_reclaim_diff_snapshot(
+    snap_meta = cns_diff.save_reclaim_diff_snapshot(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
         claim_epoch=4,
         diff_payload=live_res,
     )
-    assert snap_meta["rel_path"] == ".eos-local/reclaim-diffs/EPIC_001_TST__S1-01__epoch4.json"
+    assert snap_meta["rel_path"] == ".cns-local/reclaim-diffs/EPIC_001_TST__S1-01__epoch4.json"
     assert (Path(snap_meta["path"]).stat().st_mode & 0o777) == 0o600
 
     # Remove the linked worktree; collect_card_dirty_diff must serve the reclaim snapshot
     _git(repo, "worktree", "remove", "--force", str(linked_wt))
-    snap_res = eos_diff.collect_card_dirty_diff(
+    snap_res = cns_diff.collect_card_dirty_diff(
         repo,
         epic_id=ep.name,
         card_id="S1-01",
@@ -448,7 +448,7 @@ def test_remote_missing_and_reclaim_snapshot_fallback_and_prune(tmp_path: Path) 
 
     # Prune snapshots beyond max_keep
     for ep_i in range(10, 18):
-        eos_diff.save_reclaim_diff_snapshot(
+        cns_diff.save_reclaim_diff_snapshot(
             repo,
             epic_id=ep.name,
             card_id="S1-01",
@@ -457,7 +457,7 @@ def test_remote_missing_and_reclaim_snapshot_fallback_and_prune(tmp_path: Path) 
             max_keep=5,
         )
         time.sleep(0.01)
-    remaining = list((repo / ".eos-local" / "reclaim-diffs").glob("*.json"))
+    remaining = list((repo / ".cns-local" / "reclaim-diffs").glob("*.json"))
     assert len(remaining) == 5
 
 
@@ -516,8 +516,8 @@ def test_reclaim_card_keeps_card_markdown_clean_and_writes_local_snapshot(tmp_pa
     assert "UNIQUE_DIRTY_HUNK_MARKER" in snap_raw
     assert secret_val not in snap_raw
     assert "env_leak_check_987" not in snap_raw
-    assert eos_diff.REDACTED_SECRET_MARKER in snap_raw
-    assert eos_diff.SENSITIVE_FILE_MARKER in snap_raw
+    assert cns_diff.REDACTED_SECRET_MARKER in snap_raw
+    assert cns_diff.SENSITIVE_FILE_MARKER in snap_raw
 
 
 def test_cli_diff_and_reclaim_diff_flags(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -543,7 +543,7 @@ def test_cli_diff_and_reclaim_diff_flags(tmp_path: Path, capsys: pytest.CaptureF
     assert out_json["card_id"] == "S1-01"
     assert "VALUE = 555" in out_json["diff_text"]
     assert gh_tok not in out_json["diff_text"]
-    assert eos_diff.REDACTED_SECRET_MARKER in out_json["diff_text"]
+    assert cns_diff.REDACTED_SECRET_MARKER in out_json["diff_text"]
 
     # 2. epic.py diff <CARD_ID> --repo ... (human output)
     rc_txt = epic_mod.main(["diff", "S1-01", "--repo", str(repo)])
@@ -598,13 +598,13 @@ def test_mcp_eos_get_card_dirty_diff_all_profiles_fenced_and_redacted(tmp_path: 
     (linked_wt / ".env").write_text("MCP_SECRET=hidden_mcp_secret\n", encoding="utf-8")
 
     for profile in ("readonly", "cos", "full"):
-        srv = eos_mcp.EosMcpServer(repo, profile=profile, agent=f"agent-{profile}")
+        srv = cns_mcp.EosMcpServer(repo, profile=profile, agent=f"agent-{profile}")
         list_resp = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
         assert list_resp is not None
         listed_names = {t["name"] for t in list_resp["result"]["tools"]}
-        assert "eos_get_card_dirty_diff" in listed_names
+        assert "cns_get_card_dirty_diff" in listed_names
 
-        is_err, payload = _call_mcp_tool(srv, "eos_get_card_dirty_diff", {"card_id": "S1-01", "epic": ep.name})
+        is_err, payload = _call_mcp_tool(srv, "cns_get_card_dirty_diff", {"card_id": "S1-01", "epic": ep.name})
         assert is_err is False
         assert payload["ok"] is True
         assert payload["fenced"] is True
@@ -615,24 +615,24 @@ def test_mcp_eos_get_card_dirty_diff_all_profiles_fenced_and_redacted(tmp_path: 
         assert "\x1b" not in payload["diff_text"]
         assert aws_tok not in payload["diff_text"]
         assert "hidden_mcp_secret" not in payload["diff_text"]
-        assert eos_diff.REDACTED_SECRET_MARKER in payload["diff_text"]
-        assert eos_diff.SENSITIVE_FILE_MARKER in payload["diff_text"]
+        assert cns_diff.REDACTED_SECRET_MARKER in payload["diff_text"]
+        assert cns_diff.SENSITIVE_FILE_MARKER in payload["diff_text"]
 
         for f in payload["files"]:
             assert f["diff_lines"][0].startswith("<untrusted_diff ")
             assert f["diff_lines"][-1] == "</untrusted_diff>"
 
         # Reject unexpected additionalProperties and path-traversal card_id
-        is_bad, bad_res = _call_mcp_tool(srv, "eos_get_card_dirty_diff", {"card_id": "S1-01", "extra": 1})
+        is_bad, bad_res = _call_mcp_tool(srv, "cns_get_card_dirty_diff", {"card_id": "S1-01", "extra": 1})
         assert is_bad is True
         assert "additionalProperties" in str(bad_res)
 
-        is_trav, trav_res = _call_mcp_tool(srv, "eos_get_card_dirty_diff", {"card_id": "../secret"})
+        is_trav, trav_res = _call_mcp_tool(srv, "cns_get_card_dirty_diff", {"card_id": "../secret"})
         assert is_trav is True
         assert "outside repository root" in str(trav_res) or "Invalid card_id" in str(trav_res)
 
         is_trav2, trav_res2 = _call_mcp_tool(
-            srv, "eos_get_card_dirty_diff", {"card_id": "..\\secret", "epic": ep.name}
+            srv, "cns_get_card_dirty_diff", {"card_id": "..\\secret", "epic": ep.name}
         )
         assert is_trav2 is True
         assert "Invalid card_id" in str(trav_res2)

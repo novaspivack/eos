@@ -18,13 +18,13 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_human_wait as hw  # noqa: E402
+import cns_human_wait as hw  # noqa: E402
 
 
 def _make_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "eos").mkdir(parents=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: test-human-wait-repo\n", encoding="utf-8"
     )
     return repo
@@ -263,7 +263,7 @@ def test_wall_clock_pause_subtraction_across_active_and_resumed_waits(tmp_path: 
     assert hw.compute_effective_wall_minutes(
         repo, "EPIC_030_V19", "S3-02d", total_elapsed_seconds=300.0, now_ts=t0
     ) == pytest.approx(5.0)
-    assert not (repo / ".eos-local").exists()
+    assert not (repo / ".cns-local").exists() and not (repo / ".eos-local").exists()
 
     # Card runs 120s, then waits on human from t0+120 to t0+1920 (30m wait)
     hw.request_human_wait(
@@ -535,7 +535,7 @@ def test_atomic_0o600_state_persistence_and_symlink_fail_closed(tmp_path: Path) 
     assert state_path.is_file()
     if os.name != "nt":
         assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
-        assert stat.S_IMODE((repo / ".eos-local").stat().st_mode) == 0o700
+        assert stat.S_IMODE((repo / ".cns-local").stat().st_mode) == 0o700
 
     parsed = json.loads(state_path.read_text(encoding="utf-8"))
     assert parsed["schema_version"] == hw.SCHEMA_VERSION
@@ -579,7 +579,7 @@ def test_atomic_0o600_state_persistence_and_symlink_fail_closed(tmp_path: Path) 
 
 
 def test_module_is_100_percent_offline_and_zero_module_imports() -> None:
-    src = (FRAMEWORK_DIR / "eos_human_wait.py").read_text(encoding="utf-8")
+    src = (FRAMEWORK_DIR / "cns_human_wait.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     banned = {"urllib", "http", "socket", "ssl", "ftplib", "smtplib", "requests", "httpx", "modules"}
     for node in ast.walk(tree):

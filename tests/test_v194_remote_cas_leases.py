@@ -1,4 +1,4 @@
-"""Tests for optional pure-stdlib Remote Git CAS Leases (`framework/eos_remote_leases.py`)
+"""Tests for optional pure-stdlib Remote Git CAS Leases (`framework/cns_remote_leases.py`)
 and the 256-state `evaluate_remote_cas_lease_gate()` matrix for Lean 4 #61.
 """
 
@@ -20,8 +20,8 @@ if str(FRAMEWORK) not in sys.path:
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import eos_remote_leases as erl  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_remote_leases as erl  # noqa: E402
+import cns_trust  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -50,14 +50,14 @@ def _init_bare_remote_and_two_clones(
     _git(seed, "config", "user.name", "seed")
     _git(seed, "config", "user.email", "seed@example.com")
 
-    eos_dir = seed / "eos"
-    eos_dir.mkdir(parents=True, exist_ok=True)
-    (eos_dir / "eos_repo_config.yaml").write_text(
+    cns_dir = seed / "eos"
+    cns_dir.mkdir(parents=True, exist_ok=True)
+    (cns_dir / "cns_repo_config.yaml").write_text(
         f"leases:\n  remote_enabled: {'true' if remote_enabled else 'false'}\n  remote: origin\n  ttl_seconds: 1800\n",
         encoding="utf-8",
     )
     (seed / "README.md").write_text("remote lease test repo\n", encoding="utf-8")
-    _git(seed, "add", "eos/eos_repo_config.yaml", "README.md")
+    _git(seed, "add", "eos/cns_repo_config.yaml", "README.md")
     _git(seed, "commit", "-m", "initial commit")
     _git(seed, "push", "origin", "HEAD")
 
@@ -72,7 +72,7 @@ def _init_bare_remote_and_two_clones(
 
 
 def test_remote_leases_zero_http_socket_urllib_and_registered() -> None:
-    src_path = FRAMEWORK / "eos_remote_leases.py"
+    src_path = FRAMEWORK / "cns_remote_leases.py"
     tree = ast.parse(src_path.read_text(encoding="utf-8"))
     banned_roots = {"urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp"}
 
@@ -80,10 +80,10 @@ def test_remote_leases_zero_http_socket_urllib_and_registered() -> None:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 top = alias.name.split(".", 1)[0]
-                assert top not in banned_roots, f"Banned import {alias.name!r} in eos_remote_leases.py"
+                assert top not in banned_roots, f"Banned import {alias.name!r} in cns_remote_leases.py"
         elif isinstance(node, ast.ImportFrom) and node.module:
             top = node.module.split(".", 1)[0]
-            assert top not in banned_roots, f"Banned from-import {node.module!r} in eos_remote_leases.py"
+            assert top not in banned_roots, f"Banned from-import {node.module!r} in cns_remote_leases.py"
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name):
                 assert node.func.id not in {"eval", "exec"}
@@ -91,8 +91,8 @@ def test_remote_leases_zero_http_socket_urllib_and_registered() -> None:
                 if kw.arg == "shell" and isinstance(kw.value, ast.Constant):
                     assert kw.value.value is not True
 
-    assert "eos_remote_leases.py" in eos_trust.CORE_REQUIRED_EOS_FILES
-    assert "eos_remote_leases.py" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
+    assert "cns_remote_leases.py" in cns_trust.CORE_REQUIRED_EOS_FILES
+    assert "cns_remote_leases.py" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
 
 
 # ---------------------------------------------------------------------------
@@ -404,18 +404,18 @@ def test_default_remote_and_ttl_resolved_from_repo_config(tmp_path: Path) -> Non
     _git(seed, "config", "user.email", "seed@example.com")
 
     (seed / "eos").mkdir(parents=True, exist_ok=True)
-    (seed / "eos" / "eos_repo_config.yaml").write_text(
+    (seed / "eos" / "cns_repo_config.yaml").write_text(
         "leases:\n  remote_enabled: true\n  remote: upstream\n  ttl_seconds: 900\n",
         encoding="utf-8",
     )
     (seed / "README.md").write_text("config remote & ttl test\n", encoding="utf-8")
-    _git(seed, "add", "eos/eos_repo_config.yaml", "README.md")
+    _git(seed, "add", "eos/cns_repo_config.yaml", "README.md")
     _git(seed, "commit", "-m", "init")
     _git(seed, "push", "origin", "HEAD")
 
     subprocess.run(["git", "clone", "--origin", "upstream", str(bare), str(worker)], check=True, capture_output=True)
 
-    # Acquire with remote=None, ttl_seconds=None -> resolves upstream & 900 from eos_repo_config.yaml
+    # Acquire with remote=None, ttl_seconds=None -> resolves upstream & 900 from cns_repo_config.yaml
     acq = erl.acquire_remote_lease(worker, "EPIC_033_GOV", "S1-11", holder="w-cfg", now_epoch=1000)
     assert acq["ok"] is True
     assert acq["remote"] == "upstream"

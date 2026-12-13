@@ -1,6 +1,6 @@
-# EOS OpenResearch & Scientific Swarms Handbook
+# SwarmCNS™ OpenResearch & Scientific Swarms Handbook
 
-Pair **EOS (Epic Operating System)** cleanly with [alphaXiv/OpenResearch](https://github.com/alphaXiv/OpenResearch) (`orx`), literature pipelines, and scientific compute loops so experiment results, paper claims, formal proofs, and multi-researcher decisions stay reproducible in Git. This handbook is written for computational scientists, ML researchers, and formal-methods leads running multi-agent research campaigns.
+Pair **SwarmCNS** cleanly with [alphaXiv/OpenResearch](https://github.com/alphaXiv/OpenResearch) (`orx`), literature pipelines, and scientific compute loops so experiment results, paper claims, formal proofs, and multi-researcher decisions stay reproducible in Git. This handbook is written for computational scientists, ML researchers, and formal-methods leads running multi-agent research campaigns.
 
 ## Table of Contents
 
@@ -17,11 +17,11 @@ Pair **EOS (Epic Operating System)** cleanly with [alphaXiv/OpenResearch](https:
 
 ### What It Is
 
-**OpenResearch (`orx`) + EOS** is a two-layer scientific workflow: `orx` runs high-throughput literature search and GPU/cluster experiment sweeps in the inner loop, while **EOS** provides Git-versioned project memory, hash-bound evidence snapshots, append-only scientific rulings, and multi-human governance in the outer loop. Instead of choosing one orchestration layer or committing gigabytes of training checkpoints into Git, each system handles what it does best and connects cleanly over MCP (`cos` or `readonly`) and `epic.py snapshot`.
+**OpenResearch (`orx`) + SwarmCNS** is a two-layer scientific workflow: `orx` runs high-throughput literature search and GPU/cluster experiment sweeps in the inner loop, while **SwarmCNS** provides Git-versioned project memory, hash-bound evidence snapshots, append-only scientific rulings, and multi-human governance in the outer loop. Instead of choosing one orchestration layer or committing gigabytes of training checkpoints into Git, each system handles what it does best and connects cleanly over MCP (`cos` or `readonly`) and `epic.py snapshot`.
 
 ### What Problem It Solves
 
-Scientific AI campaigns frequently lose reproducibility at the seam between fast cluster runs and paper writing. Parameter sweeps mutate local databases, newer baselines invalidate older figures without warning, and manuscripts cite stale numbers long after training scripts changed. Meanwhile, multi-researcher labs risk prompt injection or unreviewed edits when sharing external experiment repositories. EOS solves this by pinning compact summary outputs with SHA-256 provenance, binding manuscript claims to artifact digests, and flagging drift automatically via `epic.py stale --strict`.
+Scientific AI campaigns frequently lose reproducibility at the seam between fast cluster runs and paper writing. Parameter sweeps mutate local databases, newer baselines invalidate older figures without warning, and manuscripts cite stale numbers long after training scripts changed. Meanwhile, multi-researcher labs risk prompt injection or unreviewed edits when sharing external experiment repositories. SwarmCNS solves this by pinning compact summary outputs with SHA-256 provenance, binding manuscript claims to artifact digests, and flagging drift automatically via `epic.py stale --strict`.
 
 ### Who It Is For
 
@@ -29,14 +29,14 @@ Scientific AI campaigns frequently lose reproducibility at the seam between fast
 - **Paper authors and PIs** preventing stale baselines, mismatched ablation tables, or unverified claims from reaching preprints.
 - **Formal-methods and theory teams** combining empirical sweeps with `theory` claim graphs, `experiments` AutoResearch ratchets, and `lean` 4 proof swarms.
 
-### Key Mental Model: Clean Layer Boundary (`orx` vs. EOS)
+### Key Mental Model: Clean Layer Boundary (`orx` vs. SwarmCNS)
 
-Research stacks break down when two orchestration tools fight over the same job. **`orx`** and **EOS** operate at complementary layers with zero overlap:
+Research stacks break down when two orchestration tools fight over the same job. **`orx`** and **SwarmCNS** operate at complementary layers with zero overlap:
 
 - **`orx` owns inner-loop experimentation and literature search:** `orx` excels at querying alphaXiv, bioRxiv, and PubMed, managing local SQL experiment trees, dispatching GPU jobs across Slurm, Kubernetes, Modal, Ray, or Hugging Face Jobs, and running per-run `orx-swarm` worktrees.
-- **EOS owns outer-loop Git memory, evidence provenance, and multi-human governance:** EOS tracks Git-versioned project specs, append-only scientific and architectural rulings (`_eos/DECISIONS.md`), SHA-256 hash-bound evidence snapshots (`epic.py snapshot` + `epic.py stale --strict`), claim registries (`_eos/audit/claims.yaml`), optional AutoResearch/Lean/theory modules, and signed multi-human coordination.
+- **SwarmCNS owns outer-loop Git memory, evidence provenance, and multi-human governance:** SwarmCNS tracks Git-versioned project specs, append-only scientific and architectural rulings (`_eos/DECISIONS.md`), SHA-256 hash-bound evidence snapshots (`epic.py snapshot` + `epic.py stale --strict`), claim registries (`_eos/audit/claims.yaml`), optional AutoResearch/Lean/theory modules, and signed multi-human coordination.
 
-Because `orx`'s Director manages its own local experiment tree and agent delegation internally, EOS integrates cleanly alongside it over **MCP (`cos` or `readonly`)** and **`epic.py snapshot`** without competing against `orx-swarm`.
+Because `orx`'s Director manages its own local experiment tree and agent delegation internally, SwarmCNS integrates cleanly alongside it over **MCP (`cos` or `readonly`)** and **`epic.py snapshot`** without competing against `orx-swarm`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -44,11 +44,11 @@ Because `orx`'s Director manages its own local experiment tree and agent delegat
 
 ## 2. Real-World Use Cases
 
-| Team / Role | Trigger | Practical Outcome with `orx` + EOS |
+| Team / Role | Trigger | Practical Outcome with `orx` + SwarmCNS |
 | :--- | :--- | :--- |
 | **ML Research Engineer** | `orx-swarm` completes a 40-run ablation sweep on Modal or Slurm | Pins only `metrics.json` and `ablation.csv` via `epic.py snapshot` into Git while leaving multi-GB weights in cluster storage |
 | **Paper Lead / Co-Authors** | Training script or baseline evaluation updates a week before submission | `epic.py stale --strict` detects the changed SHA-256 snapshot and flags every `done` card and bound claim in `_eos/audit/claims.yaml` |
-| **Multi-IDE Research Lab** | Researchers alternate between Antigravity, Claude Code, Codex, Grok Build (Cursor), and OpenCode | User-global EOS MCP (`cos` or `readonly`) gives every agent shared access to `_eos/DECISIONS.md` and `ready` queues without repo-local `.mcp.json` traps |
+| **Multi-IDE Research Lab** | Researchers alternate between Antigravity, Claude Code, Codex, Grok Build (Cursor), and OpenCode | User-global SwarmCNS MCP (`cos` or `readonly`) gives every agent shared access to `_eos/DECISIONS.md` and `ready` queues without repo-local `.mcp.json` traps |
 | **Hybrid Theory & Proof Team** | Conjecture originates in literature, passes an `orx` numerical test, and needs a Lean 4 theorem | Composes `--with-module theory`, `experiments`, and `lean` in one repository with `D-*` decision locks |
 
 [↑ Back to Top](#table-of-contents)
@@ -60,9 +60,9 @@ Because `orx`'s Director manages its own local experiment tree and agent delegat
 Suppose a research team is running an ablation study in `specs/EPIC_001_EXP` comparing a new attention kernel against their published baseline:
 
 1. **Verify workspace & lock assumptions:** Before opening an external lab's fork, the lead runs `~/.eos/bin/eos verify-repo --strict --repo /path/to/research-repo`, records fixed dataset splits and hyperparameters in `_eos/DECISIONS.md`, and claims card `S2-01` (`epic.py claim S2-01 --agent lead-researcher --owns-paths paper/results.md`).
-2. **Run inner-loop sweeps in `orx`:** The researcher launches `orx up`, letting `orx-swarm` search alphaXiv literature and evaluate candidate runs across GPU workers in its local SQL tree. An exploratory `orx` assistant connected via EOS MCP `--profile readonly` checks existing decisions without risk of mutating cards.
-3. **Pin winning outputs into Git-tracked EOS evidence:** Once `orx-run-042` beats the baseline, the agent posts the run summary to the EOS board and pins both `metrics.json` (`--format json`) and `ablation.csv` (`--format raw`) onto `S2-01` using `epic.py snapshot`. Each artifact receives a deterministic `.snapshot.json` provenance sidecar and SHA-256 hash.
-4. **Verify, release, and guard the paper against drift:** The agent runs `epic.py verify S2-01 --epic specs/EPIC_001_EXP -- python3 -m pytest -q`, releases `S2-01`, checkpoints, and inspects the **Audit** and **Epics** views in the EOS Dashboard (`epic.py site serve`). Two days later, when a teammate pins a newer `orx` run under the same snapshot name, `epic.py stale --strict` immediately flags `S2-01` and bound manuscript claims in `_eos/audit/claims.yaml` so stale figures never slip into the preprint.
+2. **Run inner-loop sweeps in `orx`:** The researcher launches `orx up`, letting `orx-swarm` search alphaXiv literature and evaluate candidate runs across GPU workers in its local SQL tree. An exploratory `orx` assistant connected via SwarmCNS MCP `--profile readonly` checks existing decisions without risk of mutating cards.
+3. **Pin winning outputs into Git-tracked SwarmCNS evidence:** Once `orx-run-042` beats the baseline, the agent posts the run summary to the SwarmCNS board and pins both `metrics.json` (`--format json`) and `ablation.csv` (`--format raw`) onto `S2-01` using `epic.py snapshot`. Each artifact receives a deterministic `.snapshot.json` provenance sidecar and SHA-256 hash.
+4. **Verify, release, and guard the paper against drift:** The agent runs `epic.py verify S2-01 --epic specs/EPIC_001_EXP -- python3 -m pytest -q`, releases `S2-01`, checkpoints, and inspects the **Audit** and **Epics** views in the SwarmCNS Dashboard (`epic.py site serve`). Two days later, when a teammate pins a newer `orx` run under the same snapshot name, `epic.py stale --strict` immediately flags `S2-01` and bound manuscript claims in `_eos/audit/claims.yaml` so stale figures never slip into the preprint.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -70,7 +70,7 @@ Suppose a research team is running an ablation study in `specs/EPIC_001_EXP` com
 
 ## 4. Step-by-Step Setup & Implementation Guide
 
-Follow these steps to wire EOS MCP alongside `orx`, install optional scientific modules, pin winning artifacts, and run the end-to-end research loop.
+Follow these steps to wire SwarmCNS MCP alongside `orx`, install optional scientific modules, pin winning artifacts, and run the end-to-end research loop.
 
 ### Step 1: Install the Global Trusted CLI (`~/.eos/bin/eos`)
 
@@ -81,9 +81,9 @@ Install the read-only global trusted runtime once per workstation:
 python3 /path/to/eos/scripts/install_global.py
 ```
 
-### Step 2: Register EOS MCP (`--profile cos` or `--profile readonly`)
+### Step 2: Register SwarmCNS MCP (`--profile cos` or `--profile readonly`)
 
-Use `--profile cos` when your research assistant should record cards, log `OWNER_INBOX` questions, post board updates, and trigger checkpoints. Use `--profile readonly` when an exploratory `orx` agent should only inspect decisions, ready queues, and evidence freshness without mutating EOS state:
+Use `--profile cos` when your research assistant should record cards, log `OWNER_INBOX` questions, post board updates, and trigger checkpoints. Use `--profile readonly` when an exploratory `orx` agent should only inspect decisions, ready queues, and evidence freshness without mutating SwarmCNS state:
 
 ```sh
 # Antigravity, Claude Code, or Cursor (Grok Build) — generate user-level mcpServers JSON
@@ -100,7 +100,7 @@ Use `--profile cos` when your research assistant should record cards, log `OWNER
 
 ### Step 3: Install Optional Scientific Modules (When Needed)
 
-Depending on your research programme, combine EOS's core evidence engine with one or more optional, zero-dependency domain modules:
+Depending on your research programme, combine SwarmCNS's core evidence engine with one or more optional, zero-dependency domain modules:
 
 ```sh
 # Install only the scientific modules your repository actually uses
@@ -117,7 +117,7 @@ python3 /path/to/eos/scripts/install.py \
 Run `orx` for inner-loop sweeps, pin winning compact artifacts with `epic.py snapshot`, verify, checkpoint, and check claim freshness:
 
 ```sh
-# 1. Start from live EOS state (decisions, ready cards, and strict repo integrity)
+# 1. Start from live SwarmCNS state (decisions, ready cards, and strict repo integrity)
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/research-repo
 python3 eos/epic.py ready --epic specs/EPIC_001_EXP
 
@@ -163,9 +163,9 @@ git push origin main
 
 ## 5. Full Technical Specification & Reference Details
 
-### Responsibility Matrix (`orx` vs. EOS)
+### Responsibility Matrix (`orx` vs. SwarmCNS)
 
-| Responsibility | Owned by `orx` (`orx-swarm`) | Owned by EOS |
+| Responsibility | Owned by `orx` (`orx-swarm`) | Owned by SwarmCNS |
 | :--- | :---: | :---: |
 | **Literature search (alphaXiv / bioRxiv / PubMed)** | Yes | — *(links DOIs/URLs in `NOT-*` & `external_refs`)* |
 | **Local SQL experiment tree & GPU cluster dispatch** | Yes | — |
@@ -177,14 +177,14 @@ git push origin main
 
 ### IDE & Agent MCP Registration Reference
 
-Because `orx` drives the same coding agents developers already run — **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, and **OpenCode** — configure EOS once per user environment:
+Because `orx` drives the same coding agents developers already run — **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, and **OpenCode** — configure SwarmCNS once per user environment:
 
 | Client | Recommended Installation / Config Surface |
 | :--- | :--- |
 | **Antigravity** | Run `python3 scripts/install_plugin.py --target antigravity` or paste `--client antigravity` JSON into your user MCP config. |
-| **Claude Code** | Run `python3 scripts/install_plugin.py --target claude` and merge `eos-mcp.snippet.json` into `~/.claude.json`. |
-| **Grok Build (Cursor)** | Run `python3 scripts/install_plugin.py --target cursor` and merge `eos-mcp.snippet.json` into `~/.cursor/mcp.json`. |
-| **OpenAI Codex** | Run `python3 scripts/install_plugin.py --target codex` and append `eos-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`. |
+| **Claude Code** | Run `python3 scripts/install_plugin.py --target claude` and merge `cns-mcp.snippet.json` into `~/.claude.json`. |
+| **Grok Build (Cursor)** | Run `python3 scripts/install_plugin.py --target cursor` and merge `cns-mcp.snippet.json` into `~/.cursor/mcp.json`. |
+| **OpenAI Codex** | Run `python3 scripts/install_plugin.py --target codex` and append `cns-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`. |
 | **OpenCode** | Register the `--client generic` `stdio` server block (`command: ~/.eos/bin/eos`, `args: ["--repo", "/path/to/research-repo", "mcp", "serve", "--profile", "cos"]`) in your OpenCode user config. |
 
 ### `epic.py snapshot` Provenance & Options Reference
@@ -205,7 +205,7 @@ GPU runs produce large checkpoints and ephemeral SQL trees that do not belong in
 
 ### Automatic Stale-Claim Detection for Papers & Figures (`stale --strict`)
 
-In active research groups, a training script changes or a newer `orx` run replaces an earlier baseline — yet old numbers and plots linger silently inside a paper draft. EOS closes that gap by combining `epic.py snapshot`, `epic.py stale --strict`, and `_eos/audit/claims.yaml`.
+In active research groups, a training script changes or a newer `orx` run replaces an earlier baseline — yet old numbers and plots linger silently inside a paper draft. SwarmCNS closes that gap by combining `epic.py snapshot`, `epic.py stale --strict`, and `_eos/audit/claims.yaml`.
 
 #### How Drift Detection Works
 
@@ -230,9 +230,9 @@ python3 eos/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
 
 #### Recommended Split: Discovery → `orx` Sweep → Ratchet / Formal Proof
 
-1. **Frame hypotheses in EOS (`theory`):** Record conjectures (`IDE-*`), literature notes (`NOT-*` linking arXiv/Zenodo DOIs), and fixed problem assumptions in `_eos/DECISIONS.md`.
+1. **Frame hypotheses in SwarmCNS (`theory`):** Record conjectures (`IDE-*`), literature notes (`NOT-*` linking arXiv/Zenodo DOIs), and fixed problem assumptions in `_eos/DECISIONS.md`.
 2. **Explore at GPU scale in `orx`:** Run literature loops and cluster training sweeps with `orx` / `orx-swarm`, keeping raw checkpoints and local SQL trees outside Git.
-3. **Pin & verify in EOS (`snapshot` + `experiments` + `lean`):** Pin winning metrics and figures via `epic.py snapshot`, lock deterministic benchmarks with `modules/experiments`, formalize mathematical claims with `modules/lean`, and verify claim freshness with `epic.py stale --strict`.
+3. **Pin & verify in SwarmCNS (`snapshot` + `experiments` + `lean`):** Pin winning metrics and figures via `epic.py snapshot`, lock deterministic benchmarks with `modules/experiments`, formalize mathematical claims with `modules/lean`, and verify claim freshness with `epic.py stale --strict`.
 
 ### Honest Operational Boundaries
 
@@ -244,9 +244,9 @@ python3 eos/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
 
 | Issue | Likely Cause | Fix |
 | :--- | :--- | :--- |
-| `eos verify-repo --strict` flags repo MCP config | `.mcp.json` or `.cursor/mcp.json` committed inside the research repository | Remove repo-local MCP config and register EOS in your user-global IDE config via `eos mcp config` |
+| `eos verify-repo --strict` flags repo MCP config | `.mcp.json` or `.cursor/mcp.json` committed inside the research repository | Remove repo-local MCP config and register SwarmCNS in your user-global IDE config via `eos mcp config` |
 | `stale --strict` fails after re-running `orx` | Newer `epic.py snapshot` updated the pinned metrics hash while downstream cards or claims stayed `done` | Re-verify affected figures, update `## History` and `_eos/audit/claims.yaml` bindings, and re-checkpoint |
-| `orx` agent mutated EOS cards unexpectedly | Agent was configured with `--profile cos` instead of `--profile readonly` | Switch exploratory `orx` subagents to `--profile readonly` so only designated coordinator/researcher sessions write EOS state |
+| `orx` agent mutated SwarmCNS cards unexpectedly | Agent was configured with `--profile cos` instead of `--profile readonly` | Switch exploratory `orx` subagents to `--profile readonly` so only designated coordinator/researcher sessions write SwarmCNS state |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -258,7 +258,7 @@ python3 eos/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
 - **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — `modules/experiments/`, locked eval scripts, and beam-archive ratchets.
 - **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Interface-first proof DAGs, axiom audits, and Lakefile RCE checks.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Setting up `--profile cos` and `--profile readonly` across IDEs and agent frameworks.
-- **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing official EOS bundles for Antigravity, Claude Code, Cursor, and Codex.
+- **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing official SwarmCNS bundles for Antigravity, Claude Code, Cursor, and Codex.
 - **[Security Policy](../../SECURITY.md)** — Zero-trust verification, supply-chain checks, and prompt-injection boundaries.
 
 [↑ Back to Top](#table-of-contents)

@@ -17,8 +17,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -45,7 +45,7 @@ def _init_repo(tmp_path: Path, *, reclaim_yaml: str = "") -> tuple[Path, epic_mo
     (repo / "src").mkdir()
     (repo / "src" / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
     cfg_text = "worktree:\n  enabled: false\n" + reclaim_yaml
-    (repo / "eos" / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_RLP"
     epic_mod.init_epic(ep_dir, "EPIC_001_RLP", "Retry Loop Epic", scope="Test retry-loop stall detection.")
     ep = epic_mod.load_epic(ep_dir)
@@ -59,20 +59,20 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
 
 
 def test_load_reclaim_config_retry_loop_threshold() -> None:
-    assert eos_config.load_reclaim_config(None)["retry_loop_threshold"] == 5
-    assert eos_config.load_reclaim_config({})["retry_loop_threshold"] == 5
-    assert eos_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": 0}})["retry_loop_threshold"] == 0
-    assert eos_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": 3}})["retry_loop_threshold"] == 3
-    assert eos_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": "7"}})["retry_loop_threshold"] == 7
-    assert eos_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": -4}})["retry_loop_threshold"] == 0
-    assert eos_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": True}})["retry_loop_threshold"] == 5
-    assert eos_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": "bad"}})["retry_loop_threshold"] == 5
+    assert cns_config.load_reclaim_config(None)["retry_loop_threshold"] == 5
+    assert cns_config.load_reclaim_config({})["retry_loop_threshold"] == 5
+    assert cns_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": 0}})["retry_loop_threshold"] == 0
+    assert cns_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": 3}})["retry_loop_threshold"] == 3
+    assert cns_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": "7"}})["retry_loop_threshold"] == 7
+    assert cns_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": -4}})["retry_loop_threshold"] == 0
+    assert cns_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": True}})["retry_loop_threshold"] == 5
+    assert cns_config.load_reclaim_config({"reclaim": {"retry_loop_threshold": "bad"}})["retry_loop_threshold"] == 5
 
 
 def test_evaluate_retry_loop_stall_gate_exhaustive_16_cases() -> None:

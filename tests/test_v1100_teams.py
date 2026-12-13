@@ -18,11 +18,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_blueprints  # noqa: E402
-import eos_config  # noqa: E402
-import eos_methodologies  # noqa: E402
-import eos_security  # noqa: E402
-import eos_skills  # noqa: E402
+import cns_blueprints  # noqa: E402
+import cns_config  # noqa: E402
+import cns_methodologies  # noqa: E402
+import cns_security  # noqa: E402
+import cns_skills  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -66,7 +66,7 @@ def _init_repo(tmp_path: Path, name: str = "teams-repo") -> tuple[Path, Path]:
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Owner"], check=True, capture_output=True)
     (repo / ".gitignore").write_text(".eos-board/\n.eos-local/\n.eos-site/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: teams-test\nworktree:\n  enabled: false\nvalidate:\n  worktree_check: false\n",
         encoding="utf-8",
     )
@@ -98,9 +98,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -111,8 +111,8 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_list_and_load_starter_teams_and_validation(tmp_path: Path) -> None:
-    assert "eos_templates/teams/" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
-    teams = eos_blueprints.list_teams()
+    assert "cns_templates/teams/" in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
+    teams = cns_blueprints.list_teams()
     names = tuple(t["name"] for t in teams)
     assert names == STARTER_TEAMS
 
@@ -137,22 +137,22 @@ def test_list_and_load_starter_teams_and_validation(tmp_path: Path) -> None:
     assert by_name["program_governance"]["default_workflow"] == "nested-program"
 
     for slug in STARTER_TEAMS:
-        t_path = FRAMEWORK / "eos_templates" / "teams" / f"{slug}.yaml"
+        t_path = FRAMEWORK / "cns_templates" / "teams" / f"{slug}.yaml"
         assert t_path.is_file() and not t_path.is_symlink()
         raw_text = t_path.read_text(encoding="utf-8")
         parsed = yaml.safe_load(raw_text)
         _assert_no_forbidden_keys(parsed)
-        scan = eos_skills.scan_skill_content(raw_text)
+        scan = cns_skills.scan_skill_content(raw_text)
         assert scan["clean"] is True
-        loaded = eos_blueprints.load_team(slug)
+        loaded = cns_blueprints.load_team(slug)
         assert loaded["name"] == slug
         assert loaded["members"] == by_name[slug]["members"]
         assert loaded["_source"] == "builtin"
 
-    with pytest.raises(eos_blueprints.BlueprintError, match="Unknown team"):
-        eos_blueprints.load_team("nonexistent_team")
-    with pytest.raises(eos_blueprints.BlueprintError, match="Invalid team"):
-        eos_blueprints.load_team("../escape")
+    with pytest.raises(cns_blueprints.BlueprintError, match="Unknown team"):
+        cns_blueprints.load_team("nonexistent_team")
+    with pytest.raises(cns_blueprints.BlueprintError, match="Invalid team"):
+        cns_blueprints.load_team("../escape")
 
     # Repo-local custom team + override
     repo, _ = _init_repo(tmp_path, "custom-team-repo")
@@ -169,7 +169,7 @@ def test_list_and_load_starter_teams_and_validation(tmp_path: Path) -> None:
             "tags": ["team", "custom"],
         },
     )
-    overridden = eos_blueprints.load_team("research_lab", repo_root=repo)
+    overridden = cns_blueprints.load_team("research_lab", repo_root=repo)
     assert overridden["title"] == "Custom Research Lab"
     assert overridden["lead"] == "human:lead_pi"
     assert overridden["_source"] == "repo"
@@ -183,18 +183,18 @@ def test_team_rejects_exec_keys_invalid_schema_traps_and_symlinks(tmp_path: Path
         "evil-exec",
         {"name": "evil-exec", "members": ["researcher"], "shell": "rm -rf /"},
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="forbidden executable key"):
-        eos_blueprints.load_team("evil-exec", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="forbidden executable key"):
+        cns_blueprints.load_team("evil-exec", repo_root=repo)
     (repo / "eos" / "templates" / "teams" / "evil-exec.yaml").unlink()
 
     _write_repo_team(repo, "empty-members", {"name": "empty-members", "members": []})
-    with pytest.raises(eos_blueprints.BlueprintError, match="non-empty list"):
-        eos_blueprints.load_team("empty-members", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="non-empty list"):
+        cns_blueprints.load_team("empty-members", repo_root=repo)
     (repo / "eos" / "templates" / "teams" / "empty-members.yaml").unlink()
 
     _write_repo_team(repo, "bad-human", {"name": "bad-human", "members": ["human:"]})
-    with pytest.raises(eos_blueprints.BlueprintError, match="empty human handle"):
-        eos_blueprints.load_team("bad-human", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="empty human handle"):
+        cns_blueprints.load_team("bad-human", repo_root=repo)
     (repo / "eos" / "templates" / "teams" / "bad-human.yaml").unlink()
 
     _write_repo_team(
@@ -202,8 +202,8 @@ def test_team_rejects_exec_keys_invalid_schema_traps_and_symlinks(tmp_path: Path
         "bad-tags",
         {"name": "bad-tags", "members": ["scientist"], "tags": "not-a-list"},
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="tags"):
-        eos_blueprints.load_team("bad-tags", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="tags"):
+        cns_blueprints.load_team("bad-tags", repo_root=repo)
     (repo / "eos" / "templates" / "teams" / "bad-tags.yaml").unlink()
 
     _write_repo_team(
@@ -215,16 +215,16 @@ def test_team_rejects_exec_keys_invalid_schema_traps_and_symlinks(tmp_path: Path
             "members": ["researcher"],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="Security scan rejected"):
-        eos_blueprints.load_team("trap-team", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="Security scan rejected"):
+        cns_blueprints.load_team("trap-team", repo_root=repo)
     (repo / "eos" / "templates" / "teams" / "trap-team.yaml").unlink()
 
     # Symlink file rejection
     outside = tmp_path / "outside_team.yaml"
     outside.write_text(yaml.safe_dump({"name": "sym-team", "members": ["scientist"]}), encoding="utf-8")
     (repo / "eos" / "templates" / "teams" / "sym-team.yaml").symlink_to(outside)
-    with pytest.raises(eos_blueprints.BlueprintError, match="symlink"):
-        eos_blueprints.load_team("sym-team", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="symlink"):
+        cns_blueprints.load_team("sym-team", repo_root=repo)
 
     # Symlink teams directory rejection
     repo_sym, _ = _init_repo(tmp_path, "sym-dir-teams")
@@ -232,8 +232,8 @@ def test_team_rejects_exec_keys_invalid_schema_traps_and_symlinks(tmp_path: Path
     ext_dir.mkdir()
     (repo_sym / "eos" / "templates").mkdir(parents=True)
     (repo_sym / "eos" / "templates" / "teams").symlink_to(ext_dir)
-    with pytest.raises(eos_blueprints.BlueprintError, match="symlink"):
-        eos_blueprints.list_teams(repo_root=repo_sym)
+    with pytest.raises(cns_blueprints.BlueprintError, match="symlink"):
+        cns_blueprints.list_teams(repo_root=repo_sym)
 
 
 # ---------------------------------------------------------------------------
@@ -263,8 +263,8 @@ def test_enable_team_dry_run_real_human_and_adhoc_containment(tmp_path: Path) ->
         },
     )
 
-    # Dry-run must NOT mutate eos_repo_config.yaml
-    dry = eos_blueprints.enable_team(repo, "hybrid_squad", dry_run=True)
+    # Dry-run must NOT mutate cns_repo_config.yaml
+    dry = cns_blueprints.enable_team(repo, "hybrid_squad", dry_run=True)
     assert dry["ok"] is True
     assert dry["dry_run"] is True
     assert dry["team"] == "hybrid_squad"
@@ -274,18 +274,18 @@ def test_enable_team_dry_run_real_human_and_adhoc_containment(tmp_path: Path) ->
     assert dry["human_members"] == ["human", "human:principal_investigator"]
     assert dry["adhoc_members"] == ["implementer_adhoc", "external_reviewer"]
     assert dry["default_workflow"] == "research-to-spec"
-    assert "personas" not in eos_config.load_repo_config(repo_root=repo)
+    assert "personas" not in cns_config.load_repo_config(repo_root=repo)
 
     # Real enablement writes ONLY catalog personas and preserves read-only containment
-    res = eos_blueprints.enable_team(repo, "hybrid_squad", dry_run=False)
+    res = cns_blueprints.enable_team(repo, "hybrid_squad", dry_run=False)
     assert res["ok"] is True
     assert res["dry_run"] is False
     assert res["enabled_personas"] == ["scientist", "researcher"]
     assert res["human_members"] == ["human", "human:principal_investigator"]
     assert res["adhoc_members"] == ["implementer_adhoc", "external_reviewer"]
 
-    cfg = eos_config.load_repo_config(repo_root=repo)
-    assert eos_config.validate_personas_config(cfg) == []
+    cfg = cns_config.load_repo_config(repo_root=repo)
+    assert cns_config.validate_personas_config(cfg) == []
     assert set(cfg["personas"].keys()) == {"scientist", "researcher"}
     for pname, pcfg in cfg["personas"].items():
         assert pcfg["can_edit_code"] is False, f"{pname} must remain read-only"
@@ -293,13 +293,13 @@ def test_enable_team_dry_run_real_human_and_adhoc_containment(tmp_path: Path) ->
     assert "implementer_adhoc" not in cfg["personas"]
 
     # Read-only containment still enforced for enabled team personas
-    chk = eos_security.check_persona_claim_permission(
+    chk = cns_security.check_persona_claim_permission(
         "researcher-1", ["framework/epic.py"], cfg, card_persona="researcher", repo_root=repo
     )
     assert chk["allowed"] is False
 
     # Re-running without force skips already-enabled personas cleanly
-    again = eos_blueprints.enable_team(repo, "hybrid_squad", dry_run=False, force=False)
+    again = cns_blueprints.enable_team(repo, "hybrid_squad", dry_run=False, force=False)
     assert again["enabled_personas"] == []
     assert again["already_enabled"] == ["scientist", "researcher"]
 
@@ -313,7 +313,7 @@ def test_workflow_and_step_team_inheritance_override_and_persona_enablement(tmp_
     repo, ep_dir = _init_repo(tmp_path, "wf-teams")
 
     # Built-in starter workflows showcase core_delivery and research_lab cleanly
-    sdlc_plan = eos_blueprints.plan_workflow(
+    sdlc_plan = cns_blueprints.plan_workflow(
         "full-sdlc-delivery",
         repo_root=repo,
         variables={"feature": "Teams"},
@@ -353,7 +353,7 @@ def test_workflow_and_step_team_inheritance_override_and_persona_enablement(tmp_
             ],
         },
     )
-    phased = eos_blueprints.plan_workflow("phased-teams", repo_root=repo)
+    phased = cns_blueprints.plan_workflow("phased-teams", repo_root=repo)
     assert phased["team"] == "core_delivery"
     assert phased["teams_referenced"] == ["research_lab", "core_delivery", "program_governance"]
     by_key = {c["key"]: c for c in phased["cards"]}
@@ -363,7 +363,7 @@ def test_workflow_and_step_team_inheritance_override_and_persona_enablement(tmp_
     assert by_key["phase3_govern"]["team"] == "program_governance"
 
     # CLI/function team override replaces root workflow team while preserving explicit step overrides
-    overridden = eos_blueprints.plan_workflow("phased-teams", repo_root=repo, team="product_discovery")
+    overridden = cns_blueprints.plan_workflow("phased-teams", repo_root=repo, team="product_discovery")
     assert overridden["team"] == "product_discovery"
     ov_by_key = {c["key"]: c for c in overridden["cards"]}
     assert ov_by_key["phase1_research__sub_a"]["team"] == "research_lab"
@@ -371,8 +371,8 @@ def test_workflow_and_step_team_inheritance_override_and_persona_enablement(tmp_
     assert ov_by_key["phase3_govern"]["team"] == "program_governance"
 
     # Unknown team fails loudly (at workflow level, step level, and parameter override)
-    with pytest.raises(eos_blueprints.BlueprintError, match="Unknown team"):
-        eos_blueprints.plan_workflow("phased-teams", repo_root=repo, team="ghost_team")
+    with pytest.raises(cns_blueprints.BlueprintError, match="Unknown team"):
+        cns_blueprints.plan_workflow("phased-teams", repo_root=repo, team="ghost_team")
 
     _write_repo_workflow(
         repo,
@@ -383,12 +383,12 @@ def test_workflow_and_step_team_inheritance_override_and_persona_enablement(tmp_
             "steps": [{"key": "s1", "stage": "S1", "title": "Step"}],
         },
     )
-    with pytest.raises(eos_blueprints.BlueprintError, match="Unknown team"):
-        eos_blueprints.plan_workflow("bad-team-wf", repo_root=repo)
+    with pytest.raises(cns_blueprints.BlueprintError, match="Unknown team"):
+        cns_blueprints.plan_workflow("bad-team-wf", repo_root=repo)
 
     # apply_workflow(..., enable_personas=True) enables team member personas + per-card personas & passes strict validate
     ep = epic_mod.load_epic(ep_dir)
-    applied = eos_blueprints.apply_workflow(
+    applied = cns_blueprints.apply_workflow(
         ep,
         "research-to-spec",
         epic_mod=epic_mod,
@@ -401,7 +401,7 @@ def test_workflow_and_step_team_inheritance_override_and_persona_enablement(tmp_
     # All 4 research_lab members enabled alongside per-card personas
     for member in ("scientist", "researcher", "breakthrough_strategist", "domain_expert"):
         assert member in applied["enabled_personas"]
-    cfg_after = eos_config.load_repo_config(repo_root=repo)
+    cfg_after = cns_config.load_repo_config(repo_root=repo)
     for member in ("scientist", "researcher", "breakthrough_strategist", "domain_expert"):
         assert member in cfg_after["personas"]
         assert cfg_after["personas"][member]["can_edit_code"] is False
@@ -513,7 +513,7 @@ def test_cli_teams_workflow_init_and_epic_frontmatter_validation(tmp_path: Path)
         ],
         capture_output=True, text=True, check=True,
     )
-    epic2_md = (ep2_dir / "_eos" / "EPIC.md").read_text(encoding="utf-8")
+    epic2_md = (ep2_dir / "_cns" / "EPIC.md").read_text(encoding="utf-8")
     assert "\nteam: research_lab\n" in epic2_md
     subprocess.run(
         [sys.executable, epic_py, "validate", "--epic", str(ep2_dir), "--strict"],
@@ -521,7 +521,7 @@ def test_cli_teams_workflow_init_and_epic_frontmatter_validation(tmp_path: Path)
     )
 
     # Invalid team in EPIC.md fails strict validation cleanly
-    (ep2_dir / "_eos" / "EPIC.md").write_text(
+    (ep2_dir / "_cns" / "EPIC.md").write_text(
         epic2_md.replace("team: research_lab", "team: unknown_team"),
         encoding="utf-8",
     )
@@ -551,7 +551,7 @@ def test_cli_teams_workflow_init_and_epic_frontmatter_validation(tmp_path: Path)
     init_json = json.loads(p_init.stdout)
     assert init_json["ok"] is True
     assert init_json["team"]["team"] == "core_delivery"
-    assert "solutions_architect" in eos_config.load_repo_config(repo_root=onboard_repo)["personas"]
+    assert "solutions_architect" in cns_config.load_repo_config(repo_root=onboard_repo)["personas"]
 
 
 # ---------------------------------------------------------------------------
@@ -560,7 +560,7 @@ def test_cli_teams_workflow_init_and_epic_frontmatter_validation(tmp_path: Path)
 
 
 def test_methodologies_index_and_recommend_teams() -> None:
-    items = eos_methodologies.index_available_methodologies(ROOT, include_user_homes=False, max_items=500)
+    items = cns_methodologies.index_available_methodologies(ROOT, include_user_homes=False, max_items=500)
     by_id = {it["id"]: it for it in items}
     for slug in STARTER_TEAMS:
         key = f"team:{slug}"
@@ -570,7 +570,7 @@ def test_methodologies_index_and_recommend_teams() -> None:
         assert by_id[key]["members"]
         assert "team" in by_id[key]["keywords"]
 
-    recs = eos_methodologies.recommend_methodologies(
+    recs = cns_methodologies.recommend_methodologies(
         ROOT,
         "research lab team scientist breakthrough strategist",
         include_user_homes=False,

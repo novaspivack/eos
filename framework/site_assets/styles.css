@@ -1,4 +1,4 @@
-/* EOS Dashboard & Site — Modern light/dark design system (zero external deps) */
+/* SwarmCNS Dashboard & Site — Modern light/dark design system (zero external deps) */
 :root {
   color-scheme: light dark;
 
@@ -218,20 +218,80 @@ button, input, select {
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex-wrap: wrap;
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+  unicode-bidi: isolate;
+}
+
+.brand-wordmark-svg {
+  height: 20px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.brand-wordmark-svg-sm {
+  height: 16px;
+}
+
+.brand-svg-swarm {
+  fill: var(--text-primary);
+}
+
+.brand-svg-cns {
+  fill: #E2553F;
+}
+
+.brand-svg-tm {
+  fill: var(--text-muted);
+}
+
+.brand-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .brand-divider {
+    display: none;
+  }
+}
+
+.brand-repo-block {
+  min-width: 0;
 }
 
 .brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #7c3aed);
-  color: #fff;
-  font-weight: 800;
-  font-size: 13px;
-  letter-spacing: 0.04em;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: #0F1B2D;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.brand-mark svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.popout-header-left .brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
 }
 
 .brand-title {
@@ -4750,7 +4810,7 @@ dialog.embed-dialog {
   }
 }
 
-/* Zero-Occlusion Floating EOS Assistant FAB (S3-01) */
+/* Zero-Occlusion Floating SwarmCNS Assistant FAB (S3-01) */
 .chat-fab-wrap {
   position: fixed;
   right: 20px;
@@ -6580,7 +6640,7 @@ dialog.rewind-dialog {
   }
 }
 
-/* EOS v1.6.0 — Recall Drawer, Wake Triggers, Bake-Off Scorecards & #epic Factory Room */
+/* SwarmCNS v1.6.0 — Recall Drawer, Wake Triggers, Bake-Off Scorecards & #epic Factory Room */
 .recall-drawer {
   position: fixed;
   top: 0;

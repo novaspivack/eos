@@ -37,20 +37,20 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_cross_repo  # noqa: E402
-import eos_device  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_v19_gates  # noqa: E402
-import eos_worktree  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_cross_repo  # noqa: E402
+import cns_device  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_v19_gates  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 from modules.autopilot import autopilot  # noqa: E402
@@ -67,13 +67,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.delenv("EOS_CONFIG", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_mandates.clear_governance_cache()
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.delenv("CNS_CONFIG", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_mandates.clear_governance_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -106,7 +106,7 @@ def _init_git_repo(
         "paths": {"epics": "specs", "epic_glob": "EPIC_*"},
         "modules": list(modules),
     }
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(cfg, sort_keys=False),
         encoding="utf-8",
     )
@@ -160,7 +160,7 @@ def _write_card(
         "## Acceptance\nPasses chaos checks.\n\n"
         f"{body_extra}\n"
     )
-    cpath = ep_dir / "_eos" / "work" / f"{card_id}.md"
+    cpath = cns_config.resolve_epic_meta_dir(ep_dir) / "work" / f"{card_id}.md"
     cpath.parent.mkdir(parents=True, exist_ok=True)
     cpath.write_text(body, encoding="utf-8")
     return cpath
@@ -196,7 +196,7 @@ def test_chaos_fuzz_dispatch_stampede_budget_and_hourly_cap(tmp_path: Path) -> N
         ]
 
         def _stampede(idx: int) -> dict[str, Any]:
-            return eos_autopilot_kernel.reserve_dispatch_slots(
+            return cns_autopilot_kernel.reserve_dispatch_slots(
                 repo,
                 candidates=[cands[idx]],
                 cap_usd=cap_usd,
@@ -216,7 +216,7 @@ def test_chaos_fuzz_dispatch_stampede_budget_and_hourly_cap(tmp_path: Path) -> N
 
         # Reconcile first admitted slot with $0.00 runner telemetry -> must enforce $0.50 floor
         first_rid = allowed[0]["reserved"][0]["reservation_id"]
-        rec = eos_autopilot_kernel.reconcile_budget_reservation(
+        rec = cns_autopilot_kernel.reconcile_budget_reservation(
             repo,
             first_rid,
             actual_cost_usd=0.0,
@@ -225,7 +225,7 @@ def test_chaos_fuzz_dispatch_stampede_budget_and_hourly_cap(tmp_path: Path) -> N
             record_usage=True,
         )
         assert rec["reconciled_cost_usd"] >= res_usd
-        assert eos_device.summarize_rolling_24h_usage(repo)["cost_usd_24h"] >= res_usd
+        assert cns_device.summarize_rolling_24h_usage(repo)["cost_usd_24h"] >= res_usd
 
         res_file = repo / ".eos-local" / "budget_reservations.json"
         assert res_file.is_file()
@@ -234,7 +234,7 @@ def test_chaos_fuzz_dispatch_stampede_budget_and_hourly_cap(tmp_path: Path) -> N
 
 def test_chaos_fuzz_zero_dollar_runner_telemetry_reconciles_floor(tmp_path: Path) -> None:
     repo, ep_dir = _init_git_repo(tmp_path, "zero_dollar_dispatch", modules=("autopilot",))
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_doc = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_doc["autopilot"] = {"enabled": True, "max_workers": 2}
     cfg_doc["autopilot_v2"] = {
@@ -244,8 +244,8 @@ def test_chaos_fuzz_zero_dollar_runner_telemetry_reconciles_floor(tmp_path: Path
     }
     cfg_doc["worktree"] = {"enabled": True, "isolation_mode": "sibling"}
     cfg_path.write_text(yaml.safe_dump(cfg_doc, sort_keys=False), encoding="utf-8")
-    eos_config._CONFIG = None
-    eos_config.clear_module_hook_cache()
+    cns_config._CONFIG = None
+    cns_config.clear_module_hook_cache()
     epic_mod.new_card(
         epic_mod.load_epic(ep_dir),
         "S1-01",
@@ -289,7 +289,7 @@ def test_chaos_fuzz_zero_dollar_runner_telemetry_reconciles_floor(tmp_path: Path
     )
     assert r1["gate_allowed"] is True, r1.get("gate_reason")
     assert len(r1["dispatched"]) == 1, (r1.get("gate_reason"), r1.get("candidate_cards"), r1.get("dispatched"))
-    assert eos_device.summarize_rolling_24h_usage(repo)["cost_usd_24h"] >= 0.50
+    assert cns_device.summarize_rolling_24h_usage(repo)["cost_usd_24h"] >= 0.50
 
     # Second dispatch with 0.60 cap must now fail closed because $0.50 floor was charged
     r2 = autopilot.dispatch_epic(
@@ -325,7 +325,7 @@ def test_chaos_fuzz_reflex_5000_noise_fifo_eviction_preserves_card_hops(tmp_path
     ]
     for ep_id, cid in protected_cards:
         for hop in range(3):
-            r = eos_reflex.evaluate_reflexes(
+            r = cns_reflex.evaluate_reflexes(
                 repo,
                 dry_run=False,
                 event_overrides=[
@@ -359,17 +359,17 @@ def test_chaos_fuzz_reflex_5000_noise_fifo_eviction_preserves_card_hops(tmp_path
                     "chain_id": f"noise-chain-{n}",
                 }
             )
-        eos_reflex.evaluate_reflexes(repo, dry_run=False, event_overrides=batch, now=now_t)
+        cns_reflex.evaluate_reflexes(repo, dry_run=False, event_overrides=batch, now=now_t)
         now_t += 1.0
 
-    state_path = repo / eos_reflex.REFLEX_STATE_REL_PATH
+    state_path = repo / cns_reflex.REFLEX_STATE_REL_PATH
     assert (state_path.stat().st_mode & 0o777) == 0o600
     saved = json.loads(state_path.read_text(encoding="utf-8"))
-    assert len(saved["hop_counts"]) <= eos_reflex.MAX_HOP_ENTRIES
+    assert len(saved["hop_counts"]) <= cns_reflex.MAX_HOP_ENTRIES
     for ep_id, cid in protected_cards:
         assert f"{ep_id}/{cid}" not in saved["hop_counts"]
         assert saved["card_hops"][f"card:{ep_id}/{cid}"] == 3
-        blocked = eos_reflex.evaluate_reflexes(
+        blocked = cns_reflex.evaluate_reflexes(
             repo,
             dry_run=False,
             event_overrides=[
@@ -402,7 +402,7 @@ def test_chaos_fuzz_oscillation_monotonic_progress_and_3wave_churn(tmp_path: Pat
         ts2 = f"2026-12-{rng.randint(10, 28):02d}T{rng.randint(0, 23):02d}:{rng.randint(0, 59):02d}:{rng.randint(0, 59):02d}Z"
         s1 = f"{ts1} AssertionError tests/test_a.py:{rng.randint(10, 99)} in /tmp/wt_{i}/src/x.py"
         s2 = f"{ts2} AssertionError tests/test_a.py:{rng.randint(100, 999)} in /var/folders/aa/tmp_{i}/src/x.py"
-        assert eos_autopilot_kernel._normalize_retry_loop_text(s1) == eos_autopilot_kernel._normalize_retry_loop_text(s2)
+        assert cns_autopilot_kernel._normalize_retry_loop_text(s1) == cns_autopilot_kernel._normalize_retry_loop_text(s2)
 
     # 2. Monotonic test progress fuzz
     for _ in range(40):
@@ -411,15 +411,15 @@ def test_chaos_fuzz_oscillation_monotonic_progress_and_3wave_churn(tmp_path: Pat
         new_p = rng.randint(0, 50)
         new_f = rng.randint(0, 30)
         line = f"{new_p} passed, {new_f} failed in 0.25s"
-        assert eos_autopilot_kernel.parse_test_counts(line) == (new_p, new_f)
-        ok = eos_autopilot_kernel.evaluate_monotonic_test_progress(
+        assert cns_autopilot_kernel.parse_test_counts(line) == (new_p, new_f)
+        ok = cns_autopilot_kernel.evaluate_monotonic_test_progress(
             prev_failed=prev_f, new_failed=new_f, prev_passed=prev_p, new_passed=new_p
         )
         assert ok is (new_f <= prev_f and new_p >= prev_p)
 
     # 3. 3-wave cross-wave file churn breaker & 24h cap
     for wave in (1, 2, 3):
-        eos_autopilot_kernel.record_wave_history_event(
+        cns_autopilot_kernel.record_wave_history_event(
             repo,
             epic_id="EPIC_001_CH9",
             card_id="S1-CHURN",
@@ -429,7 +429,7 @@ def test_chaos_fuzz_oscillation_monotonic_progress_and_3wave_churn(tmp_path: Pat
             outcome="retry",
             files=["src/app.py"],
         )
-    ev = eos_autopilot_kernel.evaluate_self_heal_candidate(
+    ev = cns_autopilot_kernel.evaluate_self_heal_candidate(
         repo,
         epic_id="EPIC_001_CH9",
         card_id="S1-CHURN",
@@ -463,22 +463,22 @@ def test_chaos_fuzz_causal_rollback_guards_and_crash_resume(tmp_path: Path) -> N
     _write_card(ep_dir, "S1-MRG", owns_paths=["src/mrg.py"], extra_meta={"depends_on_decision": ["DEC-RB1"]})
 
     for dec_id, blocked in (("DEC-RB1", ["S1-HUM", "S1-DIA", "S1-MRG"]), ("DEC-KEEP", ["S1-DIA"])):
-        eos_mandates.register_decision(repo, dec_id, title=dec_id, blocked_cards=blocked)
-        eos_mandates.resolve_decision(repo, dec_id, resolution="Approved", actor="human", actor_type="human")
+        cns_mandates.register_decision(repo, dec_id, title=dec_id, blocked_cards=blocked)
+        cns_mandates.resolve_decision(repo, dec_id, resolution="Approved", actor="human", actor_type="human")
 
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "seed rollback cards")
 
     # Human commit in worktree of S1-HUM
     epic_mod.claim_card(ep, "S1-HUM", agent="worker-1", worktree="auto")
-    hum_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-HUM.md")
+    hum_card = epic_mod.parse_card(cns_config.resolve_epic_meta_dir(ep_dir) / "work" / "S1-HUM.md")
     wt_dir = Path(str(hum_card.opt("worktree")))
     (wt_dir / "manual_fix.txt").write_text("do not delete\n", encoding="utf-8")
     _git(wt_dir, "add", "manual_fix.txt")
     _git(wt_dir, "commit", "-m", "Human commit in worktree")
 
     # Already-merged commit on main for S1-MRG
-    eos_rewind.stamp_pre_claim_ref(repo, ep.name, "S1-MRG", 1, worktree_path=repo)
+    cns_rewind.stamp_pre_claim_ref(repo, ep.name, "S1-MRG", 1, worktree_path=repo)
     (repo / "src" / "mrg.py").write_text("MERGED = True\n", encoding="utf-8")
     _git(repo, "add", "src/mrg.py")
     _git(repo, "commit", "-m", "S1-MRG merged directly on main")
@@ -490,7 +490,7 @@ def test_chaos_fuzz_causal_rollback_guards_and_crash_resume(tmp_path: Path) -> N
     assert preview["classifications"]["S1-MRG"] == "REVERSIBLE_WITH_REVERT_COMMIT"
 
     # Tampered confirm_sha must fail closed
-    with pytest.raises(epic_mod.EosError):
+    with pytest.raises(epic_mod.CnsError):
         epic_mod.execute_decision_rollback(
             repo,
             "DEC-RB1",
@@ -509,7 +509,7 @@ def test_chaos_fuzz_causal_rollback_guards_and_crash_resume(tmp_path: Path) -> N
     assert "S1-HUM" in res["human_commit_conflicts_blocked"]
     assert (wt_dir / "manual_fix.txt").is_file()
     assert "S1-DIA" in res["diamond_conflicts_parked"]
-    assert epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-DIA.md").meta.get("hold") is True
+    assert epic_mod.parse_card(cns_config.resolve_epic_meta_dir(ep_dir) / "work" / "S1-DIA.md").meta.get("hold") is True
     assert _git(repo, "rev-parse", "main").stdout.strip() == main_sha_before
     assert "eos/rollback/DEC-RB1" in res["compensating_revert_branches"]
     assert res["compensating_revert_cards"]
@@ -591,24 +591,24 @@ def test_chaos_fuzz_5000_node_graphrag_ppr_privacy_and_salience(tmp_path: Path) 
     )
 
     t0 = time.monotonic()
-    summary = eos_recall.build_or_refresh_recall_index(repo)
+    summary = cns_recall.build_or_refresh_recall_index(repo)
     assert summary["total_docs"] == 5000
     assert summary["edge_count"] < 40000
 
     for gw in rng.sample([0.0, 0.25, 0.5, 0.75], 4):
-        res = eos_recall.query_recall(repo, "obsidian_ppr_needle", refresh=False, graph_weight=gw, exclude_private=True)
+        res = cns_recall.query_recall(repo, "obsidian_ppr_needle", refresh=False, graph_weight=gw, exclude_private=True)
         assert any(a["card_id"] == "S2-0043" for a in res["anchors"])
     assert time.monotonic() - t0 < 15.0
 
     # Pre-redirection is_private=0 blocks traversal through S9-02
-    pub_redir = eos_recall.query_recall(repo, "quantum_redirect_token", refresh=False, exclude_private=True, graph_weight=0.5)
+    pub_redir = cns_recall.query_recall(repo, "quantum_redirect_token", refresh=False, exclude_private=True, graph_weight=0.5)
     pub_blob = json.dumps(pub_redir)
     assert "S9-02" not in pub_blob
     assert "TOP_SECRET_MARKER_B" not in pub_blob
     assert "S9-03" not in pub_blob
 
     # Salience demotes tombstoned_by_rollback below win
-    sal = eos_recall.query_recall(repo, "salience_fuzz_probe", refresh=False, exclude_private=True, no_decay=True)
+    sal = cns_recall.query_recall(repo, "salience_fuzz_probe", refresh=False, exclude_private=True, no_decay=True)
     sal_ids = [a["card_id"] for a in sal["anchors"]]
     assert sal_ids.index("S9-04") < sal_ids.index("S9-05")
     s905 = next(a for a in sal["anchors"] if a["card_id"] == "S9-05")
@@ -630,7 +630,7 @@ def test_chaos_fuzz_hostile_predicate_ast_and_toctou_tampering(tmp_path: Path) -
         deep_node = {"all": [deep_node]}
 
     too_many_clauses = {
-        "any": [{"field": "card_id", "op": "eq", "value": f"S1-{i:02d}"} for i in range(eos_mandates.MAX_RULE_CLAUSES + 3)]
+        "any": [{"field": "card_id", "op": "eq", "value": f"S1-{i:02d}"} for i in range(cns_mandates.MAX_RULE_CLAUSES + 3)]
     }
     bad_op_node = {"field": "card_id", "op": "regex", "value": ".*"}
     bad_field_node = {"field": "__globals__", "op": "eq", "value": "x"}
@@ -653,25 +653,25 @@ def test_chaos_fuzz_hostile_predicate_ast_and_toctou_tampering(tmp_path: Path) -
             "self_improvement_tier": "L1",
             "rules": [{"id": f"hostile-{idx}", "verdict": "allow", "when": node}],
         }
-        lint_res = eos_mandates.lint_policy(pol, repo_root=repo)
+        lint_res = cns_mandates.lint_policy(pol, repo_root=repo)
         assert lint_res["ok"] is False, f"Hostile AST #{idx} unexpectedly passed lint_policy!"
         if not runtime_only_allows:
-            assert eos_mandates.evaluate_predicate(node, {"card_id": "S1-01", "diff_loc": 10}) is False
+            assert cns_mandates.evaluate_predicate(node, {"card_id": "S1-01", "diff_loc": 10}) is False
 
     # 2. TOCTOU hash tampering fuzz across activate_policy, decide_policy_proposal, send_intake_reply
     good_pol = {"version": 1, "self_improvement_tier": "L2", "rules": []}
-    with pytest.raises(eos_mandates.MandateConflictError):
-        eos_mandates.activate_policy(
+    with pytest.raises(cns_mandates.MandateConflictError):
+        cns_mandates.activate_policy(
             repo,
             good_pol,
             actor="human",
             expected_sha256="0" * 64,
             toctou_signed=True,
         )
-    act = eos_mandates.activate_policy(repo, good_pol, actor="human", toctou_signed=True)
+    act = cns_mandates.activate_policy(repo, good_pol, actor="human", toctou_signed=True)
     assert act["ok"] is True
 
-    prop_res = eos_mandates.propose_amendment(
+    prop_res = cns_mandates.propose_amendment(
         repo,
         title="Narrow L2",
         target_layer="L2",
@@ -682,20 +682,20 @@ def test_chaos_fuzz_hostile_predicate_ast_and_toctou_tampering(tmp_path: Path) -
     )
     pid = prop_res["proposal"]["id"]
     bad_sha = "".join(rng.choices("0123456789abcdef", k=64))
-    with pytest.raises(eos_mandates.MandateConflictError):
-        eos_mandates.decide_policy_proposal(repo, pid, action="approve_ttl", actor="human", expected_sha256=bad_sha)
+    with pytest.raises(cns_mandates.MandateConflictError):
+        cns_mandates.decide_policy_proposal(repo, pid, action="approve_ttl", actor="human", expected_sha256=bad_sha)
 
     # Intake reply draft TOCTOU tampering
-    inb = eos_intake.create_intake_drop(
+    inb = cns_intake.create_intake_drop(
         repo,
         title="Public issue",
         body="Help needed",
         source_channel="github_community",
         source_ref="https://github.com/octo/demo/issues/99",
     )
-    draft = eos_intake.draft_intake_reply(repo, inb["card_id"], summary="See docs", use_recall=False)
-    with pytest.raises(eos_intake.IntakeQuarantineError) as exc_inb:
-        eos_intake.send_intake_reply(
+    draft = cns_intake.draft_intake_reply(repo, inb["card_id"], summary="See docs", use_recall=False)
+    with pytest.raises(cns_intake.IntakeQuarantineError) as exc_inb:
+        cns_intake.send_intake_reply(
             repo,
             draft["draft_id"],
             toctou_hash="a" * 64,
@@ -712,9 +712,9 @@ def test_chaos_fuzz_cross_repo_symlinks_cycles_and_traversal(tmp_path: Path) -> 
     repo_b, ep_b = _init_git_repo(tmp_path, "cr_b", epic_id="EPIC_002_CRB")
     repo_c, ep_c = _init_git_repo(tmp_path, "cr_c", epic_id="EPIC_003_CRC")
 
-    eos_home = Path(os.environ["EOS_GLOBAL_HOME"])
-    eos_home.mkdir(parents=True, exist_ok=True)
-    os.chmod(eos_home, 0o700)
+    cns_home = Path(os.environ["CNS_GLOBAL_HOME"])
+    cns_home.mkdir(parents=True, exist_ok=True)
+    os.chmod(cns_home, 0o700)
 
     # 1. Fuzz traversal / whitespace / URL injections in cross-repo refs
     bad_refs = [
@@ -726,15 +726,15 @@ def test_chaos_fuzz_cross_repo_symlinks_cycles_and_traversal(tmp_path: Path) -> 
     ]
     rng.shuffle(bad_refs)
     for bad in bad_refs:
-        with pytest.raises(eos_cross_repo.CrossRepoError):
-            eos_cross_repo.parse_cross_repo_ref(bad)
+        with pytest.raises(cns_cross_repo.CrossRepoError):
+            cns_cross_repo.parse_cross_repo_ref(bad)
 
     # 2. Symlinked registry file + symlinked target repo refused
     outside_reg = tmp_path / "outside_repos.json"
     outside_reg.write_text(json.dumps({"repos": {"repo-b": str(repo_b)}}), encoding="utf-8")
-    reg_path = eos_home / "repos.json"
+    reg_path = cns_home / "repos.json"
     reg_path.symlink_to(outside_reg)
-    sym_res = eos_cross_repo.load_user_repo_registry()
+    sym_res = cns_cross_repo.load_user_repo_registry()
     assert sym_res["ok"] is False
     assert sym_res["repos"] == {}
     reg_path.unlink()
@@ -746,7 +746,7 @@ def test_chaos_fuzz_cross_repo_symlinks_cycles_and_traversal(tmp_path: Path) -> 
         encoding="utf-8",
     )
     os.chmod(reg_path, 0o600)
-    reg_loaded = eos_cross_repo.load_user_repo_registry()
+    reg_loaded = cns_cross_repo.load_user_repo_registry()
     assert "repo-b" not in reg_loaded["repos"]
     assert "repo-b" in reg_loaded["rejected"]
 
@@ -758,7 +758,7 @@ def test_chaos_fuzz_cross_repo_symlinks_cycles_and_traversal(tmp_path: Path) -> 
     _write_card(ep_a, "S1-01", extra_meta={"depends_on_repo": ["repo-b:EPIC_002_CRB/S1-01"]})
     _write_card(ep_b, "S1-01", extra_meta={"depends_on_repo": ["repo-c:EPIC_003_CRC/S1-01"]})
     _write_card(ep_c, "S1-01", extra_meta={"depends_on_repo": ["repo-a:EPIC_001_CRA/S1-01"]})
-    cyc = eos_cross_repo.detect_cross_repo_cycles("repo-a", repo_a)
+    cyc = cns_cross_repo.detect_cross_repo_cycles("repo-a", repo_a)
     assert cyc["has_cycles"] is True
     assert cyc["cycles"]
 
@@ -773,19 +773,19 @@ def test_v190_all_8_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     ast_cache: dict[Path, Any] = {}
     live_errs: list[str] = []
     ratchets = (
-        check_eos_invariants.check_v190_network_isolation,
-        check_eos_invariants.check_v190_no_autopilot_git_push,
-        check_eos_invariants.check_v190_framework_no_module_imports,
-        check_eos_invariants.check_v190_constitution_and_layer1_immutability,
-        check_eos_invariants.check_v190_mcp_human_only_escape_walls,
-        check_eos_invariants.check_v190_public_export_private_scrub,
-        check_eos_invariants.check_v190_predicate_ast_no_eval_regex,
-        check_eos_invariants.check_v190_dashboard_zero_tax_and_post_guards,
+        check_cns_invariants.check_v190_network_isolation,
+        check_cns_invariants.check_v190_no_autopilot_git_push,
+        check_cns_invariants.check_v190_framework_no_module_imports,
+        check_cns_invariants.check_v190_constitution_and_layer1_immutability,
+        check_cns_invariants.check_v190_mcp_human_only_escape_walls,
+        check_cns_invariants.check_v190_public_export_private_scrub,
+        check_cns_invariants.check_v190_predicate_ast_no_eval_regex,
+        check_cns_invariants.check_v190_dashboard_zero_tax_and_post_guards,
     )
     for fn in ratchets:
         fn(live_errs, repo_root=ROOT, ast_cache=ast_cache)
-    check_eos_invariants.check_lock_ordering(live_errs, repo_root=ROOT, ast_cache=ast_cache)
-    check_eos_invariants.check_v190_never_tracked_and_gitignore(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_lock_ordering(live_errs, repo_root=ROOT, ast_cache=ast_cache)
+    check_cns_invariants.check_v190_never_tracked_and_gitignore(live_errs, repo_root=ROOT)
     assert live_errs == [], live_errs
 
     # Negative: synthetic violations caught by every single ratchet
@@ -793,7 +793,7 @@ def test_v190_all_8_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
         tmp_path / "bad_v190",
         {
             ".gitignore": "__pycache__/\n",
-            "framework/eos_mandates.py": (
+            "framework/cns_mandates.py": (
                 "import subprocess\n"
                 "import re\n"
                 "import socket\n"
@@ -806,24 +806,24 @@ def test_v190_all_8_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
                 "        with epic_lock(ep):\n"
                 "            pass\n"
             ),
-            "framework/eos_skills.py": "LAYER1_IMMUTABLE_PATH_PATTERNS = ('only_one',)\n",
-            "framework/eos_trust.py": (
-                "PRESERVED_UNHASHED_EOS_FILES = frozenset({'EOS_MANIFEST.json'})\n"
+            "framework/cns_skills.py": "LAYER1_IMMUTABLE_PATH_PATTERNS = ('only_one',)\n",
+            "framework/cns_trust.py": (
+                "PRESERVED_UNHASHED_EOS_FILES = frozenset({'CNS_MANIFEST.json'})\n"
                 "CORE_REQUIRED_EOS_FILES = ('epic.py',)\n"
             ),
-            "framework/eos_cross_repo.py": "import modules.autopilot.autopilot\n",
+            "framework/cns_cross_repo.py": "import modules.autopilot.autopilot\n",
             "modules/autopilot/autopilot.py": (
                 "import urllib.request\n"
                 "import subprocess\n"
                 "def bad_push(): subprocess.run(['git', 'push', 'origin', 'main'])\n"
             ),
-            "framework/eos_mcp.py": (
+            "framework/cns_mcp.py": (
                 "VALID_MCP_PROFILES = ('readonly', 'full')\n"
-                "HUMAN_ONLY_ESCAPE_TOOLS = frozenset({'eos_trust_approve'})\n"
+                "HUMAN_ONLY_ESCAPE_TOOLS = frozenset({'cns_trust_approve'})\n"
                 "def evaluate_mcp_tool_gate(p, t): return 'allow'\n"
                 "def _handle_tools_call(self, params): return {}\n"
             ),
-            "framework/eos_site.py": (
+            "framework/cns_site.py": (
                 "_FORBIDDEN_PUBLIC_KEYS = frozenset({'repo_root'})\n"
                 "def render_site_html(): return {}\n"
                 "def _handle_post(self):\n"
@@ -836,43 +836,43 @@ def test_v190_all_8_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
     )
 
     e1: list[str] = []
-    check_eos_invariants.check_v190_network_isolation(e1, repo_root=bad_root)
+    check_cns_invariants.check_v190_network_isolation(e1, repo_root=bad_root)
     assert len(e1) >= 2
 
     e2: list[str] = []
-    check_eos_invariants.check_v190_no_autopilot_git_push(e2, repo_root=bad_root)
+    check_cns_invariants.check_v190_no_autopilot_git_push(e2, repo_root=bad_root)
     assert e2
 
     e3: list[str] = []
-    check_eos_invariants.check_v190_framework_no_module_imports(e3, repo_root=bad_root)
+    check_cns_invariants.check_v190_framework_no_module_imports(e3, repo_root=bad_root)
     assert e3
 
     e4: list[str] = []
-    check_eos_invariants.check_v190_constitution_and_layer1_immutability(e4, repo_root=bad_root)
+    check_cns_invariants.check_v190_constitution_and_layer1_immutability(e4, repo_root=bad_root)
     assert len(e4) >= 4
 
     e5: list[str] = []
-    check_eos_invariants.check_v190_mcp_human_only_escape_walls(e5, repo_root=bad_root)
+    check_cns_invariants.check_v190_mcp_human_only_escape_walls(e5, repo_root=bad_root)
     assert len(e5) >= 4
 
     e6: list[str] = []
-    check_eos_invariants.check_v190_public_export_private_scrub(e6, repo_root=bad_root)
+    check_cns_invariants.check_v190_public_export_private_scrub(e6, repo_root=bad_root)
     assert e6
 
     e7: list[str] = []
-    check_eos_invariants.check_v190_predicate_ast_no_eval_regex(e7, repo_root=bad_root)
+    check_cns_invariants.check_v190_predicate_ast_no_eval_regex(e7, repo_root=bad_root)
     assert len(e7) >= 3
 
     e8: list[str] = []
-    check_eos_invariants.check_v190_dashboard_zero_tax_and_post_guards(e8, repo_root=bad_root)
+    check_cns_invariants.check_v190_dashboard_zero_tax_and_post_guards(e8, repo_root=bad_root)
     assert len(e8) >= 3
 
     e_lock: list[str] = []
-    check_eos_invariants.check_lock_ordering(e_lock, repo_root=bad_root)
+    check_cns_invariants.check_lock_ordering(e_lock, repo_root=bad_root)
     assert any("mandate_lock -> epic_lock" in e for e in e_lock)
 
     e_track: list[str] = []
-    check_eos_invariants.check_v190_never_tracked_and_gitignore(
+    check_cns_invariants.check_v190_never_tracked_and_gitignore(
         e_track,
         repo_root=bad_root,
         tracked_files=[
@@ -882,4 +882,4 @@ def test_v190_all_8_ast_ratchets_positive_and_negative(tmp_path: Path) -> None:
             "rollback_sagas/RB-1.json",
         ],
     )
-    assert len(e_track) == 5  # 4 tracked files/dirs + 1 missing .eos-local/ in .gitignore
+    assert len(e_track) == 6  # 4 tracked files/dirs + 2 missing (.cns-local/, .eos-local/) in .gitignore

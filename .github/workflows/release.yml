@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v1.7.0)"
+        description: "Release tag to publish (e.g. v2.0.0)"
         required: true
         type: string
 
@@ -32,7 +32,7 @@ jobs:
       GH_INPUT_TAG: ${{ inputs.tag }}
       GH_REPOSITORY: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_DISCUSSION_TOKEN: ${{ secrets.EOS_DISCUSSION_PAT || github.token }}
+      GH_DISCUSSION_TOKEN: ${{ secrets.CNS_DISCUSSION_PAT || secrets.EOS_DISCUSSION_PAT || github.token }}
     steps:
       - name: Validate release tag format
         run: |
@@ -83,20 +83,22 @@ jobs:
 
           TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
           DISCUSSION_NUMBER = 5
-          DISCUSSION_RELEASE_START = "<!-- eos-latest-release:start -->"
-          DISCUSSION_RELEASE_END = "<!-- eos-latest-release:end -->"
+          DISCUSSION_RELEASE_START = "<!-- cns-latest-release:start -->"
+          DISCUSSION_RELEASE_END = "<!-- cns-latest-release:end -->"
+          LEGACY_DISCUSSION_RELEASE_START = "<!-- eos-latest-release:start -->"
+          LEGACY_DISCUSSION_RELEASE_END = "<!-- eos-latest-release:end -->"
           MAX_DISCUSSION_BODY_CHARS = 60000
           VERIFIED_BADGE_MD = (
-              "[![Verified by EOS](https://img.shields.io/badge/Verified_by-EOS-6366f1?style=flat-square)]"
-              "(https://github.com/novaspivack/eos)"
+              "[![Verified by SwarmCNS](https://img.shields.io/badge/Verified_by-SwarmCNS-6366f1?style=flat-square)]"
+              "(https://github.com/swarmcns/swarmcns)"
           )
           UPGRADE_BLOCK = (
               "### Sync Your Fork & Upgrade\n\n"
               "```sh\n"
-              "pip install -U epic-operating-system\n"
+              "pip install -U swarmcns\n"
               "git fetch upstream && git merge upstream/main\n"
-              "python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade\n"
-              "python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins\n"
+              "python3 /path/to/cns/scripts/install.py --destination /path/to/your-repo --upgrade\n"
+              "python3 /path/to/cns/scripts/install_global.py --upgrade --upgrade-plugins\n"
               "```"
           )
 
@@ -215,7 +217,7 @@ jobs:
               chg_url = changelog_url or f"https://github.com/{repo}/blob/main/CHANGELOG.md"
               return (
                   f"{DISCUSSION_RELEASE_START}\n"
-                  f"**Latest Release:** [`EOS {clean_tag}`]({rel_url}) · [`CHANGELOG.md`]({chg_url})\n\n"
+                  f"**Latest Release:** [`SwarmCNS {clean_tag}`]({rel_url}) · [`CHANGELOG.md`]({chg_url})\n\n"
                   f"{UPGRADE_BLOCK}\n"
                   f"{DISCUSSION_RELEASE_END}"
               )
@@ -236,11 +238,15 @@ jobs:
                   release_url=release_url,
                   changelog_url=changelog_url,
               )
-              start_idx = body.find(DISCUSSION_RELEASE_START)
-              if start_idx != -1:
-                  end_idx = body.find(DISCUSSION_RELEASE_END, start_idx + len(DISCUSSION_RELEASE_START))
-                  if end_idx != -1:
-                      return body[:start_idx] + block + body[end_idx + len(DISCUSSION_RELEASE_END) :]
+              for s_tok, e_tok in (
+                  (DISCUSSION_RELEASE_START, DISCUSSION_RELEASE_END),
+                  (LEGACY_DISCUSSION_RELEASE_START, LEGACY_DISCUSSION_RELEASE_END),
+              ):
+                  start_idx = body.find(s_tok)
+                  if start_idx != -1:
+                      end_idx = body.find(e_tok, start_idx + len(s_tok))
+                      if end_idx != -1:
+                          return body[:start_idx] + block + body[end_idx + len(e_tok) :]
               trimmed = body.lstrip()
               return f"{block}\n\n{trimmed}" if trimmed else block
 
@@ -347,11 +353,12 @@ jobs:
               changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
               ver = str(version or "").strip().lstrip("v")
               intro = (
-                  "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer "
+                  "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer "
                   "for AI agents and swarms: a shared board, atomic card claims and file locks, and tamper-evident "
                   "verify receipts, so Claude Code, Codex, Antigravity, Cursor, OpenClaw and other agents can work "
-                  "in parallel without colliding. It is local, free (AGPL-3.0), and needs no cloud server, database, "
-                  "or API keys.\n\n"
+                  "in parallel without colliding. Core is Fair Source (`FSL-1.1-Apache-2.0`, converting to `Apache-2.0` "
+                  "after 2 years; Edge CI actions, plugins, skills, and CI templates are `Apache-2.0`), local, and needs "
+                  "no cloud server, database, or API keys.\n\n"
               )
               return (
                   f"{VERIFIED_BADGE_MD}\n\n"
@@ -361,7 +368,7 @@ jobs:
                   f"Full changelog entry: [`CHANGELOG.md#{anchor}`]({changelog_url})\n\n"
                   f"{UPGRADE_BLOCK}\n\n"
                   f"---\n"
-                  f"<sub>Verified by [EOS](https://github.com/novaspivack/eos) · Release `v{ver}` published after passing CI & verification gates.</sub>\n"
+                  f"<sub>Verified by [SwarmCNS](https://github.com/swarmcns/swarmcns) · Release `v{ver}` published after passing CI & verification gates.</sub>\n"
               )
 
 
@@ -375,7 +382,7 @@ jobs:
               anchor = changelog_anchor(heading_text)
               changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
               header = (
-                  f"## EOS {tag} Released\n\n"
+                  f"## SwarmCNS {tag} Released\n\n"
                   f"**Release:** {release_url}\n"
                   f"**Changelog:** [`CHANGELOG.md#{anchor}`]({changelog_url})\n\n"
               )
@@ -405,7 +412,7 @@ jobs:
                   "Authorization": f"Bearer {token}",
                   "Accept": "application/vnd.github+json",
                   "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "eos-release-workflow",
+                  "User-Agent": "cns-release-workflow",
               }
               data: bytes | None = None
               if payload is not None:
@@ -428,7 +435,7 @@ jobs:
               api_base = f"https://api.github.com/repos/{repo}"
               payload = {
                   "tag_name": tag,
-                  "name": f"EOS {tag}",
+                  "name": f"SwarmCNS {tag}",
                   "body": body,
                   "draft": False,
                   "prerelease": False,
@@ -686,7 +693,7 @@ jobs:
                           raise
                       print(
                           f"::warning::Non-fatal: Discussion #{discussion_number} updateDiscussion failed with permission error ({exc}). "
-                          f"Set optional repository secret EOS_DISCUSSION_PAT for auto-title/body/pin updates, or update manually to {updated_title!r}.",
+                          f"Set optional repository secret CNS_DISCUSSION_PAT for auto-title/body/pin updates, or update manually to {updated_title!r}.",
                           file=sys.stderr,
                       )
 

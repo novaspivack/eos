@@ -1,4 +1,4 @@
-"""End-to-end tests for EOS v1.2.0 `notify` CLI, webhook hooks, MCP `eos_notify_status`, and `github_bridge` wiring."""
+"""End-to-end tests for EOS v1.2.0 `notify` CLI, webhook hooks, MCP `cns_notify_status`, and `github_bridge` wiring."""
 
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_webhooks  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_webhooks  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import install_global as install_global_mod  # noqa: E402
@@ -45,16 +45,16 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
     monkeypatch.delenv("PORTABLE_EOS_CONFIG", raising=False)
     monkeypatch.delenv("EXAMPLE_EOS_CONFIG", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_board.clear_caches()
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -77,7 +77,7 @@ def _create_repo(
 
     install_mod.install(repo)
     if orchestrator_enabled:
-        cfg_p = repo / "eos" / "eos_repo_config.yaml"
+        cfg_p = repo / "eos" / "cns_repo_config.yaml"
         cfg_p.write_text(
             cfg_p.read_text(encoding="utf-8").rstrip() + "\norchestrator:\n  enabled: true\n",
             encoding="utf-8",
@@ -105,7 +105,7 @@ def _create_repo(
 
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "initial commit")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return repo, ep
 
@@ -113,7 +113,7 @@ def _create_repo(
 def _write_local_webhooks(
     repo: Path,
     *,
-    secret_env: str = "EOS_TEST_HOOK_SECRET",
+    secret_env: str = "CNS_TEST_HOOK_SECRET",
     url: str = "https://hooks.example.com/services/T000/B000/SECRET_TOKEN?api_key=RAW_KEY",
     events: list[str] | None = None,
 ) -> Path:
@@ -143,12 +143,12 @@ def _forbid_network(monkeypatch: pytest.MonkeyPatch) -> None:
     def _boom(*_a: Any, **_kw: Any) -> Any:
         raise AssertionError("Unexpected network call!")
 
-    monkeypatch.setattr(eos_webhooks.socket, "getaddrinfo", _boom)
+    monkeypatch.setattr(cns_webhooks.socket, "getaddrinfo", _boom)
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", _boom)
 
 
 def _call_mcp_tool(
-    server: eos_mcp.EosMcpServer,
+    server: cns_mcp.EosMcpServer,
     name: str,
     arguments: dict[str, Any] | None = None,
     req_id: int = 1,
@@ -194,7 +194,7 @@ def test_notify_cli_status_test_and_send_dry_run_and_redaction(
     assert t0["dispatched"] == 0
 
     # Configure local-only webhook with secret URL token, query string, and secret_env
-    monkeypatch.setenv("EOS_TEST_HOOK_SECRET", "super-secret-hmac-value")
+    monkeypatch.setenv("CNS_TEST_HOOK_SECRET", "super-secret-hmac-value")
     _write_local_webhooks(repo)
 
     rc_st1 = epic_mod.main(["notify", "status", "--repo", str(repo), "--json"])
@@ -279,7 +279,7 @@ def test_webhook_hooks_unconfigured_make_zero_network_calls(
     assert epic_mod.main(["board", "resume", "--repo", str(repo), "--message", "Go"]) == 0
     assert epic_mod.main(["inbox", "add", "--epic", str(ep.root), "--message", "Check this", "--card", "S1-01"]) == 0
     assert epic_mod.main(["sentinel", "set", "s1", "--status", "READY", "--repo", str(repo)]) == 0
-    tick = eos_orchestrator.orchestrator_tick(repo, apply=True, signals={"ci_failures": 5})
+    tick = cns_orchestrator.orchestrator_tick(repo, apply=True, signals={"ci_failures": 5})
     assert tick["circuit_breakers"]["tripped"] is True
 
 
@@ -314,7 +314,7 @@ def test_webhook_hooks_invoked_on_core_transitions_and_survive_failures(
         )
         return {"ok": True, "enabled": True, "event": event, "dispatched": 1, "results": []}
 
-    monkeypatch.setattr(eos_webhooks, "dispatch_event", _fake_dispatch)
+    monkeypatch.setattr(cns_webhooks, "dispatch_event", _fake_dispatch)
 
     # 1. board pause & board resume
     assert epic_mod.main(["board", "pause", "--repo", str(repo), "--message", "Pause for triage", "--by", "owner"]) == 0
@@ -332,9 +332,9 @@ def test_webhook_hooks_invoked_on_core_transitions_and_survive_failures(
     raw_card = budget_card_path.read_text(encoding="utf-8")
     raw_card = raw_card.replace("status: todo\n", "status: todo\nbudget:\n  max_tokens: 100\n  on_exceed: pause_and_escalate\n", 1)
     budget_card_path.write_text(raw_card, encoding="utf-8")
-    eos_device.record_usage_event(repo, kind="usage", card_uid="EPIC_001_TST/S1-01", tokens=150, cost_usd=0.01)
+    cns_device.record_usage_event(repo, kind="usage", card_uid="EPIC_001_TST/S1-01", tokens=150, cost_usd=0.01)
 
-    with pytest.raises(eos_device.CardBudgetExceededError):
+    with pytest.raises(cns_device.CardBudgetExceededError):
         epic_mod.claim_card(ep, "S1-01", agent="worker-1")
 
     assert (
@@ -346,11 +346,11 @@ def test_webhook_hooks_invoked_on_core_transitions_and_survive_failures(
 
     # 5. orchestrator_tick: apply=False emits nothing; apply=True emits circuit_breaker_tripped + needs_human_decision
     count_before_readonly = len(recorded)
-    ro_tick = eos_orchestrator.orchestrator_tick(repo, apply=False, signals={"ci_failures": 5})
+    ro_tick = cns_orchestrator.orchestrator_tick(repo, apply=False, signals={"ci_failures": 5})
     assert ro_tick["circuit_breakers"]["tripped"] is True
     assert len(recorded) == count_before_readonly
 
-    applied_tick = eos_orchestrator.orchestrator_tick(repo, apply=True, signals={"ci_failures": 5})
+    applied_tick = cns_orchestrator.orchestrator_tick(repo, apply=True, signals={"ci_failures": 5})
     assert applied_tick["circuit_breakers"]["tripped"] is True
 
     events = [item["event"] for item in recorded]
@@ -366,17 +366,17 @@ def test_webhook_hooks_invoked_on_core_transitions_and_survive_failures(
     def _exploding_dispatch(*_a: Any, **_kw: Any) -> dict[str, Any]:
         raise RuntimeError("Simulated dispatcher crash")
 
-    monkeypatch.setattr(eos_webhooks, "dispatch_event", _exploding_dispatch)
+    monkeypatch.setattr(cns_webhooks, "dispatch_event", _exploding_dispatch)
     assert epic_mod.main(["board", "pause", "--repo", str(repo), "--message", "Still works"]) == 0
     assert epic_mod.main(["board", "resume", "--repo", str(repo), "--message", "Still works"]) == 0
     assert epic_mod.main(["inbox", "add", "--epic", str(ep.root), "--message", "Still queues"]) == 0
     assert epic_mod.main(["sentinel", "set", "wave-2", "--status", "READY", "--repo", str(repo)]) == 0
-    tick_survive = eos_orchestrator.orchestrator_tick(repo, apply=True, signals={"ci_failures": 5})
+    tick_survive = cns_orchestrator.orchestrator_tick(repo, apply=True, signals={"ci_failures": 5})
     assert tick_survive["ok"] is True
 
 
 # ---------------------------------------------------------------------------
-# 3. MCP `eos_notify_status` across readonly, cos, full profiles
+# 3. MCP `cns_notify_status` across readonly, cos, full profiles
 # ---------------------------------------------------------------------------
 
 
@@ -385,21 +385,21 @@ def test_mcp_eos_notify_status_all_profiles_redacted_and_zero_network(
 ) -> None:
     repo, _ep = _create_repo(tmp_path, name="mcp_notify")
     _forbid_network(monkeypatch)
-    monkeypatch.setenv("EOS_TEST_HOOK_SECRET", "top-secret-hmac-key")
+    monkeypatch.setenv("CNS_TEST_HOOK_SECRET", "top-secret-hmac-key")
     _write_local_webhooks(repo)
 
     # Seed one dry-run delivery record without network
-    eos_webhooks.dispatch_event(repo, "custom", summary="seed", dry_run=True)
+    cns_webhooks.dispatch_event(repo, "custom", summary="seed", dry_run=True)
 
     for prof in ("readonly", "cos", "full"):
-        srv = eos_mcp.EosMcpServer(repo, profile=prof, agent=f"agent-{prof}")
+        srv = cns_mcp.EosMcpServer(repo, profile=prof, agent=f"agent-{prof}")
         listed = {
             t["name"]
             for t in srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         }
-        assert "eos_notify_status" in listed
+        assert "cns_notify_status" in listed
 
-        is_err, res = _call_mcp_tool(srv, "eos_notify_status", {})
+        is_err, res = _call_mcp_tool(srv, "cns_notify_status", {})
         assert is_err is False
         assert res["ok"] is True
         assert res["enabled"] is True
@@ -411,10 +411,10 @@ def test_mcp_eos_notify_status_all_profiles_redacted_and_zero_network(
         assert "SECRET_TOKEN" not in serialized
         assert "RAW_KEY" not in serialized
         assert "top-secret-hmac-key" not in serialized
-        assert "EOS_TEST_HOOK_SECRET" not in serialized
+        assert "CNS_TEST_HOOK_SECRET" not in serialized
 
         # Strict additionalProperties=False check
-        is_bad, bad_res = _call_mcp_tool(srv, "eos_notify_status", {"unexpected": True})
+        is_bad, bad_res = _call_mcp_tool(srv, "cns_notify_status", {"unexpected": True})
         assert is_bad is True
         assert bad_res["error_type"] == "InvalidArgumentsError"
 
@@ -425,7 +425,7 @@ def test_mcp_eos_notify_status_all_profiles_redacted_and_zero_network(
 
 
 def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> None:
-    assert "github_bridge" in eos_config.KNOWN_MODULES
+    assert "github_bridge" in cns_config.KNOWN_MODULES
     assert "github_bridge" in install_mod.MODULES
 
     target_repo = tmp_path / "installed_gh_repo"
@@ -456,11 +456,11 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     assert inst_proc.returncode == 0, inst_proc.stdout + inst_proc.stderr
 
     # Verify packaged files and module enablement
-    assert (target_repo / "eos" / "eos_webhooks.py").is_file()
+    assert (target_repo / "eos" / "cns_webhooks.py").is_file()
     assert (target_repo / "eos" / "modules" / "github_bridge" / "hooks.py").is_file()
     assert (target_repo / "eos" / "modules" / "github_bridge" / "bridge.py").is_file()
     assert (target_repo / "eos" / "modules" / "github_bridge" / "GITHUB_BRIDGE_RULES.md").is_file()
-    cfg_data = yaml.safe_load((target_repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg_data = yaml.safe_load((target_repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert "github_bridge" in (cfg_data.get("modules") or [])
     assert "github_bridge" in (target_repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
 
@@ -588,14 +588,14 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     assert sp_res["summary"]["already_linked"] == 1
     assert sp_res["summary"]["to_create"] == 1
 
-    # Also verify global installer packages eos_webhooks.py and modules/github_bridge/
+    # Also verify global installer packages cns_webhooks.py and modules/github_bridge/
     global_res = install_global_mod.install_global_eos(tmp_path / "global_eos")
     trusted = global_res["trusted_dir"]
-    assert (trusted / "eos_webhooks.py").is_file()
+    assert (trusted / "cns_webhooks.py").is_file()
     assert (trusted / "modules" / "github_bridge" / "hooks.py").is_file()
     assert (trusted / "modules" / "github_bridge" / "bridge.py").is_file()
     manifest = json.loads(global_res["manifest_path"].read_text(encoding="utf-8"))
-    assert "eos_webhooks.py" in manifest["file_sha256"]
+    assert "cns_webhooks.py" in manifest["file_sha256"]
     assert "modules/github_bridge/bridge.py" in manifest["file_sha256"]
 
 

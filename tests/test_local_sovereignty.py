@@ -22,9 +22,9 @@ if str(FRAMEWORK) not in sys.path:
 
 _USER_SITE = str(Path(yaml.__file__).resolve().parent.parent)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_security  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -58,9 +58,9 @@ def _setup_repo(
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.delenv(eos_config.CONFIG_ENV_VAR, raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.delenv(cns_config.CONFIG_ENV_VAR, raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
 
     repo = tmp_path / name
     (repo / "app").mkdir(parents=True)
@@ -76,7 +76,7 @@ def _setup_repo(
         text=True,
     )
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     if multi_user:
         cfg_text = (
             f"repo_id: {name}\n"
@@ -114,8 +114,8 @@ def _setup_repo(
     elif extra_config_yaml:
         cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + extra_config_yaml, encoding="utf-8")
 
-    monkeypatch.setenv(eos_config.CONFIG_ENV_VAR, str(cfg_path))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv(cns_config.CONFIG_ENV_VAR, str(cfg_path))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
 
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_SOV"
@@ -123,15 +123,15 @@ def _setup_repo(
     ep = epic_mod.load_epic(ep_dir)
     _git(repo, "add", ".gitignore", "app", "eos", "specs")
     _git(repo, "commit", "-m", "init repo")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home, repo, ep
 
 
 @pytest.fixture(autouse=True)
 def _reset_caches(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
 
 
@@ -174,7 +174,7 @@ def test_solo_mode_zero_consent_zero_fences_and_legacy_inbox(
     # claim_card has zero consent prompts in solo mode
     epic_mod.claim_card(ep, "S1-01", agent="solo-worker")
     assert epic_mod.parse_card(ep.work / "S1-01.md").status == "in_progress"
-    assert not eos_security.approvals_path(repo).exists()
+    assert not cns_security.approvals_path(repo).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +186,7 @@ def test_validate_reports_invalid_team_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _home, repo, ep = _setup_repo(tmp_path, monkeypatch, "team_val_repo", multi_user=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
 
     # Valid team config -> ok
     rep_ok = epic_mod.validate(ep)
@@ -206,7 +206,7 @@ def test_validate_reports_invalid_team_config(
         "      role: member\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     rep_bad = epic_mod.validate(ep)
     assert not rep_bad.ok
     joined = "\n".join(rep_bad.errors)
@@ -250,8 +250,8 @@ def test_new_card_and_bug_stamp_created_by_including_shallow_clone(
     )
     _git(shallow, "config", "user.name", "Carol")
     _git(shallow, "config", "user.email", "carol@example.com")
-    monkeypatch.setenv(eos_config.CONFIG_ENV_VAR, str(shallow / "eos" / "eos_repo_config.yaml"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv(cns_config.CONFIG_ENV_VAR, str(shallow / "eos" / "cns_repo_config.yaml"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
 
     shallow_ep = epic_mod.load_epic(shallow / "specs" / "EPIC_001_SOV")
@@ -299,7 +299,7 @@ def test_canonical_sha_consent_gate_trust_approve_and_invalidation(
     assert epic_mod.parse_card(ep.work / "S1-02.md").status == "in_progress"
 
     # 2. Peer-authored card refused with ConsentRequiredError and CLI exits 1 with trust approve hint
-    with pytest.raises(eos_security.ConsentRequiredError) as exc_info:
+    with pytest.raises(cns_security.ConsentRequiredError) as exc_info:
         epic_mod.claim_card(ep, "S1-01", agent="bob-agent")
     assert "trust approve S1-01" in str(exc_info.value)
     assert "alice" in str(exc_info.value)
@@ -317,7 +317,7 @@ def test_canonical_sha_consent_gate_trust_approve_and_invalidation(
     app_out = json.loads(capsys.readouterr().out)
     assert app_out["card_uid"] == "EPIC_001_SOV/S1-01"
     assert app_out["actor_uid"] == "u-bob"
-    approvals_file = eos_security.approvals_path(repo)
+    approvals_file = cns_security.approvals_path(repo)
     assert approvals_file.is_file()
     if os.name != "nt":
         assert stat.S_IMODE(approvals_file.stat().st_mode) == 0o600
@@ -349,7 +349,7 @@ def test_canonical_sha_consent_gate_trust_approve_and_invalidation(
     c_path = ep.work / "S1-01.md"
     c_text = c_path.read_text(encoding="utf-8")
     c_path.write_text(c_text.replace("app/core.py", "app/core.py, eos/epic.py"), encoding="utf-8")
-    with pytest.raises(eos_security.ConsentRequiredError, match="execution payload changed"):
+    with pytest.raises(cns_security.ConsentRequiredError, match="execution payload changed"):
         epic_mod.claim_card(ep, "S1-01", agent="bob-agent")
 
     # Re-approve, then edit title -> invalidates approval
@@ -358,7 +358,7 @@ def test_canonical_sha_consent_gate_trust_approve_and_invalidation(
         c_path.read_text(encoding="utf-8").replace("Peer card from Alice", "Tampered Peer Title"),
         encoding="utf-8",
     )
-    with pytest.raises(eos_security.ConsentRequiredError):
+    with pytest.raises(cns_security.ConsentRequiredError):
         epic_mod.claim_card(ep, "S1-01", agent="bob-agent")
 
     # Re-approve, then edit ## Scope body -> invalidates approval
@@ -367,7 +367,7 @@ def test_canonical_sha_consent_gate_trust_approve_and_invalidation(
         c_path.read_text(encoding="utf-8").replace("Implement peer module cleanly.", "Run malicious payload."),
         encoding="utf-8",
     )
-    with pytest.raises(eos_security.ConsentRequiredError):
+    with pytest.raises(cns_security.ConsentRequiredError):
         epic_mod.claim_card(ep, "S1-01", agent="bob-agent")
 
     # 7. --accept-remote-card one-shot approval works and logs to ## History
@@ -408,7 +408,7 @@ def test_git_log_fallback_when_created_by_absent_runs_outside_epic_lock(
     epic_lock_held = False
     board_lock_held = False
     orig_epic_lock = epic_mod.epic_lock
-    orig_board_lock = eos_board.board_lock
+    orig_board_lock = cns_board.board_lock
     orig_git_author = epic_mod._git_card_author
     git_log_lock_states: list[bool] = []
 
@@ -440,10 +440,10 @@ def test_git_log_fallback_when_created_by_absent_runs_outside_epic_lock(
         return orig_git_author(rr, cp)
 
     monkeypatch.setattr(epic_mod, "epic_lock", tracked_epic_lock)
-    monkeypatch.setattr(eos_board, "board_lock", tracked_board_lock)
+    monkeypatch.setattr(cns_board, "board_lock", tracked_board_lock)
     monkeypatch.setattr(epic_mod, "_git_card_author", spy_git_author)
 
-    with pytest.raises(eos_security.ConsentRequiredError) as exc_info:
+    with pytest.raises(cns_security.ConsentRequiredError) as exc_info:
         epic_mod.claim_card(ep, "S1-01", agent="bob-agent")
     assert git_log_lock_states == [False]
     assert "alice" in str(exc_info.value)
@@ -612,13 +612,13 @@ def test_remote_pause_sovereignty_policy_and_authority(
     epic_mod.new_card(ep, "S1-04", "Bob card 4", "S1", scope="Work 4", owns_paths=["app/d.py"], created_by="bob")
 
     # 1. Remote non-leader pause (carol, role=contributor) does NOT block local claim by bob
-    eos_board.pause_board(repo, message="Carol wants pause", by="carol", post_broadcast=False)
+    cns_board.pause_board(repo, message="Carol wants pause", by="carol", post_broadcast=False)
     epic_mod.claim_card(ep, "S1-01", agent="bob-1")
     assert epic_mod.parse_card(ep.work / "S1-01.md").status == "in_progress"
 
     # 2. Remote leader pause (alice, team.leader) DOES block local claim by bob when ignore_remote_pause=False
-    eos_board.pause_board(repo, message="Leader emergency stop", by="alice", post_broadcast=False)
-    with pytest.raises(epic_mod.EosError, match="METASWARM PAUSED"):
+    cns_board.pause_board(repo, message="Leader emergency stop", by="alice", post_broadcast=False)
+    with pytest.raises(epic_mod.CnsError, match="METASWARM PAUSED"):
         epic_mod.claim_card(ep, "S1-02", agent="bob-2")
     assert epic_mod.parse_card(ep.work / "S1-02.md").status == "todo"
 
@@ -628,11 +628,11 @@ def test_remote_pause_sovereignty_policy_and_authority(
     assert epic_mod.parse_card(ep.work / "S1-02.md").status == "in_progress"
 
     # 4. Local pause by self (bob) STILL blocks local claim even when ignore_remote_pause=True!
-    eos_board.pause_board(repo, message="Bob local pause", by="bob", post_broadcast=False)
-    with pytest.raises(epic_mod.EosError, match="METASWARM PAUSED"):
+    cns_board.pause_board(repo, message="Bob local pause", by="bob", post_broadcast=False)
+    with pytest.raises(epic_mod.CnsError, match="METASWARM PAUSED"):
         epic_mod.claim_card(ep, "S1-03", agent="bob-3")
 
     # 5. Corrupt control.json ALWAYS blocks fail-closed even when ignore_remote_pause=True
-    (repo / ".eos-board" / "control.json").write_text("{corrupt", encoding="utf-8")
-    with pytest.raises(epic_mod.EosError, match="METASWARM PAUSED"):
+    (cns_config.resolve_repo_state_dir(repo, ".cns-board") / "control.json").write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(epic_mod.CnsError, match="METASWARM PAUSED"):
         epic_mod.claim_card(ep, "S1-04", agent="bob-4")

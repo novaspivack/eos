@@ -1,6 +1,6 @@
 # Owner Inbox — EPIC_016_OBS
 
-Human-owned directives, answers, and follow-on notes queued from the EOS Dashboard or CLI.
+Human-owned directives, answers, and follow-on notes queued from the SwarmCNS Dashboard or CLI.
 Agents and coordinators MUST inspect pending entries at every wave/checkpoint and acknowledge
 them via `framework/epic.py inbox ack <ID> --epic examples/showcase-demo/specs/epics/EPIC_016_OBS`.
 

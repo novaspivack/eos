@@ -15,7 +15,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_sandbox  # noqa: E402
+import cns_sandbox  # noqa: E402
 
 
 def _make_repo(tmp_path: Path) -> Path:
@@ -53,7 +53,7 @@ def test_reviewer_sandbox_env_allowlist_strips_host_secrets_and_cleans_home(
     monkeypatch.setenv("TMPDIR", str(tmp_path))
 
     # Dry-run exposes hardened allowlist env without host secrets
-    dry = eos_sandbox.run_reviewer_sandbox(repo, ["git", "status"], backend="oci", dry_run=True)
+    dry = cns_sandbox.run_reviewer_sandbox(repo, ["git", "status"], backend="oci", dry_run=True)
     assert dry["dry_run"] is True
     assert dry["executed"] is False
     assert dry["returncode"] == 0
@@ -82,9 +82,9 @@ def test_reviewer_sandbox_env_allowlist_strips_host_secrets_and_cleans_home(
         captured["home_was_empty"] = list(home_p.iterdir()) == []
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(eos_sandbox.subprocess, "run", _fake_run)
+    monkeypatch.setattr(cns_sandbox.subprocess, "run", _fake_run)
 
-    live = eos_sandbox.run_reviewer_sandbox(repo, ["pytest", "-q"], backend="macos", dry_run=False)
+    live = cns_sandbox.run_reviewer_sandbox(repo, ["pytest", "-q"], backend="macos", dry_run=False)
     assert live["dry_run"] is False
     assert live["executed"] is True
     assert live["ok"] is True
@@ -117,7 +117,7 @@ def test_reviewer_macos_seatbelt_denies_user_and_repo_secret_paths(
     (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
 
     # Static REVIEWER_MACOS_SEATBELT_PROFILE contains explicit deny file-read* rules
-    static_prof = eos_sandbox.REVIEWER_MACOS_SEATBELT_PROFILE
+    static_prof = cns_sandbox.REVIEWER_MACOS_SEATBELT_PROFILE
     assert "(allow file-read*)" in static_prof
     assert "(deny file-read*" in static_prof
     for expected_pattern in (
@@ -134,7 +134,7 @@ def test_reviewer_macos_seatbelt_denies_user_and_repo_secret_paths(
     ):
         assert expected_pattern in static_prof
 
-    mac = eos_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="macos")
+    mac = cns_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="macos")
     prof = mac["seatbelt_profile"]
     assert prof is not None
     assert "(allow file-read*)" in prof
@@ -168,7 +168,7 @@ def test_reviewer_oci_overlays_eos_local_and_masks_dotenv_files(tmp_path: Path) 
     repo = _make_repo(tmp_path)
 
     # Without .eos-local or .env, no unnecessary overlays
-    clean_oci = eos_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="oci")
+    clean_oci = cns_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="oci")
     assert "--tmpfs" in clean_oci["argv"]
     assert "/workspace/.eos-local:ro,size=1m" not in clean_oci["argv"]
     assert not any("/workspace/.env" in a for a in clean_oci["argv"])
@@ -180,7 +180,7 @@ def test_reviewer_oci_overlays_eos_local_and_masks_dotenv_files(tmp_path: Path) 
     (repo / ".env.local").write_text("GITHUB_TOKEN=ghp_test\n", encoding="utf-8")
     (repo / ".env.dir").mkdir()
 
-    hardened_oci = eos_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="oci")
+    hardened_oci = cns_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="oci")
     argv = hardened_oci["argv"]
     assert "--read-only" in argv
     assert "--network=none" in argv

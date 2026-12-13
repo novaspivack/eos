@@ -1,4 +1,4 @@
-"""Formal Lean 4 parity, XSS/CSP/CDN ratchets, and seeded chaos fuzz suite for eos_init & eos_replay (EPIC_022_ONB S2-02)."""
+"""Formal Lean 4 parity, XSS/CSP/CDN ratchets, and seeded chaos fuzz suite for cns_init & cns_replay (EPIC_022_ONB S2-02)."""
 
 from __future__ import annotations
 
@@ -21,12 +21,12 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_clients  # noqa: E402
-import eos_init  # noqa: E402
-import eos_replay  # noqa: E402
-import eos_site  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_clients  # noqa: E402
+import cns_init  # noqa: E402
+import cns_replay  # noqa: E402
+import cns_site  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -52,13 +52,13 @@ def _init_git_repo(repo: Path) -> Path:
 
 
 def test_init_safety_gate_matrix_lean_parity_and_96_states() -> None:
-    mismatches = export_eos_tables_to_lean.check_lean_files()
+    mismatches = export_cns_tables_to_lean.check_lean_files()
     assert mismatches == []
 
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.InitSafetyGateMatrix\s*$", root_lean, re.M)
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.InitSafetyGateMatrix\s*$", root_lean, re.M)
 
-    txt = (ROOT / "formal" / "lean" / "EOSFormal" / "InitSafetyGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (ROOT / "formal" / "lean" / "CnsFormal" / "InitSafetyGateMatrix.lean").read_text(encoding="utf-8")
     assert not re.search(r"\bsorry\b", txt)
     assert not re.search(r"^axiom\b", txt, re.M)
 
@@ -86,18 +86,18 @@ def test_init_safety_gate_matrix_lean_parity_and_96_states() -> None:
     for is_git, is_sym, ms, is_tty, mode in itertools.product(
         (False, True),
         (False, True),
-        eos_init.VALID_INIT_MARKER_STATES,
+        cns_init.VALID_INIT_MARKER_STATES,
         (False, True),
-        eos_init.VALID_INIT_MODES,
+        cns_init.VALID_INIT_MODES,
     ):
-        expected = eos_init.evaluate_init_target_gate(is_git, is_sym, ms, is_tty, mode)
+        expected = cns_init.evaluate_init_target_gate(is_git, is_sym, ms, is_tty, mode)
         assert parsed[(is_git, is_sym, ms, is_tty, mode)] == expected
 
 
 def test_replay_export_filter_matrix_lean_parity_and_420_states() -> None:
-    txt = (ROOT / "formal" / "lean" / "EOSFormal" / "ReplayExportFilterMatrix.lean").read_text(encoding="utf-8")
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.ReplayExportFilterMatrix\s*$", root_lean, re.M)
+    txt = (ROOT / "formal" / "lean" / "CnsFormal" / "ReplayExportFilterMatrix.lean").read_text(encoding="utf-8")
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.ReplayExportFilterMatrix\s*$", root_lean, re.M)
     assert not re.search(r"\bsorry\b", txt)
     assert not re.search(r"^axiom\b", txt, re.M)
 
@@ -129,12 +129,12 @@ def test_replay_export_filter_matrix_lean_parity_and_420_states() -> None:
         for sv, ec, mt, ic, dec in arms
     }
     for sv, ec, mt, ic in itertools.product(
-        eos_replay.REPLAY_STREAM_VISIBILITIES,
-        eos_replay.REPLAY_EVENT_CLASSES,
-        eos_replay.REPLAY_MODULE_TYPES,
+        cns_replay.REPLAY_STREAM_VISIBILITIES,
+        cns_replay.REPLAY_EVENT_CLASSES,
+        cns_replay.REPLAY_MODULE_TYPES,
         (False, True),
     ):
-        expected = eos_replay.evaluate_replay_export_filter(sv, ec, mt, ic)
+        expected = cns_replay.evaluate_replay_export_filter(sv, ec, mt, ic)
         assert parsed[(sv, ec, mt, ic)] == expected
 
 
@@ -145,8 +145,8 @@ def test_replay_export_filter_matrix_lean_parity_and_420_states() -> None:
 
 def test_fuzz_marker_corruption_and_symlink_refusals_260_trials(tmp_path: Path) -> None:
     rng = random.Random(20262201)
-    start_tok = eos_clients.EOS_MARKER_START
-    end_tok = eos_clients.EOS_MARKER_END
+    start_tok = cns_clients.CNS_MARKER_START
+    end_tok = cns_clients.CNS_MARKER_END
 
     malformed_templates = [
         f"{start_tok}\nunclosed body",
@@ -156,7 +156,7 @@ def test_fuzz_marker_corruption_and_symlink_refusals_260_trials(tmp_path: Path) 
         f"{start_tok}\ndup end\n{end_tok}\n{end_tok}",
         f"{start_tok}\na\n{end_tok}\n{start_tok}\nb\n{end_tok}",
     ]
-    assert eos_clients.inspect_marker_state("<!-- eos:start\npartial") == "absent"
+    assert cns_clients.inspect_marker_state("<!-- eos:start\npartial") == "absent"
 
     for trial in range(200):
         prefix = f"# User Header {trial}\nKeep this exact line {rng.randint(1, 999)}.\n"
@@ -164,21 +164,21 @@ def test_fuzz_marker_corruption_and_symlink_refusals_260_trials(tmp_path: Path) 
 
         # 1. Malformed markers ALWAYS detected and fail closed
         bad_doc = prefix + rng.choice(malformed_templates) + suffix
-        assert eos_clients.inspect_marker_state(bad_doc) == "malformed"
-        with pytest.raises(eos_clients.MarkerRuleError):
-            eos_clients.apply_marker_rule(bad_doc, "EOS block")
-        with pytest.raises(eos_clients.MarkerRuleError):
-            eos_clients.remove_marker_rule(bad_doc)
+        assert cns_clients.inspect_marker_state(bad_doc) == "malformed"
+        with pytest.raises(cns_clients.MarkerRuleError):
+            cns_clients.apply_marker_rule(bad_doc, "EOS block")
+        with pytest.raises(cns_clients.MarkerRuleError):
+            cns_clients.remove_marker_rule(bad_doc)
 
         # 2. Clean prose roundtrips byte-for-byte on apply -> upgrade -> remove
         clean_doc = prefix + suffix if trial % 2 == 0 else prefix.rstrip("\n")
-        assert eos_clients.inspect_marker_state(clean_doc) == "absent"
-        applied = eos_clients.apply_marker_rule(clean_doc, f"EOS Body v{trial}")
-        assert eos_clients.inspect_marker_state(applied) == "valid"
-        upgraded = eos_clients.apply_marker_rule(applied, f"EOS Body v{trial + 1}")
-        assert eos_clients.inspect_marker_state(upgraded) == "valid"
-        removed = eos_clients.remove_marker_rule(upgraded)
-        assert eos_clients.inspect_marker_state(removed) == "absent"
+        assert cns_clients.inspect_marker_state(clean_doc) == "absent"
+        applied = cns_clients.apply_marker_rule(clean_doc, f"EOS Body v{trial}")
+        assert cns_clients.inspect_marker_state(applied) == "valid"
+        upgraded = cns_clients.apply_marker_rule(applied, f"EOS Body v{trial + 1}")
+        assert cns_clients.inspect_marker_state(upgraded) == "valid"
+        removed = cns_clients.remove_marker_rule(upgraded)
+        assert cns_clients.inspect_marker_state(removed) == "absent"
         assert f"User Header {trial}" in removed
 
     # 3. Symlinked rule files, malformed rule markers, and unflagged non-TTY never apply
@@ -197,17 +197,17 @@ def test_fuzz_marker_corruption_and_symlink_refusals_260_trials(tmp_path: Path) 
                 (repo / "AGENTS.md").symlink_to(outside_target)
             except OSError:
                 continue
-            res = eos_init.run_repo_init(repo, yes=True, no_open=True, is_tty=False)
+            res = cns_init.run_repo_init(repo, yes=True, no_open=True, is_tty=False)
             assert res["ok"] is False
             assert res["gate"] == "refuse_symlink"
             assert outside_target.read_text(encoding="utf-8") == "DO NOT TOUCH\n"
         elif kind == 1:
             (repo / "AGENTS.md").write_text(f"# User\n{rng.choice(malformed_templates)}\n", encoding="utf-8")
-            res = eos_init.run_repo_init(repo, yes=True, no_open=True, is_tty=False)
+            res = cns_init.run_repo_init(repo, yes=True, no_open=True, is_tty=False)
             assert res["ok"] is False
             assert res["gate"] == "refuse_malformed_markers"
         else:
-            res = eos_init.run_repo_init(repo, yes=False, dry_run=False, no_open=True, is_tty=False)
+            res = cns_init.run_repo_init(repo, yes=False, dry_run=False, no_open=True, is_tty=False)
             assert res["ok"] is False
             assert res["gate"] == "refuse_non_tty_without_yes"
             assert not (repo / "eos").exists()
@@ -242,7 +242,7 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
 
     repo = _init_git_repo(tmp_path / "replay_fuzz_repo")
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text("repo_id: replay-fuzz\n", encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("repo_id: replay-fuzz\n", encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_RPL"
     (ep_dir / "_eos" / "work").mkdir(parents=True)
     (ep_dir / "_eos" / "EPIC.md").write_text(
@@ -254,12 +254,12 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
         # 1. X-Ray TODO redaction scrubs secrets, emails, and host paths
         inj_tok = rng.choice(syn_tokens)
         raw_todo = f"TODO: fix {inj_tok} before release ({trial})"
-        redacted, was_redacted = eos_init._redact_xray_text(raw_todo, repo_root=repo)
+        redacted, was_redacted = cns_init._redact_xray_text(raw_todo, repo_root=repo)
         assert was_redacted is True
         assert inj_tok not in redacted
         assert "/Users/alice" not in redacted
         assert "/home/ubuntu" not in redacted
-        assert eos_site.check_public_secret_hygiene(redacted) == []
+        assert cns_site.check_public_secret_hygiene(redacted) == []
 
     # 2. Compile & render adversarial Replay bundle with XSS/SVG/control chars + secrets
     adv_cards: list[dict[str, Any]] = []
@@ -267,7 +267,7 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
     for trial in range(100):
         xss = rng.choice(xss_payloads)
         sec = rng.choice(syn_tokens)
-        clean_title = eos_replay._sanitize_public_text(f"Card {trial} {xss} {sec}", repo_root=repo)
+        clean_title = cns_replay._sanitize_public_text(f"Card {trial} {xss} {sec}", repo_root=repo)
         assert sec not in clean_title
         assert "\x00" not in clean_title
         assert "\u202e" not in clean_title
@@ -295,7 +295,7 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
             "title_sanitized": clean_title,
             "actor": f"agent-{trial % 4}",
             "status": "done",
-            "detail": eos_replay._sanitize_public_text(xss, repo_root=repo),
+            "detail": cns_replay._sanitize_public_text(xss, repo_root=repo),
         })
 
     bundle = {
@@ -304,7 +304,7 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
         "project": {
             "repo_id": "replay-fuzz",
             "title": "Replay <script>alert(1)</script> Fuzz",
-            "eos_version": "1.5.0",
+            "cns_version": "1.5.0",
         },
         "epics": [{"id": "EPIC_001_RPL", "title": "Replay Fuzz", "status": "in_progress"}],
         "cards": adv_cards,
@@ -324,17 +324,17 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
         "coord_counters": {"total_messages": 0},
     }
 
-    svg_text = eos_replay.render_replay_summary_svg(bundle, theme="dark")
+    svg_text = cns_replay.render_replay_summary_svg(bundle, theme="dark")
     ET.fromstring(svg_text)  # must be strictly well-formed XML
     assert "<script" not in svg_text.lower()
 
-    html_text = eos_replay.render_replay_html(bundle, theme="auto")
+    html_text = cns_replay.render_replay_html(bundle, theme="auto")
     assert 'http-equiv="Content-Security-Policy"' in html_text
     assert "default-src 'none'" in html_text
     # Exactly two closing </script> tags (eosReplayData JSON + inline script), never injected inside JSON
     assert html_text.lower().count("</script>") == 2
     assert "</script><script>" not in html_text.lower()
-    assert eos_site.check_public_secret_hygiene(html_text) == []
+    assert cns_site.check_public_secret_hygiene(html_text) == []
 
 
 # ---------------------------------------------------------------------------
@@ -344,7 +344,7 @@ def test_fuzz_replay_xss_svg_and_secret_redaction_220_trials(tmp_path: Path) -> 
 
 def test_replay_asset_security_ratchet_positive_and_negative(tmp_path: Path) -> None:
     live_errs: list[str] = []
-    check_eos_invariants.check_replay_asset_security_ratchet(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_replay_asset_security_ratchet(live_errs, repo_root=ROOT)
     assert live_errs == []
 
     bad_repo = tmp_path / "bad_replay_repo"
@@ -355,13 +355,13 @@ def test_replay_asset_security_ratchet_positive_and_negative(tmp_path: Path) -> 
         "</head><body><script>el.innerHTML = x; eval(y);</script></body></html>",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_replay.py").write_text(
+    (bad_repo / "framework" / "cns_replay.py").write_text(
         'BAD_CDN = "https://cdn.example.invalid/lib.js"\n'
         'BAD_SINK = "node.innerHTML = data"\n',
         encoding="utf-8",
     )
     bad_errs: list[str] = []
-    check_eos_invariants.check_replay_asset_security_ratchet(bad_errs, repo_root=bad_repo)
+    check_cns_invariants.check_replay_asset_security_ratchet(bad_errs, repo_root=bad_repo)
     assert any("CSP" in e for e in bad_errs)
     assert any("XSS" in e for e in bad_errs)
     assert any("zero-CDN" in e for e in bad_errs)

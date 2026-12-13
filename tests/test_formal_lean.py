@@ -15,7 +15,7 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 LEAN_MODULE_DIR = REPO_ROOT / "modules" / "lean"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 LEAN_DIR = REPO_ROOT / "formal" / "lean"
-EXPORTER = SCRIPTS_DIR / "export_eos_tables_to_lean.py"
+EXPORTER = SCRIPTS_DIR / "export_cns_tables_to_lean.py"
 
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
@@ -24,19 +24,19 @@ if str(LEAN_MODULE_DIR) not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import eos_board  # noqa: E402
-import eos_community  # noqa: E402
-import eos_config  # noqa: E402
-import eos_llm_router  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_site  # noqa: E402
-import eos_skills  # noqa: E402
-import eos_trust  # noqa: E402
-import eos_webhooks  # noqa: E402
+import cns_board  # noqa: E402
+import cns_community  # noqa: E402
+import cns_config  # noqa: E402
+import cns_llm_router  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_site  # noqa: E402
+import cns_skills  # noqa: E402
+import cns_trust  # noqa: E402
+import cns_webhooks  # noqa: E402
 import epic  # noqa: E402
-import export_eos_tables_to_lean as exporter  # noqa: E402
+import export_cns_tables_to_lean as exporter  # noqa: E402
 import lean_audit  # noqa: E402
 
 
@@ -53,7 +53,7 @@ def _run_exporter(*args: str) -> subprocess.CompletedProcess[str]:
 def test_lean_project_files_and_toolchain_exist() -> None:
     toolchain = LEAN_DIR / "lean-toolchain"
     lakefile = LEAN_DIR / "lakefile.lean"
-    root_mod = LEAN_DIR / "EOSFormal.lean"
+    root_mod = LEAN_DIR / "CnsFormal.lean"
     matrix_names = (
         "GovernanceMatrix",
         "ControlLattice",
@@ -98,7 +98,7 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "FactoryApplyPolicyMatrix",
         "VisibilityExceptionGateMatrix",
     )
-    matrix_paths = [LEAN_DIR / "EOSFormal" / f"{name}.lean" for name in matrix_names]
+    matrix_paths = [LEAN_DIR / "CnsFormal" / f"{name}.lean" for name in matrix_names]
 
     for path in (toolchain, lakefile, root_mod, *matrix_paths):
         assert path.is_file(), f"Missing Lean file: {path}"
@@ -108,14 +108,14 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     lake_txt = lakefile.read_text(encoding="utf-8")
     assert "import Lake" in lake_txt
     assert "open Lake DSL" in lake_txt
-    assert "package «eos_formal» where" in lake_txt
+    assert "package «cns_formal» where" in lake_txt
     assert "@[default_target]" in lake_txt
-    assert "lean_lib «EOSFormal» where" in lake_txt
+    assert "lean_lib «CnsFormal» where" in lake_txt
     assert "mathlib" not in lake_txt.lower()
 
     root_txt = root_mod.read_text(encoding="utf-8")
     for name in matrix_names:
-        assert f"import EOSFormal.{name}" in root_txt
+        assert f"import CnsFormal.{name}" in root_txt
 
 
 def test_zero_sorry_and_zero_axiom_in_all_lean_files() -> None:
@@ -140,7 +140,7 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
     assert clean.returncode == 0, clean.stderr
 
     # 1. Tamper with GovernanceMatrix.lean
-    gov_path = tmp_lean / "EOSFormal" / "GovernanceMatrix.lean"
+    gov_path = tmp_lean / "CnsFormal" / "GovernanceMatrix.lean"
     orig_gov = gov_path.read_text(encoding="utf-8")
     tampered_gov = orig_gov.replace(
         "| Role.observer, MessagingPolicy.all_authorized, Target.to_all => MessagingOutcome.denied",
@@ -160,7 +160,7 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
     assert _run_exporter("--check", "--output-dir", str(tmp_lean)).returncode == 0
 
     # 2. Tamper with ControlLattice.lean
-    ctrl_path = tmp_lean / "EOSFormal" / "ControlLattice.lean"
+    ctrl_path = tmp_lean / "CnsFormal" / "ControlLattice.lean"
     orig_ctrl = ctrl_path.read_text(encoding="utf-8")
     tampered_ctrl = orig_ctrl.replace(
         "| CardStatus.moved, CardStatus.in_progress, false => false",
@@ -175,7 +175,7 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
     assert "Drift detected" in tamper_ctrl_proc.stderr
 
     # 3. Tamper with McpProfileMatrix.lean
-    mcp_path = tmp_lean / "EOSFormal" / "McpProfileMatrix.lean"
+    mcp_path = tmp_lean / "CnsFormal" / "McpProfileMatrix.lean"
     orig_mcp = mcp_path.read_text(encoding="utf-8")
     tampered_mcp = orig_mcp.replace(
         "| McpProfile.readonly, McpToolTier.human_only_escape => McpGateDecision.deny_human_only",
@@ -190,7 +190,7 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
     assert "Drift detected" in tamper_mcp_proc.stderr
 
     # 3b. Tamper with OrchestratorAuthorityMatrix.lean
-    orch_path = tmp_lean / "EOSFormal" / "OrchestratorAuthorityMatrix.lean"
+    orch_path = tmp_lean / "CnsFormal" / "OrchestratorAuthorityMatrix.lean"
     orig_orch = orch_path.read_text(encoding="utf-8")
     tampered_orch = orig_orch.replace(
         "=> OrchestratorDecision.deny_human_only",
@@ -212,7 +212,7 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
 
 
 def test_governance_matrix_theorems_and_live_python_parity() -> None:
-    gov_text = (LEAN_DIR / "EOSFormal" / "GovernanceMatrix.lean").read_text(encoding="utf-8")
+    gov_text = (LEAN_DIR / "CnsFormal" / "GovernanceMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "observer_always_denied",
@@ -240,17 +240,17 @@ def test_governance_matrix_theorems_and_live_python_parity() -> None:
     for role in exporter.ROLES:
         for policy in exporter.POLICIES:
             for target_ctor, target_str in exporter.TARGETS:
-                expected = eos_config.evaluate_messaging_policy(
+                expected = cns_config.evaluate_messaging_policy(
                     role,
                     policy,
-                    is_broadcast=eos_board._is_broadcast_target(target_str),
+                    is_broadcast=cns_board._is_broadcast_target(target_str),
                 )
                 assert parsed_msg[(role, policy, target_ctor)] == expected
 
     for fn_name, py_fn in (
-        ("canApproveModeration", eos_config.can_approve_moderation),
-        ("canOverridePause", eos_config.can_override_pause),
-        ("canManageTeam", eos_config.can_manage_team),
+        ("canApproveModeration", cns_config.can_approve_moderation),
+        ("canOverridePause", cns_config.can_override_pause),
+        ("canManageTeam", cns_config.can_manage_team),
     ):
         section = gov_text.split(f"def {fn_name}", 1)[1].split("\n\n", 1)[0]
         arms = dict(re.findall(r"\|\s*Role\.(\w+)\s*=>\s*(true|false)", section))
@@ -260,7 +260,7 @@ def test_governance_matrix_theorems_and_live_python_parity() -> None:
 
 
 def test_control_lattice_theorems_and_live_python_parity() -> None:
-    ctrl_text = (LEAN_DIR / "EOSFormal" / "ControlLattice.lean").read_text(encoding="utf-8")
+    ctrl_text = (LEAN_DIR / "CnsFormal" / "ControlLattice.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "merge_commutative",
@@ -281,7 +281,7 @@ def test_control_lattice_theorems_and_live_python_parity() -> None:
     for thm in required_theorems:
         assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", ctrl_text), f"Missing theorem {thm}"
 
-    # Verify mergeControl table matches eos_board.merge_control_states
+    # Verify mergeControl table matches cns_board.merge_control_states
     merge_matches = re.findall(
         r"^\s*\|\s*ControlState\.(\w+),\s*ControlState\.(\w+)\s*=>\s*ControlState\.(\w+)\s*$",
         ctrl_text,
@@ -292,7 +292,7 @@ def test_control_lattice_theorems_and_live_python_parity() -> None:
 
     for name_a, dict_a in exporter.CONTROL_CASES:
         for name_b, dict_b in exporter.CONTROL_CASES:
-            merged = eos_board.merge_control_states(dict_a, dict_b)
+            merged = cns_board.merge_control_states(dict_a, dict_b)
             expected = exporter._classify_control_result(merged)
             assert parsed_merge[(name_a, name_b)] == expected
             # Commutativity check against parsed table
@@ -330,7 +330,7 @@ def test_control_lattice_theorems_and_live_python_parity() -> None:
 
 
 def test_zero_trust_claim_matrix_theorems_and_live_python_parity() -> None:
-    zt_text = (LEAN_DIR / "EOSFormal" / "ZeroTrustClaimMatrix.lean").read_text(encoding="utf-8")
+    zt_text = (LEAN_DIR / "CnsFormal" / "ZeroTrustClaimMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "solo_never_blocked_by_multiuser_gates",
@@ -352,12 +352,12 @@ def test_zero_trust_claim_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = (
-        len(eos_trust.VALID_ACTOR_CLASSES)
+        len(cns_trust.VALID_ACTOR_CLASSES)
         * 2
-        * len(eos_trust.VALID_CARD_TRUST_STATES)
-        * len(eos_trust.VALID_CARD_RISK_LEVELS)
+        * len(cns_trust.VALID_CARD_TRUST_STATES)
+        * len(cns_trust.VALID_CARD_RISK_LEVELS)
         * 2
-        * len(eos_trust.VALID_QUOTA_STATES)
+        * len(cns_trust.VALID_QUOTA_STATES)
     )
     assert len(arms) == expected_count == 384
 
@@ -365,20 +365,20 @@ def test_zero_trust_claim_matrix_theorems_and_live_python_parity() -> None:
         (a, sb == "true", ct, cr, acc == "true", q): dec
         for a, sb, ct, cr, acc, q, dec in arms
     }
-    for actor in eos_trust.VALID_ACTOR_CLASSES:
+    for actor in cns_trust.VALID_ACTOR_CLASSES:
         for sb in (False, True):
-            for ct in eos_trust.VALID_CARD_TRUST_STATES:
-                for cr in eos_trust.VALID_CARD_RISK_LEVELS:
+            for ct in cns_trust.VALID_CARD_TRUST_STATES:
+                for cr in cns_trust.VALID_CARD_RISK_LEVELS:
                     for acc in (False, True):
-                        for q in eos_trust.VALID_QUOTA_STATES:
-                            expected = eos_trust.evaluate_zero_trust_claim_gate(
+                        for q in cns_trust.VALID_QUOTA_STATES:
+                            expected = cns_trust.evaluate_zero_trust_claim_gate(
                                 actor, sb, ct, cr, acc, q
                             )
                             assert parsed[(actor, sb, ct, cr, acc, q)] == expected
 
 
 def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
-    mcp_text = (LEAN_DIR / "EOSFormal" / "McpProfileMatrix.lean").read_text(encoding="utf-8")
+    mcp_text = (LEAN_DIR / "CnsFormal" / "McpProfileMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "human_only_escape_always_denied",
@@ -397,17 +397,17 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
         mcp_text,
         flags=re.MULTILINE,
     )
-    expected_count = len(eos_mcp.VALID_MCP_PROFILES) * len(eos_mcp.VALID_MCP_TOOL_TIERS)
+    expected_count = len(cns_mcp.VALID_MCP_PROFILES) * len(cns_mcp.VALID_MCP_TOOL_TIERS)
     assert len(arms) == expected_count == 25
 
     parsed = {(profile, tier): decision for profile, tier, decision in arms}
-    for profile in eos_mcp.VALID_MCP_PROFILES:
-        for tier in eos_mcp.VALID_MCP_TOOL_TIERS:
-            expected = eos_mcp.evaluate_mcp_tool_gate(profile, tier)
+    for profile in cns_mcp.VALID_MCP_PROFILES:
+        for tier in cns_mcp.VALID_MCP_TOOL_TIERS:
+            expected = cns_mcp.evaluate_mcp_tool_gate(profile, tier)
             assert parsed[(profile, tier)] == expected
 
     # Verify every profile denies human_only_escape and standard profiles allow read while inbox_only is blind write-only
-    for profile in eos_mcp.VALID_MCP_PROFILES:
+    for profile in cns_mcp.VALID_MCP_PROFILES:
         assert parsed[(profile, "human_only_escape")] == "deny_human_only"
         if profile == "inbox_only":
             assert parsed[(profile, "read")] == "deny_profile"
@@ -418,14 +418,14 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
             assert parsed[(profile, "read")] == "allow"
 
     # Verify every registered MCP tool uses a valid non-escape tier
-    assert len(eos_mcp.TOOL_REGISTRY) >= 27
-    for tool_name, spec in eos_mcp.TOOL_REGISTRY.items():
-        assert spec.tier in eos_mcp.VALID_MCP_TOOL_TIERS, f"{tool_name} has invalid tier {spec.tier}"
+    assert len(cns_mcp.TOOL_REGISTRY) >= 27
+    for tool_name, spec in cns_mcp.TOOL_REGISTRY.items():
+        assert spec.tier in cns_mcp.VALID_MCP_TOOL_TIERS, f"{tool_name} has invalid tier {spec.tier}"
         assert spec.tier != "human_only_escape", f"{tool_name} must never expose human_only_escape"
 
 
 def test_community_membership_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "CommunityMembershipMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "CommunityMembershipMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "non_leaders_never_accept_decline_kick",
@@ -445,19 +445,19 @@ def test_community_membership_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = (
-        len(eos_community.VALID_COMMUNITY_ACTOR_ROLES)
-        * len(eos_community.VALID_COMMUNITY_APP_STATES)
-        * len(eos_community.VALID_COMMUNITY_ACTIONS)
-        * len(eos_community.VALID_COMMUNITY_SIGNED_IDENTITIES)
+        len(cns_community.VALID_COMMUNITY_ACTOR_ROLES)
+        * len(cns_community.VALID_COMMUNITY_APP_STATES)
+        * len(cns_community.VALID_COMMUNITY_ACTIONS)
+        * len(cns_community.VALID_COMMUNITY_SIGNED_IDENTITIES)
     )
     assert len(arms) == expected_count == 288
 
     parsed = {(r, s, a, sid): dec for r, s, a, sid, dec in arms}
-    for role in eos_community.VALID_COMMUNITY_ACTOR_ROLES:
-        for st in eos_community.VALID_COMMUNITY_APP_STATES:
-            for act in eos_community.VALID_COMMUNITY_ACTIONS:
-                for sid in eos_community.VALID_COMMUNITY_SIGNED_IDENTITIES:
-                    expected = eos_community.evaluate_community_membership_gate(role, st, act, sid)
+    for role in cns_community.VALID_COMMUNITY_ACTOR_ROLES:
+        for st in cns_community.VALID_COMMUNITY_APP_STATES:
+            for act in cns_community.VALID_COMMUNITY_ACTIONS:
+                for sid in cns_community.VALID_COMMUNITY_SIGNED_IDENTITIES:
+                    expected = cns_community.evaluate_community_membership_gate(role, st, act, sid)
                     assert parsed[(role, st, act, sid)] == expected
                     if role != "leader" and act in ("accept", "decline", "kick"):
                         assert expected != "allow"
@@ -467,11 +467,11 @@ def test_community_membership_matrix_theorems_and_live_python_parity() -> None:
                         assert expected != "allow"
 
     with pytest.raises(ValueError, match="actor_role"):
-        eos_community.evaluate_community_membership_gate("bogus", "none", "apply", "signed")
+        cns_community.evaluate_community_membership_gate("bogus", "none", "apply", "signed")
 
 
 def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "PublicExportFilterMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "PublicExportFilterMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "private_streams_always_stripped",
@@ -493,10 +493,10 @@ def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = (
-        len(eos_site.VALID_PUBLIC_STREAM_VISIBILITIES)
-        * len(eos_site.VALID_PUBLIC_FIELD_CLASSES)
-        * len(eos_site.VALID_PUBLIC_MODULE_TYPES)
-        * len(eos_site.VALID_PUBLIC_REPO_VISIBILITIES)
+        len(cns_site.VALID_PUBLIC_STREAM_VISIBILITIES)
+        * len(cns_site.VALID_PUBLIC_FIELD_CLASSES)
+        * len(cns_site.VALID_PUBLIC_MODULE_TYPES)
+        * len(cns_site.VALID_PUBLIC_REPO_VISIBILITIES)
     )
     assert len(arms) == expected_count == 288
 
@@ -510,21 +510,21 @@ def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
     dec_map = {"include_field": "include", "strip_field": "strip"}
     parsed = {(sv_map[sv], fc, mt, rv_map[rv]): dec_map[dec] for sv, fc, mt, rv, dec in arms}
 
-    for sv in eos_site.VALID_PUBLIC_STREAM_VISIBILITIES:
-        for fc in eos_site.VALID_PUBLIC_FIELD_CLASSES:
-            for mt in eos_site.VALID_PUBLIC_MODULE_TYPES:
-                for rv in eos_site.VALID_PUBLIC_REPO_VISIBILITIES:
-                    expected = eos_site.evaluate_public_export_filter(sv, fc, mt, rv)
+    for sv in cns_site.VALID_PUBLIC_STREAM_VISIBILITIES:
+        for fc in cns_site.VALID_PUBLIC_FIELD_CLASSES:
+            for mt in cns_site.VALID_PUBLIC_MODULE_TYPES:
+                for rv in cns_site.VALID_PUBLIC_REPO_VISIBILITIES:
+                    expected = cns_site.evaluate_public_export_filter(sv, fc, mt, rv)
                     assert parsed[(sv, fc, mt, rv)] == expected
                     if sv in ("repo_private", "private", "ops") or mt == "ops" or fc in ("ops_pii", "repo_root", "board", "owner_inbox"):
                         assert expected == "strip"
 
     with pytest.raises(ValueError, match="field_class"):
-        eos_site.evaluate_public_export_filter("public", "bad_field", "core", "public")
+        cns_site.evaluate_public_export_filter("public", "bad_field", "core", "public")
 
 
 def test_portfolio_http_gate_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "PortfolioHttpGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "PortfolioHttpGateMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "invalid_host_or_origin_always_deny_403",
@@ -542,10 +542,10 @@ def test_portfolio_http_gate_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = (
-        len(eos_site.VALID_PORTFOLIO_REPO_TRUST)
+        len(cns_site.VALID_PORTFOLIO_REPO_TRUST)
         * 2
-        * len(eos_site.VALID_PORTFOLIO_HTTP_METHODS)
-        * len(eos_site.VALID_PORTFOLIO_ENDPOINT_CLASSES)
+        * len(cns_site.VALID_PORTFOLIO_HTTP_METHODS)
+        * len(cns_site.VALID_PORTFOLIO_ENDPOINT_CLASSES)
         * 2
         * 2
     )
@@ -555,13 +555,13 @@ def test_portfolio_http_gate_matrix_theorems_and_live_python_parity() -> None:
         (tr, wr == "true", meth, ep_cls, csrf == "true", host == "true"): dec
         for tr, wr, meth, ep_cls, csrf, host, dec in arms
     }
-    for tr in eos_site.VALID_PORTFOLIO_REPO_TRUST:
+    for tr in cns_site.VALID_PORTFOLIO_REPO_TRUST:
         for wr in (False, True):
-            for meth in eos_site.VALID_PORTFOLIO_HTTP_METHODS:
-                for ep_cls in eos_site.VALID_PORTFOLIO_ENDPOINT_CLASSES:
+            for meth in cns_site.VALID_PORTFOLIO_HTTP_METHODS:
+                for ep_cls in cns_site.VALID_PORTFOLIO_ENDPOINT_CLASSES:
                     for csrf in (False, True):
                         for host in (False, True):
-                            expected = eos_site.evaluate_portfolio_http_gate(
+                            expected = cns_site.evaluate_portfolio_http_gate(
                                 tr, wr, meth, ep_cls, csrf, host
                             )
                             assert parsed[(tr, wr, meth, ep_cls, csrf, host)] == expected
@@ -573,11 +573,11 @@ def test_portfolio_http_gate_matrix_theorems_and_live_python_parity() -> None:
                                 assert expected == "deny_405"
 
     with pytest.raises(ValueError, match="http_method"):
-        eos_site.evaluate_portfolio_http_gate("trusted", True, "patch", "mutating", True, True)
+        cns_site.evaluate_portfolio_http_gate("trusted", True, "patch", "mutating", True, True)
 
 
 def test_lean_proof_audit_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "LeanProofAuditMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "LeanProofAuditMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "cheat_axioms_always_reject",
@@ -627,7 +627,7 @@ def test_lean_proof_audit_matrix_theorems_and_live_python_parity() -> None:
 
 
 def test_orchestrator_authority_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "OrchestratorAuthorityMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "OrchestratorAuthorityMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "table_matches_model",
@@ -649,22 +649,22 @@ def test_orchestrator_authority_matrix_theorems_and_live_python_parity() -> None
         txt,
         flags=re.MULTILINE,
     )
-    expected_count = (len(eos_orchestrator.AUTHORITY_LEVELS) ** 4) * 2 * len(eos_orchestrator.VALID_ORCHESTRATOR_LEADER_TYPES) * 2 * 2
+    expected_count = (len(cns_orchestrator.AUTHORITY_LEVELS) ** 4) * 2 * len(cns_orchestrator.VALID_ORCHESTRATOR_LEADER_TYPES) * 2 * 2
     assert len(arms) == expected_count == 1296
 
     parsed = {
         (m, p, pr, a, esc == "true", l, dep == "true", en == "true"): dec
         for m, p, pr, a, esc, l, dep, en, dec in arms
     }
-    for m in eos_orchestrator.AUTHORITY_LEVELS:
-        for p in eos_orchestrator.AUTHORITY_LEVELS:
-            for pr in eos_orchestrator.AUTHORITY_LEVELS:
-                for a in eos_orchestrator.AUTHORITY_LEVELS:
+    for m in cns_orchestrator.AUTHORITY_LEVELS:
+        for p in cns_orchestrator.AUTHORITY_LEVELS:
+            for pr in cns_orchestrator.AUTHORITY_LEVELS:
+                for a in cns_orchestrator.AUTHORITY_LEVELS:
                     for esc in (False, True):
-                        for l in eos_orchestrator.VALID_ORCHESTRATOR_LEADER_TYPES:
+                        for l in cns_orchestrator.VALID_ORCHESTRATOR_LEADER_TYPES:
                             for dep in (False, True):
                                 for en in (False, True):
-                                    expected = eos_orchestrator.evaluate_orchestrator_authority_gate(
+                                    expected = cns_orchestrator.evaluate_orchestrator_authority_gate(
                                         m, p, pr, a, esc, l, dep, en
                                     )
                                     assert parsed[(m, p, pr, a, esc, l, dep, en)] == expected
@@ -677,32 +677,32 @@ def test_orchestrator_authority_matrix_theorems_and_live_python_parity() -> None
 
     # Monotonic ceiling & agent sub-leader edge cases
     assert (
-        eos_orchestrator.evaluate_orchestrator_authority_gate(
+        cns_orchestrator.evaluate_orchestrator_authority_gate(
             "decide_and_notify", "auto_decide", "auto_decide", "auto_decide", False, "agent", False, True
         )
         == "decide_and_notify"
     )
     assert (
-        eos_orchestrator.evaluate_orchestrator_authority_gate(
+        cns_orchestrator.evaluate_orchestrator_authority_gate(
             "auto_decide", "escalate_and_wait", "auto_decide", "auto_decide", False, "agent", False, True
         )
         == "escalate_parent"
     )
     assert (
-        eos_orchestrator.evaluate_orchestrator_authority_gate(
+        cns_orchestrator.evaluate_orchestrator_authority_gate(
             "auto_decide", "auto_decide", "auto_decide", "escalate_and_wait", False, "human", False, True
         )
         == "escalate_root_human"
     )
 
     with pytest.raises(ValueError, match="leader_type"):
-        eos_orchestrator.evaluate_orchestrator_authority_gate(
+        cns_orchestrator.evaluate_orchestrator_authority_gate(
             "auto_decide", "auto_decide", "auto_decide", "auto_decide", False, "bot", False, True
         )
 
 
 def test_webhook_ssrf_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "WebhookSsrfMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "WebhookSsrfMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "non_https_scheme_always_denied",
@@ -721,9 +721,9 @@ def test_webhook_ssrf_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = (
-        len(eos_webhooks.VALID_WEBHOOK_SCHEMES)
+        len(cns_webhooks.VALID_WEBHOOK_SCHEMES)
         * 2
-        * len(eos_webhooks.VALID_WEBHOOK_IP_CLASSES)
+        * len(cns_webhooks.VALID_WEBHOOK_IP_CLASSES)
         * 2
     )
     assert len(arms) == expected_count == 140
@@ -732,11 +732,11 @@ def test_webhook_ssrf_matrix_theorems_and_live_python_parity() -> None:
         (s, c == "true", ip, ap == "true"): dec
         for s, c, ip, ap, dec in arms
     }
-    for s in eos_webhooks.VALID_WEBHOOK_SCHEMES:
+    for s in cns_webhooks.VALID_WEBHOOK_SCHEMES:
         for c in (False, True):
-            for ip in eos_webhooks.VALID_WEBHOOK_IP_CLASSES:
+            for ip in cns_webhooks.VALID_WEBHOOK_IP_CLASSES:
                 for ap in (False, True):
-                    expected = eos_webhooks.evaluate_webhook_url_policy(s, c, ip, ap)
+                    expected = cns_webhooks.evaluate_webhook_url_policy(s, c, ip, ap)
                     assert parsed[(s, c, ip, ap)] == expected
                     if s != "https":
                         assert expected == "deny_scheme"
@@ -748,13 +748,13 @@ def test_webhook_ssrf_matrix_theorems_and_live_python_parity() -> None:
                         assert expected == "allow"
 
     with pytest.raises(ValueError, match="scheme"):
-        eos_webhooks.evaluate_webhook_url_policy("gopher", False, "global_public", False)
+        cns_webhooks.evaluate_webhook_url_policy("gopher", False, "global_public", False)
     with pytest.raises(ValueError, match="ip_class"):
-        eos_webhooks.evaluate_webhook_url_policy("https", False, "bogus_ip", False)
+        cns_webhooks.evaluate_webhook_url_policy("https", False, "bogus_ip", False)
 
 
 def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
-    txt = (LEAN_DIR / "EOSFormal" / "SkepticDoneGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "SkepticDoneGateMatrix.lean").read_text(encoding="utf-8")
 
     required_theorems = (
         "disabled_bypasses",
@@ -782,18 +782,18 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
             for sk in (False, True):
                 for hd in (False, True):
                     for ro in (False, True):
-                        expected = eos_orchestrator.evaluate_skeptic_done_gate(a, ul, sk, hd, ro)
+                        expected = cns_orchestrator.evaluate_skeptic_done_gate(a, ul, sk, hd, ro)
                         assert parsed[(a, ul, sk, hd, ro)] == expected
 
 
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
     assert len(all_mods) == 63
     assert len(exporter.generate_lean_files()) == 63
-    assert re.search(r"^import\s+EOSFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+    assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
-    txt = (LEAN_DIR / "EOSFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
     required_theorems = (
         "table_matches_model",
         "raw_credential_never_allowed",
@@ -813,9 +813,9 @@ def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> N
         flags=re.MULTILINE,
     )
     expected_count = (
-        len(eos_privacy.VISIBILITY_GATE_POSTURES)
-        * len(eos_privacy.VISIBILITY_GATE_CONTENT_CLASSES)
-        * len(eos_privacy.VISIBILITY_GATE_SURFACES)
+        len(cns_privacy.VISIBILITY_GATE_POSTURES)
+        * len(cns_privacy.VISIBILITY_GATE_CONTENT_CLASSES)
+        * len(cns_privacy.VISIBILITY_GATE_SURFACES)
         * 2
         * 2
         * 2
@@ -832,24 +832,24 @@ def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> N
         (ctor_to_posture[rp], cc, ts, pin == "true", fl == "true", exc == "true"): dec
         for rp, cc, ts, pin, fl, exc, dec in arms
     }
-    for rp in eos_privacy.VISIBILITY_GATE_POSTURES:
-        for cc in eos_privacy.VISIBILITY_GATE_CONTENT_CLASSES:
-            for ts in eos_privacy.VISIBILITY_GATE_SURFACES:
+    for rp in cns_privacy.VISIBILITY_GATE_POSTURES:
+        for cc in cns_privacy.VISIBILITY_GATE_CONTENT_CLASSES:
+            for ts in cns_privacy.VISIBILITY_GATE_SURFACES:
                 for pin in (False, True):
                     for fl in (False, True):
                         for exc in (False, True):
-                            expected = eos_privacy.evaluate_visibility_exception_gate(rp, cc, ts, pin, fl, exc)
+                            expected = cns_privacy.evaluate_visibility_exception_gate(rp, cc, ts, pin, fl, exc)
                             assert parsed[(rp, cc, ts, pin, fl, exc)] == expected
 
     with pytest.raises(ValueError):
-        eos_privacy.evaluate_visibility_exception_gate("bogus", "public_safe", "git_tracked", True, False, False)
+        cns_privacy.evaluate_visibility_exception_gate("bogus", "public_safe", "git_tracked", True, False, False)
 
 
 def test_model_routing_budget_gate_matrix_theorems_and_live_python_parity() -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.ModelRoutingBudgetGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.ModelRoutingBudgetGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
-    txt = (LEAN_DIR / "EOSFormal" / "ModelRoutingBudgetGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "ModelRoutingBudgetGateMatrix.lean").read_text(encoding="utf-8")
     required_theorems = (
         "table_matches_model",
         "unconfigured_never_spends",
@@ -882,17 +882,17 @@ def test_model_routing_budget_gate_matrix_theorems_and_live_python_parity() -> N
                         for ft in (False, True):
                             for cb in (False, True):
                                 for nt in (False, True):
-                                    expected = eos_llm_router.evaluate_model_routing_budget_gate(
+                                    expected = cns_llm_router.evaluate_model_routing_budget_gate(
                                         pc, ip, wb, co, vf, ft, cb, nt
                                     )
                                     assert parsed[(pc, ip, wb, co, vf, ft, cb, nt)] == expected
 
 
 def test_external_skill_admission_gate_matrix_theorems_and_live_python_parity() -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.ExternalSkillAdmissionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.ExternalSkillAdmissionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
-    txt = (LEAN_DIR / "EOSFormal" / "ExternalSkillAdmissionGateMatrix.lean").read_text(encoding="utf-8")
+    txt = (LEAN_DIR / "CnsFormal" / "ExternalSkillAdmissionGateMatrix.lean").read_text(encoding="utf-8")
     required_theorems = (
         "table_matches_model",
         "trap_or_constitution_violation_always_denied",
@@ -914,19 +914,19 @@ def test_external_skill_admission_gate_matrix_theorems_and_live_python_parity() 
         table_block,
         flags=re.MULTILINE,
     )
-    assert len(arms) == len(eos_skills.EXTERNAL_SKILL_ACTOR_KINDS) * (2 ** 6) == 192
+    assert len(arms) == len(cns_skills.EXTERNAL_SKILL_ACTOR_KINDS) * (2 ** 6) == 192
     parsed = {
         (ak, sa == "true", pv == "true", ol == "true", tc == "true", mo == "true", rc == "true"): dec
         for ak, sa, pv, ol, tc, mo, rc, dec in arms
     }
-    for ak in eos_skills.EXTERNAL_SKILL_ACTOR_KINDS:
+    for ak in cns_skills.EXTERNAL_SKILL_ACTOR_KINDS:
         for sa in (False, True):
             for pv in (False, True):
                 for ol in (False, True):
                     for tc in (False, True):
                         for mo in (False, True):
                             for rc in (False, True):
-                                expected = eos_skills.evaluate_external_skill_admission_gate(
+                                expected = cns_skills.evaluate_external_skill_admission_gate(
                                     ak, sa, pv, ol, tc, mo, rc
                                 )
                                 assert parsed[(ak, sa, pv, ol, tc, mo, rc)] == expected

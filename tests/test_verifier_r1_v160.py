@@ -25,16 +25,16 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_bakeoff  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_security  # noqa: E402
-import eos_site  # noqa: E402
-import eos_top  # noqa: E402
+import cns_bakeoff  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_security  # noqa: E402
+import cns_site  # noqa: E402
+import cns_top  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -51,11 +51,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -78,18 +78,18 @@ def _init_git_repo(tmp_path: Path, name: str = "repo", *, install_framework: boo
     _git(repo, "config", "user.email", "dev@example.com")
     _git(repo, "config", "user.name", "Dev User")
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\nprivate-epics/\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\nprivate-epics/\n",
         encoding="utf-8",
     )
     if install_framework:
         install_mod.install(repo)
         (repo / "AGENTS.md").write_text(
-            f"# Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{eos_doctor.EOS_VERSION}).\n",
+            f"# Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{cns_doctor.CNS_VERSION}).\n",
             encoding="utf-8",
         )
     else:
         (repo / "eos").mkdir(exist_ok=True)
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             yaml.safe_dump({"repo_id": name, "site": {"title": name}}, sort_keys=False),
             encoding="utf-8",
         )
@@ -239,7 +239,7 @@ def test_board_post_to_epic_dual_field_privacy_bypass_refused(tmp_path: Path) ->
     ep_priv = _create_epic(repo, "EPIC_011_PRV", rel_parent="private-epics", private_epic_md=True)
     _write_card(ep_priv, "P1-01", title="Private epic card", status="todo")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         host="127.0.0.1",
         port=0,
@@ -265,7 +265,7 @@ def test_board_post_to_epic_dual_field_privacy_bypass_refused(tmp_path: Path) ->
                 "kind": "note",
                 "message": "Dual field bypass attempt",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_dual == 403
         assert body_dual["error"] == "forbidden_path"
@@ -283,7 +283,7 @@ def test_board_post_to_epic_dual_field_privacy_bypass_refused(tmp_path: Path) ->
                 "kind": "note",
                 "message": "Direct to_epic bypass attempt",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_direct == 403
         assert body_direct["error"] == "forbidden_path"
@@ -300,7 +300,7 @@ def test_board_post_to_epic_dual_field_privacy_bypass_refused(tmp_path: Path) ->
                 "kind": "note",
                 "message": "Private card without epic",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_card_only == 403
         assert body_card_only["error"] == "forbidden_path"
@@ -320,7 +320,7 @@ def test_board_post_to_epic_dual_field_privacy_bypass_refused(tmp_path: Path) ->
                 "kind": "note",
                 "message": "Public update",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok == 200
         assert body_ok["ok"] is True
@@ -359,7 +359,7 @@ def test_collect_portfolio_snapshot_and_cache_redact_private_epics_and_cards(
         claimed_by="secret-epic-agent",
     )
 
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="secret-card-agent",
         role="worker",
@@ -367,7 +367,7 @@ def test_collect_portfolio_snapshot_and_cache_redact_private_epics_and_cards(
         card="S1-02",
         status="active",
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="secret-epic-agent",
         role="worker",
@@ -375,7 +375,7 @@ def test_collect_portfolio_snapshot_and_cache_redact_private_epics_and_cards(
         card="P1-01",
         status="active",
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="standalone-priv-agent",
         role="worker",
@@ -385,7 +385,7 @@ def test_collect_portfolio_snapshot_and_cache_redact_private_epics_and_cards(
     _git(repo, "add", "specs/EPIC_001_PUB")
     _git(repo, "commit", "-m", "add public epic")
 
-    portfolio = eos_top.collect_portfolio_snapshot(
+    portfolio = cns_top.collect_portfolio_snapshot(
         repos=[repo],
         global_home=fake_home,
     )
@@ -402,13 +402,13 @@ def test_collect_portfolio_snapshot_and_cache_redact_private_epics_and_cards(
     assert all("EPIC_002_PRV" not in t for t in entry["epic_titles"])
 
     # TopSnapshotCache must isolate exclude_private=False vs exclude_private=True
-    cache = eos_top.TopSnapshotCache()
-    snap_full = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=False)
+    cache = cns_top.TopSnapshotCache()
+    snap_full = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=False)
     assert snap_full["queue_counts"]["total"] == 3
     assert len(snap_full["active_fleet"]) >= 3
     assert cache.cache_misses == 1
 
-    snap_pub = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap_pub = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 2
     assert snap_pub["queue_counts"]["total"] == 1
     assert snap_pub["queue_counts"]["in_progress"] == 0
@@ -416,7 +416,7 @@ def test_collect_portfolio_snapshot_and_cache_redact_private_epics_and_cards(
 
 
 # ---------------------------------------------------------------------------
-# Finding 3 (P1): eos_bakeoff _collect_attempt_diff_stats git mv rename
+# Finding 3 (P1): cns_bakeoff _collect_attempt_diff_stats git mv rename
 # ---------------------------------------------------------------------------
 
 
@@ -439,7 +439,7 @@ def test_bakeoff_collect_attempt_diff_stats_detects_git_mv_protected_old_path(
     head_sha = _git(repo, "rev-parse", "HEAD")
 
     # Committed branch check (wt_path=None)
-    stats_committed = eos_bakeoff._collect_attempt_diff_stats(
+    stats_committed = cns_bakeoff._collect_attempt_diff_stats(
         repo,
         wt_path=None,
         head_sha=head_sha,
@@ -449,13 +449,13 @@ def test_bakeoff_collect_attempt_diff_stats_detects_git_mv_protected_old_path(
     assert "src/moved.yml" in stats_committed["changed_paths"]
 
     # Grade must mark protected_rejected=True and flag owns_paths drift
-    grade = eos_bakeoff._grade_bakeoff_attempt(
+    grade = cns_bakeoff._grade_bakeoff_attempt(
         repo,
         resolved_run={
             "wt_path": None,
             "branch": "attempt/mv-test",
             "head_sha": head_sha,
-            "stack": eos_bakeoff.RoleStackSpec(
+            "stack": cns_bakeoff.RoleStackSpec(
                 label="S1",
                 spec_model="m1",
                 coder_model="m1",
@@ -473,7 +473,7 @@ def test_bakeoff_collect_attempt_diff_stats_detects_git_mv_protected_old_path(
             "meta": {"owns_paths": ["src/app.py"]},
             "body": "",
         },
-        protected_paths=eos_config.DEFAULT_PROTECTED_PATHS,
+        protected_paths=cns_config.DEFAULT_PROTECTED_PATHS,
     )
     assert grade["protected_rejected"] is True
     assert ".github/workflows/ci.yml" in grade["protected_paths_touched"]
@@ -481,7 +481,7 @@ def test_bakeoff_collect_attempt_diff_stats_detects_git_mv_protected_old_path(
 
 
 # ---------------------------------------------------------------------------
-# Finding 4 (P1): eos_security find_modified_holdout_paths committed git mv
+# Finding 4 (P1): cns_security find_modified_holdout_paths committed git mv
 # ---------------------------------------------------------------------------
 
 
@@ -499,7 +499,7 @@ def test_security_find_modified_holdout_paths_detects_committed_git_mv(
     _git(repo, "mv", "tests/holdout/s1.py", "tests/public_renamed.py")
     _git(repo, "commit", "-m", "rename holdout file out of holdout dir")
 
-    hits = eos_security.find_modified_holdout_paths(
+    hits = cns_security.find_modified_holdout_paths(
         repo,
         ["tests/holdout/**"],
         base_ref="main",
@@ -508,7 +508,7 @@ def test_security_find_modified_holdout_paths_detects_committed_git_mv(
 
 
 # ---------------------------------------------------------------------------
-# Finding 5 (P1): eos_mcp _tool_recall_related non-anchor bridge trust in multi_user
+# Finding 5 (P1): cns_mcp _tool_recall_related non-anchor bridge trust in multi_user
 # ---------------------------------------------------------------------------
 
 
@@ -517,7 +517,7 @@ def test_mcp_recall_related_multi_user_fences_non_anchor_bridge_nodes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo = _init_git_repo(tmp_path, "mcp-bridge-repo", install_framework=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data["team"] = {
         "mode": "multi_user",
@@ -556,10 +556,10 @@ def test_mcp_recall_related_multi_user_fences_non_anchor_bridge_nodes(
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "add multi-user bridge cards")
 
-    srv = eos_mcp.EosMcpServer(repo, profile="cos")
+    srv = cns_mcp.EosMcpServer(repo, profile="cos")
 
     # 1) Real recall query where S1-01 is local_self anchor and S1-02 is non-anchor bridge
-    res = eos_mcp._tool_recall_related(srv, {"query": "quantum", "no_decay": True, "limit": 5})
+    res = cns_mcp._tool_recall_related(srv, {"query": "quantum", "no_decay": True, "limit": 5})
     assert res["anchors"], "Expected S1-01 anchor hit"
     assert res["anchors"][0]["trust_tier"] == "local_self"
     assert res["bridges"], "Expected bridge touching peer card S1-02"
@@ -571,7 +571,7 @@ def test_mcp_recall_related_multi_user_fences_non_anchor_bridge_nodes(
 
     # 2) Unknown non-anchor bridge node must fail closed to unverified_peer
     monkeypatch.setattr(
-        eos_recall,
+        cns_recall,
         "query_recall",
         lambda *_a, **_kw: {
             "anchors": [
@@ -597,7 +597,7 @@ def test_mcp_recall_related_multi_user_fences_non_anchor_bridge_nodes(
             "meta": {"total_hits": 1, "bridge_count": 1},
         },
     )
-    res_unknown = eos_mcp._tool_recall_related(srv, {"query": "quantum"})
+    res_unknown = cns_mcp._tool_recall_related(srv, {"query": "quantum"})
     assert len(res_unknown["bridges"]) == 1
     unk_br = res_unknown["bridges"][0]
     assert unk_br["trust_tier"] == "unverified_peer"
@@ -862,7 +862,7 @@ def test_board_post_rejects_case_path_slash_card_and_synth_private_bypass(tmp_pa
     ep_priv = _create_epic(repo, "EPIC_011_PRV", rel_parent="private-epics", private_epic_md=True)
     _write_card(ep_priv, "P1-01", title="Private epic card", status="todo")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         host="127.0.0.1",
         port=0,
@@ -930,13 +930,13 @@ def test_board_post_rejects_case_path_slash_card_and_synth_private_bypass(tmp_pa
                 "POST",
                 "/api/board/post",
                 body_json=payload,
-                headers={"X-EOS-CSRF": csrf},
+                headers={"X-SwarmCNS-CSRF": csrf},
             )
             assert st == 403, f"Expected 403 for payload #{idx}: {payload} -> got {st} {body}"
             assert body.get("error") == "forbidden_path"
 
         # Confirm zero rejected messages landed on the board
-        assert eos_board.read_messages(repo, limit=50) == []
+        assert cns_board.read_messages(repo, limit=50) == []
 
         # Confirm valid public post still succeeds
         st_ok, body_ok = _dispatch(
@@ -953,7 +953,7 @@ def test_board_post_rejects_case_path_slash_card_and_synth_private_bypass(tmp_pa
                 "kind": "note",
                 "message": "Legitimate public message",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok == 200
         assert body_ok["ok"] is True
@@ -962,7 +962,7 @@ def test_board_post_rejects_case_path_slash_card_and_synth_private_bypass(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# Round 2 Finding 2 (P1): eos_proof & epic.py --no-renames on git mv
+# Round 2 Finding 2 (P1): cns_proof & epic.py --no-renames on git mv
 # ---------------------------------------------------------------------------
 
 
@@ -1006,15 +1006,15 @@ def test_proof_diff_and_receipt_drift_catch_git_mv_without_rename_hiding(
     _git(repo, "commit", "-m", "git mv protected and owned files")
     head_sha = _git(repo, "rev-parse", "HEAD")
 
-    # 1) eos_proof.collect_git_diff_paths must surface old AND new paths
-    diff_paths = eos_proof.collect_git_diff_paths(repo, base=base_sha, head=head_sha)
+    # 1) cns_proof.collect_git_diff_paths must surface old AND new paths
+    diff_paths = cns_proof.collect_git_diff_paths(repo, base=base_sha, head=head_sha)
     assert ".github/workflows/ci.yml" in diff_paths
     assert "src/moved.yml" in diff_paths
     assert "src/app.py" in diff_paths
     assert "src/app_renamed.py" in diff_paths
 
-    # 2) eos_proof._check_git_head_drift must detect drift on old owned path (both direct and 1-commit paths)
-    drifted, drifted_files, _ = eos_proof._check_git_head_drift(
+    # 2) cns_proof._check_git_head_drift must detect drift on old owned path (both direct and 1-commit paths)
+    drifted, drifted_files, _ = cns_proof._check_git_head_drift(
         repo,
         base_sha,
         head_sha,
@@ -1025,7 +1025,7 @@ def test_proof_diff_and_receipt_drift_catch_git_mv_without_rename_hiding(
     assert drifted is True
     assert "src/app.py" in drifted_files
 
-    drifted_after, drifted_after_files, _ = eos_proof._check_git_head_drift(
+    drifted_after, drifted_after_files, _ = cns_proof._check_git_head_drift(
         repo,
         receipt_commit_sha,
         head_sha,
@@ -1374,13 +1374,13 @@ def test_top_snapshot_cache_invalidates_on_privacy_policy_and_epic_md_edits(
     _git(repo, "add", "specs/EPIC_030_CAC")
     _git(repo, "commit", "-m", "add public epic for cache test")
 
-    cache = eos_top.TopSnapshotCache()
-    snap1 = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    cache = cns_top.TopSnapshotCache()
+    snap1 = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 1
     assert snap1["queue_counts"]["total"] == 1
 
     # Cache hit when unchanged
-    snap1_hit = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap1_hit = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 1
     assert snap1_hit["queue_counts"]["total"] == 1
 
@@ -1389,13 +1389,13 @@ def test_top_snapshot_cache_invalidates_on_privacy_policy_and_epic_md_edits(
         "force_private_tags:\n  - secret-tag\n",
         encoding="utf-8",
     )
-    snap2 = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap2 = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 2
     assert snap2["queue_counts"]["total"] == 0
 
     # Reset privacy_policy.yaml -> cache miss, card public again
     policy_path.write_text("force_private_tags: []\n", encoding="utf-8")
-    snap3 = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap3 = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 3
     assert snap3["queue_counts"]["total"] == 1
 
@@ -1405,24 +1405,24 @@ def test_top_snapshot_cache_invalidates_on_privacy_policy_and_epic_md_edits(
         "---\nepic: EPIC_030_CAC\ntitle: EPIC_030_CAC Title\nstatus: active\nprivate: true\n---\n\n# EPIC_030_CAC\n",
         encoding="utf-8",
     )
-    snap4 = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap4 = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 4
     assert snap4["queue_counts"]["total"] == 0
 
-    # Reset EPIC.md -> public again, then mark private via .eos-local/eos_local_streams.yaml
+    # Reset EPIC.md -> public again, then mark private via .eos-local/cns_local_streams.yaml
     epic_md.write_text(
         "---\nepic: EPIC_030_CAC\ntitle: EPIC_030_CAC Title\nstatus: active\n---\n\n# EPIC_030_CAC\n",
         encoding="utf-8",
     )
-    snap5 = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap5 = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 5
     assert snap5["queue_counts"]["total"] == 1
 
-    local_streams_path = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_streams_path = repo / ".eos-local" / "cns_local_streams.yaml"
     local_streams_path.write_text(
         "streams:\n  - id: priv_cac\n    private: true\n    paths:\n      - specs/EPIC_030_CAC\n",
         encoding="utf-8",
     )
-    snap6 = eos_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
+    snap6 = cns_top.collect_top_snapshot(repo, cache=cache, exclude_private=True)
     assert cache.cache_misses == 6
     assert snap6["queue_counts"]["total"] == 0

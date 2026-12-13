@@ -21,15 +21,15 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_site  # noqa: E402
-import eos_skills  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_site  # noqa: E402
+import cns_skills  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -49,13 +49,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -69,7 +69,7 @@ def _subprocess_env(fake_home: Path) -> dict[str, str]:
     if existing_pp:
         pp_parts.append(existing_pp)
     env["HOME"] = str(fake_home)
-    env["EOS_GLOBAL_HOME"] = str(fake_home / ".eos")
+    env["CNS_GLOBAL_HOME"] = str(fake_home / ".eos")
     env["PYTHONPATH"] = os.pathsep.join(pp_parts)
     return env
 
@@ -92,11 +92,11 @@ def _create_repo(
 
     install_mod.install(repo)
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_lines = [cfg_path.read_text(encoding="utf-8").rstrip()]
     if enable_autopilot_module:
         cfg_lines.append("\nmodules:\n  - autopilot")
@@ -149,13 +149,13 @@ def _create_repo(
     )
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "initial test repo")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return repo, pub_ep, priv_ep
 
 
 def _call_tool(
-    server: eos_mcp.EosMcpServer,
+    server: cns_mcp.EosMcpServer,
     name: str,
     arguments: dict[str, Any] | None = None,
     req_id: int = 1,
@@ -188,28 +188,28 @@ def test_master_policy_explicit_empty_allowlist_fails_closed() -> None:
         },
     }
     # Explicit allow: [] in master_policy.autopilot must NOT fall back to repo allowlist
-    res_empty_ap = eos_config.load_autopilot_config(
+    res_empty_ap = cns_config.load_autopilot_config(
         repo_cfg,
         master_policy={"autopilot": {"allow": []}},
     )
     assert res_empty_ap["allow_capabilities"] == []
 
     # Explicit allowed_capabilities: [] at top level of master_policy also yields []
-    res_empty_top = eos_config.load_autopilot_config(
+    res_empty_top = cns_config.load_autopilot_config(
         {},
         master_policy={"allowed_capabilities": []},
     )
     assert res_empty_top["allow_capabilities"] == []
 
     # Repo explicit allow: [] must NOT be widened by non-empty master_policy allowlist
-    res_repo_empty = eos_config.load_autopilot_config(
+    res_repo_empty = cns_config.load_autopilot_config(
         {"autopilot": {"allow": []}},
         master_policy={"autopilot": {"allow": ["read_repo", "run_tests"]}},
     )
     assert res_repo_empty["allow_capabilities"] == []
 
     # Multiple alias keys in master_policy intersect strictly even when one is empty
-    res_alias_empty = eos_config.load_autopilot_config(
+    res_alias_empty = cns_config.load_autopilot_config(
         repo_cfg,
         master_policy={"autopilot": {"allow": ["read_repo"], "allowed_capabilities": []}},
     )
@@ -217,7 +217,7 @@ def test_master_policy_explicit_empty_allowlist_fails_closed() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. [P1 #6] Budget band clamping in eos_device + epic.py reflex eval
+# 2. [P1 #6] Budget band clamping in cns_device + epic.py reflex eval
 # ---------------------------------------------------------------------------
 
 
@@ -230,22 +230,22 @@ def test_get_current_budget_band_clamps_explicit_cap_against_master_and_device(
     repo, _, _ = _create_repo(tmp_path, name="budget_clamp_repo")
 
     # Device profile cap = 8.0; explicit cap_usd = 100.0 must clamp down to 8.0
-    eos_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 8.0})
-    dev_clamped = eos_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=6.5)
+    cns_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 8.0})
+    dev_clamped = cns_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=6.5)
     assert dev_clamped["cap_usd"] == 8.0
     assert dev_clamped["spend_band"] == "orange"
     assert dev_clamped["action"] == "freeze_new_launches"
 
     # Master policy cap = 5.0; explicit cap_usd = 100.0 must clamp down to 5.0
     mp_path.write_text("autopilot:\n  daily_cap_usd: 5.0\n", encoding="utf-8")
-    mp_clamped = eos_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=6.0)
+    mp_clamped = cns_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=6.0)
     assert mp_clamped["cap_usd"] == 5.0
     assert mp_clamped["spend_band"] == "red"
     assert mp_clamped["action"] == "hard_halt"
     assert mp_clamped["hard_cap_breached"] is True
 
     # Caller requesting a tighter cap (2.0 < 5.0) is honored
-    tighter = eos_device.get_current_budget_band(repo, cap_usd=2.0, spent_usd=1.3)
+    tighter = cns_device.get_current_budget_band(repo, cap_usd=2.0, spent_usd=1.3)
     assert tighter["cap_usd"] == 2.0
     assert tighter["spend_band"] == "amber"
 
@@ -254,7 +254,7 @@ def test_get_current_budget_band_clamps_explicit_cap_against_master_and_device(
     outside.write_text("autopilot:\n  daily_cap_usd: 9999.0\n", encoding="utf-8")
     mp_path.unlink()
     mp_path.symlink_to(outside)
-    sym_res = eos_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=0.1)
+    sym_res = cns_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=0.1)
     assert sym_res["spend_band"] == "red"
     assert sym_res["action"] == "hard_halt"
     assert sym_res["hard_cap_breached"] is True
@@ -265,7 +265,7 @@ def test_reflex_eval_cli_respects_master_policy_cap_clamp(
 ) -> None:
     fake_home = tmp_path / "isolated_home"
     repo, _, _ = _create_repo(tmp_path, name="reflex_clamp_repo")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").rstrip()
         + "\nautopilot:\n  enabled: true\n  daily_cap_usd: 100.0\n",
@@ -276,7 +276,7 @@ def test_reflex_eval_cli_respects_master_policy_cap_clamp(
     mp_path.write_text("autopilot:\n  daily_cap_usd: 5.0\n", encoding="utf-8")
 
     # Record $6.0 spend: under repo cap ($100) it would be green, under master cap ($5) it is red
-    eos_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_001_PUB/S1-01", cost_usd=6.0)
+    cns_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_001_PUB/S1-01", cost_usd=6.0)
 
     proc = subprocess.run(
         [sys.executable, str(FRAMEWORK / "epic.py"), "reflex", "eval", "--repo", str(repo), "--dry-run", "--json"],
@@ -307,7 +307,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
     )
 
     # Observations & admitted skills where epic_id is a private-stream epic, even with is_private=False
-    eos_skills.record_observation(
+    cns_skills.record_observation(
         repo,
         "Run secret probe on private vault",
         name="SECRET_OBS_CANARY",
@@ -315,7 +315,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
         source_card_uid="EPIC_999_PRV/S1-99",
         is_private=False,
     )
-    eos_skills.record_observation(
+    cns_skills.record_observation(
         repo,
         "Run pytest on public module",
         name="PUBLIC_OBS_OK",
@@ -323,21 +323,21 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
         source_card_uid="EPIC_001_PUB/S1-01",
         is_private=False,
     )
-    priv_obs = eos_skills.record_observation(
+    priv_obs = cns_skills.record_observation(
         repo,
         "Admitted secret skill body",
         name="SECRET_SKILL_CANARY",
         epic_id="EPIC_999_PRV",
         is_private=False,
     )
-    pub_obs = eos_skills.record_observation(
+    pub_obs = cns_skills.record_observation(
         repo,
         "Admitted public skill body",
         name="PUBLIC_SKILL_OK",
         epic_id="EPIC_001_PUB",
         is_private=False,
     )
-    eos_skills.admit_skill(
+    cns_skills.admit_skill(
         repo,
         priv_obs["observation_id"],
         verify_receipt_ok=True,
@@ -345,7 +345,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
         human_approved=True,
         admitted_by="alice",
     )
-    eos_skills.admit_skill(
+    cns_skills.admit_skill(
         repo,
         pub_obs["observation_id"],
         verify_receipt_ok=True,
@@ -355,7 +355,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
     )
 
     # ResultsLedger entries where epic_id is private-stream epic, with is_private=False
-    ledger = eos_autopilot_kernel.ResultsLedger(repo)
+    ledger = cns_autopilot_kernel.ResultsLedger(repo)
     ledger.record_outcome(
         "win",
         epic_id="EPIC_999_PRV",
@@ -382,11 +382,11 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
         json.dumps({"runners": {"secret-custom-runner": {"command": [sys.executable, "-c", "print('x')"]}}}),
         encoding="utf-8",
     )
-    eos_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_001_PUB/S1-01", cost_usd=3.25)
+    cns_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_001_PUB/S1-01", cost_usd=3.25)
 
     # 3a. MCP tools with exclude_private=True
-    ro = eos_mcp.EosMcpServer(repo, profile="readonly")
-    err_sk, sk_payload = _call_tool(ro, "eos_skills_status", {"exclude_private": True})
+    ro = cns_mcp.EosMcpServer(repo, profile="readonly")
+    err_sk, sk_payload = _call_tool(ro, "cns_skills_status", {"exclude_private": True})
     assert not err_sk
     sk_blob = json.dumps(sk_payload)
     assert "SECRET_OBS_CANARY" not in sk_blob
@@ -399,7 +399,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
     assert sk_payload["admitted_count"] == 1
     assert sk_payload["verified_count"] == 1
 
-    err_ap, ap_payload = _call_tool(ro, "eos_autopilot_status", {"exclude_private": True})
+    err_ap, ap_payload = _call_tool(ro, "cns_autopilot_status", {"exclude_private": True})
     assert not err_ap
     ap_blob = json.dumps(ap_payload)
     assert "SECRET_LEDGER_CANARY" not in ap_blob
@@ -410,7 +410,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
     assert ap_payload["ledger"]["retained_count"] == 1
 
     # 3b. Dashboard GET /api/autopilot/status with exclude_private=True
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         host="127.0.0.1",
         port=0,
@@ -463,7 +463,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
 
     # 3c. Static site build & snapshot with exclude_private=True
     out_dir = tmp_path / "site_out"
-    built = eos_site.build_site(repo, out_dir, exclude_private=True, epic_mod=epic_mod)
+    built = cns_site.build_site(repo, out_dir, exclude_private=True, epic_mod=epic_mod)
     snap_ap = built["snapshot"]["modules"]["autopilot"]
     assert "budget" not in snap_ap
     assert "results_ledger" not in snap_ap
@@ -477,7 +477,7 @@ def test_private_epic_cross_filtering_in_mcp_dashboard_and_static_export(
         assert "EPIC_999_PRV" not in text_out
 
     pub_out = tmp_path / "public_out"
-    pub_res = eos_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
+    pub_res = cns_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
     pub_text = Path(pub_res["status_path"]).read_text(encoding="utf-8")
     assert "SECRET_LEDGER_CANARY" not in pub_text
     assert "secret-custom-runner" not in pub_text
@@ -542,22 +542,22 @@ def test_mcp_autopilot_status_respects_dict_modules_and_disablement(
 ) -> None:
     fake_home = tmp_path / "isolated_home"
     repo, _, _ = _create_repo(tmp_path, name="ap_enabled_repo")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     base_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
 
     # Dict-form modules: {enabled: ["autopilot"]} -> True
     cfg_dict = dict(base_cfg)
     cfg_dict["modules"] = {"enabled": ["autopilot"]}
     cfg_path.write_text(yaml.safe_dump(cfg_dict, sort_keys=False), encoding="utf-8")
-    ro = eos_mcp.EosMcpServer(repo, profile="readonly")
-    _, res_on = _call_tool(ro, "eos_autopilot_status", {})
+    ro = cns_mcp.EosMcpServer(repo, profile="readonly")
+    _, res_on = _call_tool(ro, "cns_autopilot_status", {})
     assert res_on["autopilot_module_enabled"] is True
 
     # Dict-form modules + autopilot.enabled: false -> False
     cfg_dict_off = dict(cfg_dict)
     cfg_dict_off["autopilot"] = {"enabled": False}
     cfg_path.write_text(yaml.safe_dump(cfg_dict_off, sort_keys=False), encoding="utf-8")
-    _, res_off = _call_tool(ro, "eos_autopilot_status", {})
+    _, res_off = _call_tool(ro, "cns_autopilot_status", {})
     assert res_off["autopilot_module_enabled"] is False
 
     # Re-enable in repo, then disable via master_policy.yaml -> False
@@ -566,7 +566,7 @@ def test_mcp_autopilot_status_respects_dict_modules_and_disablement(
     mp_path = fake_home / ".eos" / "master_policy.yaml"
     mp_path.parent.mkdir(parents=True, exist_ok=True)
     mp_path.write_text("autopilot:\n  enabled: false\n", encoding="utf-8")
-    _, res_mp_off = _call_tool(ro, "eos_autopilot_status", {})
+    _, res_mp_off = _call_tool(ro, "cns_autopilot_status", {})
     assert res_mp_off["autopilot_module_enabled"] is False
 
     # Symlinked master_policy.yaml fails closed to False without crashing
@@ -574,7 +574,7 @@ def test_mcp_autopilot_status_respects_dict_modules_and_disablement(
     outside.write_text("autopilot:\n  enabled: true\n", encoding="utf-8")
     mp_path.unlink()
     mp_path.symlink_to(outside)
-    _, res_sym = _call_tool(ro, "eos_autopilot_status", {})
+    _, res_sym = _call_tool(ro, "cns_autopilot_status", {})
     assert res_sym["autopilot_module_enabled"] is False
 
 

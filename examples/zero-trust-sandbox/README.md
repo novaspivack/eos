@@ -1,6 +1,6 @@
 # Zero-Trust Metaswarm Sandbox (`eos-zero-trust-sandbox:0.8`)
 
-Reference container image, DevContainer configuration, and deployment guide for isolating untrusted repository code and capping CPU/RAM usage when joining a multi-user EOS Metaswarm.
+Reference container image, DevContainer configuration, and deployment guide for isolating untrusted repository code and capping CPU/RAM usage when joining a multi-user SwarmCNS Metaswarm.
 
 *(Nothing under `examples/` is copied into your repository by `scripts/install.py`. For your active repository, `eos sandbox init-devcontainer` writes a profile-tuned copy into gitignored `.eos-local/devcontainer/`.)*
 
@@ -8,7 +8,7 @@ Reference container image, DevContainer configuration, and deployment guide for 
 
 ## 1. Local Joiner Isolation (`eos sandbox` & DevContainer)
 
-When you join someone else's `multi_user` Metaswarm (`team join`), EOS enables `require_sandbox: true` in `.eos-local/policy.json` by default (`team.leader` and `solo` repositories incur zero sandbox friction).
+When you join someone else's `multi_user` Metaswarm (`team join`), SwarmCNS enables `require_sandbox: true` in `.eos-local/policy.json` by default (`team.leader` and `solo` repositories incur zero sandbox friction).
 
 ### Build the Reference Image Once
 
@@ -45,7 +45,7 @@ Both `build_docker_run_args()` and `write_safe_devcontainer()` enforce:
 - `--network=none` by default
 - Zero host `$HOME`, `~/.ssh`, cloud credential, or `/var/run/docker.sock` mounts
 - Zero host `initializeCommand` hooks (which execute on the host before container startup)
-- Optional read-only bind mount of `~/.eos/trusted` at `/opt/eos-trusted` when global trusted EOS is installed
+- Optional read-only bind mount of `~/.eos/trusted` at `/opt/eos-trusted` when global trusted SwarmCNS is installed
 
 If you fully trust the repository on bare metal and accept host risk, a human can explicitly opt out:
 
@@ -61,24 +61,24 @@ Opted-out host runs can still apply lowered scheduling priority and thread-pool 
 
 Untrusted test suites or build scripts often hardcode `multiprocessing.Pool(64)`, `pytest -n auto`, or multi-threaded BLAS/Rust/Go workers that ignore polite hints and starve your laptop.
 
-`framework/eos_sandbox.py` enforces **two complementary layers** derived from `eos_device.load_effective_device_profile(repo_root)`:
+`framework/cns_sandbox.py` enforces **two complementary layers** derived from `cns_device.load_effective_device_profile(repo_root)`:
 
 1. **Kernel CFS & Memory Cgroup Caps (`docker run` / DevContainer `runArgs`):**
    - `--cpus=<cpu_cores>` caps total CPU quota at the Linux kernel scheduler level — even if code spawns 64 Python processes, their aggregate CPU time cannot exceed `<cpu_cores>`.
    - `--memory=<ram_gb>g` enforces a hard cgroup memory limit so runaway allocations cannot OOM-crash the host.
    - `--pids-limit=256` bounds fork bombs and runaway process trees.
 2. **Thread-Pool Environment Throttling (`build_resource_throttle_env()`):**
-   - Sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`, `NUMEXPR_NUM_THREADS`, `RAYON_NUM_THREADS`, `GOMAXPROCS`, `JULIA_NUM_THREADS`, `CMAKE_BUILD_PARALLEL_LEVEL`, `PYTEST_XDIST_AUTO_NUM_WORKERS`, and `EOS_OFFERED_CPU_CORES` to `cpu_cores`.
-   - Sets `EOS_OFFERED_RAM_GB` from `ram_gb` and `EOS_MAX_SUBAGENTS` from `max_subagents_per_card`.
+   - Sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`, `NUMEXPR_NUM_THREADS`, `RAYON_NUM_THREADS`, `GOMAXPROCS`, `JULIA_NUM_THREADS`, `CMAKE_BUILD_PARALLEL_LEVEL`, `PYTEST_XDIST_AUTO_NUM_WORKERS`, and `CNS_OFFERED_CPU_CORES` to `cpu_cores`.
+   - Sets `CNS_OFFERED_RAM_GB` from `ram_gb` and `CNS_MAX_SUBAGENTS` from `max_subagents_per_card`.
 
 ---
 
 ## 3. Cloud Agents & Dedicated Elastic Cloud Docker / GPU Metaswarm Worker Nodes
 
-Because **Grok Build (Cursor Cloud Agents)**, **OpenAI Codex Cloud / ChatGPT sandboxes**, **GitHub Codespaces**, **Railway**, and **dedicated Docker/Kubernetes GPU worker pods** already execute inside Linux OCI containers, they work with EOS zero-trust sandboxing natively with zero extra configuration:
+Because **Grok Build (Cursor Cloud Agents)**, **OpenAI Codex Cloud / ChatGPT sandboxes**, **GitHub Codespaces**, **Railway**, and **dedicated Docker/Kubernetes GPU worker pods** already execute inside Linux OCI containers, they work with SwarmCNS zero-trust sandboxing natively with zero extra configuration:
 
-- `eos_trust.detect_sandbox_environment()` inspects OS/kernel and root-owned (`st_uid == 0`) isolation markers (`/.eos-sandbox-verified`, `/.dockerenv`, `/run/.containerenv`, `/proc/1/cgroup`, and overlayfs root mounts) — never spoofable unprivileged environment variables like `DEVCONTAINER=1`.
-- `eos_sandbox.sandbox_status()` reports `is_sandboxed: true`, `in_oci_container: true`, and informational `cloud_agent_hints` (`cursor-cloud-agent`, `grok-build-cloud`, `openai-codex-cloud`, `github-codespaces`, `railway`, `kubernetes`, `devcontainer`) when running inside a verified container.
+- `cns_trust.detect_sandbox_environment()` inspects OS/kernel and root-owned (`st_uid == 0`) isolation markers (`/.eos-sandbox-verified`, `/.dockerenv`, `/run/.containerenv`, `/proc/1/cgroup`, and overlayfs root mounts) — never spoofable unprivileged environment variables like `DEVCONTAINER=1`.
+- `cns_sandbox.sandbox_status()` reports `is_sandboxed: true`, `in_oci_container: true`, and informational `cloud_agent_hints` (`cursor-cloud-agent`, `grok-build-cloud`, `openai-codex-cloud`, `github-codespaces`, `railway`, `kubernetes`, `devcontainer`) when running inside a verified container.
 
 ### Joining a Metaswarm from an Elastic Cloud Docker / GPU Worker Node
 

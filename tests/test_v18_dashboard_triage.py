@@ -32,11 +32,11 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -52,12 +52,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -76,7 +76,7 @@ def _init_git_repo(tmp_path: Path, name: str = "triage-repo") -> Path:
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\nprivate-epics/\n", encoding="utf-8")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(
             {
                 "repo_id": name,
@@ -116,7 +116,7 @@ def _init_git_repo(tmp_path: Path, name: str = "triage-repo") -> Path:
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -125,7 +125,7 @@ def _create_epic(repo: Path, rel_path: str, epic_id: str, *, private_epic_md: bo
     ep_dir = repo / rel_path
     epic_mod.init_epic(ep_dir, epic_id, f"{epic_id} Title", light=False)
     if private_epic_md:
-        ep_md = ep_dir / "_eos" / "EPIC.md"
+        ep_md = ep_dir / "_cns" / "EPIC.md"
         txt = ep_md.read_text(encoding="utf-8")
         txt = txt.replace("---\n\n", "private: true\nvisibility: private\n---\n\n", 1)
         ep_md.write_text(txt, encoding="utf-8")
@@ -224,20 +224,20 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
     _git(repo, "add", "specs/EPIC_001_PUB")
     _git(repo, "commit", "-m", "add pub epic")
 
-    d1 = eos_intake.create_intake_drop(repo, title="External feature request", body="Please support X", source_channel="email_gmail")
-    d2 = eos_intake.create_intake_drop(repo, title="Interesting competitor note", body="Check Y", source_channel="cli")
-    d3 = eos_intake.create_intake_drop(repo, title="Outdated request", body="Old stuff", source_channel="mcp")
-    d4 = eos_intake.create_intake_drop(repo, title="Claimed drop", body="Busy", source_channel="cli")
+    d1 = cns_intake.create_intake_drop(repo, title="External feature request", body="Please support X", source_channel="email_gmail")
+    d2 = cns_intake.create_intake_drop(repo, title="Interesting competitor note", body="Check Y", source_channel="cli")
+    d3 = cns_intake.create_intake_drop(repo, title="Outdated request", body="Old stuff", source_channel="mcp")
+    d4 = cns_intake.create_intake_drop(repo, title="Claimed drop", body="Busy", source_channel="cli")
     cid1, cid2, cid3, cid4 = d1["card_id"], d2["card_id"], d3["card_id"], d4["card_id"]
 
     # Mark d4 claimed to verify 409 rejection
-    inb_dir = eos_intake.resolve_triage_inbox_epic_dir(repo)
-    c4_path = inb_dir / "_eos" / "work" / f"{cid4}.md"
+    inb_dir = cns_intake.resolve_triage_inbox_epic_dir(repo)
+    c4_path = inb_dir / "_cns" / "work" / f"{cid4}.md"
     c4_txt = c4_path.read_text(encoding="utf-8").replace("status: todo\n", "status: in_progress\n").replace("agent: null\n", "agent: rogue-bot\n")
     c4_path.write_text(c4_txt, encoding="utf-8")
 
     # 1. Read-only server must disable runtime endpoints & return 405
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
     try:
         _, ro_html = _dispatch(srv_ro, "GET", "/")
         ro_rt = _extract_runtime_from_html(ro_html)
@@ -251,7 +251,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         srv_ro.server_close()
 
     # 2. exclude_private=True server must reject all inbox triage mutations with 403
-    srv_pub = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    srv_pub = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
     try:
         _, pub_html = _dispatch(srv_pub, "GET", "/")
         pub_csrf = _extract_runtime_from_html(pub_html)["csrf_token"]
@@ -260,14 +260,14 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
             ("/api/inbox/route", {"card_id": cid2, "to_stream": "ideas"}),
             ("/api/inbox/drop", {"card_id": cid3, "rationale": "duplicate"}),
         ):
-            st, body = _dispatch(srv_pub, "POST", ep_path, body_json=payload, headers={"X-EOS-CSRF": pub_csrf})
+            st, body = _dispatch(srv_pub, "POST", ep_path, body_json=payload, headers={"X-SwarmCNS-CSRF": pub_csrf})
             assert st == 403
             assert body["error"] == "forbidden_path"
     finally:
         srv_pub.server_close()
 
     # 3. Writable + exclude_private=False enforces Host, CSRF, confirm=true, privacy, and 409
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
     try:
         _, html_doc = _dispatch(srv, "GET", "/")
         rt = _extract_runtime_from_html(html_doc)
@@ -280,7 +280,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_host, _ = _dispatch(
             srv, "POST", "/api/inbox/drop",
             body_json={"card_id": cid3, "rationale": "dup"},
-            headers={"Host": "evil.example", "X-EOS-CSRF": csrf},
+            headers={"Host": "evil.example", "X-SwarmCNS-CSRF": csrf},
         )
         assert st_host == 403
 
@@ -292,7 +292,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_noconf, body_noconf = _dispatch(
             srv, "POST", "/api/inbox/promote",
             body_json={"card_id": cid1, "to_epic": "EPIC_090_PRV", "confirm": False},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_noconf == 403
         assert body_noconf["error"] == "quarantine_confirmation_required"
@@ -301,7 +301,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_badconf, _ = _dispatch(
             srv, "POST", "/api/inbox/promote",
             body_json={"card_id": cid1, "to_epic": "EPIC_090_PRV", "confirm": "yes"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_badconf == 400
 
@@ -309,7 +309,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_priv, body_priv = _dispatch(
             srv, "POST", "/api/inbox/promote",
             body_json={"card_id": cid1, "to_epic": pub_ep.name, "confirm": True},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_priv == 403
         assert body_priv["error"] == "block_private_in_tracked_path"
@@ -318,7 +318,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_claimed, body_claimed = _dispatch(
             srv, "POST", "/api/inbox/promote",
             body_json={"card_id": cid4, "to_epic": priv_ep.name, "confirm": True},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_claimed == 409
         assert body_claimed["error"] == "card_claimed_by_agent"
@@ -327,7 +327,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_ok_p, res_p = _dispatch(
             srv, "POST", "/api/inbox/promote",
             body_json={"card_id": cid1, "to_epic": priv_ep.name, "stage": "S1", "confirm": True, "note": "Approved"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok_p == 200
         assert res_p["ok"] is True
@@ -340,7 +340,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_ok_r, res_r = _dispatch(
             srv, "POST", "/api/inbox/route",
             body_json={"card_id": cid2, "to_stream": "ideas", "note": "Keep for research"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok_r == 200
         assert res_r["ok"] is True
@@ -351,7 +351,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_bad_r, _ = _dispatch(
             srv, "POST", "/api/inbox/route",
             body_json={"card_id": cid3, "to_stream": "inbox"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_bad_r == 400
 
@@ -359,7 +359,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_bad_d, _ = _dispatch(
             srv, "POST", "/api/inbox/drop",
             body_json={"card_id": cid3, "rationale": "   "},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_bad_d == 400
 
@@ -367,7 +367,7 @@ def test_inbox_triage_http_apis_security_guards_and_lifecycle(tmp_path: Path) ->
         st_ok_d, res_d = _dispatch(
             srv, "POST", "/api/inbox/drop",
             body_json={"card_id": cid3, "rationale": "Stale / obsolete"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok_d == 200
         assert res_d["ok"] is True
@@ -396,7 +396,7 @@ def test_snapshot_readiness_score_and_merge_confidence(tmp_path: Path) -> None:
     digest = hashlib.sha256(log_p.read_bytes()).hexdigest()
 
     # Done dependency card S1-00 (should NOT have readiness_score because status=done)
-    (ep / "_eos" / "work" / "S1-00.md").write_text(
+    (ep / "_cns" / "work" / "S1-00.md").write_text(
         "---\nid: S1-00\ntitle: \"Done dep\"\nstage: S1\nstatus: done\n"
         "owns_paths: [src/a.py]\n"
         f"evidence: [evidence/verify-S1-00.log]\nevidence_hashes:\n  evidence/verify-S1-00.log: sha256:{digest}\n"
@@ -404,34 +404,34 @@ def test_snapshot_readiness_score_and_merge_confidence(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     # High score unclaimed todo card S1-01 -> 100 (high)
-    (ep / "_eos" / "work" / "S1-01.md").write_text(
+    (ep / "_cns" / "work" / "S1-01.md").write_text(
         "---\nid: S1-01\ntitle: \"Ready High\"\nstage: S1\nstatus: todo\n"
         "owns_paths: [src/b.py]\ndepends_on: [S1-00]\n"
         "---\n\n## Acceptance\n\n- Tests pass.\n",
         encoding="utf-8",
     )
     # Medium score unclaimed todo card S1-02 -> missing owns_paths (-25) -> 75 (medium)
-    (ep / "_eos" / "work" / "S1-02.md").write_text(
+    (ep / "_cns" / "work" / "S1-02.md").write_text(
         "---\nid: S1-02\ntitle: \"Ready Medium\"\nstage: S1\nstatus: todo\n"
         "depends_on: [S1-00]\n"
         "---\n\n## Acceptance\n\n- Criteria present.\n",
         encoding="utf-8",
     )
     # Draft score unclaimed todo card S1-03 -> protected conflict (-15), unresolved dep (-20), no acceptance (-25), rewound (-15) -> 25 (draft)
-    (ep / "_eos" / "work" / "S1-03.md").write_text(
+    (ep / "_cns" / "work" / "S1-03.md").write_text(
         "---\nid: S1-03\ntitle: \"Ready Draft\"\nstage: S1\nstatus: todo\n"
         "owns_paths: [secrets/key.yaml]\ndepends_on: [S1-01]\nrewound_at_epoch: 2\n"
         "---\n\n## Scope\n\nDraft only.\n",
         encoding="utf-8",
     )
     # Claimed card S1-04 -> must NOT expose readiness_score
-    (ep / "_eos" / "work" / "S1-04.md").write_text(
+    (ep / "_cns" / "work" / "S1-04.md").write_text(
         "---\nid: S1-04\ntitle: \"Claimed Card\"\nstage: S1\nstatus: in_progress\nagent: worker-a\n"
         "owns_paths: [src/c.py]\n---\n\n## Acceptance\n\n- WIP.\n",
         encoding="utf-8",
     )
 
-    snap = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
     by_id = {it["id"]: it for it in snap["items"]}
 
     assert "readiness_score" not in by_id["S1-00"]
@@ -468,9 +468,9 @@ def test_snapshot_readiness_score_and_merge_confidence(tmp_path: Path) -> None:
 def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "chat-v180-repo")
     _create_epic(repo, "specs/EPIC_030_CHT", "EPIC_030_CHT")
-    snap = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
 
-    res = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.8.0?", writable=False)
+    res = cns_control.handle_chat_message(repo, snap, "What's new in EOS v1.8.0?", writable=False)
     assert res["provider"] == "local"
     reply = res["reply"]
     for expected in (
@@ -484,13 +484,13 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         "15",
         "28 templates",
         "19 blueprints",
-        "/eos-design",
-        "/eos-govern",
+        "/cns-design",
+        "/cns-govern",
         "45 operational handbooks",
         "inbox_only",
         "ready --score",
         "Merge Confidence",
-        "eos_factory.yaml",
+        "cns_factory.yaml",
     ):
         assert expected in reply, f"Missing {expected!r} in v1.9.1 chat reply"
 
@@ -498,13 +498,13 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         ("How does eos intake and inbox_only work?", ["evaluate_inbox_quarantine_gate", "inbox_only", "33/33/1/67/69"]),
         ("Explain ready --score bands", ["owns_paths", "## Acceptance", "depends_on", "protected_paths"]),
         ("What is Merge Confidence?", ["HIGH", "MEDIUM", "LOW"]),
-        ("How does eos factory export work?", ["eos_factory.yaml", "evaluate_factory_apply_gate"]),
-        ("What does DOC-18 check?", ["index.lock", "--fix-stale-locks", "EOSStaleLockRace.tla"]),
+        ("How does eos factory export work?", ["cns_factory.yaml", "evaluate_factory_apply_gate"]),
+        ("What does DOC-18 check?", ["index.lock", "--fix-stale-locks", "CnsStaleLockRace.tla"]),
         ("How does release playbook gate-check work?", ["init-playbook", "gate-check", "check_receipt_head_freshness"]),
-        ("Tell me about /eos-design and gemini-cli", ["/eos-design", "gemini-cli", "workspace.google.com/gemini"]),
+        ("Tell me about /cns-design and gemini-cli", ["/cns-design", "gemini-cli", "workspace.google.com/gemini"]),
     ]
     for prompt, tokens in focused:
-        r = eos_control.handle_chat_message(repo, snap, prompt, writable=False)
+        r = cns_control.handle_chat_message(repo, snap, prompt, writable=False)
         assert r["provider"] == "local"
         for tok in tokens:
             assert tok.lower() in r["reply"].lower(), f"Missing {tok!r} for {prompt!r}"
@@ -913,15 +913,15 @@ def test_live_restart_command_includes_repo_root_and_actual_launcher(tmp_path: P
             self.writable = writable
             self.exclude_private = exclude_private
 
-    cmd_consumer = eos_site._build_live_restart_command(_DummyCtx(consumer, writable=True), port=8765)
+    cmd_consumer = cns_site._build_live_restart_command(_DummyCtx(consumer, writable=True), port=8765)
     assert f"cd '{consumer.resolve()}' && python3 eos/epic.py site serve --writable --port 8765" == cmd_consumer
 
     # 2. EOS source repo (framework/epic.py) with --exclude-private
-    eos_src = tmp_path / "eos_src"
-    (eos_src / "framework").mkdir(parents=True)
-    (eos_src / "framework" / "epic.py").write_text("# stub\n", encoding="utf-8")
-    cmd_src = eos_site._build_live_restart_command(_DummyCtx(eos_src, writable=True, exclude_private=True), port=8777)
-    assert f"cd {eos_src.resolve()} && python3 framework/epic.py site serve --writable --exclude-private --port 8777" == cmd_src
+    cns_src = tmp_path / "cns_src"
+    (cns_src / "framework").mkdir(parents=True)
+    (cns_src / "framework" / "epic.py").write_text("# stub\n", encoding="utf-8")
+    cmd_src = cns_site._build_live_restart_command(_DummyCtx(cns_src, writable=True, exclude_private=True), port=8777)
+    assert f"cd {cns_src.resolve()} && python3 framework/epic.py site serve --writable --exclude-private --port 8777" == cmd_src
 
     # 3. Frontend prefers svs.restart_command when supplied by live localhost server
     app_js = (Path(__file__).resolve().parents[1] / "framework" / "site_assets" / "app.js").read_text(encoding="utf-8")

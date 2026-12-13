@@ -1,14 +1,14 @@
-# EOS Quick Start (2 Minutes — `v1.10.4`)
+# SwarmCNS™ Quick Start (2 Minutes — `v2.0.0`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
 >
-> *These 8 pages are the multilingual front door for getting started quickly — the interactive **EOS Dashboard UI** itself supports **14 languages** (including Arabic & Hebrew RTL) via **Settings → Language**.*
+> *These 8 pages are the multilingual front door for getting started quickly — the interactive **SwarmCNS Dashboard UI** itself supports **14 languages** (including Arabic & Hebrew RTL) via **Settings → Language**.*
 
-> **EOS is the agentic nervous system.**
-> **A breakthrough cross-platform coordination layer for AI agents and swarms.**
+> **SwarmCNS (CNS) is the Central Nervous System for AI agent swarms — like a CMS, for agents.**
+> **Say *"card this in your CNS"* or run `cns` / `scns` / `swarmcns` (`cns ui` launches the live Dashboard) across any IDE or chat.**
 
-**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1104--2026-12-12) for `v1.10.4` release notes).
+**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **SwarmCNS (CNS)** (`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`) connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of SwarmCNS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#200--2026-12-12) for `v2.0.0` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
 
@@ -32,17 +32,17 @@ Choose your comfort level — from a **100% reversible dry run** on an isolated 
 Clones your repo into an isolated sibling folder (`../<repo>-eos-trial`), wires the full working `eos/` runtime and repo-local agent rules inside that trial copy, launches the live Dashboard on *your* real codebase, and **never modifies your original repo, `main` branch, or global IDE files** (full playbook: **[instructions/DRY_RUN_PROMPT.md](instructions/DRY_RUN_PROMPT.md)**):
 
 ```markdown
-Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
+Do a zero-risk, reversible SwarmCNS dry run on this repo by reading and following https://raw.githubusercontent.com/swarmcns/swarmcns/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local SwarmCNS checkout).
 ```
 
 When you finish exploring, either promote the trial into your real repo in one step or delete `../<repo>-eos-trial` to leave zero trace.
 
 ### Install Into Your Repo *(New Repo, Existing Repo, or Upgrade)*
 
-Reads **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, audits rule conflicts (`check-rules` / `doctor`) before changing a single file, asks for your approval on the tailored setup plan, wraps appended rules inside reversible `<!-- eos:start --> ... <!-- eos:end -->` markers (clean single-commit install), verifies everything, reminds you to start/restart your Dashboard server, and ends with an interactive 5-option next-steps menu:
+Reads **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, audits rule conflicts (`check-rules` / `doctor`) before changing a single file, asks for your approval on the tailored setup plan, wraps appended rules inside reversible `<!-- cns:start --> ... <!-- cns:end -->` markers (clean single-commit install), verifies everything, reminds you to start/restart your Dashboard server, and ends with an interactive 5-option next-steps menu:
 
 ```markdown
-Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
+Set up this repo to use SwarmCNS by reading and following https://raw.githubusercontent.com/swarmcns/swarmcns/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local SwarmCNS checkout).
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -51,26 +51,26 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 ## 2. Option B: Manual Setup & Install Options
 
-Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_RULES.md`, `EPIC_DEVELOPMENT_DISCIPLINE.md`), templates, blueprints, and Dashboard assets without ever overwriting your existing `AGENTS.md` or copying EOS's own `specs/` or `examples/`:
+Every install copies the **full SwarmCNS runtime** (`eos/`), agent rules (`CNS_AGENT_RULES.md`, `EPIC_DEVELOPMENT_DISCIPLINE.md`), templates, blueprints, and Dashboard assets without ever overwriting your existing `AGENTS.md` or copying SwarmCNS's own `specs/` or `examples/`:
 
 | Install Command | What It Installs | Best For |
 | :--- | :--- | :--- |
-| Plain install (`--destination <repo>`) | Full EOS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
-| `10-second eos init` (`uvx epic-operating-system init`) | Safe read-only repo X-Ray (`--scan-todos` opt-in, multi-language profiler hints), reversible `<!-- eos:start -->` markers across 13 detected clients (including Gemini CLI), strict `[y/N]` opt-in background service consent, `--trial`, `--uninstall` | Fastest zero-config onboarding from PyPI / `uvx` |
-| Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
+| Plain install (`--destination <repo>`) | Full SwarmCNS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
+| `10-second eos init` (`uvx swarmcns init`) | Safe read-only repo X-Ray (`--scan-todos` opt-in, multi-language profiler hints), reversible `<!-- cns:start -->` markers across 13 detected clients (including Gemini CLI), strict `[y/N]` opt-in background service consent, `--trial`, `--uninstall` | Fastest zero-config onboarding from PyPI / `uvx` |
+| Starter install (`--with-starter`) | Full SwarmCNS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/CNS_HOME.md` | First-time exploration or brand-new sandbox repos |
 | Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized Autopilot dispatch, research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM/Sentry/CI working sets, proof, release, or ops workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
-| PyPI CLI Package (`pip install epic-operating-system`) | Standalone `eos` and `eos-mcp` commands on `PATH` with zero-trust import isolation | Instant CLI, MCP server (`uvx` / `eos-mcp`), `$0` `eos sim-lab`, and Hermes / MCP Registry clients |
-| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`, `67` tools), `16` native `/eos*` slash commands (adding `/eos-panel`, `/eos-flow`, `/eos-govern`) + `17` skills & lean pointer rule |
+| PyPI CLI Package (`pip install swarmcns`) | Standalone `eos` and `cns-mcp` commands on `PATH` with zero-trust import isolation | Instant CLI, MCP server (`uvx` / `cns-mcp`), `$0` `eos sim-lab`, and Hermes / MCP Registry clients |
+| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`, `67` tools), `16` native `/eos*` slash commands (adding `/cns-panel`, `/cns-flow`, `/cns-govern`) + `17` skills & lean pointer rule |
 
 ```sh
 # 10-second onboarding via uvx (preview read-only X-Ray first with --dry-run)
-uvx epic-operating-system init --dry-run
+uvx swarmcns init --dry-run
 
-# Plain install — full EOS runtime, no sample epic (recommended for existing repos)
+# Plain install — full SwarmCNS runtime, no sample epic (recommended for existing repos)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 
-# Starter install — full EOS runtime + 4-card onboarding example epic (specs/EPIC_000_EOS)
+# Starter install — full SwarmCNS runtime + 4-card onboarding example epic (specs/EPIC_000_EOS)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # Optional domain modules (repeatable)
@@ -80,7 +80,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-
 python3 /path/to/eos/scripts/install_global.py
 ```
 
-Add EOS's local generated directories and lockfiles to your repository's `.gitignore` (or run `python3 eos/epic.py doctor --fix-gitignore`) so ephemeral board state never pollutes commits:
+Add SwarmCNS's local generated directories and lockfiles to your repository's `.gitignore` (or run `python3 eos/epic.py doctor --fix-gitignore`) so ephemeral board state never pollutes commits:
 
 ```gitignore
 .eos-site/
@@ -88,10 +88,10 @@ Add EOS's local generated directories and lockfiles to your repository's `.gitig
 .eos-board/
 .eos-local/
 **/.eos.lock
-eos/eos_local_streams.yaml
+eos/cns_local_streams.yaml
 ```
 
-Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.md` and merge `AGENTS.eos.example.md` into your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`), then run `python3 eos/epic.py check-rules --strict` to verify zero rule conflicts. Configure smooth Allow/Deny terminal presets (and optional local Grok Bot access) via [Agent Permissions](docs/AGENT_PERMISSIONS.md), and see the [Installation Guide](docs/INSTALLATION.md) for full configuration details.
+Next, follow **Section 1 (Localization Checklist)** inside `eos/CNS_AGENT_RULES.md` and merge `AGENTS.eos.example.md` into your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`), then run `python3 eos/epic.py check-rules --strict` to verify zero rule conflicts. Configure smooth Allow/Deny terminal presets (and optional local Grok Bot access) via [Agent Permissions](docs/AGENT_PERMISSIONS.md), and see the [Installation Guide](docs/INSTALLATION.md) for full configuration details.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -99,12 +99,12 @@ Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.
 
 ## 3. Core Day-1 Workflow
 
-You don't need to type low-level `claim`, `comment`, or `release` commands by hand — your coding agents run those automatically once `EOS_AGENT_RULES.md` is wired into your tool. A human's real Day-1 loop is just four steps:
+You don't need to type low-level `claim`, `comment`, or `release` commands by hand — your coding agents run those automatically once `CNS_AGENT_RULES.md` is wired into your tool. A human's real Day-1 loop is just four steps:
 
-1. **Install EOS & wire your agent rules:** Use **Option A (1 Prompt)** above, or run the manual installer in Section 2, add the `.gitignore` lines, point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`, and optionally configure terminal allowlists via the [Agent Permissions Guide](docs/AGENT_PERMISSIONS.md).
+1. **Install SwarmCNS & wire your agent rules:** Use **Option A (1 Prompt)** above, or run the manual installer in Section 2, add the `.gitignore` lines, point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/CNS_AGENT_RULES.md`, and optionally configure terminal allowlists via the [Agent Permissions Guide](docs/AGENT_PERMISSIONS.md).
 2. **Adopt an existing repo — or plan a new project with your agent:**
-   - **Existing repository:** Paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it reads your existing PRDs, roadmap, and codebase and organizes active work into EOS epics cleanly without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
-   - **New project:** Describe what you are building and have your coding agent write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist architecture/security review) or EOS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
+   - **Existing repository:** Paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it reads your existing PRDs, roadmap, and codebase and organizes active work into SwarmCNS epics cleanly without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+   - **New project:** Describe what you are building and have your coding agent write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist architecture/security review) or SwarmCNS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)).
 3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode via `~/.eos/bin/eos` after running `scripts/install_global.py`) to review your plan, drag-prioritize the Kanban queue, switch between **14 languages (including full RTL for Arabic and Hebrew)** in **Settings**, pop any tab out into a multi-monitor window with **`↗ Pop Out`**, and approve open decisions:
 
 ```sh
@@ -115,9 +115,9 @@ python3 eos/epic.py site serve --writable --port 8765
 ~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
 
-4. **Start your coding agent or parallel agents:** Tell your coding agent — or start a parallel multi-agent task (such as Claude Code / Codex / Cursor subagents, Antigravity `/swarm`, or a multi-IDE Metaswarm) — to execute ready work from `specs/EOS_HOME.md`. Your agents automatically claim cards, declare file scopes, post board updates, hash evidence, and run strict validation behind the scenes — and you can search past work anytime with `eos recall` or smoke-test the engine with `$0` `eos sim-lab`.
+4. **Start your coding agent or parallel agents:** Tell your coding agent — or start a parallel multi-agent task (such as Claude Code / Codex / Cursor subagents, Antigravity `/swarm`, or a multi-IDE Metaswarm) — to execute ready work from `specs/CNS_HOME.md`. Your agents automatically claim cards, declare file scopes, post board updates, hash evidence, and run strict validation behind the scenes — and you can search past work anytime with `eos recall` or smoke-test the engine with `$0` `eos sim-lab`.
 
-Want to inspect the exact CLI commands your agents run — or invoke power-user controls directly? Jump to **[6. CLI Cheat Sheet](#6-cli-cheat-sheet)** below, or read the [User Guide](docs/USER_GUIDE.md) and [EOS Vocabulary](docs/VOCABULARY.md).
+Want to inspect the exact CLI commands your agents run — or invoke power-user controls directly? Jump to **[6. CLI Cheat Sheet](#6-cli-cheat-sheet)** below, or read the [User Guide](docs/USER_GUIDE.md) and [SwarmCNS Vocabulary](docs/VOCABULARY.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -125,7 +125,7 @@ Want to inspect the exact CLI commands your agents run — or invoke power-user 
 
 ## 4. Try the Bundled Showcase & Safe Upgrades
 
-Before changing your own repository, you can run EOS's test suite and explore the synthetic 16-epic **Demo Project** directly inside your EOS checkout. The local Dashboard binds strictly to loopback (`127.0.0.1`) and stays read-only by default:
+Before changing your own repository, you can run SwarmCNS's test suite and explore the synthetic 16-epic **Demo Project** directly inside your SwarmCNS checkout. The local Dashboard binds strictly to loopback (`127.0.0.1`) and stays read-only by default:
 
 ```sh
 # 1. Create a virtual environment and run the offline test suite
@@ -144,10 +144,10 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 Adding `--writable` unlocks drag-to-prioritize Kanban ordering, universal card actions, and claimed-card immutability locks (`HTTP 409`). For a click-by-click tour plus the 30-second multi-IDE Collision Lab, see the [Demo Project & Collision Lab Handbook](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
-To upgrade an existing installation during a quiet window (when no agent is actively mutating `_eos/`), pull the latest EOS and run the fast single-command upgrader:
+To upgrade an existing installation during a quiet window (when no agent is actively mutating `_eos/`), pull the latest SwarmCNS and run the fast single-command upgrader:
 
 ```sh
-# 1. Pull the latest EOS release (or `pip install -U epic-operating-system` if installed from PyPI)
+# 1. Pull the latest SwarmCNS release (or `pip install -U swarmcns` if installed from PyPI)
 git -C /path/to/eos pull
 
 # 2. Upgrade framework code, assets, rules, quick doctor & repo-scoped 7-day FinOps telemetry
@@ -160,13 +160,13 @@ python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
 cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-The upgrader verifies `eos/EOS_MANIFEST.json` against local modifications and active `in_progress` claims (blocking unsafe overwrites unless `--force` is passed), runs the fast `--no-epics` **Post-Upgrade Doctor**, and refreshes repo-scoped FinOps usage telemetry automatically (`--no-ingest` to skip; run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation).
+The upgrader verifies `eos/CNS_MANIFEST.json` against local modifications and active `in_progress` claims (blocking unsafe overwrites unless `--force` is passed), runs the fast `--no-epics` **Post-Upgrade Doctor**, and refreshes repo-scoped FinOps usage telemetry automatically (`--no-ingest` to skip; run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation).
 
 | Updated by `--upgrade` | Strictly Preserved by `--upgrade` |
 | :--- | :--- |
-| Framework runtime (`eos/*.py`) and templates | `eos/eos_repo_config.yaml` and `eos/eos_local_streams.yaml` |
+| Framework runtime (`eos/*.py`) and templates | `eos/cns_repo_config.yaml` and `eos/cns_local_streams.yaml` |
 | Dashboard static assets (`eos/site_assets/`) | `eos/ENV_PREFIX` and custom `eos/footers/` |
-| `eos/EOS_AGENT_RULES.md` and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` | Existing `AGENTS.md`, `CLAUDE.md`, and all `_eos/` cards/decisions |
+| `eos/CNS_AGENT_RULES.md` and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` | Existing `AGENTS.md`, `CLAUDE.md`, and all `_eos/` cards/decisions |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -181,7 +181,7 @@ Pick the copy-ready runbook that matches how you work today. Every workflow runs
 Solo mode runs with zero security ceremony, zero invites, and zero container overhead while still enforcing POSIX `flock` locks, append-only decisions, and hash-bound evidence freshness.
 
 ```sh
-# 1. Install EOS + starter epic once
+# 1. Install SwarmCNS + starter epic once
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # 2. Run the local writable Dashboard (loopback 127.0.0.1 only)
@@ -215,10 +215,10 @@ python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
 
 ### Runbook 3 — Distributed / Community Team Swarm + Embeddable Portal
 
-Solo repositories and the `team.leader` keep zero friction. When joining an external `multi_user` Metaswarm or accepting outside community contributors, EOS verifies repository integrity from an out-of-repo read-only CLI (`~/.eos/bin/eos`), enforces container sandboxing, caps daily spend, and exports allowlist-only public status widgets ([Security Model](SECURITY.md) · [Community Swarm Portal Handbook](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)).
+Solo repositories and the `team.leader` keep zero friction. When joining an external `multi_user` Metaswarm or accepting outside community contributors, SwarmCNS verifies repository integrity from an out-of-repo read-only CLI (`~/.eos/bin/eos`), enforces container sandboxing, caps daily spend, and exports allowlist-only public status widgets ([Security Model](SECURITY.md) · [Community Swarm Portal Handbook](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)).
 
 ```sh
-# 1. Install the Global Trusted CLI once from official novaspivack/eos (~/.eos/bin/eos)
+# 1. Install the Global Trusted CLI once from official swarmcns/swarmcns (~/.eos/bin/eos)
 python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 # 2. Verify any external checkout BEFORE opening it in an AI IDE
@@ -293,25 +293,25 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP Profile | Tool Count | Capabilities & Safety Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `33` tools | Status, ready queue, card reads, `O(N)` GraphRAG recall (`eos_recall_related`), backlog hygiene & bulk previews (`eos_backlog_hygiene`, `eos_bulk_preview`), personas/teams/workflows inspection (`eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`), model router & skill catalog status (`eos_models_status`, `eos_skills_catalog_search`), cross-repo status (`eos_cross_repo_status`), `L0..L4` check (`eos_mandate_check_change`), Autopilot/Reflex/Skills status, PR Proof Gate (`eos_check_pr_proof`), linked worktree inspection, FinOps leaderboard, dirty worktree diffs, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `eos_ops_due`, and `8` privacy-filtered `eos://` resources. |
+| **`readonly`** | `33` tools | Status, ready queue, card reads, `O(N)` GraphRAG recall (`cns_recall_related`), backlog hygiene & bulk previews (`cns_backlog_hygiene`, `cns_bulk_preview`), personas/teams/workflows inspection (`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), model router & skill catalog status (`cns_models_status`, `cns_skills_catalog_search`), cross-repo status (`cns_cross_repo_status`), `L0..L4` check (`cns_mandate_check_change`), Autopilot/Reflex/Skills status, PR Proof Gate (`cns_check_pr_proof`), linked worktree inspection, FinOps leaderboard, dirty worktree diffs, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `cns_ops_due`, and `8` privacy-filtered `cns://` resources. |
 | **`owner_readonly`** | `33` tools | Same `33` read-only tools plus owner-authorized private-stream read access for remote personal assistants over loopback HTTP MCP (`eos mcp serve --transport http`). |
-| **`inbox_only`** | `1` tool | Blind write-only `eos_intake_add` (`inbox_intake` tier) for external email bridges, `support@epicos.dev` back office, Workspace Gemini flows, and Slack/Discord bots; denies all `read`, `cos_write`, `execution_claim`, and `resources/list` access. |
-| **`cos`** *(default)* | `67` tools | Adds quarantined intake (`eos_intake_add`), quarantined external skill proposals (`eos_skills_propose_external`), cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), worktree GC (`eos_worktree_gc`), archive-before-reset rewind (`eos_rewind_card`), reversible card archive/trash (`eos_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` global kill-switch (`eos_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts & email actions, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
-| **`full`** | `69` tools | Adds `eos_claim` and `eos_release`; typed `effect_class` & `outcome_state` metadata with all safety, constitutional, and quota gates enforced and `HUMAN_ONLY_ESCAPE_TOOLS` denied across all `5` profiles. |
+| **`inbox_only`** | `1` tool | Blind write-only `cns_intake_add` (`inbox_intake` tier) for external email bridges, `support@swarmcns.ai` back office, Workspace Gemini flows, and Slack/Discord bots; denies all `read`, `cos_write`, `execution_claim`, and `resources/list` access. |
+| **`cos`** *(default)* | `67` tools | Adds quarantined intake (`cns_intake_add`), quarantined external skill proposals (`cns_skills_propose_external`), cards/bugs/comments, atomic backlog promotion (`cns_promote_card`), worktree GC (`cns_worktree_gc`), archive-before-reset rewind (`cns_rewind_card`), reversible card archive/trash (`cns_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts & email actions, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
+| **`full`** | `69` tools | Adds `cns_claim` and `cns_release`; typed `effect_class` & `outcome_state` metadata with all safety, constitutional, and quota gates enforced and `HUMAN_ONLY_ESCAPE_TOOLS` denied across all `5` profiles. |
 
-- **Strict Non-Autopilot Zero-Tax Default + Opt-In Governance:** EOS adds zero governance friction or `DOC-19` noise until you opt in with `/eos-govern` or `eos/mandates.yaml` (backed by the agent-immutable `Layer 0.5` Default EOS AI Constitution, 9 mandate templates, 8 monotonic dials, and Causal Decision Rollback). See the [Autonomous Project Lifecycle Handbook](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
+- **Strict Non-Autopilot Zero-Tax Default + Opt-In Governance:** SwarmCNS adds zero governance friction or `DOC-19` noise until you opt in with `/cns-govern` or `eos/mandates.yaml` (backed by the agent-immutable `Layer 0.5` Default SwarmCNS AI Constitution, 9 mandate templates, 8 monotonic dials, and Causal Decision Rollback). See the [Autonomous Project Lifecycle Handbook](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
 > [!TIP]
 > **Smart 3-Tier Model Routing (Before Enabling Continuous Autopilot):** Always your choice — to keep continuous unattended runs fast and affordable without sacrificing architecture or verification quality, pair three tiers:
 > 1. **`$0` Deterministic Layer:** Use `eos reflex` and `wake_on:` triggers for polling, triage, and event filtering (`$0` LLM tokens).
 > 2. **Local or Cost-Optimized Hosted Models for Continuous Loops:** Consider routing long unattended `eos dispatch` Autopilot loops to locally hosted models (**Ollama**, **LM Studio**, **vLLM**) or low-cost hosted models (**DeepSeek**, **OpenRouter** Flash/mini) rather than expensive frontier models.
-> 3. **Frontier Models for High-Leverage Judgment:** Reserve frontier models for architecture (`/eos-design`), complex multi-file debugging, and independent cross-model `@verifier` audits (`Writer != Auditor`). See [Autopilot, Reflexes, Skills & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md).
+> 3. **Frontier Models for High-Leverage Judgment:** Reserve frontier models for architecture (`/cns-design`), complex multi-file debugging, and independent cross-model `@verifier` audits (`Writer != Auditor`). See [Autopilot, Reflexes, Skills & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md).
 
-- **Real-time alerts:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on new decisions, sentinels, pauses, and 100% epic completions. Pair OpenClaw chat relays (Telegram, WhatsApp, Slack, Discord) or scheduled email digests with `cos_daily_briefing` and `eos_ops_due`.
+- **Real-time alerts:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on new decisions, sentinels, pauses, and 100% epic completions. Pair OpenClaw chat relays (Telegram, WhatsApp, Slack, Discord) or scheduled email digests with `cos_daily_briefing` and `cns_ops_due`.
 
 ### Runbook 7 — Demo Project + 30-Second Collision Lab & Formal Verification
 
-Explore the 16-epic **Demo Project**, inspect built-in card templates and loop blueprints, stress-test live multi-IDE coordination in a 30-second **Collision Lab**, or run EOS's static AST and formal verification checks locally ([Verification Report](docs/VERIFICATION.md) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
+Explore the 16-epic **Demo Project**, inspect built-in card templates and loop blueprints, stress-test live multi-IDE coordination in a 30-second **Collision Lab**, or run SwarmCNS's static AST and formal verification checks locally ([Verification Report](docs/VERIFICATION.md) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
 
 ```sh
 # 1. Tour the 16-epic Demo Project and inspect 28 card templates / 9 mandate templates / 19 loop blueprints / 4 starter workflows / 5 teams / 13 optional personas
@@ -328,12 +328,12 @@ python3 framework/epic.py methodology list --json
 python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
 python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
 
-# 3. Run <1s static AST ratchets and Lean/TLA+ formal sync checks in the EOS repo
-python3 scripts/check_eos_invariants.py
-python3 scripts/export_eos_tables_to_lean.py --check
+# 3. Run <1s static AST ratchets and Lean/TLA+ formal sync checks in the SwarmCNS repo
+python3 scripts/check_cns_invariants.py
+python3 scripts/export_cns_tables_to_lean.py --check
 ```
 
-**Next steps:** Browse the [FAQ](docs/FAQ.md) (`93` Q&A), explore the [45 Operational Handbooks](docs/handbooks/README.md) (including [Workflows, Teams, Personas & Dialectical Panels](docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [Quality Gates, Remote Leases & Contributor Fork Mode](docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [Breakthrough Discovery & Dialectical Panels](docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Model Routing & API Keys](docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Autonomous Project Lifecycle](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community & Support Control Plane](docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Background Services & Auto-Start](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git-Native Knowledge Factory](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Inbox Triage & Email Bridge](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path Profiling & Speedup](docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorous Design (`/eos-design`)](docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflexes, Skills & ACP](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab](docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md) (private support: `support@epicos.dev`), and [Architecture Guide](docs/ARCHITECTURE.md).
+**Next steps:** Browse the [FAQ](docs/FAQ.md) (`93` Q&A), explore the [45 Operational Handbooks](docs/handbooks/README.md) (including [Workflows, Teams, Personas & Dialectical Panels](docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [Quality Gates, Remote Leases & Contributor Fork Mode](docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [Breakthrough Discovery & Dialectical Panels](docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Model Routing & API Keys](docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Autonomous Project Lifecycle](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community & Support Control Plane](docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Background Services & Auto-Start](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git-Native Knowledge Factory](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Inbox Triage & Email Bridge](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path Profiling & Speedup](docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorous Design (`/cns-design`)](docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflexes, Skills & ACP](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab](docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md) (private support: `support@swarmcns.ai`), and [Architecture Guide](docs/ARCHITECTURE.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -341,7 +341,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 
 ## 6. CLI Cheat Sheet
 
-Your coding agents run most of the card lifecycle commands below automatically once wired to `eos/EOS_AGENT_RULES.md`. Keep this section handy whenever you want to launch Dashboards, steer work directly, run health/security checks, coordinate Metaswarms, or script automations.
+Your coding agents run most of the card lifecycle commands below automatically once wired to `eos/CNS_AGENT_RULES.md`. Keep this section handy whenever you want to launch Dashboards, steer work directly, run health/security checks, coordinate Metaswarms, or script automations.
 
 ### Dashboard, Multi-Repo Portfolio & Public Export
 
@@ -409,9 +409,9 @@ python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravi
 python3 eos/epic.py intake add --title "Investigate retry spike" --body "Observed 502s on edge relay"
 python3 eos/epic.py intake triage INB-20261209-001 --action promote --to-epic specs/EPIC_001_APP --confirm
 
-# Export, plan, or apply declarative eos_factory.yaml config
-python3 eos/epic.py factory export --output eos_factory.yaml
-python3 eos/epic.py factory plan --file eos_factory.yaml
+# Export, plan, or apply declarative cns_factory.yaml config
+python3 eos/epic.py factory export --output cns_factory.yaml
+python3 eos/epic.py factory plan --file cns_factory.yaml
 ```
 
 ### Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
@@ -467,7 +467,7 @@ python3 eos/epic.py deps check --scan-imports
 python3 eos/epic.py digest --weekly --days 7
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
 python3 eos/epic.py sim-lab --json
-python3 eos/eos_sim.py --suite extended --json
+python3 eos/cns_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict

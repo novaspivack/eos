@@ -1,4 +1,4 @@
-"""Tests for fast scan_repo_stale_evidence(), unified worktree ChatArchive + .chat.lock, and eos_site S1-01/S2-01 routes."""
+"""Tests for fast scan_repo_stale_evidence(), unified worktree ChatArchive + .chat.lock, and cns_site S1-01/S2-01 routes."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import audit_state
-import eos_board
-import eos_chat_store
-import eos_control
-import eos_site
+import cns_board
+import cns_chat_store
+import cns_control
+import cns_site
 import epic
 import streams
 
@@ -232,9 +232,9 @@ def test_fast_scan_repo_stale_evidence_respects_exclude_private(tmp_path, monkey
     repo.mkdir()
     _git(repo, "init")
     (repo / ".gitignore").write_text("private/\ninternal/\n.eos-local/\n", encoding="utf-8")
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
-    cfg_path = eos_dir / "eos_repo_config.yaml"
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
+    cfg_path = cns_dir / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: priv-demo\n"
         "streams:\n"
@@ -299,14 +299,14 @@ def test_fast_scan_repo_stale_evidence_respects_exclude_private(tmp_path, monkey
 
 
 # ---------------------------------------------------------------------------
-# 2. eos_chat_store worktree unification & advisory .chat.lock concurrency
+# 2. cns_chat_store worktree unification & advisory .chat.lock concurrency
 # ---------------------------------------------------------------------------
 
 def test_chat_store_resolves_linked_worktree_to_primary_root_and_non_git_fallback(tmp_path):
     # Non-git directory falls back cleanly to resolved path
     plain_dir = tmp_path / "not_a_git_repo"
     plain_dir.mkdir()
-    plain_archive = eos_chat_store.ChatArchive(plain_dir)
+    plain_archive = cns_chat_store.ChatArchive(plain_dir)
     assert plain_archive.root == plain_dir.resolve() / ".eos-chat"
 
     # Real git repo + linked worktree
@@ -321,10 +321,10 @@ def test_chat_store_resolves_linked_worktree_to_primary_root_and_non_git_fallbac
 
     worktree = tmp_path / "linked_worktree"
     _git(primary, "worktree", "add", str(worktree), "-b", "wt-branch")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
 
-    arch_primary = eos_chat_store.ChatArchive(primary)
-    arch_wt = eos_chat_store.ChatArchive(worktree)
+    arch_primary = cns_chat_store.ChatArchive(primary)
+    arch_wt = cns_chat_store.ChatArchive(worktree)
     assert arch_wt.root == arch_primary.root
     assert arch_wt.root == primary.resolve() / ".eos-chat"
 
@@ -341,15 +341,15 @@ def test_chat_store_resolves_linked_worktree_to_primary_root_and_non_git_fallbac
     assert not (worktree / ".eos-chat").exists()
 
     # Settings saved with scope="repo" from worktree land in primary .eos-chat/settings.json
-    eos_chat_store.save_settings(worktree, {"provider": "local", "context_budget_tokens": 12000}, scope="repo")
+    cns_chat_store.save_settings(worktree, {"provider": "local", "context_budget_tokens": 12000}, scope="repo")
     assert (primary / ".eos-chat" / "settings.json").is_file()
-    assert eos_chat_store.load_settings(primary)["context_budget_tokens"] == 12000
+    assert cns_chat_store.load_settings(primary)["context_budget_tokens"] == 12000
 
 
 def test_chat_archive_concurrent_writes_under_flock_do_not_corrupt(tmp_path):
     repo = tmp_path / "concurrent_chat_repo"
     repo.mkdir()
-    archive = eos_chat_store.ChatArchive(repo)
+    archive = cns_chat_store.ChatArchive(repo)
 
     def _worker(idx: int) -> dict:
         return archive.append_turn(
@@ -377,10 +377,10 @@ def test_chat_archive_concurrent_writes_under_flock_do_not_corrupt(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 3. eos_site S1-01 & S2-01 HTTP route wiring
+# 3. cns_site S1-01 & S2-01 HTTP route wiring
 # ---------------------------------------------------------------------------
 
-def test_eos_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(tmp_path, monkeypatch):
+def test_cns_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(tmp_path, monkeypatch):
     repo = tmp_path / "site_routes_repo"
     repo.mkdir()
     (repo / ".git").mkdir()
@@ -392,7 +392,7 @@ def test_eos_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(
     epic.new_card(ep, "S1-02", "Second card", "S1", None, None, None, None, [], [], [], [], "Second.")
 
     # Seed control.json with checkins, plus a pending invite & pending moderation item
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
     ctrl_path = bdir / "control.json"
     ctrl_path.write_text(
@@ -432,7 +432,7 @@ def test_eos_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(
 
     # Capture calls to post_message, reorder_cards, and quick_capture_card
     captured_post_calls: list[dict] = []
-    orig_post = eos_board.post_message
+    orig_post = cns_board.post_message
 
     def _spy_post(root_arg, **kwargs):
         captured_post_calls.append(dict(kwargs))
@@ -472,7 +472,7 @@ def test_eos_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(
             priority=priority,
         )
 
-    monkeypatch.setattr(eos_board, "post_message", _spy_post_sig)
+    monkeypatch.setattr(cns_board, "post_message", _spy_post_sig)
 
     captured_reorders: list[dict] = []
 
@@ -484,7 +484,7 @@ def test_eos_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(
             "expected_queue_rev": expected_queue_rev,
         })
         if expected_queue_rev == "stale-rev":
-            raise eos_control.ControlError(
+            raise cns_control.ControlError(
                 "Queue order changed concurrently",
                 status=409,
                 code="queue_rev_conflict",
@@ -504,11 +504,11 @@ def test_eos_site_board_post_sender_type_reorder_quick_add_and_board_enrichment(
         })
         return {"ok": True, "epic_id": epic_id, "card_id": "S1-03", "priority": priority, "insert_position": insert_position}
 
-    monkeypatch.setattr(eos_control, "reorder_cards", _fake_reorder, raising=False)
-    monkeypatch.setattr(eos_control, "quick_capture_card", _fake_quick_capture, raising=False)
+    monkeypatch.setattr(cns_control, "reorder_cards", _fake_reorder, raising=False)
+    monkeypatch.setattr(cns_control, "quick_capture_card", _fake_quick_capture, raising=False)
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
-    headers = {"X-EOS-CSRF": server.eos_csrf_token, "Origin": "http://127.0.0.1:8765"}
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    headers = {"X-SwarmCNS-CSRF": server.cns_csrf_token, "Origin": "http://127.0.0.1:8765"}
 
     try:
         # 1. GET /api/board includes checkins, invites_count, moderation_queue_count + preserves existing keys

@@ -15,8 +15,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_rules_lint  # noqa: E402
+import cns_board  # noqa: E402
+import cns_rules_lint  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -92,7 +92,7 @@ def _run_cli(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def test_ack_up_to_preserves_newer_message_and_rejects_unknown_id(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "repo_ack")
-    m1 = eos_board.post_message(
+    m1 = cns_board.post_message(
         repo,
         from_agent="side-chat",
         to="@coordinator",
@@ -100,7 +100,7 @@ def test_ack_up_to_preserves_newer_message_and_rejects_unknown_id(tmp_path: Path
         priority="high",
         message="First directive",
     )
-    m2 = eos_board.post_message(
+    m2 = cns_board.post_message(
         repo,
         from_agent="side-chat",
         to="@coordinator",
@@ -110,15 +110,15 @@ def test_ack_up_to_preserves_newer_message_and_rejects_unknown_id(tmp_path: Path
     )
 
     # Python API: ack strictly up to m1 using positional agent + up_to kwarg
-    state = eos_board.ack_messages(repo, "coordinator", up_to=m1["id"])
+    state = cns_board.ack_messages(repo, "coordinator", up_to=m1["id"])
     assert state["last_read_id"] == m1["id"]
 
-    unread = eos_board.read_messages(repo, for_agent="coordinator", unread_only=True)
+    unread = cns_board.read_messages(repo, for_agent="coordinator", unread_only=True)
     assert [m["id"] for m in unread] == [m2["id"]]
 
     # Unknown message ID raises ValueError in Python API and exits non-zero on CLI
     with pytest.raises(ValueError, match="not found"):
-        eos_board.ack_messages(repo, "coordinator", up_to="MSG-99999999-000000-deadbe")
+        cns_board.ack_messages(repo, "coordinator", up_to="MSG-99999999-000000-deadbe")
 
     bad_cli = _run_cli(
         repo, "board", "ack", "--agent", "coordinator", "--up-to", "MSG-99999999-000000-deadbe", "--repo", str(repo)
@@ -127,7 +127,7 @@ def test_ack_up_to_preserves_newer_message_and_rejects_unknown_id(tmp_path: Path
     assert "not found" in (bad_cli.stderr + bad_cli.stdout)
 
     # Advance via CLI up to m2, then confirm acking m1 does NOT move cursor backwards
-    m3 = eos_board.post_message(
+    m3 = cns_board.post_message(
         repo,
         from_agent="side-chat",
         to="@coordinator",
@@ -139,18 +139,18 @@ def test_ack_up_to_preserves_newer_message_and_rejects_unknown_id(tmp_path: Path
     assert ok_cli.returncode == 0, ok_cli.stderr
     assert m2["id"] in ok_cli.stdout
 
-    unread_after_m2 = eos_board.read_messages(repo, for_agent="coordinator", unread_only=True)
+    unread_after_m2 = cns_board.read_messages(repo, for_agent="coordinator", unread_only=True)
     assert [m["id"] for m in unread_after_m2] == [m3["id"]]
 
-    no_rewind = eos_board.ack_messages(repo, "coordinator", up_to=m1["id"])
+    no_rewind = cns_board.ack_messages(repo, "coordinator", up_to=m1["id"])
     assert no_rewind["last_read_id"] == m2["id"]
-    unread_still_m3 = eos_board.read_messages(repo, for_agent="coordinator", unread_only=True)
+    unread_still_m3 = cns_board.read_messages(repo, for_agent="coordinator", unread_only=True)
     assert [m["id"] for m in unread_still_m3] == [m3["id"]]
 
     # Default up_to=None still acks up to latest (m3)
-    latest = eos_board.ack_messages(repo, "coordinator")
+    latest = cns_board.ack_messages(repo, "coordinator")
     assert latest["last_read_id"] == m3["id"]
-    assert eos_board.read_messages(repo, for_agent="coordinator", unread_only=True) == []
+    assert cns_board.read_messages(repo, for_agent="coordinator", unread_only=True) == []
 
 
 def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path) -> None:
@@ -158,7 +158,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
     ep_dir = _init_epic(repo, "EPIC_001_TST")
 
     # Register an active non-coordinator session on EPIC_001_TST so --to-epic resolves to @antigravity-lead
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="antigravity-lead",
         status="active",
@@ -167,7 +167,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
     )
 
     # Normal-priority note must NOT appear in unread_coordinator_directives
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="peer",
         to="@coordinator",
@@ -176,7 +176,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
         message="Just an FYI note",
     )
     # Other-epic directive must NOT appear when querying EPIC_001_TST
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="peer",
         to="epic:EPIC_999_OTH",
@@ -186,7 +186,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
         message="Unrelated epic directive",
     )
 
-    d1 = eos_board.post_message(
+    d1 = cns_board.post_message(
         repo,
         from_agent="side-chat",
         to="@coordinator",
@@ -194,7 +194,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
         priority="high",
         message="Stop S1-02 and pivot",
     )
-    d2 = eos_board.post_message(
+    d2 = cns_board.post_message(
         repo,
         from_agent="program-lead",
         to_epic="EPIC_001_TST",
@@ -203,10 +203,10 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
         message="Run extra security test before release",
     )
 
-    found = eos_board.unread_coordinator_directives(repo, epic_id="EPIC_001_TST")
+    found = cns_board.unread_coordinator_directives(repo, epic_id="EPIC_001_TST")
     assert [d["id"] for d in found] == [d1["id"], d2["id"]]
 
-    banner_lines = eos_board.format_unread_directive_banner(found)
+    banner_lines = cns_board.format_unread_directive_banner(found)
     banner_txt = "\n".join(banner_lines)
     assert "⚠ UNREAD COORDINATOR/EPIC DIRECTIVES (2):" in banner_txt
     assert d1["id"] in banner_txt
@@ -258,7 +258,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
         repo, "board", "ack", "--agent", "coordinator", "--up-to", d2["id"], "--repo", str(repo)
     )
     assert ack_res.returncode == 0, ack_res.stderr
-    assert eos_board.unread_coordinator_directives(repo, epic_id="EPIC_001_TST") == []
+    assert cns_board.unread_coordinator_directives(repo, epic_id="EPIC_001_TST") == []
 
     res_claim2 = _run_cli(
         repo, "claim", "S1-02", "--agent", "worker-alpha", "--epic", str(ep_dir)
@@ -276,7 +276,7 @@ def test_unread_coordinator_directives_and_cli_banners_end_to_end(tmp_path: Path
 
 def test_board_watch_epic_wake_on_message(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "repo_watch_epic")
-    msg = eos_board.post_message(
+    msg = cns_board.post_message(
         repo,
         from_agent="program-lead",
         to="epic:EPIC_001_TST",
@@ -302,17 +302,17 @@ def test_board_watch_epic_wake_on_message(tmp_path: Path) -> None:
         "--repo",
         str(repo),
     )
-    assert res.returncode == eos_board.EXIT_NEW_BOARD_MESSAGE, res.stderr
+    assert res.returncode == cns_board.EXIT_NEW_BOARD_MESSAGE, res.stderr
     payload = json.loads(res.stdout)
     assert payload["event"] == "NEW_BOARD_MESSAGE"
     assert any(m["id"] == msg["id"] for m in payload["messages"])
 
 
 def test_codex_skills_sh_mirror_and_rule_lint_parity() -> None:
-    plugin_skill = ROOT / "plugins" / "antigravity-eos" / "skills" / "eos-workflow" / "SKILL.md"
-    codex_skill = ROOT / ".agents" / "skills" / "eos-workflow" / "SKILL.md"
-    plugin_rules = ROOT / "plugins" / "antigravity-eos" / "rules" / "AGENTS.md"
-    agent_rules = ROOT / "instructions" / "EOS_AGENT_RULES.md"
+    plugin_skill = ROOT / "plugins" / "antigravity-swarmcns" / "skills" / "cns-workflow" / "SKILL.md"
+    codex_skill = ROOT / ".agents" / "skills" / "cns-workflow" / "SKILL.md"
+    plugin_rules = ROOT / "plugins" / "antigravity-swarmcns" / "rules" / "AGENTS.md"
+    agent_rules = ROOT / "instructions" / "CNS_AGENT_RULES.md"
 
     assert plugin_skill.is_file()
     assert codex_skill.is_file()
@@ -325,7 +325,7 @@ def test_codex_skills_sh_mirror_and_rule_lint_parity() -> None:
     fm_end = codex_text.find("\n---\n", 4)
     assert fm_end != -1
     fm = yaml.safe_load(codex_text[4:fm_end])
-    assert fm["name"] == "eos-workflow"
+    assert fm["name"] == "cns-workflow"
     assert isinstance(fm["description"], str) and fm["description"].strip()
 
     for path in (plugin_skill, codex_skill, plugin_rules, agent_rules):
@@ -335,7 +335,7 @@ def test_codex_skills_sh_mirror_and_rule_lint_parity() -> None:
         assert "board ack --agent coordinator --up-to" in txt
         assert "board watch --agent coordinator --epic" in txt
 
-    report = eos_rules_lint.lint_repo_rules(
+    report = cns_rules_lint.lint_repo_rules(
         ROOT,
         extra_files=[str(plugin_rules), str(plugin_skill), str(codex_skill), str(agent_rules)],
     )

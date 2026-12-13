@@ -1,6 +1,6 @@
 # Terminal Control Room (`eos top`) & Empirical FinOps Handbook
 
-Monitor active swarms, worktrees, stalls, and budgets in real time from any SSH terminal or `tmux` pane with zero dependencies—and measure true **cost per verified-done card**, **rework waste**, and **first-pass verification rates** across AI models and coding tools. This handbook covers `framework/eos_top.py`, `framework/eos_finops.py`, and `framework/eos_finops_parsers.py`.
+Monitor active swarms, worktrees, stalls, and budgets in real time from any SSH terminal or `tmux` pane with zero dependencies—and measure true **cost per verified-done card**, **rework waste**, and **first-pass verification rates** across AI models and coding tools. This handbook covers `framework/cns_top.py`, `framework/cns_finops.py`, and `framework/cns_finops_parsers.py`.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Monitor active swarms, worktrees, stalls, and budgets in real time from any SSH 
 
 ### What It Is
 
-EOS pairs a pure-Python terminal operations cockpit (`eos top`) with a strictly local, outcome-linked cost engine (**Empirical FinOps**):
+SwarmCNS™ pairs a pure-Python terminal operations cockpit (`eos top`) with a strictly local, outcome-linked cost engine (**Empirical FinOps**):
 
 - **Terminal Control Room (`eos top`):** An `htop`-style live terminal monitor built on pure Python 3.10+ stdlib (`curses` with a pure VT100 ANSI fallback, zero external UI packages) and `os.stat()`-gated caching that burns zero LLM tokens while idle.
 - **Empirical FinOps (`eos usage`):** A local ledger and attribution engine that ties token, wall-time, and ACU usage directly to real card outcomes (`verified_done` vs. `rework_*` vs. `unattributed`).
@@ -48,7 +48,7 @@ Think of `eos top` and Empirical FinOps as a **flight deck plus a yield meter**:
 | Scenario | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
 | **SSH / `tmux` Fleet Supervision** | Supervising a multi-agent build over SSH or inside a split terminal pane | `eos top` renders live fleet state with zero extra packages and zero idle LLM cost; `--status-line` feeds a 1-line `tmux` status bar |
-| **Multi-Repo Portfolio Triage** | Monitoring several local EOS repositories at once | `eos top --portfolio` aggregates trust-verified repository health and lets you drill into an individual repo |
+| **Multi-Repo Portfolio Triage** | Monitoring several local SwarmCNS repositories at once | `eos top --portfolio` aggregates trust-verified repository health and lets you drill into an individual repo |
 | **Unsticking Stalled Workers** | An agent hangs mid-card or leaves dirty edits behind | Press `d` for a secret-redacted dirty diff overlay, `r` to reclaim a stalled card, or `m` to post a 1-line board directive |
 | **Measuring Model Rework Waste** | Deciding whether Model A or Model B delivers cheaper verified code | `eos usage ingest --tool all` + `eos usage leaderboard` ranks models by cost per verified card and first-pass verify rate |
 | **Tracking Subscription & Local Models** | Running flat-rate coding subscriptions, Devin ACUs, or local Ollama/LM Studio models | Per-model `"billing_mode"` (`"api"`, `"subscription"`, `"local"`) and `--acus` track throughput accurately without fake dollar totals |
@@ -73,7 +73,7 @@ Suppose an engineering lead runs a parallel build in `specs/EPIC_001_APP` across
 
 ### Step 1: Launch `eos top` (Live TUI, Snapshot, or `tmux` Status Line)
 
-Run `eos top` directly inside any EOS repository (or via `~/.eos/bin/eos top --repo <PATH>`):
+Run `eos top` directly inside any SwarmCNS repository (or via `~/.eos/bin/eos top --repo <PATH>`):
 
 ```sh
 # 1. Launch interactive live Terminal Control Room (default 1.0s stat-gated refresh)
@@ -194,7 +194,7 @@ Every interactive mutation in `eos top` passes through the Lean 4–verified **`
 
 ### Usage Storage & Ingestion Safety Boundaries (`eos usage`)
 
-EOS keeps all token and cost records strictly local inside gitignored `.eos-local/usage_ledger.json` (`0600`)—never in tracked Git files and never transmitted over the network.
+SwarmCNS keeps all token and cost records strictly local inside gitignored `.eos-local/usage_ledger.json` (`0600`)—never in tracked Git files and never transmitted over the network.
 
 - **Strictly opt-in & read-only on logs:** `eos usage ingest` never runs automatically in the background and never modifies IDE session files.
 - **Content-safe & bounded:** Parses token usage metadata only (never prompt/response prose), enforces file-size/line/count caps (`16 MiB` / `50,000` lines / `2,000` files), deduplicates via bounded cursor hashes (`512`), and **never touches binary `.pb` files** (they emit a structured `parse_warnings` note recommending `eos usage record` instead) and opens SQLite only through the isolated read-only OpenCode helper.
@@ -204,7 +204,7 @@ EOS keeps all token and cost records strictly local inside gitignored `.eos-loca
 
 ### Pricing Precedence, Billing Modes & `DOC-15` Hygiene
 
-Because model pricing changes frequently and many teams run on flat subscriptions or local GPUs, EOS never claims hardcoded fallback prices are authoritative billing truth:
+Because model pricing changes frequently and many teams run on flat subscriptions or local GPUs, SwarmCNS never claims hardcoded fallback prices are authoritative billing truth:
 
 1. **Resolution precedence:** Per-repo **`.eos-local/pricing.json`** (`0600`) → user-global **`~/.eos/pricing.json`** (`0600`) → explicit **`DEFAULT_PRICING_FALLBACK`** (tagged `cost_source: "estimated_fallback"`, including built-in starter fallback rates for DeepSeek, xAI, Groq, Mistral, OpenRouter slugs, and GPT-4.1 models).
 2. **Billing modes:** Set `"billing_mode"` per model to `"api"` (priced per 1M input/output/cache-read tokens), `"subscription"` (tracks tokens and verified cards without misleading API dollar totals), or `"local"` (`$0.00` local inference such as Ollama/LM Studio).
@@ -216,12 +216,12 @@ Because model pricing changes frequently and many teams run on flat subscription
 
 - **CLI:** `epic.py usage show [--card <ID>]` and `epic.py usage leaderboard [--share-card] [--json]`.
 - **TUI (`eos top`):** Press `l` for the live leaderboard overlay.
-- **Dashboard:** Open the **FinOps** tab (with **Copy Anonymized Share Card** button and cost breakdown), or ask the `$0` local EOS Chat Assistant *"Which model has the lowest rework cost?"*.
-- **MCP (`readonly` profile):** Query the **`eos_finops_leaderboard`** tool or **`eos://finops`** read-only privacy-filtered resource.
+- **Dashboard:** Open the **FinOps** tab (with **Copy Anonymized Share Card** button and cost breakdown), or ask the `$0` local SwarmCNS Chat Assistant *"Which model has the lowest rework cost?"*.
+- **MCP (`readonly` profile):** Query the **`cns_finops_leaderboard`** tool or **`cns://finops`** read-only privacy-filtered resource.
 
 ### Budget Reclaim Lifecycle & `$0` Watcher Hygiene
 
-- **Budget-breach -> Owner Inbox -> Reclaim loop:** When a card pauses or exhausts its budget, EOS opens a single deduplicated `[Budget Escalation]` entry in Owner Inbox (`_eos/OWNER_INBOX.md`). Raising the card/project budget and running `epic.py reclaim <ID>` automatically resolves that `[Budget Escalation]` entry once the card reclaims cleanly (with an optional `orchestrator tick` watchdog highlighting unclaimed raised-budget or unblocked cards when Autopilot is off).
+- **Budget-breach -> Owner Inbox -> Reclaim loop:** When a card pauses or exhausts its budget, SwarmCNS opens a single deduplicated `[Budget Escalation]` entry in Owner Inbox (`_eos/OWNER_INBOX.md`). Raising the card/project budget and running `epic.py reclaim <ID>` automatically resolves that `[Budget Escalation]` entry once the card reclaims cleanly (with an optional `orchestrator tick` watchdog highlighting unclaimed raised-budget or unblocked cards when Autopilot is off).
 - **Zero-token wait & watcher hygiene:** Parked agents waiting on a sibling card or downstream `depends_on` edge should run `$0` `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (listening to `.eos-board/events.jsonl`) instead of LLM polling loops, and scheduled monitors belong in fresh, empty lightweight chats rather than heavy planning threads.
 - **Unified Model Router (`eos models`):** See the [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) for hard `max_usd_per_day` / `max_usd_per_card` caps that downgrade cleanly to `$0` deterministic mode and alert Owner Inbox.
 
@@ -235,7 +235,7 @@ Because model pricing changes frequently and many teams run on flat subscription
 - **[Native Git Worktrees & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — How `eos rewind` logs `rework_rewind` events and manages linked worktrees
 - **[Power Workflows Handbook](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end recipes combining `eos init`, PR Proof Packets, worktrees, `eos rewind`, and `eos top`
 - **[Hybrid Recall, `wake_on:` Triggers, Role-Stack Bake-Offs & Sim-Lab Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — `eos top --portfolio` and OTLP/OpenCode/Devin FinOps details
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `eos_finops_leaderboard`, `eos_usage_record`, and `eos://finops` MCP integration
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `cns_finops_leaderboard`, `cns_usage_record`, and `cns://finops` MCP integration
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — `TopControlGateMatrix.lean` and `FinopsAttributionGateMatrix.lean`
 
 [↑ Back to Top](#table-of-contents)

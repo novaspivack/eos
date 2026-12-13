@@ -27,9 +27,9 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -46,11 +46,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -122,7 +122,7 @@ def _setup_proof_repo(tmp_path: Path, *, with_github_bridge: bool = True) -> tup
     mods = ["github_bridge"] if with_github_bridge else []
     install_mod.install(repo, modules=mods, with_starter=False)
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_txt = (
         "repo_id: proof-dash-repo\n"
         "approval_authority: Owner\n"
@@ -164,7 +164,7 @@ def _setup_proof_repo(tmp_path: Path, *, with_github_bridge: bool = True) -> tup
         encoding="utf-8",
     )
     digest = hashlib.sha256(log_path.read_bytes()).hexdigest()
-    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-01.md").write_text(
         "---\n"
         "id: S1-01\n"
         "title: \"Verified public card\"\n"
@@ -187,7 +187,7 @@ def _setup_proof_repo(tmp_path: Path, *, with_github_bridge: bool = True) -> tup
 
     # Private visibility card inside public epic (MUST NOT leak when exclude_private=True)
     secret_tok = "ghp_" + "AbCdEfGhIjKlMnOpQrStUvWxYz123456"
-    (ep_dir / "_eos" / "work" / "S1-99.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-99.md").write_text(
         "---\n"
         "id: S1-99\n"
         f"title: \"SECRET_PRIVATE_CARD_TITLE_{secret_tok}\"\n"
@@ -204,7 +204,7 @@ def _setup_proof_repo(tmp_path: Path, *, with_github_bridge: bool = True) -> tup
     # Private local stream
     priv_ep = repo / ".eos-local" / "streams" / "crm" / "EPIC_090_CRM"
     epic_mod.init_epic(priv_ep, "EPIC_090_CRM", "Private CRM", light=False)
-    (priv_ep / "_eos" / "work" / "CRM-01.md").write_text(
+    (priv_ep / "_cns" / "work" / "CRM-01.md").write_text(
         "---\n"
         "id: CRM-01\n"
         "title: \"PRIVATE_STREAM_CARD_CRM_01\"\n"
@@ -213,7 +213,7 @@ def _setup_proof_repo(tmp_path: Path, *, with_github_bridge: bool = True) -> tup
         "---\n",
         encoding="utf-8",
     )
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     local_cfg.write_text(
         "streams:\n"
@@ -235,7 +235,7 @@ def test_site_snapshot_exposes_proof_readiness_and_strips_private_on_exclude_pri
     repo, _ = _setup_proof_repo(tmp_path, with_github_bridge=True)
 
     # 1. With exclude_private=False, private card title is redacted and proof_readiness is exposed in both places
-    snap_full = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    snap_full = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
     assert "proof_readiness" in snap_full
     assert "proof_readiness" in snap_full["modules"]["github_bridge"]
     assert snap_full["proof_readiness"] == snap_full["modules"]["github_bridge"]["proof_readiness"]
@@ -244,7 +244,7 @@ def test_site_snapshot_exposes_proof_readiness_and_strips_private_on_exclude_pri
     assert "ghp_" not in json.dumps(snap_full["proof_readiness"])
 
     # 2. With exclude_private=True, private cards and private linked_cards are completely stripped
-    snap_pub = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    snap_pub = cns_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
     pr_pub = snap_pub["proof_readiness"]
     assert pr_pub["total_cards"] == 1
     assert [c["id"] for c in pr_pub["cards"]] == ["S1-01"]
@@ -260,7 +260,7 @@ def test_site_snapshot_exposes_proof_readiness_and_strips_private_on_exclude_pri
 
     # 3. Static build_site(exclude_private=True) and export_public_progress() leak zero private/secret data
     site_out = tmp_path / "site_out"
-    build_res = eos_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
+    build_res = cns_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
     snap_txt = Path(build_res["snapshot_path"]).read_text(encoding="utf-8")
     assert ".eos-local/" not in snap_txt
     assert "CRM-01" not in snap_txt
@@ -273,7 +273,7 @@ def test_site_snapshot_exposes_proof_readiness_and_strips_private_on_exclude_pri
         assert "private_proof_secret.yaml" not in txt
 
     pub_out = tmp_path / "pub_out"
-    pub_res = eos_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
+    pub_res = cns_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
     for key in ("status_path", "widget_path", "embed_path"):
         txt = Path(pub_res[key]).read_text(encoding="utf-8")
         assert "S1-99" not in txt
@@ -283,7 +283,7 @@ def test_site_snapshot_exposes_proof_readiness_and_strips_private_on_exclude_pri
         assert ".eos-local/" not in txt
 
     # 4. Live server /api/snapshot.json with exclude_private=True also strips S1-99
-    srv = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
     try:
         st, body = _dispatch(srv, "GET", "/api/snapshot.json")
         assert st == 200
@@ -297,7 +297,7 @@ def test_site_snapshot_without_github_bridge_still_provides_top_level_proof_read
     tmp_path: Path,
 ) -> None:
     repo, _ = _setup_proof_repo(tmp_path, with_github_bridge=False)
-    snap = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
     assert "proof_readiness" in snap
     assert snap["proof_readiness"]["ready_cards"] == 1
     assert "github_bridge" not in (snap.get("modules") or {})
@@ -475,15 +475,15 @@ async function main() {
   const modHtml = app.renderGithubBridgeModuleBody(testSnap.modules.github_bridge, testSnap);
   assert(!modHtml.includes("<img "), "Raw <img tag must be escaped");
   assert(modHtml.includes("&lt;img src=x onerror=alert(1)&gt;"), "Escaped XSS payload expected");
-  assert(modHtml.includes("python3 eos/epic.py check-pr --strict"));
-  assert(modHtml.includes("novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1"));
+  assert(modHtml.includes("cns check-pr --strict"));
+  assert(modHtml.includes("swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v2"));
   assert(modHtml.includes("pull-requests: write"));
-  assert(!modHtml.includes("steps: [{ uses: novaspivack/eos/actions/eos-proof-check@v1 }]"));
+  assert(!modHtml.includes("steps: [{ uses: swarmcns/swarmcns/actions/cns-proof-check@v1 }]"));
   assert(modHtml.includes('dir="ltr"'));
 
   const panelHtml = app.renderProofReadinessCardPanelHtml({ epic_id: "EPIC_001_TST", id: "S1-01" }, testSnap);
   assert(panelHtml.includes(bundles.en["proof.same_model_notice"]));
-  assert(panelHtml.includes("python3 eos/epic.py check-pr --strict"));
+  assert(panelHtml.includes("cns check-pr --strict"));
 
   // 3. All 14 locales + RTL (ar, he)
   const escHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -515,9 +515,9 @@ def test_pr_proof_workflow_snippet_matches_reusable_example() -> None:
     assert m is not None, "PR_PROOF_WORKFLOW_SNIPPET not found in app.js"
     lines = json.loads("[" + m.group(1).strip().rstrip(",") + "]")
     snippet_yaml = yaml.safe_load("\n".join(lines))
-    example_yaml = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof.yml").read_text(encoding="utf-8"))
+    example_yaml = yaml.safe_load((ROOT / "examples" / "ci" / "cns-pr-proof.yml").read_text(encoding="utf-8"))
     assert snippet_yaml == example_yaml
-    assert snippet_yaml["jobs"]["eos-proof"]["uses"] == "novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1"
+    assert snippet_yaml["jobs"]["eos-proof"]["uses"] == "swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v2"
     assert snippet_yaml["permissions"]["contents"] == "read"
     assert snippet_yaml["permissions"]["pull-requests"] == "write"
 
@@ -536,7 +536,7 @@ def test_attach_proof_readiness_recounts_external_github_issue_and_progress_map_
             }
         }
     }
-    res = eos_site._attach_proof_readiness(snap, ROOT, exclude_private=True)
+    res = cns_site._attach_proof_readiness(snap, ROOT, exclude_private=True)
     assert res["modules"]["github_bridge"]["summary"]["external_github_created"] == 1
     assert res["modules"]["github_bridge"]["summary"]["linked_cards"] == 1
 

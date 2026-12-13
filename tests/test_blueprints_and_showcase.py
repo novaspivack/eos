@@ -17,9 +17,9 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic
-import eos_blueprints
-import eos_config
-import eos_showcase
+import cns_blueprints
+import cns_config
+import cns_showcase
 
 # Minimal valid 1x1 transparent PNG bytes
 _TINY_PNG = base64.b64decode(
@@ -33,8 +33,8 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
     subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "dev@example.com"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Dev"], check=True, capture_output=True)
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
     cfg = (
         "repo_id: bp-test\n"
         "tool_path: eos/epic.py\n"
@@ -45,7 +45,7 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
     if modules:
         cfg += "modules: [" + ", ".join(modules) + "]\n"
         for m in modules:
-            mdir = eos_dir / "modules" / m
+            mdir = cns_dir / "modules" / m
             src_mdir = ROOT / "modules" / m
             if src_mdir.is_dir():
                 shutil.copytree(
@@ -56,14 +56,14 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
             else:
                 mdir.mkdir(parents=True, exist_ok=True)
                 (mdir / "hooks.py").write_text("CARD_KEYS = ()\n", encoding="utf-8")
-    (eos_dir / "eos_repo_config.yaml").write_text(cfg, encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(cfg, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic.init_epic(ep_dir, "EPIC_001_TST", "Blueprint Test Epic", light=True)
     return repo, ep_dir
 
 
 def test_all_10_card_templates_and_5_blueprints_discovered() -> None:
-    tpls = {t["name"] for t in eos_blueprints.list_card_templates()}
+    tpls = {t["name"] for t in cns_blueprints.list_card_templates()}
     expected_tpls = {
         "crucible",
         "formal-verify",
@@ -78,7 +78,7 @@ def test_all_10_card_templates_and_5_blueprints_discovered() -> None:
     }
     assert expected_tpls.issubset(tpls)
 
-    bps = {b["name"] for b in eos_blueprints.list_blueprints()}
+    bps = {b["name"] for b in cns_blueprints.list_blueprints()}
     expected_bps = {
         "hardened-epic",
         "nested-program",
@@ -90,7 +90,7 @@ def test_all_10_card_templates_and_5_blueprints_discovered() -> None:
 
 
 def test_new_card_from_all_10_templates_passes_strict_validation(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_dir = _init_repo(tmp_path, "tpl_repo", modules=["experiments"])
     ep = epic.load_epic(ep_dir)
 
@@ -129,11 +129,11 @@ def test_new_card_from_all_10_templates_passes_strict_validation(tmp_path: Path)
 
 
 def test_autoresearch_blueprint_apply_then_exp_evaluate_wave_1_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_dir = _init_repo(tmp_path, "bp_exp_e2e", modules=["experiments"])
     ep = epic.load_epic(ep_dir)
 
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         ep,
         "autoresearch",
         epic_mod=epic,
@@ -182,7 +182,7 @@ def test_hardened_epic_blueprint_dry_run_and_atomic_apply_with_has_ui(tmp_path: 
     ep = epic.load_epic(ep_dir)
 
     # Dry run without has_ui omits ui_showcase_deck (7 cards)
-    dry_no_ui = eos_blueprints.apply_blueprint(
+    dry_no_ui = cns_blueprints.apply_blueprint(
         ep, "hardened-epic", epic_mod=epic, variables={"feature": "Billing", "has_ui": "false"}, dry_run=True
     )
     assert dry_no_ui["dry_run"] is True
@@ -190,7 +190,7 @@ def test_hardened_epic_blueprint_dry_run_and_atomic_apply_with_has_ui(tmp_path: 
     assert not list(ep.work.glob("*.md"))
 
     # Real apply with has_ui=true creates 8 cards atomically and passes validate --strict
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         ep, "hardened-epic", epic_mod=epic, variables={"feature": "Billing UI", "has_ui": "true"}, dry_run=False
     )
     assert res["ok"] is True
@@ -205,7 +205,7 @@ def test_hardened_epic_blueprint_dry_run_and_atomic_apply_with_has_ui(tmp_path: 
 
 
 def test_module_gated_blueprints_fail_without_module_and_apply_with_module(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     # Without required modules -> BlueprintError
     repo_plain, ep_plain_dir = _init_repo(tmp_path, "bp_plain")
     ep_plain = epic.load_epic(ep_plain_dir)
@@ -214,8 +214,8 @@ def test_module_gated_blueprints_fail_without_module_and_apply_with_module(tmp_p
         ("lean-proof-campaign", "lean"),
         ("research-discovery", "theory"),
     ):
-        with pytest.raises(eos_blueprints.BlueprintError, match=req_mod):
-            eos_blueprints.apply_blueprint(ep_plain, bp_name, epic_mod=epic, dry_run=True)
+        with pytest.raises(cns_blueprints.BlueprintError, match=req_mod):
+            cns_blueprints.apply_blueprint(ep_plain, bp_name, epic_mod=epic, dry_run=True)
 
     # With modules enabled -> all 4 remaining blueprints apply cleanly & validate
     for bp_name, mods in (
@@ -224,10 +224,10 @@ def test_module_gated_blueprints_fail_without_module_and_apply_with_module(tmp_p
         ("lean-proof-campaign", ["lean"]),
         ("research-discovery", ["theory"]),
     ):
-        eos_config.clear_module_hook_cache()
+        cns_config.clear_module_hook_cache()
         _, ep_d = _init_repo(tmp_path, f"bp_{bp_name}", modules=mods)
         ep = epic.load_epic(ep_d)
-        res = eos_blueprints.apply_blueprint(ep, bp_name, epic_mod=epic)
+        res = cns_blueprints.apply_blueprint(ep, bp_name, epic_mod=epic)
         assert res["ok"] is True and len(res["created_ids"]) >= 5
         epic.render_epic(ep)
         rep = epic.validate(ep, strict=True)
@@ -253,8 +253,8 @@ def test_blueprint_rejects_cycles_atomically_with_zero_writes(tmp_path: Path) ->
         encoding="utf-8",
     )
     ep = epic.load_epic(ep_dir)
-    with pytest.raises(eos_blueprints.BlueprintError, match="cycle"):
-        eos_blueprints.apply_blueprint(ep, "cyclic", epic_mod=epic)
+    with pytest.raises(cns_blueprints.BlueprintError, match="cycle"):
+        cns_blueprints.apply_blueprint(ep, "cyclic", epic_mod=epic)
     assert list(ep.work.glob("*.md")) == []
 
 
@@ -276,7 +276,7 @@ def test_showcase_deck_zero_cdn_xss_escaping_and_history_mode(tmp_path: Path) ->
     (ss2 / "01_S2-01_kanban.png").write_bytes(_TINY_PNG)
 
     out_single = repo / ".eos-site" / "deck.html"
-    res = eos_showcase.build_showcase_deck(epic_dir=ep1_dir, repo_root=repo, out_path=out_single)
+    res = cns_showcase.build_showcase_deck(epic_dir=ep1_dir, repo_root=repo, out_path=out_single)
     assert res["ok"] is True and res["slide_count"] == 1
     html_text = out_single.read_text(encoding="utf-8")
 
@@ -296,16 +296,16 @@ def test_showcase_deck_zero_cdn_xss_escaping_and_history_mode(tmp_path: Path) ->
 
 
 def test_p1_5_and_p1_7_template_key_facts_extra_meta_guards_and_control_stages(tmp_path: Path) -> None:
-    import eos_control
+    import cns_control
 
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_dir = _init_repo(tmp_path, "p15_repo", modules=["experiments"])
     # Give experiments module EXTRA_STAGES=("EXP",)
     (repo / "eos" / "modules" / "experiments" / "hooks.py").write_text(
         'EXTRA_STAGES = ("EXP",)\nCARD_SCHEMA = {"wave": "int", "score": "float"}\n',
         encoding="utf-8",
     )
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     ep = epic.load_epic(ep_dir)
 
     # P1-5: key_facts placeholder replaced on templates & title newlines stripped
@@ -316,9 +316,9 @@ def test_p1_5_and_p1_7_template_key_facts_extra_meta_guards_and_control_stages(t
     assert epic.PLACEHOLDER_KEY_FACTS not in txt
 
     # P1-5: forbidden lock/provenance keys in extra_meta rejected; invalid schema rejected; title newline stripped
-    with pytest.raises(epic.EosError, match="protected runtime/provenance key"):
+    with pytest.raises(epic.CnsError, match="protected runtime/provenance key"):
         epic.new_card(ep, "S1-02", "Bad", "S1", extra_meta={"created_by": "spoof"})
-    with pytest.raises(epic.EosError, match="failed schema validation"):
+    with pytest.raises(epic.CnsError, match="failed schema validation"):
         epic.new_card(ep, "EXP-01", "Bad schema", "EXP", extra_meta={"wave": "not-an-int"})
     p_clean = epic.new_card(ep, "EXP-02", "Line1\nLine2", "EXP", extra_meta={"wave": 2, "score": 0.42})
     cards, _ = epic.load_cards(ep)
@@ -326,5 +326,5 @@ def test_p1_5_and_p1_7_template_key_facts_extra_meta_guards_and_control_stages(t
     assert cards["EXP-02"].meta["wave"] == 2 and cards["EXP-02"].meta["score"] == 0.42
     assert p_clean.is_file()
 
-    # P1-7: eos_control._next_card_id_unlocked honors module EXTRA_STAGES (EXP -> EXP-03, not S1)
-    assert eos_control._next_card_id_unlocked(ep, "EXP", epic, repo_root=repo) == "EXP-03"
+    # P1-7: cns_control._next_card_id_unlocked honors module EXTRA_STAGES (EXP -> EXP-03, not S1)
+    assert cns_control._next_card_id_unlocked(ep, "EXP", epic, repo_root=repo) == "EXP-03"

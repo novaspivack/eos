@@ -19,14 +19,14 @@ for _p in (FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_security  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_security  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -36,13 +36,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_SESSION_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_SESSION_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
 
 
@@ -73,7 +73,7 @@ def _init_git_repo(
     )
     installer.install(repo, modules=["github_bridge"])
     if config_extra:
-        cfg_p = repo / "eos" / "eos_repo_config.yaml"
+        cfg_p = repo / "eos" / "cns_repo_config.yaml"
         cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "\n" + config_extra, encoding="utf-8")
     ep_dir: Path | None = None
     if init_epic:
@@ -87,7 +87,7 @@ def _init_git_repo(
 
 
 # ---------------------------------------------------------------------------
-# 1. eos_proof.py: Wildcards, 1-Commit SHA Integrity, base=None Diff, Missing Evidence, Mutated Callout
+# 1. cns_proof.py: Wildcards, 1-Commit SHA Integrity, base=None Diff, Missing Evidence, Mutated Callout
 # ---------------------------------------------------------------------------
 
 
@@ -106,29 +106,29 @@ def test_blast_radius_structural_broad_wildcard_rejection() -> None:
         ".",
     ]
     for pat in broad_patterns:
-        res = eos_proof.classify_blast_radius(
+        res = cns_proof.classify_blast_radius(
             diff_paths=[".github/workflows/ci.yml", ".env.production", "src/app.py"],
             owns_paths=[pat],
-            protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+            protected_paths=cns_security.DEFAULT_PROTECTED_PATHS,
         )
         assert sorted(res["protected_escapes"]) == [".env.production", ".github/workflows/ci.yml"], f"failed for {pat!r}"
         assert res["protected_outside_owns"] is True, f"failed for {pat!r}"
         assert res["in_scope"] == ["src/app.py"], f"non-protected match failed for {pat!r}"
 
     # Wildcard extension pattern with zero literal prefix segments also cannot own protected paths
-    res_yml = eos_proof.classify_blast_radius(
+    res_yml = cns_proof.classify_blast_radius(
         diff_paths=[".github/workflows/ci.yml", "config.yml"],
         owns_paths=["*.yml"],
-        protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+        protected_paths=cns_security.DEFAULT_PROTECTED_PATHS,
     )
     assert res_yml["protected_escapes"] == [".github/workflows/ci.yml"]
     assert res_yml["in_scope"] == ["config.yml"]
 
     # Literal non-wildcard prefix segment (e.g. .github/**) IS permitted when explicitly owned
-    res_prefixed = eos_proof.classify_blast_radius(
+    res_prefixed = cns_proof.classify_blast_radius(
         diff_paths=[".github/workflows/ci.yml", "src/app.py"],
         owns_paths=[".github/**", "src/app.py"],
-        protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+        protected_paths=cns_security.DEFAULT_PROTECTED_PATHS,
     )
     assert res_prefixed["protected_escapes"] == []
     assert res_prefixed["protected_outside_owns"] is False
@@ -175,7 +175,7 @@ def test_single_commit_waiver_fails_closed_when_owned_files_sha256_stripped(tmp_
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "single commit with stripped Owned Files SHA-256")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -221,7 +221,7 @@ def test_run_pr_proof_check_base_none_computes_head_diff_and_root_commit(tmp_pat
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "commit touching unowned.py")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -270,7 +270,7 @@ def test_run_pr_proof_check_base_none_computes_head_diff_and_root_commit(tmp_pat
     _git(root_repo, "add", "-A")
     _git(root_repo, "commit", "-qm", "root commit")
 
-    res_root = eos_proof.run_pr_proof_check(
+    res_root = cns_proof.run_pr_proof_check(
         root_repo,
         epic_path=ep_r_dir,
         card_ids=["S1-01"],
@@ -317,7 +317,7 @@ def test_missing_deleted_evidence_ref_fails_and_mutated_receipt_callout_surfaces
     _git(repo, "commit", "-qm", "verify and close")
 
     # Mutated receipt callout should appear in Markdown when receipt/status changed in PR
-    res_mutated = eos_proof.run_pr_proof_check(
+    res_mutated = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -341,7 +341,7 @@ def test_missing_deleted_evidence_ref_fails_and_mutated_receipt_callout_surfaces
         cpath.name,
     )
     epic_mod.atomic_write_text(cpath, "\n".join(lines) + "\n", encoding="utf-8")
-    res_url = eos_proof.run_pr_proof_check(
+    res_url = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -363,7 +363,7 @@ def test_missing_deleted_evidence_ref_fails_and_mutated_receipt_callout_surfaces
     )
     epic_mod.atomic_write_text(cpath, "\n".join(lines2) + "\n", encoding="utf-8")
 
-    res_missing = eos_proof.run_pr_proof_check(
+    res_missing = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -378,7 +378,7 @@ def test_missing_deleted_evidence_ref_fails_and_mutated_receipt_callout_surfaces
 
 
 # ---------------------------------------------------------------------------
-# 2. eos_orchestrator.py + eos_proof.py: Cross-Epic Skeptic, Unified Attribution, Parent Monotonicity
+# 2. cns_orchestrator.py + cns_proof.py: Cross-Epic Skeptic, Unified Attribution, Parent Monotonicity
 # ---------------------------------------------------------------------------
 
 
@@ -423,7 +423,7 @@ def test_orchestrator_tick_remediates_skeptic_findings_across_all_epics(tmp_path
         )
         epic_mod.set_status(ep_obj, cid, "done", note="Skipped verification")
 
-    tick = eos_orchestrator.orchestrator_tick(repo, apply=True, by="master-orchestrator")
+    tick = cns_orchestrator.orchestrator_tick(repo, apply=True, by="master-orchestrator")
     sk_actions = [a for a in tick["actions"] if a["action"] == "skeptic_spot_check"]
     assert len(sk_actions) == 3
     assert all(a["executed"] is True for a in sk_actions)
@@ -486,7 +486,7 @@ def test_cross_model_parity_skeptic_by_inference_attestation_and_allowlists(tmp_
         skeptic_by="gemini-verifier",
     )
     assert epic_mod.parse_card(ep.work / "S1-01.md").status == "done"
-    proof_ok = eos_proof.run_pr_proof_check(
+    proof_ok = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -511,14 +511,14 @@ def test_cross_model_parity_skeptic_by_inference_attestation_and_allowlists(tmp_
         )
     assert any(d["code"] == "same_model_family_denied" for d in exc_same.value.defects)
 
-    # 3. eos_proof enforces enforce_cross_model_attestation and allowed_writer/auditor_models identically
+    # 3. cns_proof enforces enforce_cross_model_attestation and allowed_writer/auditor_models identically
     c3_path = _make_card(
         "S1-03",
         extra_meta={"writer_model_family": "google_gemini", "auditor_model_family": "openai"},
     )
     epic_mod.claim_card(ep, "S1-03", agent="worker-x", session_tool="claude-code", model_family="google_gemini")
     epic_mod.run_card_verification(ep, "S1-03", [sys.executable, "-c", "print('ok')"], agent="worker-x")
-    # Force done in frontmatter (with valid evidence_hashes) to test eos_proof attestation validation directly
+    # Force done in frontmatter (with valid evidence_hashes) to test cns_proof attestation validation directly
     cur_c3 = epic_mod.parse_card(c3_path)
     ev_hashes3 = epic_mod.compute_card_evidence_hashes(ep, cur_c3.lst("evidence"), repo_root=repo)
     txt3 = c3_path.read_text(encoding="utf-8")
@@ -538,7 +538,7 @@ def test_cross_model_parity_skeptic_by_inference_attestation_and_allowlists(tmp_
     )
     epic_mod.atomic_write_text(c3_path, "\n".join(lines3) + "\n", encoding="utf-8")
 
-    proof_att = eos_proof.run_pr_proof_check(
+    proof_att = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-03"],
@@ -548,8 +548,8 @@ def test_cross_model_parity_skeptic_by_inference_attestation_and_allowlists(tmp_
     assert proof_att["verdict"] == "fail_cross_model_signoff"
     assert "attestation conflict" in (proof_att["cards"][0]["cross_model"]["summary"] or "")
 
-    # 4. allowed_writer_models / allowed_auditor_models enforced in eos_proof
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    # 4. allowed_writer_models / allowed_auditor_models enforced in cns_proof
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
     cfg_p.write_text(
         "repo_id: cm-allowlist\n"
         "approval_authority: Owner\n"
@@ -561,7 +561,7 @@ def test_cross_model_parity_skeptic_by_inference_attestation_and_allowlists(tmp_
         "  allowed_auditor_models: [anthropic_claude]\n",
         encoding="utf-8",
     )
-    proof_allow = eos_proof.run_pr_proof_check(
+    proof_allow = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -580,7 +580,7 @@ def test_parent_allow_unknown_model_family_false_cannot_be_widened_by_project(tm
         config_extra="skeptic:\n  allow_unknown_model_family: true\n",
         init_epic=False,
     )
-    pol_direct = eos_orchestrator.effective_policy(
+    pol_direct = cns_orchestrator.effective_policy(
         child,
         parent_policy={"skeptic": {"allow_unknown_model_family": False}},
     )
@@ -607,7 +607,7 @@ def test_parent_allow_unknown_model_family_false_cannot_be_widened_by_project(tm
         ),
         init_epic=False,
     )
-    pol_rec = eos_orchestrator.effective_policy(child_rec)
+    pol_rec = cns_orchestrator.effective_policy(child_rec)
     assert pol_rec["skeptic"]["allow_unknown_model_family"] is False
     assert any(c["field"] == "skeptic.allow_unknown_model_family" for c in pol_rec["clamped_overrides"])
 
@@ -628,18 +628,18 @@ def test_parent_allow_unknown_model_family_false_cannot_be_widened_by_project(tm
         ),
         init_epic=False,
     )
-    pol_open = eos_orchestrator.effective_policy(child_open)
+    pol_open = cns_orchestrator.effective_policy(child_open)
     assert pol_open["skeptic"]["allow_unknown_model_family"] is True
 
 
 # ---------------------------------------------------------------------------
-# 3. eos_board.py: Non-Mutating Readers, Monotonic ack_human_attention, Empty eff_sid Presence
+# 3. cns_board.py: Non-Mutating Readers, Monotonic ack_human_attention, Empty eff_sid Presence
 # ---------------------------------------------------------------------------
 
 
 def test_board_read_paths_are_strictly_non_mutating_on_corrupt_files(tmp_path: Path) -> None:
     repo, _ = _init_git_repo(tmp_path, "board_ro_repo", init_epic=False)
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
     msg_path = bdir / "messages.jsonl"
     ctrl_path = bdir / "control.json"
@@ -650,15 +650,15 @@ def test_board_read_paths_are_strictly_non_mutating_on_corrupt_files(tmp_path: P
     ctrl_path.write_text(raw_ctrl, encoding="utf-8")
 
     # Read paths must NOT quarantine or rewrite corrupt files
-    msgs = eos_board.read_messages(repo)
+    msgs = cns_board.read_messages(repo)
     assert len(msgs) == 1
-    meta_msgs = eos_board.read_messages_with_meta(repo)
+    meta_msgs = cns_board.read_messages_with_meta(repo)
     assert len(meta_msgs["messages"]) == 1
-    hits = eos_board.search_messages(repo, query="hello")
+    hits = cns_board.search_messages(repo, query="hello")
     assert len(hits) == 1
-    dirs = eos_board.unread_coordinator_directives(repo)
+    dirs = cns_board.unread_coordinator_directives(repo)
     assert len(dirs) == 1
-    ctrl = eos_board.get_control_state(repo)
+    ctrl = cns_board.get_control_state(repo)
     assert ctrl["paused"] is True
     assert ctrl["corrupted"] is True
 
@@ -667,29 +667,29 @@ def test_board_read_paths_are_strictly_non_mutating_on_corrupt_files(tmp_path: P
     assert list(bdir.glob("*.corrupt.*")) == []
 
     # Mutating operation under board_lock repairs & quarantines cleanly
-    eos_board.ack_messages(repo, agent="a", up_to="MSG-1")
+    cns_board.ack_messages(repo, agent="a", up_to="MSG-1")
     assert list(bdir.glob("messages.jsonl.corrupt.*"))
     assert "{corrupt_json" not in msg_path.read_text(encoding="utf-8")
 
 
 def test_ack_human_attention_missing_id_and_monotonic_cursor(tmp_path: Path) -> None:
     repo, _ = _init_git_repo(tmp_path, "ack_human_repo", init_epic=False)
-    m1 = eos_board.post_message(repo, from_agent="worker", to="@owner", kind="question", message="Q1?")
-    m2 = eos_board.post_message(repo, from_agent="worker", to="@owner", kind="question", message="Q2?")
+    m1 = cns_board.post_message(repo, from_agent="worker", to="@owner", kind="question", message="Q1?")
+    m2 = cns_board.post_message(repo, from_agent="worker", to="@owner", kind="question", message="Q2?")
 
-    res_adv = eos_board.ack_human_attention(repo, "owner", up_to_id=m2["id"])
+    res_adv = cns_board.ack_human_attention(repo, "owner", up_to_id=m2["id"])
     assert res_adv["found"] is True
     assert res_adv["last_read_id"] == m2["id"]
     assert res_adv["unread_human_count"] == 0
 
     # Nonexistent up_to_id returns found=False and does NOT blank last_read_id
-    res_miss = eos_board.ack_human_attention(repo, "owner", up_to_id="MSG-NONEXISTENT-999")
+    res_miss = cns_board.ack_human_attention(repo, "owner", up_to_id="MSG-NONEXISTENT-999")
     assert res_miss["found"] is False
     assert res_miss["last_read_id"] == m2["id"]
     assert res_miss["unread_human_count"] == 0
 
     # Backward regression to m1 is clamped to m2
-    res_back = eos_board.ack_human_attention(repo, "owner", up_to_id=m1["id"])
+    res_back = cns_board.ack_human_attention(repo, "owner", up_to_id=m1["id"])
     assert res_back["found"] is True
     assert res_back.get("clamped") is True
     assert res_back["last_read_id"] == m2["id"]
@@ -698,21 +698,21 @@ def test_ack_human_attention_missing_id_and_monotonic_cursor(tmp_path: Path) -> 
 
 def test_empty_session_id_presence_never_hijacks_keyed_session(tmp_path: Path) -> None:
     repo, _ = _init_git_repo(tmp_path, "presence_sid_repo", init_epic=False)
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="worker-1",
         session_id="sid-alpha",
         host="host-a",
         card="S1-01",
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="worker-1",
         session_id="",
         host="host-a",
         card="S1-02",
     )
-    sessions = eos_board.list_presence(repo, include_inactive=True)
+    sessions = cns_board.list_presence(repo, include_inactive=True)
     by_sid = {s.get("session_id"): s for s in sessions}
     assert "sid-alpha" in by_sid
     assert None in by_sid
@@ -721,7 +721,7 @@ def test_empty_session_id_presence_never_hijacks_keyed_session(tmp_path: Path) -
 
 
 # ---------------------------------------------------------------------------
-# 4. eos_worktree.py: gc_worktrees Prune Safety
+# 4. cns_worktree.py: gc_worktrees Prune Safety
 # ---------------------------------------------------------------------------
 
 
@@ -736,7 +736,7 @@ def test_gc_worktrees_skips_prune_when_active_prunable_worktree_skipped(tmp_path
     shutil.rmtree(wt_done)
     shutil.rmtree(wt_active)
 
-    res = eos_worktree.gc_worktrees(
+    res = cns_worktree.gc_worktrees(
         repo,
         card_statuses={"S1-01": "done", "S1-02": "in_progress"},
         target_branch="main",
@@ -745,25 +745,25 @@ def test_gc_worktrees_skips_prune_when_active_prunable_worktree_skipped(tmp_path
     assert res["removed"] == []
     assert any(s["reason"] == "skipped_prune_active_prunable" for s in res["skipped"])
     # Active prunable worktree metadata is STILL intact in git worktree list
-    remaining_paths = {Path(w["path"]).name for w in eos_worktree.discover_worktrees(repo)}
+    remaining_paths = {Path(w["path"]).name for w in cns_worktree.discover_worktrees(repo)}
     assert "wt-active" in remaining_paths
     assert "wt-done" in remaining_paths
 
     # Once active card finishes, pruning proceeds cleanly
-    res_clean = eos_worktree.gc_worktrees(
+    res_clean = cns_worktree.gc_worktrees(
         repo,
         card_statuses={"S1-01": "done", "S1-02": "done"},
         target_branch="main",
         confirm=True,
     )
     assert len(res_clean["removed"]) == 2
-    remaining_after = {Path(w["path"]).name for w in eos_worktree.discover_worktrees(repo)}
+    remaining_after = {Path(w["path"]).name for w in cns_worktree.discover_worktrees(repo)}
     assert "wt-active" not in remaining_after
     assert "wt-done" not in remaining_after
 
 
 # ---------------------------------------------------------------------------
-# 5. eos_diff.py + eos_rewind.py: Unconditional Parent Symlink Containment
+# 5. cns_diff.py + cns_rewind.py: Unconditional Parent Symlink Containment
 # ---------------------------------------------------------------------------
 
 
@@ -775,31 +775,31 @@ def test_reclaim_diffs_and_attempts_reject_all_symlinked_ancestors(tmp_path: Pat
     (outside / "epoch_1.json").write_text('{"claim_epoch": 1}\n', encoding="utf-8")
 
     # 1. Symlinked .eos-local -> outside
-    eos_local = repo / ".eos-local"
-    eos_local.symlink_to(outside)
+    cns_local = repo / ".eos-local"
+    cns_local.symlink_to(outside)
 
     with pytest.raises(ValueError, match="symlink"):
-        eos_diff.save_reclaim_diff_snapshot(
+        cns_diff.save_reclaim_diff_snapshot(
             repo,
             epic_id="EPIC_001_TST",
             card_id="S1-01",
             claim_epoch=1,
             diff_payload={"files": [], "diff_text": ""},
         )
-    assert eos_diff.load_reclaim_diff_snapshot(repo, epic_id="EPIC_001_TST", card_id="S1-01") is None
-    assert eos_diff.prune_reclaim_diff_snapshots(repo, max_keep=0) == 0
+    assert cns_diff.load_reclaim_diff_snapshot(repo, epic_id="EPIC_001_TST", card_id="S1-01") is None
+    assert cns_diff.prune_reclaim_diff_snapshots(repo, max_keep=0) == 0
     assert (outside / "EPIC_001_TST__S1-01__epoch1.json").exists()
 
     with pytest.raises(ValueError, match="symlink"):
-        eos_rewind.stamp_pre_claim_ref(repo, "EPIC_001_TST", "S1-01", 1)
-    assert eos_rewind.load_card_attempts(repo, "EPIC_001_TST", "S1-01") == []
+        cns_rewind.stamp_pre_claim_ref(repo, "EPIC_001_TST", "S1-01", 1)
+    assert cns_rewind.load_card_attempts(repo, "EPIC_001_TST", "S1-01") == []
 
     # 2. Real .eos-local, symlinked reclaim-diffs & attempts/EPIC_001_TST/S1-01 (including dangling)
-    eos_local.unlink()
-    eos_local.mkdir()
-    (eos_local / "reclaim-diffs").symlink_to(outside)
+    cns_local.unlink()
+    cns_local.mkdir()
+    (cns_local / "reclaim-diffs").symlink_to(outside)
     with pytest.raises(ValueError, match="symlink"):
-        eos_diff.save_reclaim_diff_snapshot(
+        cns_diff.save_reclaim_diff_snapshot(
             repo,
             epic_id="EPIC_001_TST",
             card_id="S1-01",
@@ -807,16 +807,16 @@ def test_reclaim_diffs_and_attempts_reject_all_symlinked_ancestors(tmp_path: Pat
             diff_payload={"files": [], "diff_text": ""},
         )
 
-    attempts_epic = eos_local / "attempts" / "EPIC_001_TST"
+    attempts_epic = cns_local / "attempts" / "EPIC_001_TST"
     attempts_epic.mkdir(parents=True)
     dangling_outside = tmp_path / "does_not_exist_outside"
     (attempts_epic / "S1-01").symlink_to(dangling_outside)
     with pytest.raises(ValueError, match="symlink"):
-        eos_rewind.stamp_pre_claim_ref(repo, "EPIC_001_TST", "S1-01", 1)
+        cns_rewind.stamp_pre_claim_ref(repo, "EPIC_001_TST", "S1-01", 1)
 
     wt = tmp_path / "wt_rewind"
     _git(repo, "worktree", "add", "-b", "eos/EPIC_001_TST/S1-01", str(wt), "main")
-    arch = eos_rewind.archive_failed_attempt(repo, wt, "EPIC_001_TST", "S1-01", 1, reason="test")
+    arch = cns_rewind.archive_failed_attempt(repo, wt, "EPIC_001_TST", "S1-01", 1, reason="test")
     assert arch["ok"] is False
     assert "symlink" in arch["error"].lower()
 
@@ -830,7 +830,7 @@ def test_epic_lock_reentrant_refcounting_and_upgrade_guard(tmp_path: Path) -> No
     repo, ep_dir = _init_git_repo(tmp_path, "lock_reentrant_repo")
     assert ep_dir is not None
     ep = epic_mod.load_epic(ep_dir)
-    lock_key = str((ep.eos / ".eos.lock").resolve())
+    lock_key = str((ep.eos / ".cns.lock").resolve())
 
     # 1. Re-entering exclusive inside exclusive refcounts safely without deadlock
     with epic_mod.epic_lock(ep):

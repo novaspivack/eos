@@ -16,14 +16,14 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_control_loops as cl  # noqa: E402
+import cns_board  # noqa: E402
+import cns_control_loops as cl  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def _isolate_global_master_policy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "isolated_eos_home"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "isolated_eos_home"))
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +150,7 @@ def test_gate_precedence_for_authoritative_actors() -> None:
 
 
 def test_module_is_pure_offline_and_zero_module_imports() -> None:
-    src = (FRAMEWORK / "eos_control_loops.py").read_text(encoding="utf-8")
+    src = (FRAMEWORK / "cns_control_loops.py").read_text(encoding="utf-8")
     assert "from __future__ import annotations" in src
     tree = ast.parse(src)
     banned = {"urllib", "http", "socket", "requests", "httpx", "aiohttp", "subprocess", "modules"}
@@ -196,15 +196,15 @@ def test_detect_active_topology_explicit_modes(tmp_path: Path) -> None:
 
 
 def test_detect_active_topology_probes_presence_and_local_markers(tmp_path: Path) -> None:
-    eos_board.record_presence(tmp_path, agent="coord-1", role="coordinator", epic="EPIC_030_V19", status="active")
-    eos_board.record_presence(tmp_path, agent="coord-2", role="coordinator", epic="EPIC_031_HRD", status="active")
+    cns_board.record_presence(tmp_path, agent="coord-1", role="coordinator", epic="EPIC_030_V19", status="active")
+    cns_board.record_presence(tmp_path, agent="coord-2", role="coordinator", epic="EPIC_031_HRD", status="active")
 
     res = cl.detect_active_topology(tmp_path)
     assert res["topology"] == "multi_swarm"
     assert set(res["active_epic_ids"]) == {"EPIC_030_V19", "EPIC_031_HRD"}
 
     # Adding a CoS / program-lead session upgrades to hybrid_cos_swarm
-    eos_board.record_presence(tmp_path, agent="cos-main", role="program-lead", status="active")
+    cns_board.record_presence(tmp_path, agent="cos-main", role="program-lead", status="active")
     res_hybrid = cl.detect_active_topology(tmp_path)
     assert res_hybrid["topology"] == "hybrid_cos_swarm"
     assert res_hybrid["has_cos"] is True

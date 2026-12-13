@@ -18,9 +18,9 @@ for _p in (FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_proof  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_proof  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -30,12 +30,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -56,6 +56,7 @@ def _init_git_epic_repo(tmp_path: Path, name: str = "conf_repo") -> tuple[Path, 
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
     (repo / ".gitignore").write_text(
+        ".cns-local/\n.cns-board/\n.cns-site/\n**/.cns.lock\n"
         ".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n",
         encoding="utf-8",
     )
@@ -155,7 +156,7 @@ def _base_clean_report() -> dict[str, Any]:
 
 def test_compute_merge_confidence_high_and_blast_radius_boundaries() -> None:
     rep = _base_clean_report()
-    mc = eos_proof.compute_merge_confidence(rep)
+    mc = cns_proof.compute_merge_confidence(rep)
     assert mc["level"] == "HIGH"
     assert mc["primary_blocker"] is None
     assert mc["summary_line"] == "Merge Confidence: HIGH — all receipts fresh, clean blast radius, zero blockers."
@@ -165,10 +166,10 @@ def test_compute_merge_confidence_high_and_blast_radius_boundaries() -> None:
     rep_edge = _base_clean_report()
     rep_edge["blast_radius"]["total_files"] = 20
     rep_edge["blast_radius"]["total_lines"] = 1000
-    assert eos_proof.compute_merge_confidence(rep_edge)["level"] == "HIGH"
+    assert cns_proof.compute_merge_confidence(rep_edge)["level"] == "HIGH"
 
     # Minimal synthetic passing report without optional fields also returns HIGH
-    assert eos_proof.compute_merge_confidence({"verdict": "pass_verified", "passed": True})["level"] == "HIGH"
+    assert cns_proof.compute_merge_confidence({"verdict": "pass_verified", "passed": True})["level"] == "HIGH"
 
 
 @pytest.mark.parametrize(
@@ -193,7 +194,7 @@ def test_compute_merge_confidence_high_and_blast_radius_boundaries() -> None:
 def test_compute_merge_confidence_low_blockers(mutator: Any, expected_substr: str) -> None:
     rep = _base_clean_report()
     mutator(rep)
-    mc = eos_proof.compute_merge_confidence(rep)
+    mc = cns_proof.compute_merge_confidence(rep)
     assert mc["level"] == "LOW"
     assert isinstance(mc["primary_blocker"], str) and len(mc["primary_blocker"]) > 0
     assert mc["summary_line"].startswith("Merge Confidence: LOW — ")
@@ -216,7 +217,7 @@ def test_compute_merge_confidence_low_blockers(mutator: Any, expected_substr: st
 def test_compute_merge_confidence_medium_warnings(mutator: Any, expected_substr: str) -> None:
     rep = _base_clean_report()
     mutator(rep)
-    mc = eos_proof.compute_merge_confidence(rep)
+    mc = cns_proof.compute_merge_confidence(rep)
     assert mc["level"] == "MEDIUM"
     assert mc["primary_blocker"] is None
     assert mc["summary_line"].startswith("Merge Confidence: MEDIUM — ")
@@ -233,7 +234,7 @@ def test_low_overrides_medium_warnings_and_renders_in_pr_proof_outputs(tmp_path:
     rep["blast_radius"]["protected_outside_owns"] = True
     rep["verdict"] = "fail_protected_scope_creep"
     rep["passed"] = False
-    mc = eos_proof.compute_merge_confidence(rep)
+    mc = cns_proof.compute_merge_confidence(rep)
     assert mc["level"] == "LOW"
     assert "protected" in (mc["primary_blocker"] or "").lower()
     assert any("35 files" in reason for reason in mc["reasons"])
@@ -241,7 +242,7 @@ def test_low_overrides_medium_warnings_and_renders_in_pr_proof_outputs(tmp_path:
     # End-to-end run_pr_proof_check attaches merge_confidence to JSON, markdown, and check_run
     repo, ep_dir = _init_git_epic_repo(tmp_path, "e2e_mc")
     _make_verified_card(repo, ep_dir, "S1-01", owns_paths=["src/app.py"])
-    res_high = eos_proof.run_pr_proof_check(
+    res_high = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -262,7 +263,7 @@ def test_low_overrides_medium_warnings_and_renders_in_pr_proof_outputs(tmp_path:
     _make_verified_card(repo_big, ep_big, "S1-01", owns_paths=["src/app.py"])
     _git(repo_big, "add", "-A")
     _git(repo_big, "commit", "-qm", "large diff verified")
-    res_big = eos_proof.run_pr_proof_check(
+    res_big = cns_proof.run_pr_proof_check(
         repo_big,
         epic_path=ep_big,
         card_ids=["S1-01"],
@@ -289,7 +290,7 @@ def test_check_receipt_head_freshness_clean_and_one_commit_flow(tmp_path: Path) 
     _git(repo, "commit", "-qm", "commit verified card")
     post_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    res = eos_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=True)
+    res = cns_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=True)
     assert res["ok"] is True
     assert res["tree_clean"] is True
     assert res["receipt_sha_valid"] is True
@@ -326,7 +327,7 @@ def test_check_receipt_head_freshness_clean_and_one_commit_flow(tmp_path: Path) 
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "one-commit verified S1-02")
 
-    res_1c = eos_proof.check_receipt_head_freshness(repo, cpath2, require_cross_model=True)
+    res_1c = cns_proof.check_receipt_head_freshness(repo, cpath2, require_cross_model=True)
     assert res_1c["ok"] is True
     assert res_1c["tree_clean"] is True
     assert res_1c["receipt_sha_valid"] is True
@@ -352,16 +353,16 @@ def test_check_receipt_head_freshness_detects_dirty_tamper_drift_and_cross_model
     _git(repo, "commit", "-qm", "commit same-model card")
 
     # 1. Same-model passes when cross-model not required, fails when required or locked by master policy
-    res_sm_ok = eos_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=False)
+    res_sm_ok = cns_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=False)
     assert res_sm_ok["ok"] is True
     assert res_sm_ok["cross_model_ok"] is True
 
-    res_sm_fail = eos_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=True)
+    res_sm_fail = cns_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=True)
     assert res_sm_fail["ok"] is False
     assert res_sm_fail["cross_model_ok"] is False
     assert any("cross-model" in r.lower() for r in res_sm_fail["reasons"])
 
-    res_mp_inline = eos_proof.check_receipt_head_freshness(
+    res_mp_inline = cns_proof.check_receipt_head_freshness(
         repo,
         cpath,
         require_cross_model=False,
@@ -372,17 +373,17 @@ def test_check_receipt_head_freshness_detects_dirty_tamper_drift_and_cross_model
 
     mp_file = tmp_path / "master_policy.yaml"
     mp_file.write_text("skeptic:\n  require_different_model_family: true\n", encoding="utf-8")
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_file))
-    res_mp_file = eos_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=False)
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_file))
+    res_mp_file = cns_proof.check_receipt_head_freshness(repo, cpath, require_cross_model=False)
     assert res_mp_file["ok"] is False
     assert res_mp_file["cross_model_ok"] is False
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "none_mp.yaml"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "none_mp.yaml"))
 
-    # 2. Dirty working tree detected (but .eos.lock alone is ignored)
-    (ep_dir / "_eos" / ".eos.lock").write_text("", encoding="utf-8")
-    assert eos_proof.check_receipt_head_freshness(repo, cpath)["tree_clean"] is True
+    # 2. Dirty working tree detected (but .cns.lock alone is ignored)
+    (ep_dir / "_cns" / ".cns.lock").write_text("", encoding="utf-8")
+    assert cns_proof.check_receipt_head_freshness(repo, cpath)["tree_clean"] is True
     (repo / "src" / "app.py").write_text("def hello():\n    return 'dirty'\n", encoding="utf-8")
-    res_dirty = eos_proof.check_receipt_head_freshness(repo, cpath)
+    res_dirty = cns_proof.check_receipt_head_freshness(repo, cpath)
     assert res_dirty["ok"] is False
     assert res_dirty["tree_clean"] is False
     assert any("dirty" in r.lower() for r in res_dirty["reasons"])
@@ -390,7 +391,7 @@ def test_check_receipt_head_freshness_detects_dirty_tamper_drift_and_cross_model
     # 3. Post-verify commit on owns_paths -> HEAD drift
     _git(repo, "add", "src/app.py")
     _git(repo, "commit", "-qm", "post-verify drift edit")
-    res_drift = eos_proof.check_receipt_head_freshness(repo, cpath)
+    res_drift = cns_proof.check_receipt_head_freshness(repo, cpath)
     assert res_drift["ok"] is False
     assert res_drift["tree_clean"] is True
     assert res_drift["receipt_sha_valid"] is True
@@ -402,7 +403,7 @@ def test_check_receipt_head_freshness_detects_dirty_tamper_drift_and_cross_model
     rec_path.write_text(rec_path.read_text(encoding="utf-8") + "\ntampered\n", encoding="utf-8")
     _git(repo, "add", str(rec_path.relative_to(repo)))
     _git(repo, "commit", "-qm", "tampered receipt")
-    res_tamper = eos_proof.check_receipt_head_freshness(repo, cpath)
+    res_tamper = cns_proof.check_receipt_head_freshness(repo, cpath)
     assert res_tamper["ok"] is False
     assert res_tamper["receipt_sha_valid"] is False
     assert any("sha-256" in r.lower() for r in res_tamper["reasons"])
@@ -415,22 +416,22 @@ def test_check_receipt_head_freshness_missing_receipt_and_bad_paths_fail_closed(
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "add unverified card")
 
-    res_no_rec = eos_proof.check_receipt_head_freshness(repo, cpath)
+    res_no_rec = cns_proof.check_receipt_head_freshness(repo, cpath)
     assert res_no_rec["ok"] is False
     assert res_no_rec["receipt_sha_valid"] is False
     assert res_no_rec["head_matches"] is False
     assert res_no_rec["receipt_git_head"] is None
 
     # Missing card file fails closed cleanly
-    res_missing = eos_proof.check_receipt_head_freshness(repo, ep_dir / "_eos" / "work" / "NO-SUCH.md")
+    res_missing = cns_proof.check_receipt_head_freshness(repo, ep_dir / "_cns" / "work" / "NO-SUCH.md")
     assert res_missing["ok"] is False
     assert res_missing["receipt_sha_valid"] is False
 
     # Outside-repo card symlink fails closed cleanly
     outside = tmp_path / "outside.md"
     outside.write_text("---\nid: S1-99\n---\n", encoding="utf-8")
-    escape_link = ep_dir / "_eos" / "work" / "S1-99.md"
+    escape_link = ep_dir / "_cns" / "work" / "S1-99.md"
     escape_link.symlink_to(outside)
-    res_escape = eos_proof.check_receipt_head_freshness(repo, escape_link)
+    res_escape = cns_proof.check_receipt_head_freshness(repo, escape_link)
     assert res_escape["ok"] is False
     assert any("outside" in r.lower() for r in res_escape["reasons"])

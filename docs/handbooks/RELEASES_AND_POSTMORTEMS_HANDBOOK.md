@@ -1,4 +1,4 @@
-# EOS Releases & Incident Postmortems Handbook
+# SwarmCNS™ Releases & Incident Postmortems Handbook
 
 Manage Git-native release readiness (`REL-*`), enforce mandatory pre-release safety gates, generate structured changelogs, and capture blameless incident postmortems (`INC-*`) using the optional `releases` module. This handbook is for maintainers and release leads who want repeatable release verification and post-incident learning stored directly inside Git.
 
@@ -17,7 +17,7 @@ Manage Git-native release readiness (`REL-*`), enforce mandatory pre-release saf
 
 ### What It Is
 
-The opt-in `releases` module (`modules/releases/`) adds release-engineering and incident-tracking primitives directly into EOS: dedicated `REL-*` release cards, `INC-*` incident cards, customizable pre-release playbooks, automated changelog drafting, and structured postmortem generation.
+The opt-in `releases` module (`modules/releases/`) adds release-engineering and incident-tracking primitives directly into SwarmCNS: dedicated `REL-*` release cards, `INC-*` incident cards, customizable pre-release playbooks, automated changelog drafting, and structured postmortem generation.
 
 ### What Problem It Solves
 
@@ -33,9 +33,9 @@ Software releases often fail because critical checks—open P0 bugs, active outa
 
 Think of `modules/releases/` as a **mechanical flight-readiness checklist wired into Git**:
 
-- **`REL-*` Release Cards:** Dedicated release-train cards that hold the target tag, prior tag, required gates, and an explicit rollback plan. EOS refuses to mark a `REL-*` card `done` while blocking dependencies, bugs, or incidents remain open.
+- **`REL-*` Release Cards:** Dedicated release-train cards that hold the target tag, prior tag, required gates, and an explicit rollback plan. SwarmCNS refuses to mark a `REL-*` card `done` while blocking dependencies, bugs, or incidents remain open.
 - **`INC-*` Incident Cards:** Structured records for production or operational outages (`SEV0`–`SEV3`). High-severity incidents (`SEV0` and `SEV1`) block releases automatically, and no `INC-*` card can close without either a linked root-cause card or concrete preventive action items.
-- **`epic.py rel` vs. `epic.py release`:** Core EOS already uses `epic.py release <CARD_ID>` to unlock a claimed agent card. To stay 100% backward-compatible, all release-engineering commands live under the `epic.py rel` namespace (`init-playbook`, `gate-check`, `draft`, `postmortem`).
+- **`epic.py rel` vs. `epic.py release`:** Core SwarmCNS already uses `epic.py release <CARD_ID>` to unlock a claimed agent card. To stay 100% backward-compatible, all release-engineering commands live under the `epic.py rel` namespace (`init-playbook`, `gate-check`, `draft`, `postmortem`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -60,9 +60,9 @@ Think of `modules/releases/` as a **mechanical flight-readiness checklist wired 
 Suppose a team is shipping `v1.0.0` from `specs/EPIC_002_REL` after fixing a webhook outage:
 
 1. **Incident & root-cause tracking:** During `v0.9.8`, a webhook worker 502 spike occurs. The on-call engineer opens `INC-01` (`stage: INC`, `incident_severity: SEV1`), fixes the underlying defect in `BUG-14`, records two preventive `action_items`, and closes `INC-01` as `done` after passing `epic.py verify` on `BUG-14`.
-2. **Release gate check:** The release lead initializes a `standard` release playbook in `eos/eos_repo_config.yaml` and runs `epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook`. EOS verifies that `S2-01` and `S2-02` are `done`, zero `P0`/`P1` bugs or `SEV0`/`SEV1` incidents remain open, `rollback_plan` is filled out, the working tree is clean, and verification receipts match current `Git HEAD`.
+2. **Release gate check:** The release lead initializes a `standard` release playbook in `eos/cns_repo_config.yaml` and runs `epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook`. SwarmCNS verifies that `S2-01` and `S2-02` are `done`, zero `P0`/`P1` bugs or `SEV0`/`SEV1` incidents remain open, `rollback_plan` is filled out, the working tree is clean, and verification receipts match current `Git HEAD`.
 3. **Changelog & postmortem export:** Before tagging `v1.0.0`, the maintainer runs `epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md` and exports `docs/postmortems/INC-01.md` via `epic.py rel postmortem`.
-4. **Final validation & Dashboard inspection:** `epic.py validate --strict --epic specs/EPIC_002_REL` exits `0`, and **Modules ▾ → Releases** in the EOS Dashboard displays the green release gate alongside `INC-01` and `REL-01`.
+4. **Final validation & Dashboard inspection:** `epic.py validate --strict --epic specs/EPIC_002_REL` exits `0`, and **Modules ▾ → Releases** in the SwarmCNS Dashboard displays the green release gate alongside `INC-01` and `REL-01`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -75,18 +75,18 @@ Suppose a team is shipping `v1.0.0` from `specs/EPIC_002_REL` after fixing a web
 Enable `modules/releases/` only in repositories that cut versioned releases, enforce pre-release checklists, or track production incidents:
 
 ```sh
-# Install or upgrade an existing EOS repository with the releases module enabled
+# Install or upgrade an existing SwarmCNS repository with the releases module enabled
 python3 scripts/install.py --destination /path/to/repo --upgrade --with-module releases
 ```
 
-This copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/eos_repo_config.yaml`, activates the `REL` and `INC` card stages, and registers `epic.py rel ...` alongside `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the EOS Dashboard).
+This copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/cns_repo_config.yaml`, activates the `REL` and `INC` card stages, and registers `epic.py rel ...` alongside `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the SwarmCNS Dashboard).
 
 ### Step 2: Configure Your Consumer `release_playbook:` *(Optional)*
 
-Initialize a customizable release playbook (`minimal`, `standard`, or `high_assurance`) in `eos/eos_repo_config.yaml`:
+Initialize a customizable release playbook (`minimal`, `standard`, or `high_assurance`) in `eos/cns_repo_config.yaml`:
 
 ```sh
-# Preview or write a release_playbook section into eos/eos_repo_config.yaml
+# Preview or write a release_playbook section into eos/cns_repo_config.yaml
 python3 eos/epic.py rel init-playbook --profile standard --write --json
 ```
 
@@ -181,11 +181,11 @@ Both `epic.py validate` and `epic.py rel gate-check <REL-ID>` block marking a `R
 | **Open `P0`/`P1` Bugs** | Any open `BUG-*` card in the epic or repository has `severity: P0` or `P1` |
 | **Open `SEV0`/`SEV1` Incidents** | Any open `INC-*` card in the epic or repository has `incident_severity: SEV0` or `SEV1` |
 | **Missing `rollback_plan`** | `rollback_plan` is missing or blank on the `REL-*` card |
-| **Dirty tree / `HEAD` drift (`release_playbook`)** | When `release_playbook:` (or `--strict-playbook`) is active, enforces clean working tree, valid SHA-256 verification receipts, `receipt_git_head == HEAD` (`eos_proof.check_receipt_head_freshness()`), and optional `Writer != Auditor` cross-model sign-off |
+| **Dirty tree / `HEAD` drift (`release_playbook`)** | When `release_playbook:` (or `--strict-playbook`) is active, enforces clean working tree, valid SHA-256 verification receipts, `receipt_git_head == HEAD` (`cns_proof.check_receipt_head_freshness()`), and optional `Writer != Auditor` cross-model sign-off |
 
 ### Customizing `release_playbook:` (`minimal` | `standard` | `high_assurance`)
 
-Consumer repositories can configure a minimal 4-gate release playbook (plus opt-in `formal_qa`, `visual_qa`, `i18n_sync`, and `publish_channels`) in `eos/eos_repo_config.yaml` via `epic.py rel init-playbook`:
+Consumer repositories can configure a minimal 4-gate release playbook (plus opt-in `formal_qa`, `visual_qa`, `i18n_sync`, and `publish_channels`) in `eos/cns_repo_config.yaml` via `epic.py rel init-playbook`:
 
 ```yaml
 release_playbook:
@@ -202,7 +202,7 @@ release_playbook:
 
 - **Changelog drafting (`rel draft --tag <vX.Y.Z> --since <prev_tag>`):** Inspects Git changes since `<prev_tag>` (plus local working-tree updates), groups `done` cards by category (**Features & Engineering**, **Bug Fixes**, **Incidents & Hardening**, **Experiments**, **Release Tracking**), and appends matching `DECISIONS.md` rulings.
 - **Postmortem completion invariant (`INC-*`):** When closing an `INC-*` card as `done`, `epic.py validate` requires either a linked `root_cause_card` or a non-empty `action_items` list so preventive work is never dropped. `epic.py rel postmortem` renders a clean, blameless Markdown postmortem directly from the card's `Scope`, `History`, `Key facts`, `root_cause_card`, and `action_items`.
-- **Namespace isolation (`rel` vs. `release`):** Core EOS uses `epic.py release <CARD_ID>` to release an atomic agent lock; all release-engineering commands live under `epic.py rel` (`draft`, `init-playbook`, `gate-check`, `postmortem`) for 100% backward compatibility.
+- **Namespace isolation (`rel` vs. `release`):** Core SwarmCNS uses `epic.py release <CARD_ID>` to release an atomic agent lock; all release-engineering commands live under `epic.py rel` (`draft`, `init-playbook`, `gate-check`, `postmortem`) for 100% backward compatibility.
 
 ### Troubleshooting
 
@@ -218,11 +218,11 @@ release_playbook:
 
 ## Related Documentation
 
-- **[EOS Release Playbook (Gates 0–6)](../RELEASE_PLAYBOOK.md)** — Mandatory pre-push, formal verification, visual QA, and multi-channel release standard for EOS itself
+- **[SwarmCNS Release Playbook (Gates 0–6)](../RELEASE_PLAYBOOK.md)** — Mandatory pre-push, formal verification, visual QA, and multi-channel release standard for SwarmCNS itself
 - **[Modules Overview](../../modules/README.md)** · **[Releases Module Rules](../../modules/releases/RELEASES_RULES.md)**
 - **[SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)** — Read-only multi-plane SRE health rounds and incident triage loops
 - **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stalled agent locks, collisions, and security gate failures
-- **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How optional EOS modules integrate with core validation and CLI subcommands
+- **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How optional SwarmCNS modules integrate with core validation and CLI subcommands
 - **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)** · **[Security Model](../../SECURITY.md)**
 
 [↑ Back to Top](#table-of-contents)

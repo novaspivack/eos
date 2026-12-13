@@ -1,6 +1,6 @@
 # Templates, Nested-Loop Blueprints & Optional UI Highlight Decks Handbook
 
-Instantiate proven single-card engineering or research checklists, atomic multi-card dependency graphs, governance mandate presets, and optional offline UI Highlight Decks in EOS using pure YAML with zero code-execution risk.
+Instantiate proven single-card engineering or research checklists, atomic multi-card dependency graphs, governance mandate presets, and optional offline UI Highlight Decks in SwarmCNS™ using pure YAML with zero code-execution risk.
 
 ## Table of Contents
 
@@ -17,11 +17,11 @@ Instantiate proven single-card engineering or research checklists, atomic multi-
 
 ### What It Is
 
-EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. In lightweight core mode, **none** of these layers are required—solo builders can stick to plain `epic.py new` → `claim` → `verify` → `release`. When you want repeatable structure, EOS ships declarative opt-in building blocks:
+SwarmCNS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. In lightweight core mode, **none** of these layers are required—solo builders can stick to plain `epic.py new` → `claim` → `verify` → `release`. When you want repeatable structure, SwarmCNS ships declarative opt-in building blocks:
 
 - **28 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, `breakthrough-spike`, `dialectical-panel`, `decision-gate` / Knowledge Factory cards, and the three design-sprint cards (`design-precedent-audit`, `design-direction-portfolio`, `design-pattern-spine`).
 - **19 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, `design-direction-sprint`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
-- **4 Composable & Bounded-Recursive Starter Workflows:** Pure-YAML workflows (`epic.py workflow list|plan|apply`, `/eos-flow`: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) that compose blueprints, named teams, and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`).
+- **4 Composable & Bounded-Recursive Starter Workflows:** Pure-YAML workflows (`epic.py workflow list|plan|apply`, `/cns-flow`: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) that compose blueprints, named teams, and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`).
 - **5 Opt-In Named Agent Teams:** Reusable multi-role rosters (`epic.py teams list|show|enable`: `core_delivery`, `product_discovery`, `program_governance`, `research_lab`, `design_studio`) supporting catalog personas and first-class `human` / `human:<handle>` members or leads.
 - **13 Built-In Optional Specialist Personas:** Opt-in SDLC, governance, and discovery personas (`epic.py personas catalog|enable`: `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `product_designer`, `program_manager`, `requirements_analyst`, `researcher`, `scientist`, `security_auditor`, `solutions_architect`, `technical_writer`) with read-only containment where appropriate.
 - **9 Built-In Mandate Templates:** Policy Studio governance presets (`eos/mandates.yaml`) bundling 8 operational dials, enforcement modes (`shadow` vs `enforced`), self-improvement ceilings (`L1..L3`), and deterministic AST rules.
@@ -35,7 +35,7 @@ Re-typing multi-step checklists in chat wastes prompt tokens, causes inconsisten
 
 - **Solo builders and Metaswarm coordinators** who want repeatable rigor in one command or Dashboard click.
 - **Engineering and security leads** enforcing Policy Studio guardrails (`9 built-in mandate templates`) and fail-closed eval or release gates.
-- **Team maintainers** authoring custom repo-local or module YAML workflows without modifying core EOS Python code.
+- **Team maintainers** authoring custom repo-local or module YAML workflows without modifying core SwarmCNS Python code.
 
 ### Key Mental Model & Core Terms
 
@@ -67,7 +67,7 @@ Re-typing multi-step checklists in chat wastes prompt tokens, causes inconsisten
 Suppose an engineering team wants to ship a new Checkout Flow with strict verification and an offline visual review deck (`specs/EPIC_001_APP`):
 
 1. **Choose a Governance Mandate Preset:** The maintainer previews `epic.py mandate templates --id oss-maintainer-community --json` to verify its `$30` daily cap, `3`-worker cap, `L2` ceiling, and draft-only Auto-PR setting before activating `eos/mandates.yaml`.
-2. **Preview & Apply `hardened-epic` Atomically:** The coordinator runs `epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true --dry-run` to inspect the generated DAG. Confirming `ui-showcase-deck` is included because `has_ui=true`, they re-run without `--dry-run`. Under one `epic_lock`, EOS writes the linked cards (`crucible` → parallel build → `cross-seam-hunt` + `formal-verify` → `cold-eye-align` → `ui-showcase-deck` → `human-gate`).
+2. **Preview & Apply `hardened-epic` Atomically:** The coordinator runs `epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true --dry-run` to inspect the generated DAG. Confirming `ui-showcase-deck` is included because `has_ui=true`, they re-run without `--dry-run`. Under one `epic_lock`, SwarmCNS writes the linked cards (`crucible` → parallel build → `cross-seam-hunt` + `formal-verify` → `cold-eye-align` → `ui-showcase-deck` → `human-gate`).
 3. **Execute & Capture Visual Evidence:** After the `crucible`, build, and `cross-seam-hunt` cards earn `epic.py verify` receipts, the UI agent saves `1440×900` and `390×844` screenshots alongside `captions.json` in `specs/EPIC_001_APP/screenshots/`.
 4. **Compile Offline Deck & Close Human Gate:** Running `epic.py showcase build --epic specs/EPIC_001_APP --out .eos-site/showcase-EPIC_001_APP.html` produces a self-contained Base64 slide deck. Reviewers inspect it in any browser (`ArrowLeft`/`ArrowRight` + `T` theme toggle) and approve the `human-gate` card in the Dashboard.
 
@@ -186,7 +186,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `perf-rust-jit-eval` | `S2` | *(none)* | `target="Pure-CPU Kernel"` | Tier 2 Rust/JIT evaluation gated on `ast_purity == pure_cpu`, `self_cpu >= 10%`, and owner approval |
 | `security-audit-sweep` | `S2` | *(none)* | `target="Core Subsystem"` | Defensive static security audit and bug-class sweep |
 | `release-formal-qa` | `REL` | `releases` | `release_tag="v1.0.0"`, `previous_tag="v0.9.0"`, `rollback_plan="Revert release tag..."` | `releases`-module `HEAD`-pinned formal release QA gate |
-| `design-brief` | `S1` | *(none)* | `feature="Target Feature"`, `mode="product_workflow"` | `/eos-design` anti-bloat triage (`<30 LOC` skip) and 4-mode design brief |
+| `design-brief` | `S1` | *(none)* | `feature="Target Feature"`, `mode="product_workflow"` | `/cns-design` anti-bloat triage (`<30 LOC` skip) and 4-mode design brief |
 | `design-multi-critic` | `S1` | *(none)* | `feature="Target Feature"` | Role-matched cold critics (`>=2`: Principal Designer/Architect + First-Time Clueless User) |
 | `design-visual-review` | `S2` | *(none)* | `surface="UI Surface"` | Desktop (`1440×900`), Mobile (`390×844`), Light/Dark, and RTL (`ar`/`he`) visual verification |
 | `design-precedent-audit` | `S1` | *(none)* | `product="Target Product"`, `surface="Target UI Surface"`, `precedent_source="auto"` *(`auto \| mobbin \| refs_dir \| first_principles`)*, `refs_dir=""` | Read-only precedent lookup (Mobbin when installed, else local refs, else tagged `Judgement:`) plus a code-grounded IA noise audit (`NC-01..NN` cut list) |
@@ -220,7 +220,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `incident-postmortem-loop` | *(none)* | `environment="production"`, `incident_title="Service Incident"` | `sre-ops-round` → quarantine `INC-*`/`BUG-*` → fix + regression test → blameless postmortem & preventive check → `human-gate` |
 | `hygiene-and-docs-sweep` | *(none)* | `scope_label="Repository Hygiene"` | Dependency/CVE audit → dead-code & stale flags → stale evidence check → living-docs & Assistant Knowledge audit → `human-gate` |
 | `knowledge-curator-loop` | *(none)* | `scope_label="Knowledge Factory"`, `schedule="0 9 * * 1"`, `decision_id="DEC-KNOWLEDGE-CURATION"` | Scheduled TTL & stale-governance scan → `knowledge-flag` triage → `knowledge-card` curation & supersession → `decision-gate` |
-| `evaluator-optimizer` | *(none)* | `artifact="Target Deliverable"`, `rubric_path="eval/rubric.yaml"`, `max_iterations="3"`, `min_score="0.85"` | Bounded generator → declarative weighted rubric evaluator (`eos_bakeoff` / `eos_sim`) → rewind-on-regression loop → monotonic exit `human-gate` |
+| `evaluator-optimizer` | *(none)* | `artifact="Target Deliverable"`, `rubric_path="eval/rubric.yaml"`, `max_iterations="3"`, `min_score="0.85"` | Bounded generator → declarative weighted rubric evaluator (`cns_bakeoff` / `cns_sim`) → rewind-on-regression loop → monotonic exit `human-gate` |
 | `product-onramp` | *(none)* | `product="Target Product"`, **`has_existing_code="true"`**, **`include_security_precheck="true"`** | Conditional `codebase_mapper` (`docs/REPO_MAP.md`) → `requirements_analyst` (Gherkin AC) → `solutions_architect` → parallel `backlog_decomposer` + `security_auditor` → `backlog_curator` → `human-gate` |
 | `breakthrough-discovery` | *(none)* | `problem="Hard Problem or Open Research Question"`, `strategy="first_principles_and_blind_generators"`, `blind_workers="3"` | Foundations, Hole & Assumption Ledger → blind parallel `GENERATE` → pre-registered cheap kill tests → ruthless `JUDGE` & `cold-eye-align` → `human-gate` |
 | `dialectical-panel` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | Compose `>= 3` member panel (`default 5`, `genius_team`/`tiger_team`/`user_panel`/`expert_panel`) → `3–10` numbered dialectical rounds → preserve Panel Notes, consensus & dissents → `human-gate` |
@@ -232,14 +232,14 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | **Explore an unfamiliar or existing codebase & shape a first backlog** | `product-onramp` *(blueprint)* | Lighter than `full-sdlc-delivery`; stops cleanly at a curated backlog + human gate without running build/QA loops. |
 | **Take a feature from discovery through design, hardened delivery, docs & QA** | `full-sdlc-delivery` *(composable workflow)* | Chains `product-onramp` → `rigorous-design-loop` → hardened build + `docs_sync` + `qa_gate` with `core_delivery` team defaults. |
 | **Break a hard architecture or research deadlock before writing a spec** | `research-to-spec` *(composable workflow)* | Pairs `breakthrough-discovery` → `dialectical-panel` → spec lock, whereas `breakthrough-discovery` alone ends at candidate judgment. |
-| **Debate a high-stakes decision with multiple viewpoints or live human seat** | `dialectical-panel` (`epic.py panel`, `/eos-panel`) | Runs `3–10` moderated rounds where every question must be answered; use `crucible` for single-pass read-only security/scale review. |
+| **Debate a high-stakes decision with multiple viewpoints or live human seat** | `dialectical-panel` (`epic.py panel`, `/cns-panel`) | Runs `3–10` moderated rounds where every question must be answered; use `crucible` for single-pass read-only security/scale review. |
 | **Iteratively refine a single deliverable against a weighted rubric** | `iterative-refinement-loop` *(workflow)* or `evaluator-optimizer` *(blueprint)* | Use `iterative-refinement-loop` for bounded `loop:` + `on_stall: dialectical-panel` via `epic.py loop evaluate`; use `autoresearch` for metric-driven code sweeps (`modules/experiments`). |
 | **Explore several visual directions or overhaul a cluttered IA before building** | `design-direction-sprint` *(blueprint)*, or `design-to-delivery` *(composable workflow)* to continue through build and hardening | `rigorous-design-loop` refines one agreed design; `system-redesign-audit` audits a system without proposing alternatives. Use the sprint when the owner needs to compare directions and pick one first. |
 | **Run multi-wave cross-epic coordination with sentinel handoffs** | `nested-program` *(blueprint)* | Designed for multi-wave sentinel handoffs rather than single-epic feature delivery (`hardened-epic`). |
 
 ### Composable & Bounded-Recursive Workflows (`4` Starter Workflows) & Named Teams (`5` Teams)
 
-Opt into pure-YAML workflow composition (`epic.py workflow list|show|plan|apply`, `/eos-flow`) and reusable rosters (`epic.py teams list|show|enable`)—every nested `include_workflow:` is cycle-checked and bounded (`max_depth <= 6`, `<= 40` cards, `loop.max_iterations <= 10`):
+Opt into pure-YAML workflow composition (`epic.py workflow list|show|plan|apply`, `/cns-flow`) and reusable rosters (`epic.py teams list|show|enable`)—every nested `include_workflow:` is cycle-checked and bounded (`max_depth <= 6`, `<= 40` cards, `loop.max_iterations <= 10`):
 
 | Workflow / Team | Kind | Team / Lead | Composition / Roster |
 | :--- | :--- | :--- | :--- |
@@ -284,11 +284,11 @@ Browse and enable built-in SDLC, governance, and discovery personas with `epic.p
 | `solutions_architect` | Docs / specs only (`specs/**`, `docs/**`) | Authors subsystem boundaries, API/data contracts, failure modes, and security posture |
 | `technical_writer` | Living docs (`docs/**`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`, `docs/i18n/**`) | Updates living documentation, handbooks, `README.md`, and `CHANGELOG.md` within doc paths |
 
-**Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/eos-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
+**Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/cns-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 
 ### Governance Mandate Templates (9 Built-In Presets)
 
-For opt-in Policy Studio governance (`eos/mandates.yaml`), EOS ships **9 built-in mandate templates** under `framework/eos_templates/mandates/`. Each template pairs **8 operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), an enforcement mode (`shadow` vs `enforced`), a `L1..L3` self-improvement ceiling, and **4–6 deterministic AST rules**:
+For opt-in Policy Studio governance (`eos/mandates.yaml`), SwarmCNS ships **9 built-in mandate templates** under `framework/cns_templates/mandates/`. Each template pairs **8 operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), an enforcement mode (`shadow` vs `enforced`), a `L1..L3` self-improvement ceiling, and **4–6 deterministic AST rules**:
 
 | Template | Preset Group | Mode / Tier | Daily Cap / Workers / Auto-PR | Target Use Case |
 | :--- | :--- | :--- | :--- | :--- |
@@ -308,7 +308,7 @@ For opt-in Policy Studio governance (`eos/mandates.yaml`), EOS ships **9 built-i
 - **Automatic dependency pruning:** When a conditional card is skipped, any downstream `depends_on` entries pointing to its `key` are cleanly omitted so the resulting graph stays valid.
 - **Template composition:** Any card inside a blueprint can inherit from a card template via `template: <slug>` and override fields such as `stage`, `title`, or `depends_on`.
 
-### UI Highlight Deck Capabilities (`framework/eos_showcase.py`)
+### UI Highlight Deck Capabilities (`framework/cns_showcase.py`)
 
 | Feature | Behavior |
 | :--- | :--- |
@@ -319,10 +319,10 @@ For opt-in Policy Studio governance (`eos/mandates.yaml`), EOS ships **9 built-i
 
 ### Security & Operational Guarantees
 
-Because templates, blueprints, and screenshot captions can be shared across repositories and contributors, EOS enforces strict parsing, containment, and output-escaping boundaries by default:
+Because templates, blueprints, and screenshot captions can be shared across repositories and contributors, SwarmCNS enforces strict parsing, containment, and output-escaping boundaries by default:
 
-- **Zero code execution in YAML:** Templates load strictly via `eos_config.yaml_safe_load` (`CSafeLoader`/`SafeLoader`) and substitute `{{var}}` placeholders via regex without `eval` or Python format-string attribute traversal.
-- **No symlink or path escapes:** Both `eos_blueprints.py` and `eos_showcase.py` refuse symlinks and verify path containment inside approved repository roots.
+- **Zero code execution in YAML:** Templates load strictly via `cns_config.yaml_safe_load` (`CSafeLoader`/`SafeLoader`) and substitute `{{var}}` placeholders via regex without `eval` or Python format-string attribute traversal.
+- **No symlink or path escapes:** Both `cns_blueprints.py` and `cns_showcase.py` refuse symlinks and verify path containment inside approved repository roots.
 - **Strict XSS, CSP & JSON escaping:** Showcase decks enforce a strict Content Security Policy (`default-src 'none'; img-src data:; ...`), escape HTML entities, and serialize embedded JSON with `<`, `>`, `&`, `\u2028`, and `\u2029` escaped so untrusted captions can never break out of `<script>` tags.
 
 [↑ Back to Top](#table-of-contents)
@@ -334,8 +334,8 @@ Because templates, blueprints, and screenshot captions can be shared across repo
 - **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Policy Studio, `mandate templates`, Layer `0.5` AI Constitution, and Causal Decision Rollback.
 - **[Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `DEC` gates, `knowledge-curator-loop`, and `O(N)` GraphRAG `eos recall`.
 - **[CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Partner/investor pipelines, outreach cadences, and private streams.
-- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — How Crucibles, Cold-Eye/Align checks, and Cross-Seam Bug Hunts work in practice.
-- **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How to bundle custom card templates and blueprints inside an optional EOS module.
+- **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — How Crucibles, Cold-Eye/Align checks, and Cross-Seam Bug Hunts work in practice.
+- **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How to bundle custom card templates and blueprints inside an optional SwarmCNS module.
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Deep dive on the `formal-verify` template's 4-layer verification pyramid.
 - **[Optional Modules Reference](../../modules/README.md)** · **[Security Model](../../SECURITY.md)** · **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)**
 

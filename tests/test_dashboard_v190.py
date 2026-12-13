@@ -23,14 +23,14 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_chat_store  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_remote_transport  # noqa: E402
-import eos_site  # noqa: E402
+import cns_chat_store  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_remote_transport  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import eos_board  # noqa: E402
+import cns_board  # noqa: E402
 import streams  # noqa: E402
 
 _USER_SITE = str(Path(yaml.__file__).resolve().parent.parent)
@@ -45,18 +45,18 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.delenv("EOS_CHAT_PROVIDER", raising=False)
-    monkeypatch.delenv("EOS_CHAT_MODEL", raising=False)
-    monkeypatch.delenv("EOS_CHAT_BASE_URL", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.delenv("CNS_CHAT_PROVIDER", raising=False)
+    monkeypatch.delenv("CNS_CHAT_MODEL", raising=False)
+    monkeypatch.delenv("CNS_CHAT_BASE_URL", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
-    eos_mandates._GOV_CACHE.clear()
+    cns_mandates._GOV_CACHE.clear()
     return fake_home
 
 
@@ -73,12 +73,12 @@ def _init_git_repo(tmp_path: Path, name: str = "repo-v19") -> Path:
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\nprivate-epics/\n", encoding="utf-8")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump({"repo_id": name, "site": {"title": name}}, sort_keys=False),
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -217,12 +217,12 @@ def test_zero_tax_runtime_defaults_and_node_vm_gating(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo)
 
-    snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
     assert snap["meta"]["autopilot_enabled"] is False
     assert snap["meta"]["governance_configured"] is False
     assert snap["meta"]["pending_human_decisions"] == 0
 
-    html_doc = eos_site.render_site_html(
+    html_doc = cns_site.render_site_html(
         snap,
         live_api_url="/api/snapshot.json",
         writable=True,
@@ -296,8 +296,8 @@ def test_governance_setup_freeze_canary_proposals_and_flight_recorder_api(tmp_pa
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo)
 
-    ro_server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
-    wr_server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    ro_server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
+    wr_server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
         # 1. Read-only POST rejected cleanly across all new endpoints
         for route in (
@@ -313,7 +313,7 @@ def test_governance_setup_freeze_canary_proposals_and_flight_recorder_api(tmp_pa
             st_ro, _ = _dispatch(ro_server, "POST", route, body_json={})
             assert st_ro == 405, f"Expected 405 on read-only {route}"
 
-            st_csrf, _ = _dispatch(wr_server, "POST", route, body_json={}, headers={"X-EOS-CSRF": "bad-token"})
+            st_csrf, _ = _dispatch(wr_server, "POST", route, body_json={}, headers={"X-SwarmCNS-CSRF": "bad-token"})
             assert st_csrf == 403, f"Expected 403 on bad CSRF {route}"
 
         # 2. Initial GET /api/governance/state (zero-tax unconfigured)
@@ -326,7 +326,7 @@ def test_governance_setup_freeze_canary_proposals_and_flight_recorder_api(tmp_pa
         init_epoch = gov["mandate_epoch"]
 
         # 3. Activate via 3-choice guided setup
-        hdrs = {"X-EOS-CSRF": wr_server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_server.cns_csrf_token}
         st, setup_res = _dispatch(
             wr_server,
             "POST",
@@ -440,7 +440,7 @@ def test_decision_rollback_preview_execute_and_stall_remediate(tmp_path: Path) -
     _create_epic_with_cards(repo)
 
     # Register decision DEC-100 + record an irreversible external effect
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         decision_id="DEC-100",
         epic="EPIC_001_TST",
@@ -449,7 +449,7 @@ def test_decision_rollback_preview_execute_and_stall_remediate(tmp_path: Path) -
         owner_agent="autopilot",
         blocked_cards=["S1-01"],
     )
-    eos_remote_transport.record_external_effect(
+    cns_remote_transport.record_external_effect(
         repo,
         card_uid="S1-01",
         decision_ids=["DEC-100"],
@@ -459,9 +459,9 @@ def test_decision_rollback_preview_execute_and_stall_remediate(tmp_path: Path) -
         reversibility_class="IRREVERSIBLE_EXTERNAL",
     )
 
-    wr_server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    wr_server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": wr_server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_server.cns_csrf_token}
         st, prev = _dispatch(
             wr_server,
             "POST",
@@ -578,19 +578,19 @@ def test_public_export_scrubbing_includes_all_15_v190_forbidden_keys(tmp_path: P
         "outreach_playbook",
         "crisis_playbook",
     }
-    assert expected_15.issubset(eos_site._FORBIDDEN_PUBLIC_KEYS)
+    assert expected_15.issubset(cns_site._FORBIDDEN_PUBLIC_KEYS)
     for key in expected_15:
-        violations = eos_site.check_public_secret_hygiene({key: "sensitive"})
+        violations = cns_site.check_public_secret_hygiene({key: "sensitive"})
         assert violations, f"Expected hygiene violation for forbidden key {key!r}"
 
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo, "EPIC_001_PUB")
     _create_epic_with_cards(repo, "EPIC_002_PRV", rel_parent="private-epics", private_epic_md=True)
     out_dir = tmp_path / "public-out"
-    res = eos_site.export_public_progress(repo, out_dir, epic_mod=epic_mod)
+    res = cns_site.export_public_progress(repo, out_dir, epic_mod=epic_mod)
     exported = json.loads((out_dir / "public-status.json").read_text(encoding="utf-8"))
     assert Path(res["status_path"]).is_file()
-    assert not eos_site.check_public_secret_hygiene(exported, repo_root=repo)
+    assert not cns_site.check_public_secret_hygiene(exported, repo_root=repo)
     assert all(e["id"] != "EPIC_002_PRV" for e in exported["epics"])
 
 
@@ -602,11 +602,11 @@ def test_public_export_scrubbing_includes_all_15_v190_forbidden_keys(tmp_path: P
 def test_ide21_tier1_slash_fast_path_and_toggle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo)
-    snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
 
     # Configure external LLM provider to prove Tier 1 bypasses LLM calls when enabled!
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-dummy-value")
-    eos_chat_store.save_settings(
+    cns_chat_store.save_settings(
         repo,
         {"provider": "openai", "model": "gpt-4o-mini", "api_key_env": "OPENAI_API_KEY", "local_slash_fast_path": True},
         scope="repo",
@@ -618,63 +618,63 @@ def test_ide21_tier1_slash_fast_path_and_toggle(tmp_path: Path, monkeypatch: pyt
         llm_calls.append(kwargs.get("message") or (args[2] if len(args) > 2 else ""))
         return {"provider": "openai:gpt-4o-mini", "reply": "LLM CALLED", "proposals": [], "writable": True}, ""
 
-    monkeypatch.setattr(eos_control, "_dispatch_llm_chat", _fail_if_called)
+    monkeypatch.setattr(cns_control, "_dispatch_llm_chat", _fail_if_called)
 
     # Read commands execute $0 fast-path without invoking LLM
     for cmd in ("/help", "/ready", "/blocked", "/board", "/status", "/claimed"):
-        res = eos_control.handle_chat_message(repo, snap, cmd, writable=True, persist=False)
+        res = cns_control.handle_chat_message(repo, snap, cmd, writable=True, persist=False)
         assert res.get("fast_path") is True
         assert res["provider"] == "local"
         assert res["proposals"] == []
     assert llm_calls == []
 
     # Approve-gated proposal commands produce proposals (never auto-executed)
-    res_pause = eos_control.handle_chat_message(repo, snap, "/pause Holding for review", writable=True, persist=False)
+    res_pause = cns_control.handle_chat_message(repo, snap, "/pause Holding for review", writable=True, persist=False)
     assert res_pause["proposals"][0]["action"] == "pause_board"
 
-    res_resume = eos_control.handle_chat_message(repo, snap, "/resume All clear", writable=True, persist=False)
+    res_resume = cns_control.handle_chat_message(repo, snap, "/resume All clear", writable=True, persist=False)
     assert res_resume["proposals"][0]["action"] == "resume_board"
 
-    res_hold = eos_control.handle_chat_message(repo, snap, "/hold S1-01 waiting on spec", writable=True, persist=False)
+    res_hold = cns_control.handle_chat_message(repo, snap, "/hold S1-01 waiting on spec", writable=True, persist=False)
     assert res_hold["proposals"][0]["action"] == "set_hold"
     assert res_hold["proposals"][0]["payload"]["hold"] is True
 
-    res_unhold = eos_control.handle_chat_message(repo, snap, "/unhold S1-03", writable=True, persist=False)
+    res_unhold = cns_control.handle_chat_message(repo, snap, "/unhold S1-03", writable=True, persist=False)
     assert res_unhold["proposals"][0]["action"] == "set_hold"
     assert res_unhold["proposals"][0]["payload"]["hold"] is False
 
-    res_prio = eos_control.handle_chat_message(repo, snap, "/prio S1-01 1", writable=True, persist=False)
+    res_prio = cns_control.handle_chat_message(repo, snap, "/prio S1-01 1", writable=True, persist=False)
     assert res_prio["proposals"][0]["action"] == "set_priority"
     assert res_prio["proposals"][0]["payload"]["priority"] == 1
 
-    res_fo = eos_control.handle_chat_message(repo, snap, "/follow-on S1-02: Add mobile QA", writable=True, persist=False)
+    res_fo = cns_control.handle_chat_message(repo, snap, "/follow-on S1-02: Add mobile QA", writable=True, persist=False)
     assert res_fo["proposals"][0]["action"] == "add_follow_on"
 
-    res_idea = eos_control.handle_chat_message(repo, snap, "/idea Try SQLite WAL checkpoints", writable=True, persist=False)
+    res_idea = cns_control.handle_chat_message(repo, snap, "/idea Try SQLite WAL checkpoints", writable=True, persist=False)
     assert res_idea["proposals"][0]["action"] == "quick_capture_card"
 
-    res_inb = eos_control.handle_chat_message(repo, snap, "/inbox EPIC_001_TST: Freeze feature branch", writable=True, persist=False)
+    res_inb = cns_control.handle_chat_message(repo, snap, "/inbox EPIC_001_TST: Freeze feature branch", writable=True, persist=False)
     assert res_inb["proposals"][0]["action"] == "queue_inbox"
 
-    res_ans = eos_control.handle_chat_message(repo, snap, "/answer S1-03: Approved", writable=True, persist=False)
+    res_ans = cns_control.handle_chat_message(repo, snap, "/answer S1-03: Approved", writable=True, persist=False)
     assert res_ans["proposals"][0]["action"] == "answer_awaiting"
 
     # Claimed card locks preserved in /slash fast-path!
-    res_locked_prio = eos_control.handle_chat_message(repo, snap, "/prio S1-02 1", writable=True, persist=False)
+    res_locked_prio = cns_control.handle_chat_message(repo, snap, "/prio S1-02 1", writable=True, persist=False)
     assert res_locked_prio["proposals"] == []
     assert "claimed" in res_locked_prio["reply"].lower()
 
-    res_locked_hold = eos_control.handle_chat_message(repo, snap, "/hold S1-02 stop now", writable=True, persist=False)
+    res_locked_hold = cns_control.handle_chat_message(repo, snap, "/hold S1-02 stop now", writable=True, persist=False)
     assert res_locked_hold["proposals"][0]["action"] == "queue_inbox"
     assert llm_calls == []
 
     # Toggle OFF: local_slash_fast_path=False routes /ready to LLM
-    eos_chat_store.save_settings(
+    cns_chat_store.save_settings(
         repo,
         {"provider": "openai", "model": "gpt-4o-mini", "api_key_env": "OPENAI_API_KEY", "local_slash_fast_path": False},
         scope="repo",
     )
-    res_off = eos_control.handle_chat_message(repo, snap, "/ready", writable=True, persist=False)
+    res_off = cns_control.handle_chat_message(repo, snap, "/ready", writable=True, persist=False)
     assert res_off["reply"] == "LLM CALLED"
     assert len(llm_calls) == 1
 
@@ -682,16 +682,16 @@ def test_ide21_tier1_slash_fast_path_and_toggle(tmp_path: Path, monkeypatch: pyt
 def test_ide21_tier2_pre_extractor_and_tier3_regex_crucible(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo)
-    snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
 
     # Tier 2: Pre-extractor & advisory prompt framing
-    assert "advisory" in eos_control._SYSTEM_PROMPT.lower()
-    pre = eos_control._pre_extract_chat_context(snap, "Is S1-02 on hold?")
+    assert "advisory" in cns_control._SYSTEM_PROMPT.lower()
+    pre = cns_control._pre_extract_chat_context(snap, "Is S1-02 on hold?")
     assert pre["mentioned_card"]["id"] == "S1-02"
     assert pre["locked_by_claim"] is True
     assert pre["candidate_intent"]["action"] == "read_only_question"
 
-    bundle = eos_control._build_relevant_context(snap, "Is S1-02 on hold?", pre_extracted=pre)
+    bundle = cns_control._build_relevant_context(snap, "Is S1-02 on hold?", pre_extracted=pre)
     assert bundle["pre_extracted"]["locked_by_claim"] is True
     assert bundle["pre_extracted"]["candidate_intent"]["confidence"] == "advisory"
 
@@ -704,43 +704,43 @@ def test_ide21_tier2_pre_extractor_and_tier3_regex_crucible(tmp_path: Path) -> N
         "Don't pause all swarms",
         "Do not hold S1-01",
     ):
-        res = eos_control.handle_chat_message(repo, snap, safe_question, writable=True, persist=False)
+        res = cns_control.handle_chat_message(repo, snap, safe_question, writable=True, persist=False)
         assert res["proposals"] == [], f"Unexpected mutation proposal for {safe_question!r}: {res['proposals']}"
 
     # Card mention precedence over broad recall topic blurb
-    res_recall_card = eos_control.handle_chat_message(repo, snap, "Did we mention recall on S1-03?", writable=False, persist=False)
+    res_recall_card = cns_control.handle_chat_message(repo, snap, "Did we mention recall on S1-03?", writable=False, persist=False)
     assert "S1-03" in res_recall_card["reply"]
     assert "S1-03 Title" in res_recall_card["reply"] or "Investigate recall cache indexing" in res_recall_card["reply"]
 
     # Polite leading prefixes accepted on mutations
-    res_polite_idea = eos_control.handle_chat_message(repo, snap, "Please add idea: Batch telemetry snapshots", writable=True, persist=False)
+    res_polite_idea = cns_control.handle_chat_message(repo, snap, "Please add idea: Batch telemetry snapshots", writable=True, persist=False)
     assert res_polite_idea["proposals"][0]["action"] == "quick_capture_card"
 
-    res_polite_fo = eos_control.handle_chat_message(repo, snap, "Go ahead and add follow-on after S1-02: Verify schema", writable=True, persist=False)
+    res_polite_fo = cns_control.handle_chat_message(repo, snap, "Go ahead and add follow-on after S1-02: Verify schema", writable=True, persist=False)
     assert res_polite_fo["proposals"][0]["action"] == "add_follow_on"
 
     # Honest fall-through points to /help and Settings LLM options
-    res_unknown = eos_control.handle_chat_message(repo, snap, "Zebra quantum banana smoothie", writable=False, persist=False)
+    res_unknown = cns_control.handle_chat_message(repo, snap, "Zebra quantum banana smoothie", writable=False, persist=False)
     assert "/help" in res_unknown["reply"]
     assert "Settings" in res_unknown["reply"]
     assert "Built-In Commands Only ($0, No AI)" in res_unknown["reply"]
 
     # v1.9.0 "what's new" preserves v1.8.0 and includes v1.9.0
-    res_wn = eos_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False, persist=False)
+    res_wn = cns_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False, persist=False)
     assert "v1.9.0" in res_wn["reply"]
     assert "Policy Studio" in res_wn["reply"]
     assert "v1.8.0" in res_wn["reply"]
 
 
 def test_ide21_tier4_honest_settings_copy_and_api_roundtrip(tmp_path: Path) -> None:
-    assert eos_chat_store.PROVIDER_CATALOG[0]["label"] == "Built-In Commands Only ($0, No AI)"
-    assert eos_chat_store.DEFAULT_SETTINGS["local_slash_fast_path"] is True
+    assert cns_chat_store.PROVIDER_CATALOG[0]["label"] == "Built-In Commands Only ($0, No AI)"
+    assert cns_chat_store.DEFAULT_SETTINGS["local_slash_fast_path"] is True
 
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo)
-    wr_server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    wr_server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": wr_server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_server.cns_csrf_token}
         st, ch_state = _dispatch(wr_server, "GET", "/api/chat/state")
         assert st == 200 and ch_state["settings"]["local_slash_fast_path"] is True
 

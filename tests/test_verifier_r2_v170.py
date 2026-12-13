@@ -21,13 +21,13 @@ for _p in (str(ROOT), str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_autopilot_kernel as kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_site  # noqa: E402
+import cns_autopilot_kernel as kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -48,13 +48,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -68,7 +68,7 @@ def _subprocess_env(fake_home: Path) -> dict[str, str]:
     if existing_pp:
         pp_parts.append(existing_pp)
     env["HOME"] = str(fake_home)
-    env["EOS_GLOBAL_HOME"] = str(fake_home / ".eos")
+    env["CNS_GLOBAL_HOME"] = str(fake_home / ".eos")
     env["PYTHONPATH"] = os.pathsep.join(pp_parts)
     return env
 
@@ -91,11 +91,11 @@ def _create_repo(
 
     install_mod.install(repo)
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_lines = [cfg_path.read_text(encoding="utf-8").rstrip()]
     if extra_config_yaml.strip():
         cfg_lines.append(extra_config_yaml.rstrip())
@@ -121,7 +121,7 @@ def _create_repo(
 
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "initial test repo")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return repo, epic_dir
 
@@ -166,7 +166,7 @@ def test_r2_p1_1_dispatch_allocates_lowest_unused_slot_and_unique_session_id(
     )
 
     # Pre-register active autopilot-worker-1 and autopilot-worker-3 (slot 2 is free, slot 4 is free)
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="autopilot-worker-1",
         status="active",
@@ -176,7 +176,7 @@ def test_r2_p1_1_dispatch_allocates_lowest_unused_slot_and_unique_session_id(
         pgid=os.getpgid(0),
         managed_by_autopilot=True,
     )
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="autopilot-worker-3",
         status="active",
@@ -188,13 +188,13 @@ def test_r2_p1_1_dispatch_allocates_lowest_unused_slot_and_unique_session_id(
     )
 
     recorded_calls: list[dict[str, Any]] = []
-    orig_record_presence = eos_board.record_presence
+    orig_record_presence = cns_board.record_presence
 
     def _spy_record_presence(*args: Any, **kwargs: Any) -> dict[str, Any]:
         recorded_calls.append({"agent": kwargs.get("agent"), "status": kwargs.get("status"), "session_id": kwargs.get("session_id"), "card": kwargs.get("card")})
         return orig_record_presence(*args, **kwargs)
 
-    monkeypatch.setattr(eos_board, "record_presence", _spy_record_presence)
+    monkeypatch.setattr(cns_board, "record_presence", _spy_record_presence)
 
     mp = {
         "autopilot": {
@@ -255,7 +255,7 @@ def test_r2_p1_1_dispatch_allocates_lowest_unused_slot_and_unique_session_id(
         sids_seen.add(sid)
 
     # Pre-existing external slot-1 and slot-3 records must remain intact and active
-    active_now = {r["agent"]: r for r in eos_board.list_presence(repo, include_inactive=False)}
+    active_now = {r["agent"]: r for r in cns_board.list_presence(repo, include_inactive=False)}
     assert active_now["autopilot-worker-1"]["session_id"] == "external-slot-1"
     assert active_now["autopilot-worker-3"]["session_id"] == "external-slot-3"
 
@@ -342,7 +342,7 @@ def test_r2_p1_1_concurrent_dispatch_invocations_do_not_clobber_presence(tmp_pat
     assert len(outcomes) == 2
     assert all(o["ok"] is True for o in outcomes), json.dumps(outcomes, indent=2, default=str)
 
-    all_pres = eos_board.list_presence(repo, include_inactive=True)
+    all_pres = cns_board.list_presence(repo, include_inactive=True)
     ap_records = [r for r in all_pres if r.get("managed_by_autopilot") is True]
     assert len(ap_records) == 2
     pids = {r.get("pid") for r in ap_records}
@@ -378,25 +378,25 @@ def test_r2_p1_2_budget_band_reads_repo_config_and_matches_cli_mcp_site(
         num_cards=1,
     )
     # Record $3.50 spend -> 35% of $10.00 -> amber (since repo amber_pct=0.30, though default would be green!)
-    eos_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_001_TST/S1-01", cost_usd=3.5)
+    cns_device.record_usage_event(repo, kind="llm_call", card_uid="EPIC_001_TST/S1-01", cost_usd=3.5)
 
-    direct = eos_device.get_current_budget_band(repo)
+    direct = cns_device.get_current_budget_band(repo)
     assert direct["cap_usd"] == 10.0
     assert direct["spent_usd"] == 3.5
     assert direct["spend_band"] == "amber"
     assert direct["action"] == "downshift_worker"
 
     # Tighter device profile & master policy caps clamp monotonically
-    eos_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 8.0})
-    dev_clamped = eos_device.get_current_budget_band(repo, spent_usd=5.0)
+    cns_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 8.0})
+    dev_clamped = cns_device.get_current_budget_band(repo, spent_usd=5.0)
     assert dev_clamped["cap_usd"] == 8.0
     assert dev_clamped["spend_band"] == "orange"  # 5/8 = 0.625 >= 0.60
 
     # Check MCP _tool_autopilot_status, MCP _tool_reflex_status, and Dashboard _collect_autopilot_status_payload
-    eos_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 20.0})  # looser than repo 10.0
-    srv = eos_mcp.EosMcpServer(repo_root=repo, profile="full")
+    cns_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 20.0})  # looser than repo 10.0
+    srv = cns_mcp.EosMcpServer(repo_root=repo, profile="full")
     ap_resp = srv.handle_message(
-        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "eos_autopilot_status", "arguments": {}}}
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "cns_autopilot_status", "arguments": {}}}
     )
     assert ap_resp is not None and "result" in ap_resp
     ap_payload = json.loads(ap_resp["result"]["content"][0]["text"])
@@ -405,18 +405,18 @@ def test_r2_p1_2_budget_band_reads_repo_config_and_matches_cli_mcp_site(
     assert ap_payload["budget"]["action"] == "downshift_worker"
 
     rx_resp = srv.handle_message(
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "eos_reflex_status", "arguments": {}}}
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cns_reflex_status", "arguments": {}}}
     )
     assert rx_resp is not None and "result" in rx_resp
     rx_payload = json.loads(rx_resp["result"]["content"][0]["text"])
     assert rx_payload["budget_band"] == "amber"
 
-    ctx = eos_site._RepoContext(
+    ctx = cns_site._RepoContext(
         repo_id="r2",
         raw_repo_id="r2",
         repo_name="r2",
         repo_root=repo,
-        config_path=repo / "eos" / "eos_repo_config.yaml",
+        config_path=repo / "eos" / "cns_repo_config.yaml",
         extra_streams_path=None,
         exclude_private=False,
         requested_writable=False,
@@ -428,7 +428,7 @@ def test_r2_p1_2_budget_band_reads_repo_config_and_matches_cli_mcp_site(
         epic_mod=epic_mod,
         is_multi_repo=False,
     )
-    site_ap = eos_site._collect_autopilot_status_payload(ctx)
+    site_ap = cns_site._collect_autopilot_status_payload(ctx)
     assert site_ap["budget"]["cap_usd"] == 10.0
     assert site_ap["budget"]["spend_band"] == "amber"
     assert site_ap["budget"]["action"] == "downshift_worker"
@@ -537,7 +537,7 @@ def test_r2_p1_4_capability_clamping_unions_deny_intersects_allow_and_avoids_sha
         assert cap not in clamped_deny.allow
         assert kernel.check_capability(base_prof, cap, master_policy=mp_multi_deny) == (False, "deny_master_policy")
 
-    ap_cfg_deny = eos_config.load_autopilot_config(
+    ap_cfg_deny = cns_config.load_autopilot_config(
         {"autopilot": {"deny": ["run_linter"], "deny_capabilities": ["post_board_message"]}},
         master_policy=mp_multi_deny,
     )
@@ -558,7 +558,7 @@ def test_r2_p1_4_capability_clamping_unions_deny_intersects_allow_and_avoids_sha
     assert kernel.check_capability(base_prof, "run_tests", master_policy=mp_multi_allow) == (False, "deny_master_policy")
     assert kernel.check_capability(base_prof, "edit_owned_paths", master_policy=mp_multi_allow) == (False, "deny_master_policy")
 
-    ap_cfg_allow = eos_config.load_autopilot_config({}, master_policy=mp_multi_allow)
+    ap_cfg_allow = cns_config.load_autopilot_config({}, master_policy=mp_multi_allow)
     assert ap_cfg_allow["allow_capabilities"] == ["read_repo"]
 
     # Any present empty allow key [] forces effective allowlist to empty across all 3 functions
@@ -569,18 +569,18 @@ def test_r2_p1_4_capability_clamping_unions_deny_intersects_allow_and_avoids_sha
     clamped_empty = kernel.clamp_capability_profile(base_prof, master_policy=mp_one_empty)
     assert clamped_empty.allow == frozenset()
     assert kernel.check_capability(base_prof, "read_repo", master_policy=mp_one_empty) == (False, "deny_master_policy")
-    assert eos_config.load_autopilot_config({}, master_policy=mp_one_empty)["allow_capabilities"] == []
+    assert cns_config.load_autopilot_config({}, master_policy=mp_one_empty)["allow_capabilities"] == []
 
     # Top-level enabled: False cannot be shadowed by autopilot.enabled: True
     mp_top_disabled = {"enabled": False, "autopilot": {"enabled": True}}
     clamped_dis = kernel.clamp_capability_profile(base_prof, master_policy=mp_top_disabled)
     assert clamped_dis.enabled is False
     assert kernel.check_capability(base_prof, "read_repo", master_policy=mp_top_disabled) == (False, "deny_master_policy")
-    assert eos_config.load_autopilot_config({"autopilot": {"enabled": True}}, master_policy=mp_top_disabled)["enabled"] is False
+    assert cns_config.load_autopilot_config({"autopilot": {"enabled": True}}, master_policy=mp_top_disabled)["enabled"] is False
 
 
 # ---------------------------------------------------------------------------
-# 5. [P2 #5] Symlinked EOS_GLOBAL_HOME fails closed inside get_current_budget_band
+# 5. [P2 #5] Symlinked CNS_GLOBAL_HOME fails closed inside get_current_budget_band
 # ---------------------------------------------------------------------------
 
 
@@ -595,10 +595,10 @@ def test_r2_p2_5_symlinked_eos_global_home_fails_closed_in_budget_band(
 
     sym_global = tmp_path / "symlinked_global_eos"
     sym_global.symlink_to(real_dir)
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(sym_global))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(sym_global))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
 
-    res = eos_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=0.1)
+    res = cns_device.get_current_budget_band(repo, cap_usd=100.0, spent_usd=0.1)
     assert res["spend_band"] == "red"
     assert res["action"] == "hard_halt"
     assert res["hard_cap_breached"] is True
@@ -634,7 +634,7 @@ def test_r2_p2_6_site_snapshot_respects_master_policy_and_doctor_skips_remote_ho
     assert autopilot.site_snapshot(repo, exclude_private=False)["enabled"] is False
     assert autopilot.site_snapshot(repo, exclude_private=True)["enabled"] is False
 
-    # Symlinked master_policy.yaml -> fail closed to enabled=False (no EosConfigError crash)
+    # Symlinked master_policy.yaml -> fail closed to enabled=False (no SwarmCNSConfigError crash)
     outside = tmp_path / "outside_mp.yaml"
     outside.write_text("autopilot:\n  enabled: true\n", encoding="utf-8")
     mp_path.unlink()
@@ -644,8 +644,8 @@ def test_r2_p2_6_site_snapshot_respects_master_policy_and_doctor_skips_remote_ho
     assert autopilot.site_snapshot(repo, exclude_private=True)["enabled"] is False
 
     # Doctor DOC-17 step 6: remote-host dead PID must NOT trigger orphaned_autopilot_pid
-    remote_host = f"remote-host-not-{eos_board._current_host()}"
-    eos_board.record_presence(
+    remote_host = f"remote-host-not-{cns_board._current_host()}"
+    cns_board.record_presence(
         repo,
         agent="autopilot-worker-remote",
         status="active",
@@ -656,23 +656,23 @@ def test_r2_p2_6_site_snapshot_respects_master_policy_and_doctor_skips_remote_ho
         pgid=999999,
         managed_by_autopilot=True,
     )
-    findings_remote, summary_remote = eos_doctor._scan_autopilot_health_doc17(repo)
+    findings_remote, summary_remote = cns_doctor._scan_autopilot_health_doc17(repo)
     assert not any(f.get("category") == "orphaned_autopilot_pid" for f in findings_remote)
     assert summary_remote["orphaned_autopilot_pids"] == []
 
     # Same-host dead PID MUST still trigger orphaned_autopilot_pid
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="autopilot-worker-local-dead",
         status="active",
         role="worker",
         session_id="local-dead-sess-1",
-        host=eos_board._current_host(),
+        host=cns_board._current_host(),
         pid=999998,
         pgid=999998,
         managed_by_autopilot=True,
     )
-    findings_local, summary_local = eos_doctor._scan_autopilot_health_doc17(repo)
+    findings_local, summary_local = cns_doctor._scan_autopilot_health_doc17(repo)
     orphan_findings = [f for f in findings_local if f.get("category") == "orphaned_autopilot_pid"]
     assert len(orphan_findings) == 1
     assert any(o["agent"] == "autopilot-worker-local-dead" for o in summary_local["orphaned_autopilot_pids"])
@@ -683,8 +683,8 @@ def test_r3_p1_autopilot_budget_clamps_thresholds_and_caps(
 ) -> None:
     """R3 P1 #1: evaluate_budget_state clamps amber/orange/red thresholds & max_daily_cost_usd."""
     repo, _ = _create_repo(tmp_path, "r3_budget_repo")
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
 
     # Tighter master_policy thresholds (red_pct=0.50) clamp repo defaults (0.95)
     mp = {"budget_pacing": {"amber_pct": 0.30, "orange_pct": 0.40, "red_pct": 0.50}}
@@ -709,7 +709,7 @@ def test_r3_p1_autopilot_budget_clamps_thresholds_and_caps(
 def test_r3_p1_p2_symlinked_global_home_fails_closed_across_config_and_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R3 P1 #2 & P2 #3: symlinked EOS_GLOBAL_HOME raises EosConfigError & never crashes site_snapshot."""
+    """R3 P1 #2 & P2 #3: symlinked CNS_GLOBAL_HOME raises SwarmCNSConfigError & never crashes site_snapshot."""
     repo, _ = _create_repo(tmp_path, "r3_symlink_home_repo")
     real_dir = tmp_path / "real_global_eos"
     real_dir.mkdir()
@@ -717,18 +717,18 @@ def test_r3_p1_p2_symlinked_global_home_fails_closed_across_config_and_snapshot(
     link_dir = tmp_path / "symlink_global_eos"
     link_dir.symlink_to(real_dir)
 
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(link_dir))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(link_dir))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
 
     repo_cfg = {"modules": {"enabled": ["autopilot"]}, "autopilot": {"enabled": True}}
-    with pytest.raises(eos_config.EosConfigError):
-        eos_config.load_autopilot_config(repo_cfg)
-    with pytest.raises(eos_config.EosConfigError):
-        eos_config.load_budget_pacing_config(repo_cfg)
-    with pytest.raises(eos_config.EosConfigError):
-        eos_config.load_reflex_config(repo_cfg)
+    with pytest.raises(cns_config.SwarmCNSConfigError):
+        cns_config.load_autopilot_config(repo_cfg)
+    with pytest.raises(cns_config.SwarmCNSConfigError):
+        cns_config.load_budget_pacing_config(repo_cfg)
+    with pytest.raises(cns_config.SwarmCNSConfigError):
+        cns_config.load_reflex_config(repo_cfg)
 
-    # site_snapshot must NOT crash with AutopilotRunnerValidationError on symlinked EOS_GLOBAL_HOME
+    # site_snapshot must NOT crash with AutopilotRunnerValidationError on symlinked CNS_GLOBAL_HOME
     snap = autopilot.site_snapshot(repo, exclude_private=False)
     assert snap["enabled"] is False
     assert snap["budget"]["spend_band"] == "red"
@@ -741,10 +741,10 @@ def test_r4_p1_autopilot_budget_honors_explicit_and_device_caps_above_default(
 ) -> None:
     """R4 P1: evaluate_budget_state must NOT clamp explicit/device caps > $20 down to default $20."""
     repo, _ = _create_repo(tmp_path, "r4_budget_default_repo")
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
 
-    # 1. Explicit budget_cap_usd=50.0 with empty rc/mp matches eos_device.get_current_budget_band
+    # 1. Explicit budget_cap_usd=50.0 with empty rc/mp matches cns_device.get_current_budget_band
     ap_explicit = autopilot.evaluate_budget_state(
         repo,
         budget_cap_usd=50.0,
@@ -752,28 +752,28 @@ def test_r4_p1_autopilot_budget_honors_explicit_and_device_caps_above_default(
         master_policy={},
         repo_config={},
     )
-    dev_explicit = eos_device.get_current_budget_band(repo, cap_usd=50.0, spent_usd=25.0)
+    dev_explicit = cns_device.get_current_budget_band(repo, cap_usd=50.0, spent_usd=25.0)
     assert ap_explicit["cap_usd"] == 50.0
     assert ap_explicit["cap_usd"] == dev_explicit["cap_usd"]
     assert ap_explicit["spend_band"] == "green"
     assert ap_explicit["spend_band"] == dev_explicit["spend_band"]
 
-    # 2. Local device profile max_daily_cost_usd=50.0 with empty rc/mp matches eos_device
-    eos_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 50.0})
+    # 2. Local device profile max_daily_cost_usd=50.0 with empty rc/mp matches cns_device
+    cns_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 50.0})
     ap_device = autopilot.evaluate_budget_state(
         repo,
         spent_usd=25.0,
         master_policy={},
         repo_config={},
     )
-    dev_device = eos_device.get_current_budget_band(repo, spent_usd=25.0)
+    dev_device = cns_device.get_current_budget_band(repo, spent_usd=25.0)
     assert ap_device["cap_usd"] == 50.0
     assert ap_device["cap_usd"] == dev_device["cap_usd"]
     assert ap_device["spend_band"] == "green"
     assert ap_device["spend_band"] == dev_device["spend_band"]
 
     # 3. With no caps configured anywhere, fallback remains DEFAULT_BUDGET_CAP_USD (20.0)
-    eos_device.save_local_device_overrides(repo, {})
+    cns_device.save_local_device_overrides(repo, {})
     ap_default = autopilot.evaluate_budget_state(
         repo,
         spent_usd=1.0,

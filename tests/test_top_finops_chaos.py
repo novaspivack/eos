@@ -23,14 +23,14 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_finops  # noqa: E402
-import eos_finops_parsers  # noqa: E402
-import eos_top  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_finops  # noqa: E402
+import cns_finops_parsers  # noqa: E402
+import cns_top  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -71,7 +71,7 @@ def _write_card(
     session_id: str | None = None,
     claim_epoch: int | None = None,
 ) -> Path:
-    work_dir = ep_dir / "_eos" / "work"
+    work_dir = ep_dir / "_cns" / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     meta: dict[str, Any] = {
         "id": card_id,
@@ -107,9 +107,9 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     return fake_home
 
 
@@ -119,7 +119,7 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_top_and_finops_lean_matrices_parity_zero_sorry() -> None:
-    lean_dir = ROOT / "formal" / "lean" / "EOSFormal"
+    lean_dir = ROOT / "formal" / "lean" / "CnsFormal"
     for mod_name in ("TopControlGateMatrix", "FinopsAttributionGateMatrix"):
         p = lean_dir / f"{mod_name}.lean"
         assert p.is_file(), f"Missing {p}"
@@ -150,11 +150,11 @@ def test_top_and_finops_lean_matrices_parity_zero_sorry() -> None:
         (act, ro == "true", mu == "true", role, p == "true", hs == "true", st == "true", cf == "true"): dec
         for act, ro, mu, role, p, hs, st, cf, dec in top_arms
     }
-    for act in eos_top.TOP_ACTIONS:
+    for act in cns_top.TOP_ACTIONS:
         for ro, mu in itertools.product((False, True), repeat=2):
-            for role in eos_top.TOP_ACTOR_ROLES:
+            for role in cns_top.TOP_ACTOR_ROLES:
                 for p, hs, st, cf in itertools.product((False, True), repeat=4):
-                    assert top_map[(act, ro, mu, role, p, hs, st, cf)] == eos_top.evaluate_top_action_gate(
+                    assert top_map[(act, ro, mu, role, p, hs, st, cf)] == cns_top.evaluate_top_action_gate(
                         act, ro, mu, role, p, hs, st, cf
                     )
 
@@ -180,34 +180,34 @@ def test_top_and_finops_lean_matrices_parity_zero_sorry() -> None:
         for a, b, c, d, e, f, dec in fin_arms
     }
     for tup in itertools.product((False, True), repeat=6):
-        assert fin_map[tup] == eos_finops.evaluate_finops_attribution_gate(*tup)
+        assert fin_map[tup] == cns_finops.evaluate_finops_attribution_gate(*tup)
 
-    assert export_eos_tables_to_lean.check_lean_files() == []
+    assert export_cns_tables_to_lean.check_lean_files() == []
 
 
 def test_top_finops_ast_and_privacy_ratchets_reject_violations(tmp_path: Path) -> None:
-    assert "eos://finops" in check_eos_invariants._MCP_PRIVATE_SENSITIVE_RESOURCES
-    assert "_read_resource_finops" in check_eos_invariants._MCP_RESOURCE_READER_FNS
+    assert "cns://finops" in check_cns_invariants._MCP_PRIVATE_SENSITIVE_RESOURCES
+    assert "_read_resource_finops" in check_cns_invariants._MCP_RESOURCE_READER_FNS
 
     bad_repo = tmp_path / "bad_top_finops"
     (bad_repo / "framework").mkdir(parents=True, exist_ok=True)
-    (bad_repo / "framework" / "eos_top.py").write_text(
+    (bad_repo / "framework" / "cns_top.py").write_text(
         "import textual\n"
         "def render_status_line(s):\n"
         "    return str(s)\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_finops.py").write_text(
+    (bad_repo / "framework" / "cns_finops.py").write_text(
         "import httpx\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_site.py").write_text(
+    (bad_repo / "framework" / "cns_site.py").write_text(
         "def export_public_progress():\n"
         "    return '/api/finops/leaderboard'\n",
         encoding="utf-8",
     )
     errs: list[str] = []
-    check_eos_invariants.check_v150_worktree_rewind_top_finops_ratchets(
+    check_cns_invariants.check_v150_worktree_rewind_top_finops_ratchets(
         errs,
         repo_root=bad_repo,
         tracked_files=[".eos-local/finops_rollup.json", ".eos-local/usage_ledger.json"],
@@ -282,21 +282,21 @@ def test_seeded_fuzz_truncated_corrupted_jsonl_and_symlink_escapes(tmp_path: Pat
     codex_log.write_bytes(b"".join(codex_lines))
 
     # First parse of claude_log must NOT fabricate partial EOF line and must keep offset before partial_eof
-    parsed_cl = eos_finops_parsers.parse_claude_jsonl(claude_log, allowed_root=claude_root)
+    parsed_cl = cns_finops_parsers.parse_claude_jsonl(claude_log, allowed_root=claude_root)
     assert len(parsed_cl["events"]) == 6
     assert parsed_cl["new_offset"] == len(b"".join(chunks))
 
     # Completing the trailing partial line allows incremental parse of only the 7th event
     with claude_log.open("ab") as fh:
         fh.write(b',"output_tokens":10},"model":"claude-sonnet-4-5"}}\n')
-    parsed_cl_2 = eos_finops_parsers.parse_claude_jsonl(
+    parsed_cl_2 = cns_finops_parsers.parse_claude_jsonl(
         claude_log, offset=parsed_cl["new_offset"], allowed_root=claude_root
     )
     assert len(parsed_cl_2["events"]) == 1
     assert parsed_cl_2["events"][0]["input_tokens"] == 999
 
     # Full bounded ingestion rejects symlink escapes and never ingests outside_file's 99999 tokens
-    ingest_res = eos_finops_parsers.ingest_local_sessions(
+    ingest_res = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude", "codex"),
         search_roots={"claude": [claude_root], "codex": [codex_root]},
@@ -305,7 +305,7 @@ def test_seeded_fuzz_truncated_corrupted_jsonl_and_symlink_escapes(tmp_path: Pat
     assert any(w["code"] == "symlink_rejected" for w in ingest_res["warnings"])
 
     # Re-ingesting must be 100% idempotent (0 new events)
-    ingest_again = eos_finops_parsers.ingest_local_sessions(
+    ingest_again = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude", "codex"),
         search_roots={"claude": [claude_root], "codex": [codex_root]},
@@ -350,14 +350,14 @@ def test_ansi_osc52_bidi_injection_and_terminal_resize_storms(
         writer_tool="claude",
         writer_model="claude-sonnet-4-5",
     )
-    eos_board.post_message(repo, from_agent=evil_agent, to="@all", kind="note", message=evil_msg)
+    cns_board.post_message(repo, from_agent=evil_agent, to="@all", kind="note", message=evil_msg)
 
-    snap = eos_top.collect_top_snapshot(repo, force=True)
+    snap = cns_top.collect_top_snapshot(repo, force=True)
 
     # Resize storm across tiny (5x5), narrow (45x12), and wide (200x60) dimensions
     sizes = [(5, 5), (23, 7), (24, 8), (45, 12), (65, 24), (110, 40), (200, 60)]
     for cols, rows in sizes:
-        rendered = eos_top.render_plain_snapshot(
+        rendered = cns_top.render_plain_snapshot(
             snap,
             width=cols,
             height=rows,
@@ -372,17 +372,17 @@ def test_ansi_osc52_bidi_injection_and_terminal_resize_storms(
         assert "\u202e" not in rendered
         assert "\u2066" not in rendered
         assert "\U000e0041" not in rendered
-        if cols < eos_top.MIN_TERMINAL_COLS or rows < eos_top.MIN_TERMINAL_ROWS:
+        if cols < cns_top.MIN_TERMINAL_COLS or rows < cns_top.MIN_TERMINAL_ROWS:
             assert "Terminal too small" in rendered
         else:
             for ln in rendered.splitlines():
                 assert len(ln) <= cols
 
     # Status line and dirty diff overlay also sanitize and fence </untrusted_diff>
-    sl = eos_top.render_status_line(snap)
+    sl = cns_top.render_status_line(snap)
     assert "\x1b" not in sl and "\u202e" not in sl and "\n" not in sl
 
-    overlay = eos_top.render_dirty_diff_overlay(
+    overlay = cns_top.render_dirty_diff_overlay(
         {
             "epic_id": "EPIC_000_EOS",
             "card_id": "S1-01",
@@ -398,11 +398,11 @@ def test_ansi_osc52_bidi_injection_and_terminal_resize_storms(
     assert overlay.count("</untrusted_diff>") == 1
 
     # Mocked missing curses -> VT100 fallback handles resize storm and quit cleanly
-    monkeypatch.setattr(eos_top, "CURSES_MODULE", None)
+    monkeypatch.setattr(cns_top, "CURSES_MODULE", None)
     size_iter = iter([(5, 5), (45, 12), (120, 35), (80, 24)])
     keys = iter(["j", "l", "R", "q"])
     frames: list[str] = []
-    rc = eos_top._run_vt100_loop(
+    rc = cns_top._run_vt100_loop(
         repo,
         epic_filter=None,
         interval=0.25,
@@ -462,7 +462,7 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
     old_ep = now_ep - (9 * 86400.0)
 
     # Seed >7-day events that will roll over into finops_rollup.json
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -475,7 +475,7 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
         source_fingerprint="fp-old-rework-1",
         now_epoch=old_ep,
     )
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="usage",
         card_uid="EPIC_000_EOS/S1-01",
@@ -494,7 +494,7 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
 
     def _worker(idx: int) -> None:
         try:
-            eos_device.record_usage_event(
+            cns_device.record_usage_event(
                 repo,
                 kind="usage",
                 card_uid="EPIC_000_EOS/S1-02" if idx % 2 == 0 else "EPIC_000_EOS/S1-99",
@@ -518,19 +518,19 @@ def test_concurrent_ledger_appends_rollover_and_multi_agent_rework_attribution(
     assert errors == []
 
     # Verify rollup + live ledger hold all 10 unique events with 0o600 permissions
-    rollup = eos_finops.load_finops_rollup(repo)
+    rollup = cns_finops.load_finops_rollup(repo)
     assert rollup["archived_events_count"] == 2
-    assert stat.S_IMODE(eos_finops.finops_rollup_path(repo).stat().st_mode) == 0o600
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 8
+    assert stat.S_IMODE(cns_finops.finops_rollup_path(repo).stat().st_mode) == 0o600
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 8
 
     # Public leaderboard excludes private card S1-99 and attributes rework vs verified cleanly
-    pub_lb = eos_finops.compute_finops_leaderboard(repo, include_private=False)
+    pub_lb = cns_finops.compute_finops_leaderboard(repo, include_private=False)
     assert pub_lb["summary"]["total_verified_cards"] == 1
     assert pub_lb["summary"]["verified_cost_usd"] == pytest.approx(0.30)
     assert pub_lb["summary"]["rework_cost_usd"] == pytest.approx(0.15 + 0.01 + 0.03 + 0.05 + 0.07)
     assert pub_lb["summary"]["redacted_private_cards"] == 1
 
-    share_md = eos_finops.format_share_card(pub_lb, repo_root=repo, anonymize=True)
+    share_md = cns_finops.format_share_card(pub_lb, repo_root=repo, anonymize=True)
     assert "Secret Founder Card" not in share_md
     assert "S1-99" not in share_md
     assert "claude-opus-4-5" not in share_md

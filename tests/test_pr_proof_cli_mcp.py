@@ -1,4 +1,4 @@
-"""Tests for eos_check_pr_proof read-only MCP tool and cross-model MCP schema attribution."""
+"""Tests for cns_check_pr_proof read-only MCP tool and cross-model MCP schema attribution."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_mcp  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_mcp  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -41,18 +41,18 @@ def _isolate_home_and_caches(
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
 
 def _call_tool(
-    server: eos_mcp.EosMcpServer,
+    server: cns_mcp.EosMcpServer,
     name: str,
     arguments: dict[str, Any] | None = None,
     req_id: int = 1,
@@ -116,33 +116,33 @@ def _setup_pr_proof_repo(tmp_path: Path) -> tuple[Path, epic_mod.Epic]:
 
 
 # ---------------------------------------------------------------------------
-# 1. eos_check_pr_proof Read-Only Tier, Schema & Execution
+# 1. cns_check_pr_proof Read-Only Tier, Schema & Execution
 # ---------------------------------------------------------------------------
 
 
-def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
+def test_cns_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     repo, _ep = _setup_pr_proof_repo(tmp_path)
 
     # Registered in read tier -> allowed in readonly (27), owner_readonly (27), cos (61), full (63); gate matrix unchanged
-    assert eos_mcp.TOOL_REGISTRY["eos_check_pr_proof"].tier == "read"
-    assert eos_mcp.TOOL_REGISTRY["eos_check_pr_proof"].input_schema["additionalProperties"] is False
-    assert eos_mcp.evaluate_mcp_tool_gate("readonly", "read") == "allow"
+    assert cns_mcp.TOOL_REGISTRY["cns_check_pr_proof"].tier == "read"
+    assert cns_mcp.TOOL_REGISTRY["cns_check_pr_proof"].input_schema["additionalProperties"] is False
+    assert cns_mcp.evaluate_mcp_tool_gate("readonly", "read") == "allow"
 
     for prof, expected_count in (("readonly", 33), ("owner_readonly", 33), ("cos", 67), ("full", 69)):
-        srv = eos_mcp.EosMcpServer(repo, profile=prof)
+        srv = cns_mcp.EosMcpServer(repo, profile=prof)
         listed = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         assert len(listed) == expected_count
-        assert "eos_check_pr_proof" in {t["name"] for t in listed}
-    inbox_srv = eos_mcp.EosMcpServer(repo, profile="inbox_only")
+        assert "cns_check_pr_proof" in {t["name"] for t in listed}
+    inbox_srv = cns_mcp.EosMcpServer(repo, profile="inbox_only")
     inbox_listed = inbox_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert [t["name"] for t in inbox_listed] == ["eos_intake_add"]
+    assert [t["name"] for t in inbox_listed] == ["cns_intake_add"]
 
-    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="ro-reviewer")
+    ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly", agent="ro-reviewer")
 
     # 1. Clean in-scope diff -> pass_verified with digest and markdown
     is_err, pass_res = _call_tool(
         ro_srv,
-        "eos_check_pr_proof",
+        "cns_check_pr_proof",
         {"epic": "EPIC_001_PRF", "cards": ["S1-01"], "diff_paths": ["app/feature.py"]},
     )
     assert is_err is False
@@ -163,7 +163,7 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     df.write_text("app/feature.py\n", encoding="utf-8")
     is_err, df_res = _call_tool(
         ro_srv,
-        "eos_check_pr_proof",
+        "cns_check_pr_proof",
         {"epic": "EPIC_001_PRF", "cards": ["S1-01"], "diff_file": ".eos-local/pr_diff.txt", "include_markdown": False},
     )
     assert is_err is False
@@ -173,7 +173,7 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     # 3. Protected path escape -> fail_protected_scope_creep + remediation hint
     is_err, prot_res = _call_tool(
         ro_srv,
-        "eos_check_pr_proof",
+        "cns_check_pr_proof",
         {
             "epic": "EPIC_001_PRF",
             "cards": ["S1-01"],
@@ -191,13 +191,13 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     # 4. Non-protected scope creep -> warning vs fail_scope_creep under strict_scope
     is_err, warn_res = _call_tool(
         ro_srv,
-        "eos_check_pr_proof",
+        "cns_check_pr_proof",
         {"epic": "EPIC_001_PRF", "cards": ["S1-01"], "diff_paths": ["app/feature.py", "app/other.py"], "strict_scope": False},
     )
     assert is_err is False and warn_res["verdict"] == "pass_with_scope_warning"
     is_err, creep_res = _call_tool(
         ro_srv,
-        "eos_check_pr_proof",
+        "cns_check_pr_proof",
         {"epic": "EPIC_001_PRF", "cards": ["S1-01"], "diff_paths": ["app/feature.py", "app/other.py"], "strict_scope": True},
     )
     assert is_err is False and creep_res["verdict"] == "fail_scope_creep"
@@ -208,7 +208,7 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     _git(repo, "commit", "-m", "post-verify edit without re-verify")
     is_err, drift_res = _call_tool(
         ro_srv,
-        "eos_check_pr_proof",
+        "cns_check_pr_proof",
         {
             "epic": "EPIC_001_PRF",
             "cards": ["S1-01"],
@@ -224,51 +224,51 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     assert "app/feature.py" in drift_res["cards"][0]["drifted_files"]
 
 
-def test_eos_check_pr_proof_rejects_path_traversal_and_unknown_args(tmp_path: Path) -> None:
+def test_cns_check_pr_proof_rejects_path_traversal_and_unknown_args(tmp_path: Path) -> None:
     repo, _ep = _setup_pr_proof_repo(tmp_path)
     outside = tmp_path / "outside_secret.txt"
     outside.write_text("SECRET_OUTSIDE\n", encoding="utf-8")
     escape_link = repo / "escape_link.txt"
     escape_link.symlink_to(outside)
 
-    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly")
+    ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly")
 
     # Unknown args rejected by strict schema
-    is_err, bad_schema = _call_tool(ro_srv, "eos_check_pr_proof", {"pr_meta_file": str(outside)})
+    is_err, bad_schema = _call_tool(ro_srv, "cns_check_pr_proof", {"pr_meta_file": str(outside)})
     assert is_err is True and bad_schema["error_type"] == "InvalidArgumentsError"
 
     # diff_file traversal / absolute / symlink escape rejected
     for bad_df in (str(outside), "../outside_secret.txt", "escape_link.txt", ".git/HEAD"):
-        is_err, df_err = _call_tool(ro_srv, "eos_check_pr_proof", {"diff_file": bad_df})
+        is_err, df_err = _call_tool(ro_srv, "cns_check_pr_proof", {"diff_file": bad_df})
         assert is_err is True
         assert "SECRET_OUTSIDE" not in json.dumps(df_err)
 
     # diff_paths traversal / absolute rejected
     for bad_dp in (["../outside_secret.txt"], ["/etc/passwd"]):
-        is_err, dp_err = _call_tool(ro_srv, "eos_check_pr_proof", {"diff_paths": bad_dp})
+        is_err, dp_err = _call_tool(ro_srv, "cns_check_pr_proof", {"diff_paths": bad_dp})
         assert is_err is True
 
     # cards / epic traversal rejected
-    is_err, c_err = _call_tool(ro_srv, "eos_check_pr_proof", {"cards": ["../../outside"]})
+    is_err, c_err = _call_tool(ro_srv, "cns_check_pr_proof", {"cards": ["../../outside"]})
     assert is_err is True
-    is_err, e_err = _call_tool(ro_srv, "eos_check_pr_proof", {"epic": "../outside"})
+    is_err, e_err = _call_tool(ro_srv, "cns_check_pr_proof", {"epic": "../outside"})
     assert is_err is True
 
 
 # ---------------------------------------------------------------------------
-# 2. Cross-Model Attribution on eos_claim & eos_release (and skip denied)
+# 2. Cross-Model Attribution on cns_claim & cns_release (and skip denied)
 # ---------------------------------------------------------------------------
 
 
-def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
+def test_cns_claim_and_release_cross_model_schema_and_skip_denied(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, _ep = _setup_pr_proof_repo(tmp_path)
-    full_srv = eos_mcp.EosMcpServer(repo, profile="full", agent="gemini-worker")
+    full_srv = cns_mcp.EosMcpServer(repo, profile="full", agent="gemini-worker")
 
-    # Schema exposes model_family on eos_claim and auditor_model_family / auditor_tool on eos_release
-    claim_props = eos_mcp.TOOL_REGISTRY["eos_claim"].input_schema["properties"]
-    release_props = eos_mcp.TOOL_REGISTRY["eos_release"].input_schema["properties"]
+    # Schema exposes model_family on cns_claim and auditor_model_family / auditor_tool on cns_release
+    claim_props = cns_mcp.TOOL_REGISTRY["cns_claim"].input_schema["properties"]
+    release_props = cns_mcp.TOOL_REGISTRY["cns_release"].input_schema["properties"]
     assert "model_family" in claim_props
     assert "auditor_model_family" in release_props
     assert "auditor_tool" in release_props
@@ -277,13 +277,13 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
 
     # --skip-cross-model / skip_cross_model are strictly denied over MCP
     for tool_name, payload in (
-        ("eos_claim", {"card_id": "S1-02", "skip_cross_model": True}),
-        ("eos_release", {"card_id": "S1-02", "skip_cross_model": True}),
+        ("cns_claim", {"card_id": "S1-02", "skip_cross_model": True}),
+        ("cns_release", {"card_id": "S1-02", "skip_cross_model": True}),
     ):
         is_err, rej = _call_tool(full_srv, tool_name, payload)
         assert is_err is True and rej["error_type"] == "InvalidArgumentsError"
 
-    for esc in ("eos_skip_cross_model", "skip_cross_model", "skip-cross-model"):
+    for esc in ("cns_skip_cross_model", "skip_cross_model", "skip-cross-model"):
         is_err, esc_res = _call_tool(full_srv, esc, {})
         assert is_err is True
         assert esc_res["error_type"] == "HumanOnlyEscapeDenied"
@@ -292,7 +292,7 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
     # End-to-end call works cleanly against current epic.py
     is_err, cl_res = _call_tool(
         full_srv,
-        "eos_claim",
+        "cns_claim",
         {"card_id": "S1-02", "model_family": "google_gemini"},
     )
     assert is_err is False
@@ -300,7 +300,7 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
 
     is_err, rel_res = _call_tool(
         full_srv,
-        "eos_release",
+        "cns_release",
         {
             "card_id": "S1-02",
             "status": "done",
@@ -332,13 +332,13 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
 
     is_err, _ = _call_tool(
         full_srv,
-        "eos_release",
+        "cns_release",
         {"card_id": "S1-02", "status": "todo"},
     )
     assert is_err is False
     is_err, _ = _call_tool(
         full_srv,
-        "eos_claim",
+        "cns_claim",
         {"card_id": "S1-02", "model_family": "openai"},
     )
     assert is_err is False
@@ -346,7 +346,7 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
 
     is_err, _ = _call_tool(
         full_srv,
-        "eos_release",
+        "cns_release",
         {
             "card_id": "S1-02",
             "status": "done",
@@ -362,7 +362,7 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
     assert inspect.signature(epic_mod.claim_card)  # sanity check inspect remained intact
 
 
-def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdown(tmp_path: Path) -> None:
+def test_cns_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdown(tmp_path: Path) -> None:
     repo, pub_ep = _setup_pr_proof_repo(tmp_path)
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
 
@@ -383,7 +383,7 @@ def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdow
     )
     s199_path.write_text(s199_txt, encoding="utf-8")
 
-    # Private epics_dir under internal/private-ops (discovered by eos_proof) AND nested .eos-local/private/EPIC_097_LOC
+    # Private epics_dir under internal/private-ops (discovered by cns_proof) AND nested .eos-local/private/EPIC_097_LOC
     sec_ep_dir = repo / "internal" / "private-ops" / "EPIC_099_SEC"
     epic_mod.init_epic(sec_ep_dir, "EPIC_099_SEC", "Top Secret Nested Epic", light=False, scope="Secret scope")
     sec_ep = epic_mod.load_epic(sec_ep_dir)
@@ -424,7 +424,7 @@ def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdow
     s166_path.write_text(s166_txt, encoding="utf-8")
     epic_mod.run_card_verification(loc_ep, "S1-66", [sys.executable, "-c", "print('loc ok')"])
 
-    local_streams = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_streams = repo / ".eos-local" / "cns_local_streams.yaml"
     local_streams.write_text(
         "streams:\n"
         "  - id: priv-ops-dir\n"
@@ -441,10 +441,10 @@ def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdow
     )
 
     for prof in ("readonly", "cos"):
-        srv = eos_mcp.EosMcpServer(repo, profile=prof, agent="reviewer")
+        srv = cns_mcp.EosMcpServer(repo, profile=prof, agent="reviewer")
         is_err, res = _call_tool(
             srv,
-            "eos_check_pr_proof",
+            "cns_check_pr_proof",
             {
                 "cards": ["EPIC_001_PRF/S1-01", "EPIC_001_PRF/S1-99", "EPIC_099_SEC/S1-88"],
                 "diff_paths": ["app/feature.py"],
@@ -464,7 +464,7 @@ def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdow
             "sec-ops-writer",
             "sec-ops-auditor",
         ):
-            assert forbidden not in dumped, f"Leaked {forbidden!r} in {prof} eos_check_pr_proof"
+            assert forbidden not in dumped, f"Leaked {forbidden!r} in {prof} cns_check_pr_proof"
 
         assert "EPIC_099_SEC" not in (res.get("epics") or [])
         assert "EPIC_099_SEC" not in str(res.get("epic") or "")
@@ -488,7 +488,7 @@ def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdow
         # Also check nested .eos-local/private/EPIC_097_LOC direct invocation
         is_err2, res_priv_only = _call_tool(
             srv,
-            "eos_check_pr_proof",
+            "cns_check_pr_proof",
             {"epic": ".eos-local/private/EPIC_097_LOC", "cards": ["S1-66"], "diff_paths": ["app/feature.py"]},
         )
         assert is_err2 is False
@@ -502,4 +502,4 @@ def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdow
             "loc-ops-writer",
             "loc-ops-auditor",
         ):
-            assert forbidden2 not in dumped2, f"Leaked {forbidden2!r} in local private eos_check_pr_proof"
+            assert forbidden2 not in dumped2, f"Leaked {forbidden2!r} in local private cns_check_pr_proof"

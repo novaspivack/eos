@@ -53,9 +53,9 @@ def test_atomic_claim_and_release_guards(tmp_path):
         epic.claim_card(ep, "S1-01", agent="claude-code-1", session_tool="claude-code")
 
     # 3. Held card and done card cannot be claimed
-    with pytest.raises(epic.EosError, match="owner hold"):
+    with pytest.raises(epic.CnsError, match="owner hold"):
         epic.claim_card(ep, "S1-02", agent="codex-1")
-    with pytest.raises(epic.EosError, match="closed"):
+    with pytest.raises(epic.CnsError, match="closed"):
         epic.claim_card(ep, "S1-03", agent="codex-1")
 
     # 4. Codex trying to release Antigravity's card with --agent ownership check MUST fail

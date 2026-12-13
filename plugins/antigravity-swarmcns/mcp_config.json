@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cns": {
+      "command": "~/.cns/bin/cns",
+      "args": [
+        "mcp",
+        "serve",
+        "--profile",
+        "cos"
+      ]
+    }
+  }
+}

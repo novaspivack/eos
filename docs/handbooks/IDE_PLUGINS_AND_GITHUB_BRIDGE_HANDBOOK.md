@@ -1,6 +1,6 @@
-# EOS IDE Plugins & Two-Way GitHub Bridge Handbook
+# SwarmCNS™ IDE Plugins & Two-Way GitHub Bridge Handbook
 
-Install official EOS plugin and skill bundles across your favorite AI coding editors in one command, and connect GitHub Issues and Pull Requests directly to EOS cards, `Verified by EOS` Proof Packets, and SHA-256 verification receipts. This guide is for developers, team leads, and repository maintainers standardizing IDE setups and GitHub CI verification.
+Install official SwarmCNS plugin and skill bundles across your favorite AI coding editors in one command, and connect GitHub Issues and Pull Requests directly to SwarmCNS cards, `Verified by SwarmCNS` Proof Packets, and SHA-256 verification receipts. This guide is for developers, team leads, and repository maintainers standardizing IDE setups and GitHub CI verification.
 
 ## Table of Contents
 
@@ -17,16 +17,16 @@ Install official EOS plugin and skill bundles across your favorite AI coding edi
 
 ### What It Is
 
-This handbook covers two tightly paired capabilities that connect EOS to your coding tools and GitHub repositories:
+This handbook covers two tightly paired capabilities that connect SwarmCNS to your coding tools and GitHub repositories:
 
-- **Official EOS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering EOS MCP wiring, lean pointer rules, and 16 `/eos*` slash commands (`17` skills total with `eos-workflow`) across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
-- **Two-Way GitHub Bridge & PR Proof Gate:** An optional, offline-deterministic GitHub module (`github_bridge`) plus reusable GitHub Actions workflows that turn labeled GitHub Issues into fenced EOS cards, detect open/closed drift, and publish `Verified by EOS` PR Proof Packets with SHA-256 verification receipts.
+- **Official SwarmCNS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering SwarmCNS MCP wiring, lean pointer rules, and 16 `/eos*` slash commands (`17` skills total with `cns-workflow`) across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
+- **Two-Way GitHub Bridge & PR Proof Gate:** An optional, offline-deterministic GitHub module (`github_bridge`) plus reusable GitHub Actions workflows that turn labeled GitHub Issues into fenced SwarmCNS cards, detect open/closed drift, and publish `Verified by SwarmCNS` PR Proof Packets with SHA-256 verification receipts.
 
 ### What Problem It Solves
 
 Configuring MCP servers, workflow skills, and always-on rules manually across multiple AI coding tools is error-prone and quickly bloats your context window. At the same time, copying GitHub Issue details by hand or reviewing AI-generated pull requests without verifiable test receipts slows down maintainers.
 
-EOS solves both problems cleanly:
+SwarmCNS solves both problems cleanly:
 
 - **Zero-conflict IDE registration:** Plugins never overwrite your existing editor configuration, keep always-on pointer rules tiny, and automatically alert you when an installed IDE plugin lags behind your Global Trusted CLI.
 - **Live directive awareness:** In Antigravity, an automatic sub-15ms hook surfaces urgent owner or peer board messages directly into active turns without polling.
@@ -35,16 +35,16 @@ EOS solves both problems cleanly:
 ### Who It Is For
 
 - **Solo developers** switching between Antigravity, Claude Code, Cursor, Codex, or terminal editors who want one consistent `/eos` workflow everywhere.
-- **Team leads and repository maintainers** standardizing onboarding, slash commands, and automated `Verified by EOS` pull-request gates across contributors.
+- **Team leads and repository maintainers** standardizing onboarding, slash commands, and automated `Verified by SwarmCNS` pull-request gates across contributors.
 - **CI and DevOps engineers** wiring labeled GitHub Issues and PR summary checks with least-privilege GitHub Actions permissions.
 
 ### Key Mental Model & Core Terms
 
 Think of the IDE + GitHub integration as **three cleanly separated layers** connected to **offline-deterministic CI gates**:
 
-- **Global Trusted CLI:** Your read-only (`0444`) EOS runtime installed at `~/.eos/bin/eos` and `~/.eos/trusted/`. IDE plugins point here rather than executing untrusted scripts inside cloned repositories.
-- **Three-Layer Zero-Conflict Architecture:** Keeps per-repo EOS scripts, the Global Trusted CLI, and user-level IDE plugin files completely decoupled so upgrading one never breaks the others.
-- **Native `/eos` Slash Command Pack:** Sixteen focused slash commands (plus the core `eos-workflow` skill for `17` bundled skills) that keep everyday non-EOS chats lightweight and load EOS discipline only when invoked.
+- **Global Trusted CLI:** Your read-only (`0444`) SwarmCNS runtime installed at `~/.eos/bin/eos` and `~/.eos/trusted/`. IDE plugins point here rather than executing untrusted scripts inside cloned repositories.
+- **Three-Layer Zero-Conflict Architecture:** Keeps per-repo SwarmCNS scripts, the Global Trusted CLI, and user-level IDE plugin files completely decoupled so upgrading one never breaks the others.
+- **Native `/eos` Slash Command Pack:** Sixteen focused slash commands (plus the core `cns-workflow` skill for `17` bundled skills) that keep everyday non-EOS chats lightweight and load SwarmCNS discipline only when invoked.
 - **`github_bridge` Module:** An opt-in, network-free domain module enabled per repository via `--with-module github_bridge` that maps GitHub Issues into `todo` cards and renders collapsible `<!-- eos-pr-summary -->` receipt tables.
 
 [↑ Back to Top](#table-of-contents)
@@ -57,9 +57,9 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 | :--- | :--- | :--- |
 | **Multi-IDE Developer** | Switches between Antigravity, Claude Code, Cursor, and Codex | Runs `install_plugin.py` per IDE to get uniform `/eos*` slash commands and MCP server wiring without clobbering existing config files |
 | **Antigravity `/swarm` Coordinator** | Owner or peer posts a high-priority directive mid-run | The `PreInvocation` hook injects the unread directive automatically on the next turn (`<15ms`) with exact reply and acknowledgment commands |
-| **Open-Source Maintainer** | Labels a GitHub Issue `eos` or `bug` | `eos-github-bridge.yml` converts the issue idempotently into a fenced EOS `BUG` or `S1` card without shell injection or duplicate cards |
+| **Open-Source Maintainer** | Labels a GitHub Issue `eos` or `bug` | `cns-github-bridge.yml` converts the issue idempotently into a fenced SwarmCNS `BUG` or `S1` card without shell injection or duplicate cards |
 | **Pull Request Reviewer** | Contributor opens or updates a PR referencing `S1-01` | `pr-summary` upserts one clean `<!-- eos-pr-summary -->` table citing card status, `epic.py verify` exit codes, and SHA-256 `evidence_hashes` |
-| **Repository Security Lead** | Enforces scope and verification before merging to `main` | Adds the 5-line `eos-pr-proof.yml` workflow (`Verified by EOS`) and runs `epic.py doctor` (`DOC-10`, `DOC-13`) to audit plugin freshness and workflow safety |
+| **Repository Security Lead** | Enforces scope and verification before merging to `main` | Adds the 5-line `cns-pr-proof.yml` workflow (`Verified by SwarmCNS`) and runs `epic.py doctor` (`DOC-10`, `DOC-13`) to audit plugin freshness and workflow safety |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -70,10 +70,10 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 Follow how a repository maintainer wires up IDE plugins and two-way GitHub sync from scratch:
 
 1. **Install the Global Trusted CLI and IDE plugins:** The maintainer installs `~/.eos/bin/eos` once via `install_global.py`, then runs `install_plugin.py --target antigravity` (and `--target cursor` for a teammate's editor). Both IDEs now share the same out-of-repo MCP server and 16 `/eos*` slash commands.
-2. **Enable `github_bridge` and CI workflows:** In the repository, the maintainer enables `--with-module github_bridge` and copies `eos-github-bridge.yml` and `eos-pr-proof.yml` into `.github/workflows/`.
+2. **Enable `github_bridge` and CI workflows:** In the repository, the maintainer enables `--with-module github_bridge` and copies `cns-github-bridge.yml` and `cns-pr-proof.yml` into `.github/workflows/`.
 3. **Issue-to-card automation:** A user files GitHub Issue `#42` ("Fix webhook timeout on retry") and a maintainer applies the `bug` and `p1` labels. The `issue-bridge` job runs `epic.py gh import-issue --stdin`, infers stage `BUG` and severity `P1`, fences the body inside `<untrusted_external>`, and commits card `BUG-02` cleanly.
 4. **Live mid-turn directive during fix:** While an agent is fixing `BUG-02` in Antigravity, the maintainer posts a `high`-priority steering note on `.eos-board/messages.jsonl`. On the next turn, the `PreInvocation` hook injects `<MSG-ID>` automatically; the agent replies via `board post` and advances its cursor via `board ack --up-to`.
-5. **Verified PR Proof & Receipt Summary:** The agent verifies tests via `epic.py verify BUG-02`, runs `check-pr --strict` locally, and pushes the PR. GitHub Actions updates one single `<!-- eos-pr-summary -->` comment showing `PASS` and SHA-256 evidence hashes alongside the `Verified by EOS` check run.
+5. **Verified PR Proof & Receipt Summary:** The agent verifies tests via `epic.py verify BUG-02`, runs `check-pr --strict` locally, and pushes the PR. GitHub Actions updates one single `<!-- eos-pr-summary -->` comment showing `PASS` and SHA-256 evidence hashes alongside the `Verified by SwarmCNS` check run.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -86,7 +86,7 @@ Follow how a repository maintainer wires up IDE plugins and two-way GitHub sync 
 The bundled `mcp_config.json` launches `~/.eos/bin/eos mcp serve --profile cos`. Installing the **Global Trusted CLI** first ensures your IDE connects to a verified, out-of-repo read-only runtime (`~/.eos/trusted/`, mode `0444`) rather than executing untrusted scripts inside cloned repositories:
 
 ```sh
-# 1. Install or upgrade ~/.eos/bin/eos and ~/.eos/trusted/ from your official EOS checkout
+# 1. Install or upgrade ~/.eos/bin/eos and ~/.eos/trusted/ from your official SwarmCNS checkout
 python3 /path/to/eos/scripts/install_global.py
 
 # 2. Or upgrade both the Global Trusted CLI and all already-installed IDE plugins together
@@ -100,7 +100,7 @@ If `~/.eos/bin/eos` is missing when you run `scripts/install_plugin.py`, the ins
 
 ### Step 2: Install Per IDE With `install_plugin.py`
 
-Always preview with `--dry-run` first if you want to inspect exact target paths. `install_plugin.py` refuses to overwrite existing EOS plugin files unless you pass `--upgrade`.
+Always preview with `--dry-run` first if you want to inspect exact target paths. `install_plugin.py` refuses to overwrite existing SwarmCNS plugin files unless you pass `--upgrade`.
 
 ```sh
 # Antigravity: preview, install into ~/.gemini/config/plugins/eos/, or upgrade
@@ -109,7 +109,7 @@ python3 scripts/install_plugin.py --target antigravity
 python3 scripts/install_plugin.py --target antigravity --upgrade
 ```
 
-After installing for Antigravity, open Antigravity Customizations to inspect or toggle the `eos` plugin, including its three built-in starter prompts (`Check the active EOS epic status...`, `Claim the next ready EOS card...`, `Run EOS strict validation...`).
+After installing for Antigravity, open Antigravity Customizations to inspect or toggle the `eos` plugin, including its three built-in starter prompts (`Check the active SwarmCNS epic status...`, `Claim the next ready SwarmCNS card...`, `Run SwarmCNS strict validation...`).
 
 For other supported IDEs, install non-clobbering snippets and skills:
 
@@ -128,10 +128,10 @@ python3 scripts/install_plugin.py --target amp
 
 Because `install_plugin.py` never edits your existing global config files automatically, finish wiring the MCP snippet in one quick copy-paste:
 
-- **Claude Code:** Merge `eos-mcp.snippet.json` into `~/.claude.json` (or `~/.claude/settings.json` under `mcpServers`), and optionally import `eos-claude.snippet.md` into your Claude instructions.
-- **Grok Build / Cursor:** Merge `eos-mcp.snippet.json` into `~/.cursor/mcp.json` under `mcpServers`; `rules/eos.mdc` and `skills/eos-workflow/SKILL.md` are active immediately.
-- **OpenAI Codex:** Append `eos-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`, and optionally merge `eos-agents.snippet.md` into `~/.codex/AGENTS.md`.
-- **OpenCode / Cline / Roo Code:** Merge `eos-mcp.snippet.json` into your client's user MCP config (or run `eos init` in any repo to wire reversible `<!-- eos:start -->` markers into `opencode.md`, `.clinerules`, or `.roo/rules/eos.md`).
+- **Claude Code:** Merge `cns-mcp.snippet.json` into `~/.claude.json` (or `~/.claude/settings.json` under `mcpServers`), and optionally import `eos-claude.snippet.md` into your Claude instructions.
+- **Grok Build / Cursor:** Merge `cns-mcp.snippet.json` into `~/.cursor/mcp.json` under `mcpServers`; `rules/eos.mdc` and `skills/cns-workflow/SKILL.md` are active immediately.
+- **OpenAI Codex:** Append `cns-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`, and optionally merge `eos-agents.snippet.md` into `~/.codex/AGENTS.md`.
+- **OpenCode / Cline / Roo Code:** Merge `cns-mcp.snippet.json` into your client's user MCP config (or run `eos init` in any repo to wire reversible `<!-- cns:start -->` markers into `opencode.md`, `.clinerules`, or `.roo/rules/eos.md`).
 
 To refresh every already-installed IDE plugin in a single command without creating directories for IDEs you do not use:
 
@@ -152,18 +152,18 @@ In addition to `install_plugin.py`, you can install directly through marketplace
 
 ```sh
 # Claude Code marketplace registration (inside Claude Code)
-/plugin marketplace add novaspivack/eos
+/plugin marketplace add swarmcns/swarmcns
 
 # OpenAI Codex / skills.sh workflow skill install
-npx skills add novaspivack/eos
+npx skills add swarmcns/swarmcns
 ```
 
 ### Step 4: Enable the Optional GitHub Bridge Module
 
-Like all optional EOS domain modules, `github_bridge` is **off by default** so repositories that do not sync with GitHub Issues keep zero extra commands or validation rules. Enable it with `--with-module github_bridge`:
+Like all optional SwarmCNS domain modules, `github_bridge` is **off by default** so repositories that do not sync with GitHub Issues keep zero extra commands or validation rules. Enable it with `--with-module github_bridge`:
 
 ```sh
-# 1. Install or upgrade EOS in your project with the optional github_bridge module
+# 1. Install or upgrade SwarmCNS in your project with the optional github_bridge module
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module github_bridge
 
 # 2. Verify repository health and strict module registration
@@ -183,7 +183,7 @@ cat issue.json | python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP -
 # Render a Markdown PR status and verification receipt table
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01,BUG-02
 
-# Inspect drift between exported GitHub Issues and EOS cards (read-only)
+# Inspect drift between exported GitHub Issues and SwarmCNS cards (read-only)
 python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.json --json
 
 # Local Proof Gate (core check-pr works even without github_bridge enabled)
@@ -197,21 +197,21 @@ python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issu
 
 ### Step 5: Add the GitHub Actions Bridge, Fork Coordinator & Proof Workflows
 
-Wire `epic.py gh` directly into GitHub Actions using the shipped copy-ready template [examples/ci/eos-github-bridge.yml](../../examples/ci/eos-github-bridge.yml):
+Wire `epic.py gh` directly into GitHub Actions using the shipped copy-ready template [examples/ci/cns-github-bridge.yml](../../examples/ci/cns-github-bridge.yml):
 
 ```sh
 mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/eos-github-bridge.yml .github/workflows/eos-github-bridge.yml
-git add .github/workflows/eos-github-bridge.yml
-git commit -m "ci: enable EOS GitHub Issues and PR verification bridge"
+cp /path/to/eos/examples/ci/cns-github-bridge.yml .github/workflows/cns-github-bridge.yml
+git add .github/workflows/cns-github-bridge.yml
+git commit -m "ci: enable SwarmCNS GitHub Issues and PR verification bridge"
 git push origin main
 ```
 
-Pair it with the 5-line `Verified by EOS` reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml)), the safe fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)), and the outside-contributor coordinator template ([examples/ci/eos-fork-coordinator.yml](../../examples/ci/eos-fork-coordinator.yml)):
+Pair it with the 5-line `Verified by SwarmCNS` reusable workflow ([examples/ci/cns-pr-proof.yml](../../examples/ci/cns-pr-proof.yml)), the safe fork-PR commenter ([examples/ci/cns-pr-proof-fork-comment.yml](../../examples/ci/cns-pr-proof-fork-comment.yml)), and the outside-contributor coordinator template ([examples/ci/cns-fork-coordinator.yml](../../examples/ci/cns-fork-coordinator.yml)):
 
 ```sh
 # Optional: enable safe outside-contributor fork coordination (0 pull_request_target head checkout)
-cp /path/to/eos/examples/ci/eos-fork-coordinator.yml .github/workflows/eos-fork-coordinator.yml
+cp /path/to/eos/examples/ci/cns-fork-coordinator.yml .github/workflows/cns-fork-coordinator.yml
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -220,61 +220,61 @@ cp /path/to/eos/examples/ci/eos-fork-coordinator.yml .github/workflows/eos-fork-
 
 ## 5. Full Technical Specification & Reference Details
 
-### Official EOS IDE Bundles & Target Matrix
+### Official SwarmCNS IDE Bundles & Target Matrix
 
-EOS ships a self-contained official plugin bundle under [plugins/antigravity-eos/](../../plugins/antigravity-eos/plugin.json) alongside a pure-stdlib installer ([scripts/install_plugin.py](../../scripts/install_plugin.py)) that writes clean, non-clobbering artifacts across all supported IDEs:
+SwarmCNS ships a self-contained official plugin bundle under [plugins/antigravity-swarmcns/](../../plugins/antigravity-swarmcns/plugin.json) alongside a pure-stdlib installer ([scripts/install_plugin.py](../../scripts/install_plugin.py)) that writes clean, non-clobbering artifacts across all supported IDEs:
 
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
-| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/eos_board_poll.py`, `hooks/eos_card_guard.py`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md` + 16 `/eos*` skills = `17` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
-| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 16 `commands/eos*.md` (+ `eos-workflow.md`), `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
-| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, 16 `commands/eos*.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
-| **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
-| **`opencode`** | `~/.config/opencode` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 16 `commands/eos*.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
-| **`cline`** | `~/.cline` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-clinerules.snippet.md`, `.eos-plugin.json` | Existing `.clinerules` or MCP settings |
-| **`roo`** | `~/.roo` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-roo-rules.snippet.md`, `.eos-plugin.json` | Existing `.roo/rules/` or MCP settings |
-| **`zed`** | `~/.config/zed` | `eos-mcp.snippet.json` (`context_servers.eos`), `skills/eos-workflow/SKILL.md`, `eos-zed.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `.rules` |
-| **`goose`** | `~/.config/goose` | `eos-mcp.snippet.yaml` (`extensions.eos`), `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-goose.snippet.md`, `.eos-plugin.json` | Existing `config.yaml`, `.goosehints` |
-| **`amp`** | `~/.amp` | `eos-mcp.snippet.json` (`amp.mcpServers.eos`), `skills/eos-workflow/SKILL.md`, `eos-amp.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `AGENTS.md` |
+| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/cns_board_poll.py`, `hooks/cns_card_guard.py`, `assets/logo.svg`, `mcp_config.json`, `skills/cns-workflow/SKILL.md` + 16 `/eos*` skills = `17` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
+| **`claude`** | `~/.claude` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 16 `commands/eos*.md` (+ `cns-workflow.md`), `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
+| **`cursor`** | `~/.cursor` | `cns-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/cns-workflow/SKILL.md`, 16 `commands/eos*.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
+| **`codex`** | `~/.codex` | `cns-mcp.snippet.toml`, `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
+| **`opencode`** | `~/.config/opencode` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, 16 `commands/eos*.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
+| **`cline`** | `~/.cline` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `eos-clinerules.snippet.md`, `.eos-plugin.json` | Existing `.clinerules` or MCP settings |
+| **`roo`** | `~/.roo` | `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `eos-roo-rules.snippet.md`, `.eos-plugin.json` | Existing `.roo/rules/` or MCP settings |
+| **`zed`** | `~/.config/zed` | `cns-mcp.snippet.json` (`context_servers.eos`), `skills/cns-workflow/SKILL.md`, `eos-zed.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `.rules` |
+| **`goose`** | `~/.config/goose` | `cns-mcp.snippet.yaml` (`extensions.eos`), `cns-mcp.snippet.json`, `skills/cns-workflow/SKILL.md`, `eos-goose.snippet.md`, `.eos-plugin.json` | Existing `config.yaml`, `.goosehints` |
+| **`amp`** | `~/.amp` | `cns-mcp.snippet.json` (`amp.mcpServers.eos`), `skills/cns-workflow/SKILL.md`, `eos-amp.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `AGENTS.md` |
 
-The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill and the 16-command `/eos` Slash Command Pack (`17` skills total) so everyday non-EOS chats stay fast.
+The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `cns-workflow` skill and the 16-command `/eos` Slash Command Pack (`17` skills total) so everyday non-EOS chats stay fast.
 
-### Native `/eos` Slash Command Pack (16 Commands, 17 Skills with `eos-workflow`)
+### Native `/eos` Slash Command Pack (16 Commands, 17 Skills with `cns-workflow`)
 
-`install_plugin.py` ships 16 focused slash commands (plus `eos-workflow` for `17` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
+`install_plugin.py` ships 16 focused slash commands (plus `cns-workflow` for `17` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
 
 | Command | Purpose |
 | :--- | :--- |
-| **`/eos`** | Smart EOS cockpit — onboard via `eos init` or rehydrate `specs/EOS_HOME.md`, Inbox, ready cards, and execute under EOS discipline |
-| **`/eos-status`** | Read-only pulse — active epics `X/Y` done, remaining tasks, live worktrees (`worktree list`), Inbox, unread `.eos-board/` directives, blockers |
-| **`/eos-next`** | Pick top ready card (`ready`), claim with `owns_paths`, implement cleanly, run `epic.py verify`, release, and checkpoint |
-| **`/eos-card`** | Create a scoped work card (`depends_on`, `owns_paths`, `acceptance`, `stage`) or deferred idea card and regenerate `DAG.md` (`render`) |
-| **`/eos-bug`** | File a `BUG-*` card, claim it, fix root cause + sweep sibling surfaces + add regression test, record `verify` receipt, and release |
-| **`/eos-ship`** | Full pre-push verification gate (`check-pr --strict`, `stale --strict`, `check-privacy --strict`, `validate --strict`, `check-rules --strict`, `board read`) |
-| **`/eos-rewind`** | Rewind a stuck/failed claimed card cleanly via `epic.py rewind`, archiving `.eos-local/attempts/` and secret-safe Negative Memory |
-| **`/eos-top`** | Run `eos top --once --plain` and `eos usage leaderboard` and summarize live fleet + FinOps rankings in chat |
-| **`/eos-plan`** | Turn a goal into a numbered `EPIC_<EEE>_<XXX>` with Master Orchestration, child specs, DAG-wired cards, and `validate --strict` |
-| **`/eos-crucible`** | Multi-angle Adversarial Crucible — parallel read-only specialist review, Round-2 cross-examination, durable cards, and numbered decisions |
-| **`/eos-panel`** | Multi-round Dialectical Panel (`3–10` moderated rounds, `>= 3` members, default `5`) with catalog, ad-hoc, and live human participant seats (`human_role`, `turn_mode`) |
-| **`/eos-flow`** | Preview and apply opt-in composable & bounded-recursive workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) + named teams |
-| **`/eos-audit`** | Cold read-only Cross-Seam Bug Hunt, Skeptic QA, and Cold-Eye/Align audit citing `path:line` (`P0`/`P1`/`P2`) |
-| **`/eos-harden`** | Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, Lean 4 / TLA+ |
-| **`/eos-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
-| **`/eos-govern`** | Govern Layer `0.5` Constitution, 3-Choice Policy Studio (`eos/mandates.yaml`), `DEC-*` resolution/rollback, emergency cooloff/canary unlock, and `wait-human`/`archive`/`trash` lifecycle |
+| **`/eos`** | Smart SwarmCNS cockpit — onboard via `eos init` or rehydrate `specs/CNS_HOME.md`, Inbox, ready cards, and execute under SwarmCNS discipline |
+| **`/cns-status`** | Read-only pulse — active epics `X/Y` done, remaining tasks, live worktrees (`worktree list`), Inbox, unread `.eos-board/` directives, blockers |
+| **`/cns-next`** | Pick top ready card (`ready`), claim with `owns_paths`, implement cleanly, run `epic.py verify`, release, and checkpoint |
+| **`/cns-card`** | Create a scoped work card (`depends_on`, `owns_paths`, `acceptance`, `stage`) or deferred idea card and regenerate `DAG.md` (`render`) |
+| **`/cns-bug`** | File a `BUG-*` card, claim it, fix root cause + sweep sibling surfaces + add regression test, record `verify` receipt, and release |
+| **`/cns-ship`** | Full pre-push verification gate (`check-pr --strict`, `stale --strict`, `check-privacy --strict`, `validate --strict`, `check-rules --strict`, `board read`) |
+| **`/cns-rewind`** | Rewind a stuck/failed claimed card cleanly via `epic.py rewind`, archiving `.eos-local/attempts/` and secret-safe Negative Memory |
+| **`/cns-top`** | Run `eos top --once --plain` and `eos usage leaderboard` and summarize live fleet + FinOps rankings in chat |
+| **`/cns-plan`** | Turn a goal into a numbered `EPIC_<EEE>_<XXX>` with Master Orchestration, child specs, DAG-wired cards, and `validate --strict` |
+| **`/cns-crucible`** | Multi-angle Adversarial Crucible — parallel read-only specialist review, Round-2 cross-examination, durable cards, and numbered decisions |
+| **`/cns-panel`** | Multi-round Dialectical Panel (`3–10` moderated rounds, `>= 3` members, default `5`) with catalog, ad-hoc, and live human participant seats (`human_role`, `turn_mode`) |
+| **`/cns-flow`** | Preview and apply opt-in composable & bounded-recursive workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) + named teams |
+| **`/cns-audit`** | Cold read-only Cross-Seam Bug Hunt, Skeptic QA, and Cold-Eye/Align audit citing `path:line` (`P0`/`P1`/`P2`) |
+| **`/cns-harden`** | Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, Lean 4 / TLA+ |
+| **`/cns-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
+| **`/cns-govern`** | Govern Layer `0.5` Constitution, 3-Choice Policy Studio (`eos/mandates.yaml`), `DEC-*` resolution/rollback, emergency cooloff/canary unlock, and `wait-human`/`archive`/`trash` lifecycle |
 
 ### Three-Layer Zero-Conflict Architecture & Staleness Detection (`DOC-10`)
 
-EOS separates project state, trusted execution, and IDE registration into three distinct layers so installing an IDE plugin and upgrading repositories directly never collide:
+SwarmCNS separates project state, trusted execution, and IDE registration into three distinct layers so installing an IDE plugin and upgrading repositories directly never collide:
 
 | Layer | Location | Purpose | Upgrade Command |
 | :--- | :--- | :--- | :--- |
-| **1. Per-Repo Runtime** | `<repo>/eos/` | Repo-local CLI, `eos/EOS_AGENT_RULES.md`, templates, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
+| **1. Per-Repo Runtime** | `<repo>/eos/` | Repo-local CLI, `eos/CNS_AGENT_RULES.md`, templates, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
 | **2. Global Trusted CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | Read-only (`0444`) official runtime, Portfolio Dashboard, and live MCP server | `scripts/install_global.py --upgrade` |
-| **3. IDE Plugin Wrapper** | `~/.gemini/config/plugins/eos/` or `~/.claude/`, `~/.cursor/`, `~/.codex/` | Registers `~/.eos/bin/eos mcp serve --profile cos`, on-demand `eos-workflow` skill, and pointer rule | `scripts/install_plugin.py --target all --upgrade` |
+| **3. IDE Plugin Wrapper** | `~/.gemini/config/plugins/eos/` or `~/.claude/`, `~/.cursor/`, `~/.codex/` | Registers `~/.eos/bin/eos mcp serve --profile cos`, on-demand `cns-workflow` skill, and pointer rule | `scripts/install_plugin.py --target all --upgrade` |
 
-Because the plugin's MCP config launches `~/.eos/bin/eos` live and its pointer rule defers to each repository's own `eos/EOS_AGENT_RULES.md`, updating the repo or Global Trusted CLI before refreshing IDE plugins never breaks active work. Only the optional `eos-workflow` skill copy can drift behind — which **`DOC-10`** catches automatically.
+Because the plugin's MCP config launches `~/.eos/bin/eos` live and its pointer rule defers to each repository's own `eos/CNS_AGENT_RULES.md`, updating the repo or Global Trusted CLI before refreshing IDE plugins never breaks active work. Only the optional `cns-workflow` skill copy can drift behind — which **`DOC-10`** catches automatically.
 
-Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, Codex, OpenCode, Cline, and Roo Code). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all supported default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current EOS version. Running `--target all` without `--upgrade` fails closed with exit code `2` so fresh installs always remain explicit per IDE.
+Each IDE plugin records its installed SwarmCNS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, Codex, OpenCode, Cline, and Roo Code). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all supported default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current SwarmCNS version. Running `--target all` without `--upgrade` fails closed with exit code `2` so fresh installs always remain explicit per IDE.
 
 ### Installer CLI Options (`scripts/install_plugin.py`)
 
@@ -282,7 +282,7 @@ Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity
 | :--- | :--- | :--- |
 | `--target` | *(required)* | Target client: `antigravity`, `claude`, `cursor`, `codex`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`, or `all` *(requires `--upgrade`)*. |
 | `--prefix <DIR>` | Client user dir | Override target root directory instead of `~/.gemini/config`, `~/.claude`, `~/.cursor`, or `~/.codex` *(cannot be combined with `--target all`)*. |
-| `--eos-home <DIR>` | `~/.eos` | Override Global Trusted EOS home directory when checking for `bin/eos`. |
+| `--eos-home <DIR>` | `~/.eos` | Override Global Trusted SwarmCNS home directory when checking for `bin/eos`. |
 | `--home-dir <DIR>` | `~` | Override user home directory when scanning installed plugins with `--target all`. |
 | `--dry-run` | `false` | Preview every planned file write without modifying disk. |
 | `--upgrade` | `false` | Replace existing EOS-managed plugin or snippet files cleanly. |
@@ -290,22 +290,22 @@ Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity
 
 ### 6-Ecosystem Marketplace Bundles & Lean Integration Recipes
 
-In addition to the local `install_plugin.py` installer, EOS ships ready-to-install marketplace manifests across **six agent ecosystems**, all backed by the same out-of-repo Global Trusted CLI (`~/.eos/bin/eos mcp serve --profile cos`):
+In addition to the local `install_plugin.py` installer, SwarmCNS ships ready-to-install marketplace manifests across **six agent ecosystems**, all backed by the same out-of-repo Global Trusted CLI (`~/.eos/bin/eos mcp serve --profile cos`):
 
 | Ecosystem | Manifest / Package Files | Install / Discovery Surface |
 | :--- | :--- | :--- |
-| **Antigravity Marketplace** | [plugins/antigravity-eos/plugin.json](../../plugins/antigravity-eos/plugin.json), [hooks.json](../../plugins/antigravity-eos/hooks.json), [hooks/eos_board_poll.py](../../plugins/antigravity-eos/hooks/eos_board_poll.py), [hooks/eos_card_guard.py](../../plugins/antigravity-eos/hooks/eos_card_guard.py) | Local installer (`--target antigravity`) or Antigravity plugin marketplace (`$schema` + structured `author` + `PreInvocation` & `PreToolUse` hooks) |
-| **Nous Research Hermes Agent** | [plugins/hermes-eos/plugin.yaml](../../plugins/hermes-eos/plugin.yaml), [__init__.py](../../plugins/hermes-eos/__init__.py), [hermes-plugin-catalog-eos.yaml](../../examples/integrations/hermes-plugin-catalog-eos.yaml) | Hermes community plugin catalog (`tier: community`, `category: automation`, pure-stdlib wrapper) |
-| **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
+| **Antigravity Marketplace** | [plugins/antigravity-swarmcns/plugin.json](../../plugins/antigravity-swarmcns/plugin.json), [hooks.json](../../plugins/antigravity-swarmcns/hooks.json), [hooks/cns_board_poll.py](../../plugins/antigravity-swarmcns/hooks/cns_board_poll.py), [hooks/cns_card_guard.py](../../plugins/antigravity-swarmcns/hooks/cns_card_guard.py) | Local installer (`--target antigravity`) or Antigravity plugin marketplace (`$schema` + structured `author` + `PreInvocation` & `PreToolUse` hooks) |
+| **Nous Research Hermes Agent** | [plugins/hermes-swarmcns/plugin.yaml](../../plugins/hermes-swarmcns/plugin.yaml), [__init__.py](../../plugins/hermes-swarmcns/__init__.py), [hermes-plugin-catalog-swarmcns.yaml](../../examples/integrations/hermes-plugin-catalog-swarmcns.yaml) | Hermes community plugin catalog (`tier: community`, `category: automation`, pure-stdlib wrapper) |
+| **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add swarmcns/swarmcns` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
-| **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 33 tools / `owner_readonly` 33 tools / `inbox_only` 1 tool / `cos` 67 tools / `full` 69 tools, `8` `eos://` resources) |
+| **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/cns-workflow/SKILL.md` | `npx skills add swarmcns/swarmcns` and native Codex repository skill auto-discovery |
+| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 33 tools / `owner_readonly` 33 tools / `inbox_only` 1 tool / `cos` 67 tools / `full` 69 tools, `8` `cns://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 
 ### Automatic `PreInvocation` Live Directive Push (Antigravity)
 
-When running multi-agent or cross-session Metaswarms, a coordinator can receive a high-priority owner or peer directive on `.eos-board/messages.jsonl` mid-session. The Antigravity plugin ships an automatic `PreInvocation` hook (`plugins/antigravity-eos/hooks.json` -> `hooks/eos_board_poll.py`) that runs on every turn:
+When running multi-agent or cross-session Metaswarms, a coordinator can receive a high-priority owner or peer directive on `.eos-board/messages.jsonl` mid-session. The Antigravity plugin ships an automatic `PreInvocation` hook (`plugins/antigravity-swarmcns/hooks.json` -> `hooks/cns_board_poll.py`) that runs on every turn:
 
 - **Zero-overhead & fail-open:** Pure Python 3 stdlib only (no PyYAML, no network, no subprocesses, `<15ms`). Non-EOS workspaces or errors immediately return `{}` with exit code `0`.
 - **Worktree-aware:** Resolves `.eos-board/messages.jsonl` directly or through `.git` (`gitdir:` -> `commondir`) so linked `git worktree` sessions see the primary checkout's board automatically.
@@ -320,18 +320,18 @@ python3 eos/epic.py board ack --agent coordinator --up-to <MSG-ID>
 
 ### `github_bridge` Module Internals & `epic.py gh` Subcommands
 
-Enabling `github_bridge` copies [modules/github_bridge/](../../modules/github_bridge/bridge.py) into `eos/modules/github_bridge/`, adds `github_bridge` to `modules:` in `eos/eos_repo_config.yaml`, registers the `epic.py gh` subcommand family, adds duplicate-link checks to `epic.py validate`, and populates `snapshot["modules"]["github_bridge"]` in the Dashboard. All `github_bridge` CLI commands are **100% offline-deterministic** (pure Python 3.10+ stdlib + `PyYAML` with zero network calls in core), accepting GitHub JSON payloads via `--from-file` or `--stdin`.
+Enabling `github_bridge` copies [modules/github_bridge/](../../modules/github_bridge/bridge.py) into `eos/modules/github_bridge/`, adds `github_bridge` to `modules:` in `eos/cns_repo_config.yaml`, registers the `epic.py gh` subcommand family, adds duplicate-link checks to `epic.py validate`, and populates `snapshot["modules"]["github_bridge"]` in the Dashboard. All `github_bridge` CLI commands are **100% offline-deterministic** (pure Python 3.10+ stdlib + `PyYAML` with zero network calls in core), accepting GitHub JSON payloads via `--from-file` or `--stdin`.
 
-1. **`epic.py gh import-issue` — Map a GitHub Issue Into an EOS Card:** Deterministically converts a GitHub Issue JSON object into an EOS `todo` card with `external_refs`, sanitized `<untrusted_external>` fencing, `created_by: external-github-issue`, and automatic stage/severity inference:
+1. **`epic.py gh import-issue` — Map a GitHub Issue Into an SwarmCNS Card:** Deterministically converts a GitHub Issue JSON object into an SwarmCNS `todo` card with `external_refs`, sanitized `<untrusted_external>` fencing, `created_by: external-github-issue`, and automatic stage/severity inference:
    - **Stage inference:** Labels matching `bug`, `bug:*`, `bug/*`, `type:bug`, or `kind/bug` default to `BUG`; all other issues default to `S1` unless `--stage` overrides it.
    - **Severity inference:** Labels matching `p0`/`critical`/`blocker` → `P0`, `p1`/`high` → `P1`, `p2`/`medium` → `P2`, `p3`/`low` → `P3`.
    - **Idempotent URL deduplication:** Re-importing an already-linked issue `html_url` updates tags, `external_refs`, and the fenced issue body without creating a duplicate card.
 2. **`epic.py gh format-pr-comment` — Render PR Verification Receipts:** Generates an idempotent Markdown summary table (`<!-- eos-pr-summary -->`) listing each referenced card's title, status, parsed `epic.py verify` receipt statuses (`PASS`/`FAIL` + exit code), and recorded SHA-256 `evidence_hashes`.
 3. **`epic.py gh sync-plan` — Read-Only Drift Diff:** Compares a JSON array of GitHub Issues (or `{"issues": [...]}`) against existing epic cards without modifying any files, grouping issues into `to_create`, `already_linked`, `closed_in_eos_open_in_gh`, `closed_in_gh_open_in_eos`, and `skipped_closed_unlinked`.
-4. **`epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub Proof Gate (PRs & Direct Pushes):** Verify every PR and direct push to `main` against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, optional commit signatures (`require_signed_commits`), and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`). In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) covering both `pull_request` and direct `push` to `main`, calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). `eos init` also prints a copy-ready live `README.md` `Verified by EOS` badge wired to your `eos-pr-proof.yml` workflow status. Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, unresolved self-referenced tags, and inline `${{ github.event.* }}` shell interpolation.
+4. **`epic.py check-pr` / `gh check-pr` & 5-Line `Verified by SwarmCNS` GitHub Proof Gate (PRs & Direct Pushes):** Verify every PR and direct push to `main` against linked SwarmCNS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, optional commit signatures (`require_signed_commits`), and optional `Writer != Auditor` sign-off (`framework/cns_proof.py`). In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/cns-pr-proof.yml](../../examples/ci/cns-pr-proof.yml) covering both `pull_request` and direct `push` to `main`, calling `swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v2` and `actions/cns-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/cns-pr-proof-fork-comment.yml](../../examples/ci/cns-pr-proof-fork-comment.yml)). `eos init` also prints a copy-ready live `README.md` `Verified by SwarmCNS` badge wired to your `cns-pr-proof.yml` workflow status. Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, unresolved self-referenced tags, and inline `${{ github.event.* }}` shell interpolation.
 
-5. **`epic.py gh work-issue` & Outside-Contributor Fork Mode (`examples/ci/eos-fork-coordinator.yml`, `ForkContributorClaimGateMatrix.lean`):** Turnkey command `epic.py gh work-issue <N>` imports an issue (from `--issue-json` or live GitHub API when `--owner-repo` is passed), claims the generated card with optional `--worktree`, and emits a ready-to-paste Draft PR Proof Packet body (`--draft-pr-body-out`). Passing `--fork` enforces `evaluate_fork_contributor_claim_gate()` (proved across `128` states in `ForkContributorClaimGateMatrix.lean`): requiring maintainer approval labels (`eos:approved`/`eos:ready`), capping active claims per contributor (`--max-claims`), and blocking protected-path claims from untrusted forks. The accompanying [`eos-fork-coordinator.yml`](../../examples/ci/eos-fork-coordinator.yml) template runs Stage 1b `pull_request_target` strictly on the trusted default branch—never checking out `pull_request.head`—and relies on `workflow_run` for sanitized fork PR comments.
-6. **Optional Remote Git CAS Leases (`framework/eos_remote_leases.py`, `epic.py lease`, `RemoteCasLeaseGateMatrix.lean`, `EOSRemoteCasLease.tla`):** Disabled by default (`leases.remote_enabled: false`) so local-first workflows need zero remote pushes. Multi-machine teams that opt in can coordinate exclusive card leases under `refs/eos/leases/<epic>/<card>` via atomic `git push --force-with-lease` with strictly monotonic positive `fencing_token` counters, holder+token validation on `renew`/`release`/`verify`, and human-only `revoke` (`--actor-kind human --reason "..."`).
+5. **`epic.py gh work-issue` & Outside-Contributor Fork Mode (`examples/ci/cns-fork-coordinator.yml`, `ForkContributorClaimGateMatrix.lean`):** Turnkey command `epic.py gh work-issue <N>` imports an issue (from `--issue-json` or live GitHub API when `--owner-repo` is passed), claims the generated card with optional `--worktree`, and emits a ready-to-paste Draft PR Proof Packet body (`--draft-pr-body-out`). Passing `--fork` enforces `evaluate_fork_contributor_claim_gate()` (proved across `128` states in `ForkContributorClaimGateMatrix.lean`): requiring maintainer approval labels (`eos:approved`/`eos:ready`), capping active claims per contributor (`--max-claims`), and blocking protected-path claims from untrusted forks. The accompanying [`cns-fork-coordinator.yml`](../../examples/ci/cns-fork-coordinator.yml) template runs Stage 1b `pull_request_target` strictly on the trusted default branch—never checking out `pull_request.head`—and relies on `workflow_run` for sanitized fork PR comments.
+6. **Optional Remote Git CAS Leases (`framework/cns_remote_leases.py`, `epic.py lease`, `RemoteCasLeaseGateMatrix.lean`, `CnsRemoteCasLease.tla`):** Disabled by default (`leases.remote_enabled: false`) so local-first workflows need zero remote pushes. Multi-machine teams that opt in can coordinate exclusive card leases under `refs/eos/leases/<epic>/<card>` via atomic `git push --force-with-lease` with strictly monotonic positive `fencing_token` counters, holder+token validation on `renew`/`release`/`verify`, and human-only `revoke` (`--actor-kind human --reason "..."`).
 
 ```sh
 # Acquire, verify, renew, release, or human-revoke an optional remote Git CAS lease
@@ -353,21 +353,21 @@ python3 eos/epic.py lease revoke S1-01 --epic specs/EPIC_001_APP --actor owner -
 
 ### Two-Way GitHub Actions Workflow Jobs, Security & Concurrency
 
-#### Workflow Jobs (`eos-github-bridge.yml`)
+#### Workflow Jobs (`cns-github-bridge.yml`)
 
 1. **`issue-bridge` (`issues: [labeled, closed]`):**
-   - When an issue receives an allowed trigger label (`EOS_BRIDGE_LABELS`: `eos,bug,tracked-by-eos`), runs `epic.py gh import-issue --stdin --json` and commits/pushes the resulting card as `github-actions[bot]`.
-   - When an issue closes, runs read-only `epic.py gh sync-plan` and prints any EOS cards still open for that issue in the GitHub Actions job summary (`GITHUB_STEP_SUMMARY`).
+   - When an issue receives an allowed trigger label (`CNS_BRIDGE_LABELS`: `eos,bug,tracked-by-eos`), runs `epic.py gh import-issue --stdin --json` and commits/pushes the resulting card as `github-actions[bot]`.
+   - When an issue closes, runs read-only `epic.py gh sync-plan` and prints any SwarmCNS cards still open for that issue in the GitHub Actions job summary (`GITHUB_STEP_SUMMARY`).
 2. **`pr-summary` (`pull_request: [opened, synchronize, reopened]`):**
-   - Scans the PR title, body, and head branch name for EOS card IDs matching `[A-Z][A-Z0-9]*-\d+`.
+   - Scans the PR title, body, and head branch name for SwarmCNS card IDs matching `[A-Z][A-Z0-9]*-\d+`.
    - Calls `epic.py gh format-pr-comment` for every matching epic and creates or updates a single `github-actions[bot]` comment keyed by `<!-- eos-pr-summary -->` — never spamming multiple duplicate comments across commits.
 
 #### Security, Concurrency & Idempotency Guarantees
 
-- **Strict job-scoped permissions:** `eos-github-bridge.yml` sets top-level `permissions: {}`. `issue-bridge` receives only `contents: write` and `issues: read`, while `pr-summary` receives only `contents: read` and `pull-requests: write` (never `contents: write` on pull requests).
+- **Strict job-scoped permissions:** `cns-github-bridge.yml` sets top-level `permissions: {}`. `issue-bridge` receives only `contents: write` and `issues: read`, while `pr-summary` receives only `contents: read` and `pull-requests: write` (never `contents: write` on pull requests).
 - **Serialized concurrency (`cancel-in-progress: false`):** `issue-bridge` serializes per branch so simultaneous issue labels never collide on next card IDs or `git push`, and `pr-summary` serializes per PR number so concurrent pushes cleanly upsert one comment.
-- **No shell injection from issue or PR text:** GitHub payloads flow strictly via `env:` (`toJson(github.event.issue)` / `toJson(github.event.pull_request)`), and imported issue bodies are sanitized and fenced inside `<untrusted_external source="github-issue" ...>` with EOS reserved headings neutralized.
-- **Explicit duplicate guard in `epic.py validate`:** Enabling `github_bridge` causes `epic.py validate` to warn if two open EOS cards ever reference the same GitHub Issue URL.
+- **No shell injection from issue or PR text:** GitHub payloads flow strictly via `env:` (`toJson(github.event.issue)` / `toJson(github.event.pull_request)`), and imported issue bodies are sanitized and fenced inside `<untrusted_external source="github-issue" ...>` with SwarmCNS reserved headings neutralized.
+- **Explicit duplicate guard in `epic.py validate`:** Enabling `github_bridge` causes `epic.py validate` to warn if two open SwarmCNS cards ever reference the same GitHub Issue URL.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -375,12 +375,12 @@ python3 eos/epic.py lease revoke S1-01 --epic specs/EPIC_001_APP --actor owner -
 
 ## Related Documentation
 
-- **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
-- **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Turnkey `epic.py gh work-issue`, `eos-fork-coordinator.yml`, `PreToolUse` card guard (`eos_card_guard.py`), and `plan_gate`/`qa_gate`.
-- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `/eos-panel`, `/eos-flow`, `13` opt-in specialist personas, and `5` named agent teams.
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete MCP tool matrix, profiles (`readonly`/`cos`/`full`), `8` `eos://` resources, `--client` presets, and CoS prompts.
+- **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `cns-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
+- **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Turnkey `epic.py gh work-issue`, `cns-fork-coordinator.yml`, `PreToolUse` card guard (`cns_card_guard.py`), and `plan_gate`/`qa_gate`.
+- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `/cns-panel`, `/cns-flow`, `13` opt-in specialist personas, and `5` named agent teams.
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete MCP tool matrix, profiles (`readonly`/`cos`/`full`), `8` `cns://` resources, `--client` presets, and CoS prompts.
 - **[Installation & Upgrade Guide](../INSTALLATION.md)** — Global Trusted CLI setup, `.gitignore` rules, and CI validation templates.
 - **[Agent Terminal Permissions](../AGENT_PERMISSIONS.md)** — Defensive Allow/Deny presets for Antigravity, Claude Code, Codex, Grok Build, and Grok Bot.
-- **[GitHub Actions CI Templates](../../examples/ci/README.md)** — Overview of `eos-validate.yml`, `eos-pr-proof.yml`, `eos-pr-proof-fork-comment.yml`, `eos-ci-bug-intake.yml`, `eos-intake.yml`, and `eos-github-bridge.yml` (with automated `.github/workflows/release.yml` maintaining the floating `@v1` tag for the 5-line PR Proof workflow).
+- **[GitHub Actions CI Templates](../../examples/ci/README.md)** — Overview of `cns-validate.yml`, `cns-pr-proof.yml`, `cns-pr-proof-fork-comment.yml`, `cns-ci-bug-intake.yml`, `cns-intake.yml`, and `cns-github-bridge.yml` (with automated `.github/workflows/release.yml` maintaining the floating `@v1` tag for the 5-line PR Proof workflow).
 
 [↑ Back to Top](#table-of-contents)

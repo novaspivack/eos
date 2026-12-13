@@ -20,11 +20,11 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_clients  # noqa: E402
-import eos_mcp  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_clients  # noqa: E402
+import cns_mcp  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 import install as installer  # noqa: E402
 import install_plugin  # noqa: E402
 from modules.trackers import bridge as trk_bridge  # noqa: E402
@@ -60,13 +60,13 @@ def _init_epic_repo(tmp_path: Path, name: str) -> tuple[Path, Path]:
 
 
 def test_mcp_resource_privacy_matrix_lean_parity_and_16_states() -> None:
-    mismatches = export_eos_tables_to_lean.check_lean_files()
+    mismatches = export_cns_tables_to_lean.check_lean_files()
     assert mismatches == []
 
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.McpResourcePrivacyMatrix\s*$", root_lean, re.M)
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.McpResourcePrivacyMatrix\s*$", root_lean, re.M)
 
-    txt = (ROOT / "formal" / "lean" / "EOSFormal" / "McpResourcePrivacyMatrix.lean").read_text(encoding="utf-8")
+    txt = (ROOT / "formal" / "lean" / "CnsFormal" / "McpResourcePrivacyMatrix.lean").read_text(encoding="utf-8")
     assert not re.search(r"\bsorry\b", txt)
     assert not re.search(r"^axiom\b", txt, re.M)
 
@@ -92,7 +92,7 @@ def test_mcp_resource_privacy_matrix_lean_parity_and_16_states() -> None:
         for opt, mu, priv, ex, dec in arms
     }
     for opt, mu, priv, ex in itertools.product((False, True), repeat=4):
-        expected = eos_mcp.evaluate_mcp_resource_gate(opt, mu, priv, ex)
+        expected = cns_mcp.evaluate_mcp_resource_gate(opt, mu, priv, ex)
         assert parsed[(opt, mu, priv, ex)] == expected
 
 
@@ -225,7 +225,7 @@ def test_fuzz_observability_scrubbing_cap_and_fail_closed_250_trials(tmp_path: P
 
         if trial % 10 == 0:
             # Fail-closed public PII denial when payload contains unmasked SSN
-            with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+            with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
                 trk_bridge.sync_import(
                     ep_dir,
                     "sentry",
@@ -245,9 +245,9 @@ def test_fuzz_observability_scrubbing_cap_and_fail_closed_250_trials(tmp_path: P
 
 def test_fuzz_install_plugin_reversible_marker_patching_150_trials(tmp_path: Path) -> None:
     rng = random.Random(20262502)
-    eos_home = tmp_path / "eos_home"
-    (eos_home / "bin").mkdir(parents=True)
-    (eos_home / "bin" / "eos").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    cns_home = tmp_path / "cns_home"
+    (cns_home / "bin").mkdir(parents=True)
+    (cns_home / "bin" / "eos").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
 
     targets = [("cline", ".clinerules"), ("codex", "AGENTS.md"), ("opencode", "opencode.md")]
     for trial in range(150):
@@ -265,20 +265,20 @@ def test_fuzz_install_plugin_reversible_marker_patching_150_trials(tmp_path: Pat
         res = install_plugin.install_plugin(
             target,
             prefix=prefix,
-            eos_home=eos_home,
+            cns_home=cns_home,
         )
         assert res["ok"] is True
         rule_res = install_plugin.apply_repo_rule_for_target(target, repo)
         assert rule_res["ok"] is True
         after_first = (repo / rel).read_text(encoding="utf-8")
         assert after_first.startswith(user_prose)
-        assert eos_clients.inspect_marker_state(after_first) == "valid"
+        assert cns_clients.inspect_marker_state(after_first) == "valid"
 
         # Idempotent upgrade must preserve user prose byte-for-byte
         res2 = install_plugin.install_plugin(
             target,
             prefix=prefix,
-            eos_home=eos_home,
+            cns_home=cns_home,
             upgrade=True,
         )
         assert res2["ok"] is True
@@ -286,7 +286,7 @@ def test_fuzz_install_plugin_reversible_marker_patching_150_trials(tmp_path: Pat
         assert rule_res2["ok"] is True
         after_second = (repo / rel).read_text(encoding="utf-8")
         assert after_second == after_first
-        stripped = eos_clients.remove_marker_rule(after_second)
+        stripped = cns_clients.remove_marker_rule(after_second)
         assert stripped.strip() == user_prose.strip()
 
 
@@ -349,9 +349,9 @@ def test_fuzz_wave1_jsonl_transcript_noise_and_retry_streaks_150_trials(tmp_path
 
 def test_cloud_anti_spoof_and_mcp_resource_privacy_ratchets(tmp_path: Path) -> None:
     live_errs: list[str] = []
-    check_eos_invariants.check_cloud_anti_spoof_ratchet(live_errs, repo_root=ROOT)
-    check_eos_invariants.check_mcp_resource_privacy_ratchet(live_errs, repo_root=ROOT)
-    check_eos_invariants.check_v130_trackers_invariants(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_cloud_anti_spoof_ratchet(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_mcp_resource_privacy_ratchet(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_v130_trackers_invariants(live_errs, repo_root=ROOT)
     assert live_errs == []
 
     for bad_marker in (
@@ -364,19 +364,19 @@ def test_cloud_anti_spoof_and_mcp_resource_privacy_ratchets(tmp_path: Path) -> N
     ):
         r = tmp_path / f"spoof_{bad_marker}"
         (r / "framework").mkdir(parents=True)
-        (r / "framework" / "eos_trust.py").write_text(
+        (r / "framework" / "cns_trust.py").write_text(
             "def detect_sandbox_environment():\n"
             f"    return {{'hint': {bad_marker!r}}}\n",
             encoding="utf-8",
         )
         errs: list[str] = []
-        check_eos_invariants.check_cloud_anti_spoof_ratchet(errs, repo_root=r)
+        check_cns_invariants.check_cloud_anti_spoof_ratchet(errs, repo_root=r)
         assert any(bad_marker in e for e in errs)
 
     # MCP resource privacy ratchet negative case: hardcoded exclude_private=False
     bad_mcp_repo = tmp_path / "bad_mcp_repo"
     (bad_mcp_repo / "framework").mkdir(parents=True)
-    (bad_mcp_repo / "framework" / "eos_mcp.py").write_text(
+    (bad_mcp_repo / "framework" / "cns_mcp.py").write_text(
         "def _tool_overview(): return {}\n"
         "def _read_resource_decisions(): return {}\n"
         "def _read_resource_proof_packets(): return {}\n"
@@ -384,14 +384,14 @@ def test_cloud_anti_spoof_and_mcp_resource_privacy_ratchets(tmp_path: Path) -> N
         "class EosMcpServer:\n"
         "    def _handle_resources_read(self, params):\n"
         "        return {\n"
-        "            'eos://overview': _tool_overview(exclude_private=False),\n"
-        "            'eos://decisions': _read_resource_decisions(),\n"
-        "            'eos://proof-packets': _read_resource_proof_packets(),\n"
-        "            'eos://active-scope': _read_resource_active_scope(),\n"
+        "            'cns://overview': _tool_overview(exclude_private=False),\n"
+        "            'cns://decisions': _read_resource_decisions(),\n"
+        "            'cns://proof-packets': _read_resource_proof_packets(),\n"
+        "            'cns://active-scope': _read_resource_active_scope(),\n"
         "        }\n",
         encoding="utf-8",
     )
     mcp_errs: list[str] = []
-    check_eos_invariants.check_mcp_resource_privacy_ratchet(mcp_errs, repo_root=bad_mcp_repo)
+    check_cns_invariants.check_mcp_resource_privacy_ratchet(mcp_errs, repo_root=bad_mcp_repo)
     assert any("exclude_private=False" in e for e in mcp_errs)
     assert any("evaluate_mcp_resource_gate" in e for e in mcp_errs)

@@ -27,20 +27,20 @@ def _isolated_cli_env(fake_home: Path) -> dict[str, str]:
     fake_home.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["HOME"] = str(fake_home)
-    env["EOS_GLOBAL_HOME"] = str(fake_home / ".eos")
+    env["CNS_GLOBAL_HOME"] = str(fake_home / ".eos")
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     for var in (
-        "EOS_MASTER_POLICY_PATH",
-        "EOS_TRUSTED_RUNTIME",
-        "EOS_PACKAGE_INSTALL",
-        "EOS_AGENT_ID",
-        "EOS_AGENT",
-        "EOS_SESSION_ID",
-        "EOS_SESSION_TOOL",
-        "EOS_CHAT_TITLE",
-        "EOS_MODEL_FAMILY",
-        "EOS_GLOBAL_SETTINGS_PATH",
+        "CNS_MASTER_POLICY_PATH",
+        "CNS_TRUSTED_RUNTIME",
+        "CNS_PACKAGE_INSTALL",
+        "CNS_AGENT_ID",
+        "CNS_AGENT",
+        "CNS_SESSION_ID",
+        "CNS_SESSION_TOOL",
+        "CNS_CHAT_TITLE",
+        "CNS_MODEL_FAMILY",
+        "CNS_GLOBAL_SETTINGS_PATH",
     ):
         env.pop(var, None)
 
@@ -103,9 +103,9 @@ def test_stranger_one_commit_pr_proof_flow(tmp_path: Path, with_master_policy: b
     fake_home = tmp_path / ("home_policy" if with_master_policy else "home_clean")
     env = _isolated_cli_env(fake_home)
     if with_master_policy:
-        eos_global = fake_home / ".eos"
-        eos_global.mkdir(parents=True, exist_ok=True)
-        (eos_global / "master_policy.yaml").write_text(
+        cns_global = fake_home / ".eos"
+        cns_global.mkdir(parents=True, exist_ok=True)
+        (cns_global / "master_policy.yaml").write_text(
             "skeptic:\n  require_different_agent: true\n  require_different_model_family: false\n",
             encoding="utf-8",
         )
@@ -116,9 +116,9 @@ def test_stranger_one_commit_pr_proof_flow(tmp_path: Path, with_master_policy: b
     init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
     assert "README badge:" in init_res.stdout
-    assert "[![Verified by EOS](" in init_res.stdout
+    assert "[![Verified by SwarmCNS](" in init_res.stdout
     epic_dir = repo / "specs" / "EPIC_000_EOS"
-    assert (epic_dir / "_eos" / "EPIC.md").is_file()
+    assert (epic_dir / "_cns" / "EPIC.md").is_file()
 
     assert _git(repo, env, "add", ".").returncode == 0
     commit_main = _git(repo, env, "commit", "-m", "chore: initial repo with EOS")
@@ -430,7 +430,7 @@ def test_stranger_v150_power_fleet_cli_loop(tmp_path: Path) -> None:
     init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
     assert "README badge:" in init_res.stdout
-    assert "[![Verified by EOS](" in init_res.stdout
+    assert "[![Verified by SwarmCNS](" in init_res.stdout
     epic_dir = repo / "specs" / "EPIC_000_EOS"
 
     for cid, title, owns in (

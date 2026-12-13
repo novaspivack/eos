@@ -1,6 +1,6 @@
 # Practical Formal Verification for Every Epic (TLA+, Lean 4, Fuzzing & AST Ratchets)
 
-Modern AI coding agents can ship multi-file features in minutes—and introduce subtle concurrency races, state-machine deadlocks, permission mismatches, or drifting architectural assumptions just as fast. This handbook gives engineers and coordinators a practical guide to the **4-layer EOS Verification Pyramid**, when to formalize (and when to skip), and a copy-paste EOS card template for adding machine-checked proof to any high-stakes epic.
+Modern AI coding agents can ship multi-file features in minutes—and introduce subtle concurrency races, state-machine deadlocks, permission mismatches, or drifting architectural assumptions just as fast. This handbook gives engineers and coordinators a practical guide to the **4-layer SwarmCNS™ Verification Pyramid**, when to formalize (and when to skip), and a copy-paste SwarmCNS card template for adding machine-checked proof to any high-stakes epic.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Modern AI coding agents can ship multi-file features in minutes—and introduce 
 
 ### What It Is
 
-EOS Formal Verification is a pragmatic, **4-layer Verification Pyramid**—combining sub-second static syntax ratchets, stateful chaos and property fuzzing, auto-exported Lean 4 finite decision matrices, and bounded TLA+ concurrency models—applied selectively to the highest-risk 5–15% of a codebase.
+SwarmCNS Formal Verification is a pragmatic, **4-layer Verification Pyramid**—combining sub-second static syntax ratchets, stateful chaos and property fuzzing, auto-exported Lean 4 finite decision matrices, and bounded TLA+ concurrency models—applied selectively to the highest-risk 5–15% of a codebase.
 
 ### What Problem It Solves
 
@@ -63,10 +63,10 @@ Cheap fast layers block obvious regressions immediately on every commit, reservi
 Suppose an epic adds a new card-claiming and Kanban reorder flow across two competing agents (`S6-01`):
 
 1. **Refactor into a pure decision core:** The engineer isolates the zero-trust claim rules into a zero-I/O function over bounded enums and booleans (`evaluate_zero_trust_claim_gate`) and exposes explicit monotonic compare-and-swap fields (`claim_epoch`, `expected_queue_rev`) on disk writes.
-2. **Lock Layer 1 AST ratchets first:** `scripts/check_eos_invariants.py` runs in under one second, verifying that `epic_lock(...)` and `board_lock(...)` are never nested inside each other in `framework/` or `modules/` and that every `.tla` file declares a valid `Models:` header.
+2. **Lock Layer 1 AST ratchets first:** `scripts/check_cns_invariants.py` runs in under one second, verifying that `epic_lock(...)` and `board_lock(...)` are never nested inside each other in `framework/` or `modules/` and that every `.tla` file declares a valid `Models:` header.
 3. **Hammer the live disk and UI code in Layer 2:** `pytest -q tests/test_chaos_and_sim.py` runs a 256-operation seeded backend fuzzer plus a 6-process OS collision simulator alongside 120 XSS/URL payloads against the frontend reducer—exposing zero stuck states or lost epochs.
-4. **Auto-export to Lean 4 and prove with `decide` in Layer 3:** `scripts/export_eos_tables_to_lean.py --write` generates `ZeroTrustClaimMatrix.lean` directly from the live Python function, and `lake -d formal/lean build` exhaustively proves all 384 finite states across 9 theorems with zero `sorry` and zero custom `axiom`.
-5. **Prove two-phase lock concurrency in Layer 4:** `EOSClaimReorder.tla` splits actions at the real lock release boundary (`epic_lock` before `board_lock`). Running `scripts/run_tlc.py` passes `11,448` distinct states on `EOSClaimReorder_Fixed.cfg` and confirms `EOSClaimReorder_Buggy.cfg` violates `NoNestedLockDeadlock` in `22` states—proving the invariant has real teeth before `S6-01` closes with SHA-256 verified evidence.
+4. **Auto-export to Lean 4 and prove with `decide` in Layer 3:** `scripts/export_cns_tables_to_lean.py --write` generates `ZeroTrustClaimMatrix.lean` directly from the live Python function, and `lake -d formal/lean build` exhaustively proves all 384 finite states across 9 theorems with zero `sorry` and zero custom `axiom`.
+5. **Prove two-phase lock concurrency in Layer 4:** `CnsClaimReorder.tla` splits actions at the real lock release boundary (`epic_lock` before `board_lock`). Running `scripts/run_tlc.py` passes `11,448` distinct states on `EOSClaimReorder_Fixed.cfg` and confirms `EOSClaimReorder_Buggy.cfg` violates `NoNestedLockDeadlock` in `22` states—proving the invariant has real teeth before `S6-01` closes with SHA-256 verified evidence.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -101,16 +101,16 @@ formal/lean/lake-manifest.json
 
 ### Step 4: Implement the Pyramid Bottom-Up
 
-1. **Add or update AST ratchets:** Enforce banned APIs, lock ordering, and single-writer boundaries in `scripts/check_eos_invariants.py` (or your project's equivalent).
+1. **Add or update AST ratchets:** Enforce banned APIs, lock ordering, and single-writer boundaries in `scripts/check_cns_invariants.py` (or your project's equivalent).
 2. **Add property and chaos fuzz tests:** Use `Hypothesis`, `fast-check`, or `proptest` to assert algebraic laws and zero stuck states under out-of-order and failure sequences.
 3. **Export finite decision tables to Lean 4:** If the epic changes or adds an authorization or routing matrix, auto-export it and prove invariants with `decide` (`0 sorry`, `0 axiom`):
 
 ```sh
 # 1. Regenerate Lean files after an intentional policy change
-python3 scripts/export_eos_tables_to_lean.py --write
+python3 scripts/export_cns_tables_to_lean.py --write
 
 # 2. Verify Lean files match live Python code (0 drift)
-python3 scripts/export_eos_tables_to_lean.py --check
+python3 scripts/export_cns_tables_to_lean.py --check
 
 # 3. Compile all proofs with Lean 4 (0 sorry, 0 axiom)
 lake -d formal/lean build
@@ -123,10 +123,10 @@ lake -d formal/lean build
 Run the full verification loop across all four layers and record exact command outputs in the card's `evidence:` before releasing:
 
 ```sh
-# Run all 4 layers of the EOS Verification Pyramid
-python3 scripts/check_eos_invariants.py
+# Run all 4 layers of the SwarmCNS Verification Pyramid
+python3 scripts/check_cns_invariants.py
 python3 scripts/run_tlc.py --require-tlc --jar /path/to/tla2tools.jar --workers auto
-python3 scripts/export_eos_tables_to_lean.py --check
+python3 scripts/export_cns_tables_to_lean.py --check
 lake -d formal/lean build
 python3 -m pytest -q tests/test_chaos_and_sim.py tests/test_formal_lean.py tests/test_formal_tla.py
 ```
@@ -139,7 +139,7 @@ python3 -m pytest -q tests/test_chaos_and_sim.py tests/test_formal_lean.py tests
 
 ### High-ROI vs. Low-ROI Verification Targets
 
-Apply formal verification **surgically** during stabilization waves, before Beta, production, or real-money launches, or whenever a subsystem exhibits recurring state or concurrency bugs (see [`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) and [EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)).
+Apply formal verification **surgically** during stabilization waves, before Beta, production, or real-money launches, or whenever a subsystem exhibits recurring state or concurrency bugs (see [`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) and [SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)).
 
 #### High-ROI Targets (DO Formalize)
 
@@ -154,7 +154,7 @@ Apply formal verification **surgically** during stabilization waves, before Beta
 - **Pure styling, layout, and copy:** Visual QA (`epic.py site serve`, screenshots, contrast checks) outperforms formal models here.
 - **Disconnected toy models:** Never write a hand-copied TLA+ or Lean file that isn't tied to real source paths via a `Models:` header or auto-generated table export—silent drift creates false confidence.
 
-### The 4-Layer EOS Verification Pyramid
+### The 4-Layer SwarmCNS Verification Pyramid
 
 ```text
                     /\
@@ -171,11 +171,11 @@ Apply formal verification **surgically** during stabilization waves, before Beta
          /______________________\ (Zero-dep imports, banned APIs, lock nesting, sync)
 ```
 
-| Layer | Speed | What It Catches | EOS Reference Implementation |
+| Layer | Speed | What It Catches | SwarmCNS Reference Implementation |
 | :--- | :--- | :--- | :--- |
-| **1. Static AST Ratchets** | `<1s` | Disallowed imports, unsafe APIs, nested locks, XSS/CDN leaks, Unicode tags, formal drift | [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) |
+| **1. Static AST Ratchets** | `<1s` | Disallowed imports, unsafe APIs, nested locks, XSS/CDN leaks, Unicode tags, formal drift | [`scripts/check_cns_invariants.py`](../../scripts/check_cns_invariants.py) |
 | **2. Chaos & Property Fuzzing** | `1s–25s` | Crash/interleave bugs, UI stuck states, monotonic epoch leaks, multi-process lock contention | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py), `examples/collision-lab/metaswarm_sim.py` |
-| **3. Lean 4 Decision Matrices** | `2s–15s` | Missing match arms, policy precedence holes, privilege escalations in finite gates | [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py), `formal/lean/` |
+| **3. Lean 4 Decision Matrices** | `2s–15s` | Missing match arms, policy precedence holes, privilege escalations in finite gates | [`scripts/export_cns_tables_to_lean.py`](../../scripts/export_cns_tables_to_lean.py), `formal/lean/` |
 | **4. TLA+ / TLC Concurrency** | `0.5s–30s` | Interleaving races, lock-order deadlocks, stale-epoch zombies, Pause-vs-Resume races | [`scripts/run_tlc.py`](../../scripts/run_tlc.py), `formal/tla/` |
 
 ### Layer 1: Static AST and Hygiene CI Ratchets
@@ -184,23 +184,23 @@ Static AST ratchets inspect your repository's syntax trees and files in under on
 
 ```sh
 # Run all 10 static AST, security-gate, and formal-sync checks (<1s)
-python3 scripts/check_eos_invariants.py
+python3 scripts/check_cns_invariants.py
 ```
 
-#### The 10 Invariants Enforced in EOS
+#### The 10 Invariants Enforced in SwarmCNS
 
 | # | Invariant | Plain-English Guarantee | Exact Scope & Enforced Checks |
 | :--- | :--- | :--- | :--- |
-| **1** | **Zero-dependency import boundary** | Installed `eos/` code needs only Python stdlib and `PyYAML` | Checks `framework/`, `scripts/`, and `modules/`; forbids `framework/ -> modules/` and cross-module `modules/A -> modules/B` imports; enforces relative/nested containment; permits only the targeted `scripts/export_eos_tables_to_lean.py -> lean_audit` allowlist. |
-| **2** | **Dangerous API bans** | Blocks dynamic code execution, unsafe deserialization, and shell injection | Bans `eval()`, `exec()`, `__import__()`, `pickle`, `marshal`, `os.system()`, `os.popen()`, `subprocess(..., shell=True)`, runtime `os.umask()` outside `_atomic.py`, unallowlisted `importlib.import_module()`, unallowlisted `importlib.util.spec_from_file_location()`, and raw `yaml.load()` outside `eos_config.yaml_safe_load` and `claim_store.parse`. |
+| **1** | **Zero-dependency import boundary** | Installed `eos/` code needs only Python stdlib and `PyYAML` | Checks `framework/`, `scripts/`, and `modules/`; forbids `framework/ -> modules/` and cross-module `modules/A -> modules/B` imports; enforces relative/nested containment; permits only the targeted `scripts/export_cns_tables_to_lean.py -> lean_audit` allowlist. |
+| **2** | **Dangerous API bans** | Blocks dynamic code execution, unsafe deserialization, and shell injection | Bans `eval()`, `exec()`, `__import__()`, `pickle`, `marshal`, `os.system()`, `os.popen()`, `subprocess(..., shell=True)`, runtime `os.umask()` outside `_atomic.py`, unallowlisted `importlib.import_module()`, unallowlisted `importlib.util.spec_from_file_location()`, and raw `yaml.load()` outside `cns_config.yaml_safe_load` and `claim_store.parse`. |
 | **3** | **Lock-order discipline** | Prevents two-lock AB-BA deadlocks across card and board files | AST-walks every `with` block in `framework/` and `modules/` and fails if `epic_lock(...)` and `board_lock(...)` are nested inside one another in either order. |
-| **4** | **Dashboard & embed asset hygiene** | Keeps the Dashboard 100% offline, zero-CDN, and XSS-safe | Scans `framework/site_assets/` to ban `openDialogSafe`, `window.open('file:...')`, and external CDN `<script>` / `<link>` / URL tags; enforces zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, and `document.write` in `eos-widget.js` and `embed.html`. |
-| **5** | **HTTP POST security gates** | Every Dashboard mutation enforces host, writability, and CSRF checks | AST-checks `framework/eos_site.py` so `_RepoContext.writable` honors `forced_readonly`, `_handle_post` runs top-level `_check_host()`, every mutating `POST` route gates on `ctx.writable` and `_check_csrf(ctx)` before reading payloads or mutating state, and read-only `POST /api/rules-check` enforces `_check_csrf(ctx)` with zero mutations. |
+| **4** | **Dashboard & embed asset hygiene** | Keeps the Dashboard 100% offline, zero-CDN, and XSS-safe | Scans `framework/site_assets/` to ban `openDialogSafe`, `window.open('file:...')`, and external CDN `<script>` / `<link>` / URL tags; enforces zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, and `document.write` in `cns-widget.js` and `embed.html`. |
+| **5** | **HTTP POST security gates** | Every Dashboard mutation enforces host, writability, and CSRF checks | AST-checks `framework/cns_site.py` so `_RepoContext.writable` honors `forced_readonly`, `_handle_post` runs top-level `_check_host()`, every mutating `POST` route gates on `ctx.writable` and `_check_csrf(ctx)` before reading payloads or mutating state, and read-only `POST /api/rules-check` enforces `_check_csrf(ctx)` with zero mutations. |
 | **6** | **`ops` PII & secret tracked-file gate** | Stops private CRM exports, keys, and runtime state from entering Git | Rejects Git-tracked `.eos-local`, `.eos-board`, `.eos-chat`, `.eos-site`, `founder-private`, `*.pem`/`*.key`/`*.p12`, non-example `.env*`, `ops-export*`/`crm-export*`/`pii-dump*`, and raw PII/secret leaks in tracked `CRM-*`/ops data files. |
 | **7** | **Invisible Unicode tag ban** | Prevents hidden prompt-injection smuggling in text files | Scans tracked text files for invisible Unicode tag characters (`U+E0000..U+E007F`). |
-| **8** | **Core instruction isolation** | Keeps base agent rules domain-neutral and free of local path leaks | Ensures `instructions/AGENTS.example.md` and `instructions/EOS_AGENT_RULES.md` stay free of optional `theory` module keywords, and peer templates forbid `file://` links. |
+| **8** | **Core instruction isolation** | Keeps base agent rules domain-neutral and free of local path leaks | Ensures `instructions/AGENTS.example.md` and `instructions/CNS_AGENT_RULES.md` stay free of optional `theory` module keywords, and peer templates forbid `file://` links. |
 | **9** | **Public secret & local-path hygiene** | Keeps API keys, PEM headers, and personal home directories out of public files | Scans `specs/`, `docs/`, `framework/`, `modules/`, `scripts/`, `README.md`, and `QUICKSTART.md` for API keys, PEM headers, and local `/Users/<name>/` or `/home/<name>/` paths. |
-| **10** | **Formal verification sync** | Prevents formal models from silently drifting away from Python code | Verifies every `formal/tla/*.tla` has a `Models: <path>` header pointing to an existing repo file, and runs `scripts/export_eos_tables_to_lean.py --check`. |
+| **10** | **Formal verification sync** | Prevents formal models from silently drifting away from Python code | Verifies every `formal/tla/*.tla` has a `Models: <path>` header pointing to an existing repo file, and runs `scripts/export_cns_tables_to_lean.py --check`. |
 
 #### Applying AST Ratchets in Your Own Project
 
@@ -241,33 +241,33 @@ Hand-written authorization tables and multi-branch `if/elif` trees rot quickly w
 
 Never transcribe a policy table into Lean by hand. Instead, follow a four-step pipeline:
 
-1. **Extract a pure finite decision function:** Keep the gate zero-I/O with bounded enums/booleans as inputs and an enum/boolean decision as output (for example, `eos_trust.evaluate_zero_trust_claim_gate`, `eos_mcp.evaluate_mcp_tool_gate`, or `eos_orchestrator.evaluate_orchestrator_authority_gate`).
-2. **Auto-export from Python:** [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py) imports the live Python function, evaluates every input tuple, and generates `formal/lean/EOSFormal/<Matrix>.lean`.
+1. **Extract a pure finite decision function:** Keep the gate zero-I/O with bounded enums/booleans as inputs and an enum/boolean decision as output (for example, `cns_trust.evaluate_zero_trust_claim_gate`, `cns_mcp.evaluate_mcp_tool_gate`, or `cns_orchestrator.evaluate_orchestrator_authority_gate`).
+2. **Auto-export from Python:** [`scripts/export_cns_tables_to_lean.py`](../../scripts/export_cns_tables_to_lean.py) imports the live Python function, evaluates every input tuple, and generates `formal/lean/CnsFormal/<Matrix>.lean`.
 3. **Prove invariants with `decide`:** Finite `inductive` enums (`deriving DecidableEq, Repr, BEq`) let Lean's kernel check every case exhaustively with zero hand-written proof scripts.
 4. **Gate CI on `--check` + `lake build`:** Any edit to a Python policy gate without regenerating and recompiling Lean fails `--check` immediately.
 
 #### Current Verification Scale (`63` Lean 4 Modules / `550` Public Theorems)
 
-EOS currently verifies **`550` public machine-checked theorems** (`462` `decide` uses, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`63` Lean 4 modules** in `formal/lean/EOSFormal/`, including `RemoteCasLeaseGateMatrix.lean` (`eos_remote_leases.evaluate_remote_cas_lease_gate`, `256` states, `8` public theorems), `ForkContributorClaimGateMatrix.lean` (`github_bridge.evaluate_fork_contributor_claim_gate`, `128` states, `9` public theorems), `PlanAndQaGateMatrix.lean` (`eos_plan_gate.evaluate_plan_and_qa_gate`, `256` states, `9` public theorems), `ModelRoutingBudgetGateMatrix.lean` (`eos_llm_router.evaluate_model_routing_budget_gate`, `256` states), `ExternalSkillAdmissionGateMatrix.lean` (`eos_skills.evaluate_external_skill_admission_gate`, `192` states), `VisibilityExceptionGateMatrix.lean` (`eos_privacy.evaluate_visibility_exception_gate`, `384` states, `8` public theorems), `PublicExportFilterMatrix.lean` (`288` states, `9` public theorems proving `repo_private_streams_always_stripped`), `DestructiveGuardGateMatrix.lean` (`eos_guard.evaluate_destructive_guard_gate`, `48` states), `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), and `15` governance, autonomy, and add-on policy matrices (see [Verification Record](../VERIFICATION.md)). The nine foundational modules below illustrate the auto-export pattern:
+SwarmCNS currently verifies **`550` public machine-checked theorems** (`462` `decide` uses, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`63` Lean 4 modules** in `formal/lean/CnsFormal/`, including `RemoteCasLeaseGateMatrix.lean` (`cns_remote_leases.evaluate_remote_cas_lease_gate`, `256` states, `8` public theorems), `ForkContributorClaimGateMatrix.lean` (`github_bridge.evaluate_fork_contributor_claim_gate`, `128` states, `9` public theorems), `PlanAndQaGateMatrix.lean` (`cns_plan_gate.evaluate_plan_and_qa_gate`, `256` states, `9` public theorems), `ModelRoutingBudgetGateMatrix.lean` (`cns_llm_router.evaluate_model_routing_budget_gate`, `256` states), `ExternalSkillAdmissionGateMatrix.lean` (`cns_skills.evaluate_external_skill_admission_gate`, `192` states), `VisibilityExceptionGateMatrix.lean` (`cns_privacy.evaluate_visibility_exception_gate`, `384` states, `8` public theorems), `PublicExportFilterMatrix.lean` (`288` states, `9` public theorems proving `repo_private_streams_always_stripped`), `DestructiveGuardGateMatrix.lean` (`cns_guard.evaluate_destructive_guard_gate`, `48` states), `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), and `15` governance, autonomy, and add-on policy matrices (see [Verification Record](../VERIFICATION.md)). The nine foundational modules below illustrate the auto-export pattern:
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |
 | **`GovernanceMatrix.lean`** | `10` | `45` + `15` arms | `evaluateMessaging` & role rank matrix | Leader/contributor/guest messaging rules and strict role-rank ordering |
 | **`ControlLattice.lean`** | `14` | `201` arms | Causal Pause/Resume lattice & card lifecycle | Pause-epoch dominance and legal card status transitions |
-| **`ZeroTrustClaimMatrix.lean`** | `9` | `384` states | `eos_trust.evaluate_zero_trust_claim_gate` | Sandboxing, consent, protected-path, capacity, and quota gating |
-| **`McpProfileMatrix.lean`** | `6` | `12` states | `eos_mcp.evaluate_mcp_tool_gate` | `human_only_escape` always returns `deny_human_only` across `readonly`, `cos`, and `full` |
-| **`CommunityMembershipMatrix.lean`** | `7` | `288` states | `eos_community.evaluate_community_membership_gate` | Non-leaders never accept/decline/kick; revoked or unsigned members cannot mutate membership |
-| **`PublicExportFilterMatrix.lean`** | `9` | `288` states | `eos_site.evaluate_public_export_filter` | Private streams, `repo_private` tracked streams (`repo_private_streams_always_stripped`), `ops` PII, `repo_root`, `board`, and `owner_inbox` are unconditionally stripped |
-| **`PortfolioHttpGateMatrix.lean`** | `5` | `144` states | `eos_site.evaluate_portfolio_http_gate` | Invalid Host/Origin fails closed; untrusted/read-only repos and cross-repo CSRF mismatches never mutate |
+| **`ZeroTrustClaimMatrix.lean`** | `9` | `384` states | `cns_trust.evaluate_zero_trust_claim_gate` | Sandboxing, consent, protected-path, capacity, and quota gating |
+| **`McpProfileMatrix.lean`** | `6` | `12` states | `cns_mcp.evaluate_mcp_tool_gate` | `human_only_escape` always returns `deny_human_only` across `readonly`, `cos`, and `full` |
+| **`CommunityMembershipMatrix.lean`** | `7` | `288` states | `cns_community.evaluate_community_membership_gate` | Non-leaders never accept/decline/kick; revoked or unsigned members cannot mutate membership |
+| **`PublicExportFilterMatrix.lean`** | `9` | `288` states | `cns_site.evaluate_public_export_filter` | Private streams, `repo_private` tracked streams (`repo_private_streams_always_stripped`), `ops` PII, `repo_root`, `board`, and `owner_inbox` are unconditionally stripped |
+| **`PortfolioHttpGateMatrix.lean`** | `5` | `144` states | `cns_site.evaluate_portfolio_http_gate` | Invalid Host/Origin fails closed; untrusted/read-only repos and cross-repo CSRF mismatches never mutate |
 | **`LeanProofAuditMatrix.lean`** | `5` | `48` states | `lean_audit.evaluate_lean_proof_audit_gate` | `sorryAx`, `native_decide`, custom axioms, unallowlisted metaprogramming, protected spec edits, and unsandboxed runs never silently `accept` |
-| **`OrchestratorAuthorityMatrix.lean`** | `10` *(+ `9` bridge lemmas)* | `1,296` states | `eos_orchestrator.evaluate_orchestrator_authority_gate` | Monotonic Master→Parent→Project policy inheritance, bounded-depth/cycle termination at Root Human, and unconditional denial of human-only escapes at every depth |
+| **`OrchestratorAuthorityMatrix.lean`** | `10` *(+ `9` bridge lemmas)* | `1,296` states | `cns_orchestrator.evaluate_orchestrator_authority_gate` | Monotonic Master→Parent→Project policy inheritance, bounded-depth/cycle termination at Root Human, and unconditional denial of human-only escapes at every depth |
 
 ```sh
 # 1. Verify Lean files match live Python code (0 drift)
-python3 scripts/export_eos_tables_to_lean.py --check
+python3 scripts/export_cns_tables_to_lean.py --check
 
 # 2. Regenerate Lean files after an intentional policy change
-python3 scripts/export_eos_tables_to_lean.py --write
+python3 scripts/export_cns_tables_to_lean.py --write
 
 # 3. Compile all proofs with Lean 4 (0 sorry, 0 axiom)
 lake -d formal/lean build
@@ -284,19 +284,19 @@ Unit tests rarely hit the exact 2-microsecond interleaving where Thread A reads 
 
 #### Two Non-Negotiable Rules for TLA+ Specs
 
-1. **Honest Lock Granularity (`Models:` header):** Declare `\* Models: <repo-relative source files>` at the top of every `.tla` module, and split actions at the *real* lock boundaries in your code. In [`formal/tla/EOSClaimReorder.tla`](../../formal/tla/EOSClaimReorder.tla), claiming a card releases `epic_lock` before acquiring `board_lock`—the model reflects that two-phase boundary explicitly instead of pretending the whole operation is atomic.
+1. **Honest Lock Granularity (`Models:` header):** Declare `\* Models: <repo-relative source files>` at the top of every `.tla` module, and split actions at the *real* lock boundaries in your code. In [`formal/tla/CnsClaimReorder.tla`](../../formal/tla/CnsClaimReorder.tla), claiming a card releases `epic_lock` before acquiring `board_lock`—the model reflects that two-phase boundary explicitly instead of pretending the whole operation is atomic.
 2. **Mandatory Negative `*_Buggy*.cfg` Counterexample:** Every passing `*_Fixed.cfg` spec **must** be paired with at least one `*_Buggy*.cfg` configuration that flips a race toggle (for example, `AllowBuggyRace = TRUE`) and **fails TLC by violating a real invariant**. If the buggy config passes, your invariant or model is vacuous.
 
-#### Current EOS TLA+ Coverage (`10` Models / `20` Configs — `2,992,338` Fixed / `2,994,940` Total States)
+#### Current SwarmCNS TLA+ Coverage (`10` Models / `20` Configs — `2,992,338` Fixed / `2,994,940` Total States)
 
-Alongside the four foundational models below, EOS verifies `EOSWorktreeRewind.tla`, `EOSAutopilotKillSwitch.tla`, `EOSStaleLockRace.tla`, `EOSAutopilotSelfHealLoop.tla`, `EOSPolicyEpochDecisionBlock.tla`, and `EOSRemoteCasLease.tla` (`4,568` Fixed states PASS; `_Buggy` violates `InvSingleActiveFencedWriter` in `24` states) (`20/20` Fixed+Buggy configs PASS; see [Verification Record](../VERIFICATION.md)):
+Alongside the four foundational models below, SwarmCNS verifies `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla`, and `CnsRemoteCasLease.tla` (`4,568` Fixed states PASS; `_Buggy` violates `InvSingleActiveFencedWriter` in `24` states) (`20/20` Fixed+Buggy configs PASS; see [Verification Record](../VERIFICATION.md)):
 
 | Model | `Models:` Source Files | `*_Fixed.cfg` Result | `*_Buggy.cfg` Counterexample |
 | :--- | :--- | :--- | :--- |
-| **`EOSClaimReorder.tla`** | `framework/epic.py`, `framework/eos_board.py` | `11,448` distinct states **PASS** (`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`) | Fails `NoNestedLockDeadlock` in `22` states |
-| **`EOSControlSync.tla`** | `framework/eos_board.py`, `framework/eos_control.py` | `2,922,408` distinct states **PASS** (`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`) | Fails `PauseBeatsConcurrentResume` in `1,822` states |
-| **`EOSCommunityApplicationFlow.tla`** | `framework/eos_community.py` | `401` distinct states **PASS** | Fails `RevokedNeverReplaysInvite` in `200` states |
-| **`EOSPortfolioCsrfIsolation.tla`** | `framework/eos_site.py` | `270` distinct states **PASS** | Fails `NoCrossRepoCsrfMutation` in `39` states |
+| **`CnsClaimReorder.tla`** | `framework/epic.py`, `framework/cns_board.py` | `11,448` distinct states **PASS** (`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`) | Fails `NoNestedLockDeadlock` in `22` states |
+| **`CnsControlSync.tla`** | `framework/cns_board.py`, `framework/cns_control.py` | `2,922,408` distinct states **PASS** (`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`) | Fails `PauseBeatsConcurrentResume` in `1,822` states |
+| **`CnsCommunityApplicationFlow.tla`** | `framework/cns_community.py` | `401` distinct states **PASS** | Fails `RevokedNeverReplaysInvite` in `200` states |
+| **`CnsPortfolioCsrfIsolation.tla`** | `framework/cns_site.py` | `270` distinct states **PASS** | Fails `NoCrossRepoCsrfMutation` in `39` states |
 
 ```sh
 # 1. List discovered configs and expected outcomes (PASS vs expected FAIL)
@@ -312,7 +312,7 @@ python3 scripts/run_tlc.py --require-tlc --jar /path/to/tla2tools.jar --workers 
 python3 -m pytest -q tests/test_formal_tla.py
 ```
 
-### Copy-Paste EOS Formal Verification Card Template
+### Copy-Paste SwarmCNS Formal Verification Card Template
 
 Save a copy of this card into `<EPIC_DIR>/_eos/work/S6-01.md` (or create it with `eos/epic.py new`) to schedule a Formal Verification round in any epic:
 
@@ -337,7 +337,7 @@ owns_paths:
   - "scripts/"
   - "tests/test_chaos_and_sim.py"
 evidence:
-  - "scripts/check_eos_invariants.py"
+  - "scripts/check_cns_invariants.py"
   - "formal/tla/<Flow>.tla"
   - "formal/lean/<Pkg>/<Matrix>.lean"
 tags:
@@ -386,7 +386,7 @@ Out of scope: trivial CRUD handlers, static layout/CSS, or models detached from 
 Even a green formal suite has explicit operational limits (see [Architecture](../ARCHITECTURE.md), [Security Model](../../SECURITY.md), and [Verification Record](../VERIFICATION.md)):
 
 - **Bounded model checking vs. unbounded production:** TLC proves properties up to the finite constants in `.cfg` (for example, 2 agents and `MaxEpoch = 2`). Larger actor counts or unmodeled semantics (such as NFS/SMB locking vs. local POSIX `flock`) fall outside the model.
-- **Model-to-code fidelity:** A TLA+ `.tla` file is only as honest as its `Models:` mapping. That is why EOS enforces `Models:` headers in `check_eos_invariants.py`, pairs every `_Fixed` spec with a failing `_Buggy*` counterexample, and auto-exports Lean 4 tables directly from Python instead of trusting hand-copied constants.
+- **Model-to-code fidelity:** A TLA+ `.tla` file is only as honest as its `Models:` mapping. That is why SwarmCNS enforces `Models:` headers in `check_cns_invariants.py`, pairs every `_Fixed` spec with a failing `_Buggy*` counterexample, and auto-exports Lean 4 tables directly from Python instead of trusting hand-copied constants.
 - **Workflow receipts are not proofs:** A card marked `done` in `_eos/work/` records workflow state—not mathematical truth or release approval. Always verify actual command output, `stale --strict`, and `docs/VERIFICATION.md` records.
 
 [↑ Back to Top](#table-of-contents)
@@ -395,7 +395,7 @@ Even a green formal suite has explicit operational limits (see [Architecture](..
 
 ## Related Documentation
 
-- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — When to pair Crucibles and Cross-Seam Bug Hunts with `formal-verify`
+- **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — When to pair Crucibles and Cross-Seam Bug Hunts with `formal-verify`
 - **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Running multi-agent Lean 4 theorem-proving campaigns (`--with-module lean`)
 - **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Independent `Writer != Auditor` review paired with Lean 4 gate proofs
 - **[Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md)** — Running multi-process collision simulations and scale benchmarks

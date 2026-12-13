@@ -16,7 +16,7 @@
 
 - **date/time (ET):** 2026-11-17 13:30
 - **by:** soren-lindqvist
-- **decision:** Surface any partner card due within 7 days or overdue inside the unified EOS Follow-Ups & Audit Queue.
+- **decision:** Surface any partner card due within 7 days or overdue inside the unified SwarmCNS Follow-Ups & Audit Queue.
 - **verbatim:** none recorded
 - **rationale:** Prevents partner feedback loops from stalling silently between engineering sprints.
 - **supersedes:** []

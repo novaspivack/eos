@@ -20,9 +20,9 @@ for _p in (str(REPO_ROOT), str(FRAMEWORK_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_rewind  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_rewind  # noqa: E402
 import epic as epic_mod  # noqa: E402
 from modules import autopilot as ap_pkg  # noqa: E402
 from modules.autopilot import autopilot, hooks, runners, watchdog  # noqa: E402
@@ -45,12 +45,12 @@ def _init_git_repo(tmp_path: Path, *, enable_autopilot: bool = True) -> tuple[Pa
     _git(repo, "config", "user.name", "EOS Test")
     _git(repo, "config", "user.email", "eos-test@example.com")
 
-    eos_dir = repo / "eos"
-    (eos_dir / "footers").mkdir(parents=True, exist_ok=True)
-    (eos_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
+    cns_dir = repo / "eos"
+    (cns_dir / "footers").mkdir(parents=True, exist_ok=True)
+    (cns_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
 
     modules_line = "modules: [autopilot]\n" if enable_autopilot else "modules: []\n"
-    (eos_dir / "eos_repo_config.yaml").write_text(
+    (cns_dir / "cns_repo_config.yaml").write_text(
         "repo_id: test-autopilot-repo\n"
         "brief:\n"
         "  footer_template: portable\n"
@@ -122,7 +122,7 @@ def _pid_alive(pid: int) -> bool:
 
 
 def test_module_contract_and_dormant_when_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     assert hooks.MODULE_NAME == "autopilot"
     assert callable(hooks.register_cli)
     assert callable(hooks.validate)
@@ -150,7 +150,7 @@ def test_runner_registry_credential_scrubbing_and_argv_rejection(
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
     # Preserve PYTHONPATH when overriding HOME
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
 
@@ -210,7 +210,7 @@ def test_runner_registry_credential_scrubbing_and_argv_rejection(
     )
     assert wd["exit_code"] == 0
     seen_keys = set(json.loads(wd["stdout_tail"]))
-    for forbidden in eos_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
+    for forbidden in cns_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
         assert forbidden not in seen_keys
     assert "SAFE_VAR" in seen_keys
 
@@ -219,7 +219,7 @@ def test_custom_local_runner_only_from_gitignored_locations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     global_eos = tmp_path / "global_eos"
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(global_eos))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(global_eos))
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -346,7 +346,7 @@ def test_watchdog_normal_sigterm_and_sigkill_escalation(tmp_path: Path) -> None:
 
 
 def test_budget_pacing_and_profile_clamping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     repo, epic_dir = _init_git_repo(tmp_path, enable_autopilot=True)
 
     # Green (<60%): engineer keeps max_workers=2
@@ -467,7 +467,7 @@ def test_budget_pacing_and_profile_clamping(tmp_path: Path, monkeypatch: pytest.
 def test_dispatch_win_loss_rewind_and_results_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path, enable_autopilot=True)
 
@@ -502,7 +502,7 @@ def test_dispatch_win_loss_rewind_and_results_ledger(
     # Dirty work was reset cleanly in worktree, but preserved in .eos-local/attempts/!
     assert (wt_path / "src" / "alpha.txt").read_text(encoding="utf-8") == "alpha-init\n"
     assert not (wt_path / "untracked_dirty.txt").exists()
-    attempts = eos_rewind.load_card_attempts(repo, "EPIC_001_TST", "S1-01", include_patch=True)
+    attempts = cns_rewind.load_card_attempts(repo, "EPIC_001_TST", "S1-01", include_patch=True)
     assert len(attempts) == 1
     assert "untracked_dirty.txt" in attempts[0]["patch_text"]
     # Card released back to todo
@@ -537,7 +537,7 @@ def test_dispatch_win_loss_rewind_and_results_ledger(
     # Primary checkout remained completely clean!
     assert (repo / "src" / "beta.txt").read_text(encoding="utf-8") == "beta-init\n"
 
-    ledger = eos_autopilot_kernel.ResultsLedger(repo)
+    ledger = cns_autopilot_kernel.ResultsLedger(repo)
     summary = ledger.summarize()
     assert summary["total_wins"] == 1
     assert summary["total_losses"] == 1
@@ -547,7 +547,7 @@ def test_dispatch_win_loss_rewind_and_results_ledger(
 def test_kill_switch_and_board_paused_gates_plus_cli_and_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path, enable_autopilot=True)
 
@@ -593,7 +593,7 @@ def test_kill_switch_and_board_paused_gates_plus_cli_and_snapshot(
 
     # Clear kill-switch, pause board -> deny_board_paused
     ks_file.unlink()
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
     (bdir / "control.json").write_text(json.dumps({"paused": True}), encoding="utf-8")
     blocked_paused = autopilot.dispatch_epic(
@@ -648,7 +648,7 @@ def test_kill_switch_and_board_paused_gates_plus_cli_and_snapshot(
 def test_multi_worker_parallel_isolated_dispatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path, enable_autopilot=True)
 
@@ -679,7 +679,7 @@ def test_multi_worker_parallel_isolated_dispatch(
         assert (Path(wt) / "worker_marker.txt").is_file()
     assert not (repo / "worker_marker.txt").exists()
 
-    ledger = eos_autopilot_kernel.ResultsLedger(repo)
+    ledger = cns_autopilot_kernel.ResultsLedger(repo)
     assert ledger.summarize()["total_wins"] == 2
 
 
@@ -687,7 +687,7 @@ def test_combined_halt_poll_normalizes_mid_poll_kill_switch_race(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Mid-poll kill-switch activation during evaluate_budget_state reports kill_switch_active."""
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path, enable_autopilot=True)
 

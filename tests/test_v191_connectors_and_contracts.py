@@ -26,16 +26,16 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_acp  # noqa: E402
-import eos_board  # noqa: E402
-import eos_chat_store  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_finops_parsers  # noqa: E402
-import eos_init  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_webhooks  # noqa: E402
-from eos_version import EOS_VERSION  # noqa: E402
+import cns_acp  # noqa: E402
+import cns_board  # noqa: E402
+import cns_chat_store  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_finops_parsers  # noqa: E402
+import cns_init  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_webhooks  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import install_plugin as install_plugin_mod  # noqa: E402
@@ -70,7 +70,7 @@ def _init_repo(
     _git(repo, "config", "commit.gpgsign", "false")
 
     install_mod.install(repo, modules=modules)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_lines = [cfg_path.read_text(encoding="utf-8").rstrip()]
     if with_private:
         (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\ninternal/private/\n", encoding="utf-8")
@@ -78,7 +78,7 @@ def _init_repo(
             [
                 "streams:",
                 "  - id: epics",
-                "    kind: eos_epics",
+                "    kind: cns_epics",
                 "    path: specs",
                 "    private: false",
                 "  - id: secret-ops",
@@ -149,7 +149,7 @@ def _init_repo(
 
     _git(repo, "add", "src", "eos", "specs")
     _git(repo, "commit", "-m", "initial")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return repo, pub_ep, priv_ep
 
@@ -160,7 +160,7 @@ def _init_repo(
 
 
 def test_provider_catalog_all_11_llm_presets_and_env_only_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
     expected = {
         "ollama": ("openai_compat", "http://127.0.0.1:11434/v1", "", "qwen2.5:14b", False),
         "lmstudio": ("openai_compat", "http://127.0.0.1:1234/v1", "", "local-model", False),
@@ -172,12 +172,12 @@ def test_provider_catalog_all_11_llm_presets_and_env_only_storage(tmp_path: Path
         "xai": ("openai_compat", "https://api.x.ai/v1", "XAI_API_KEY", "grok-3-mini", True),
         "groq": ("openai_compat", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "llama-3.3-70b-versatile", True),
         "mistral": ("openai_compat", "https://api.mistral.ai/v1", "MISTRAL_API_KEY", "mistral-small-latest", True),
-        "openai_compat": ("openai_compat", "http://127.0.0.1:8000/v1", "EOS_CUSTOM_API_KEY", "custom-model", False),
+        "openai_compat": ("openai_compat", "http://127.0.0.1:8000/v1", "CNS_CUSTOM_API_KEY", "custom-model", False),
     }
-    assert eos_chat_store.PROVIDER_CATALOG[0]["id"] == "local"
-    assert len(eos_chat_store.PROVIDER_CATALOG) == 12
+    assert cns_chat_store.PROVIDER_CATALOG[0]["id"] == "local"
+    assert len(cns_chat_store.PROVIDER_CATALOG) == 12
     for pid, (kind, url, key_env, model, req_key) in expected.items():
-        spec = eos_chat_store.PROVIDER_MAP[pid]
+        spec = cns_chat_store.PROVIDER_MAP[pid]
         assert spec["kind"] == kind
         assert spec["default_base_url"] == url
         assert spec["default_api_key_env"] == key_env
@@ -189,18 +189,18 @@ def test_provider_catalog_all_11_llm_presets_and_env_only_storage(tmp_path: Path
     repo = tmp_path / "chat_repo"
     repo.mkdir()
     for pid in ("deepseek", "xai", "groq", "mistral"):
-        saved = eos_chat_store.save_settings(repo, {"provider": pid}, scope="global")
+        saved = cns_chat_store.save_settings(repo, {"provider": pid}, scope="global")
         assert saved["provider"] == pid
         assert saved["api_key_env"] == expected[pid][2]
         assert saved["base_url"] == expected[pid][1]
         assert saved["model"] == expected[pid][3]
         with pytest.raises(ValueError, match="environment variable name"):
-            eos_chat_store.save_settings(repo, {"provider": pid, "api_key_env": "sk-raw-secret-12345"}, scope="global")
+            cns_chat_store.save_settings(repo, {"provider": pid, "api_key_env": "sk-raw-secret-12345"}, scope="global")
 
-    monkeypatch.setenv("EOS_CHAT_PROVIDER", "groq")
-    monkeypatch.setenv("EOS_CHAT_API_KEY_ENV", "CUSTOM_GROQ_KEY")
+    monkeypatch.setenv("CNS_CHAT_PROVIDER", "groq")
+    monkeypatch.setenv("CNS_CHAT_API_KEY_ENV", "CUSTOM_GROQ_KEY")
     monkeypatch.setenv("CUSTOM_GROQ_KEY", "gsk_test_env_value")
-    loaded = eos_chat_store.load_settings(repo)
+    loaded = cns_chat_store.load_settings(repo)
     assert loaded["provider"] == "groq"
     assert loaded["api_key_env"] == "CUSTOM_GROQ_KEY"
     assert loaded["api_key_present"] is True
@@ -208,7 +208,7 @@ def test_provider_catalog_all_11_llm_presets_and_env_only_storage(tmp_path: Path
 
 
 # ---------------------------------------------------------------------------
-# 2. ACP, MCP (codex, owner_readonly, wheel fallback) & eos_init
+# 2. ACP, MCP (codex, owner_readonly, wheel fallback) & cns_init
 # ---------------------------------------------------------------------------
 
 
@@ -216,7 +216,7 @@ def test_acp_owner_readonly_and_inbox_only_modes_no_keyerror(tmp_path: Path) -> 
     repo, _pub, _priv = _init_repo(tmp_path, "acp_modes_repo", with_private=True)
 
     # owner_readonly server boots cleanly and sees private resources in solo local mode
-    oro = eos_acp.AcpServer(repo, mode="owner_readonly")
+    oro = cns_acp.AcpServer(repo, mode="owner_readonly")
     oro.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     s_oro = oro.handle_message({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"mode": "owner_readonly"}})
     assert s_oro["result"]["mode"] == "owner_readonly"
@@ -228,59 +228,59 @@ def test_acp_owner_readonly_and_inbox_only_modes_no_keyerror(tmp_path: Path) -> 
     s_clamp_inb = oro.handle_message({"jsonrpc": "2.0", "id": 4, "method": "session/new", "params": {"mode": "inbox_only"}})
     assert s_clamp_inb["result"]["mode"] == "inbox_only"
 
-    # inbox_only server boots cleanly, denies resources, allows eos_intake_add only
-    inb = eos_acp.AcpServer(repo, mode="inbox_only")
+    # inbox_only server boots cleanly, denies resources, allows cns_intake_add only
+    inb = cns_acp.AcpServer(repo, mode="inbox_only")
     inb.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     s_inb = inb.handle_message({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"mode": "full"}})
     assert s_inb["result"]["mode"] == "inbox_only"
     sid = s_inb["result"]["sessionId"]
     tools = inb.handle_message({"jsonrpc": "2.0", "id": 3, "method": "eos/tools/list", "params": {"sessionId": sid}})
-    assert [t["name"] for t in tools["result"]["tools"]] == ["eos_intake_add"]
-    res_err = inb.handle_message({"jsonrpc": "2.0", "id": 4, "method": "eos/resources/read", "params": {"sessionId": sid, "uri": "eos://overview"}})
-    assert res_err["error"]["code"] == eos_acp.ACP_ERROR_POLICY_REFUSAL
+    assert [t["name"] for t in tools["result"]["tools"]] == ["cns_intake_add"]
+    res_err = inb.handle_message({"jsonrpc": "2.0", "id": 4, "method": "eos/resources/read", "params": {"sessionId": sid, "uri": "cns://overview"}})
+    assert res_err["error"]["code"] == cns_acp.ACP_ERROR_POLICY_REFUSAL
 
 
 def test_mcp_codex_preset_owner_readonly_resources_and_init_next_steps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo, pub_ep, _priv_ep = _init_repo(tmp_path, "mcp_con_repo", with_private=True)
 
-    assert "codex" in eos_mcp.MCP_CLIENT_SPECS
-    codex_cfg = eos_mcp.build_mcp_client_config(repo, profile="cos", client="codex")
+    assert "codex" in cns_mcp.MCP_CLIENT_SPECS
+    codex_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="codex")
     assert "mcp_servers" in codex_cfg
     assert "--profile" in codex_cfg["mcp_servers"]["eos"]["args"]
-    toml_txt = eos_mcp.format_mcp_client_config(repo, profile="cos", client="codex")
+    toml_txt = cns_mcp.format_mcp_client_config(repo, profile="cos", client="codex")
     assert "[mcp_servers.eos]" in toml_txt
-    goose_yaml = eos_mcp.format_mcp_client_config(repo, profile="cos", client="goose")
+    goose_yaml = cns_mcp.format_mcp_client_config(repo, profile="cos", client="goose")
     assert yaml.safe_load(goose_yaml)["extensions"]["eos"]["type"] == "stdio"
 
-    # Wheel fallback when EOS_PACKAGE_INSTALL=1 and no ~/.eos/bin/eos
-    monkeypatch.setenv("EOS_PACKAGE_INSTALL", "1")
-    monkeypatch.setattr(eos_mcp.shutil, "which", lambda name: "/usr/local/bin/eos" if name == "eos" else None)
-    wheel_cfg = eos_mcp.build_mcp_client_config(repo, profile="cos", client="codex")
+    # Wheel fallback when CNS_PACKAGE_INSTALL=1 and no ~/.eos/bin/eos
+    monkeypatch.setenv("CNS_PACKAGE_INSTALL", "1")
+    monkeypatch.setattr(cns_mcp.shutil, "which", lambda name: "/usr/local/bin/eos" if name == "eos" else None)
+    wheel_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="codex")
     assert wheel_cfg["mcp_servers"]["eos"]["command"] == "/usr/local/bin/eos"
-    monkeypatch.delenv("EOS_PACKAGE_INSTALL", raising=False)
+    monkeypatch.delenv("CNS_PACKAGE_INSTALL", raising=False)
 
     # owner_readonly resources/read reads private streams when exclude_private param is omitted,
     # whereas readonly strictly filters private streams.
-    oro_srv = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
-    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly")
+    oro_srv = cns_mcp.EosMcpServer(repo, profile="owner_readonly")
+    ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly")
     oro_ov = json.loads(
-        oro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "eos://overview"}})["result"]["contents"][0]["text"]
+        oro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "cns://overview"}})["result"]["contents"][0]["text"]
     )
     ro_ov = json.loads(
-        ro_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "eos://overview"}})["result"]["contents"][0]["text"]
+        ro_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "cns://overview"}})["result"]["contents"][0]["text"]
     )
     assert "EPIC_999_PRV" in json.dumps(oro_ov)
     assert "EPIC_999_PRV" not in json.dumps(ro_ov)
 
-    # eos_card_read include_brief includes methodology_recommendations
+    # cns_card_read include_brief includes methodology_recommendations
     detail_resp = oro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "eos_card_read", "arguments": {"epic": pub_ep.name, "card_id": "S1-01", "include_brief": True}}}
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cns_card_read", "arguments": {"epic": pub_ep.name, "card_id": "S1-01", "include_brief": True}}}
     )
     detail_data = json.loads(detail_resp["result"]["content"][0]["text"])
     assert "methodology_recommendations" in detail_data
 
-    # eos_init Next 3 Steps outside --trial
-    summary = eos_init.format_init_summary(
+    # cns_init Next 3 Steps outside --trial
+    summary = cns_init.format_init_summary(
         {"status": "applied", "message": "ok", "starter_epic": {"epic_dir": "specs/EPIC_000_EOS", "cards": ["S1-01"]}}
     )
     assert "Next 3 Steps:" in summary
@@ -521,7 +521,7 @@ def test_trackers_hubspot_adf_pagination_pii_and_observability(tmp_path: Path) -
 
 
 def test_cloudflare_email_worker_ci_templates_and_recipes(tmp_path: Path) -> None:
-    worker_path = ROOT / "examples" / "integrations" / "cloudflare-email-to-eos-inbox" / "worker.js"
+    worker_path = ROOT / "examples" / "integrations" / "cloudflare-email-to-cns-inbox" / "worker.js"
     worker_src = worker_path.read_text(encoding="utf-8")
     assert "SAFE_OWNER_REPO_RE" in worker_src
     assert "extractEmailAddress" in worker_src
@@ -531,7 +531,7 @@ def test_cloudflare_email_worker_ci_templates_and_recipes(tmp_path: Path) -> Non
         b64_text = base64.b64encode(b"Hello from base64 MIME part!").decode("ascii")
         raw_mime = (
             "From: \"Alice\" <alice@example.com>\r\n"
-            "To: \"EOS Inbox\" <ops+eos-inbox-demo@example.com>\r\n"
+            "To: \"EOS Inbox\" <ops+cns-inbox-demo@example.com>\r\n"
             "Authentication-Results: mx.google.com; dkim=pass; spf=pass\r\n"
             "Content-Type: multipart/alternative; boundary=\"b1\"\r\n"
             "\r\n"
@@ -549,20 +549,20 @@ def test_cloudflare_email_worker_ci_templates_and_recipes(tmp_path: Path) -> Non
         )
         script = (
             f"import {{ extractEmailAddress, extractHeadersAndBody }} from {json.dumps(worker_path.as_uri())};\n"
-            f"const addr = extractEmailAddress('\"Ops Team\" <ops+eos-inbox-demo@example.com>');\n"
+            f"const addr = extractEmailAddress('\"Ops Team\" <ops+cns-inbox-demo@example.com>');\n"
             f"const parsed = extractHeadersAndBody(new TextEncoder().encode({json.dumps(raw_mime)}));\n"
             "console.log(JSON.stringify({ addr, parsed }));\n"
         )
         proc = subprocess.run([node_bin, "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
         out = json.loads(proc.stdout)
-        assert out["addr"] == "ops+eos-inbox-demo@example.com"
+        assert out["addr"] == "ops+cns-inbox-demo@example.com"
         assert "Hello from base64 MIME part!" in out["parsed"]["bodyRaw"]
         assert out["parsed"]["authResults"] == ["mx.google.com; dkim=pass; spf=pass"]
 
     # CI templates checks
-    email_wf = yaml.safe_load((ROOT / "examples" / "ci" / "eos-intake-email.yml").read_text(encoding="utf-8"))
-    assert email_wf[True]["repository_dispatch"]["types"] == ["eos-intake-email"]
-    val_raw = (ROOT / "examples" / "ci" / "eos-validate.yml").read_text(encoding="utf-8")
+    email_wf = yaml.safe_load((ROOT / "examples" / "ci" / "cns-intake-email.yml").read_text(encoding="utf-8"))
+    assert email_wf[True]["repository_dispatch"]["types"] == ["cns-intake-email"]
+    val_raw = (ROOT / "examples" / "ci" / "cns-validate.yml").read_text(encoding="utf-8")
     assert "p.parent.parent" in val_raw
     assert '"examples" not in p.parts' in val_raw
     for wf_path in sorted((ROOT / "examples" / "ci").glob("*.yml")):
@@ -570,18 +570,18 @@ def test_cloudflare_email_worker_ci_templates_and_recipes(tmp_path: Path) -> Non
         if "pyyaml" in raw.lower():
             assert "PyYAML>=6.0.4,<7" in raw, f"Unpinned PyYAML in {wf_path.name}"
 
-    fork_raw = (ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml").read_text(encoding="utf-8")
+    fork_raw = (ROOT / "examples" / "ci" / "cns-pr-proof-fork-comment.yml").read_text(encoding="utf-8")
     assert "head_repository.fork == true" in fork_raw
     assert "_next_link_url" in fork_raw
-    action_doc = yaml.safe_load((ROOT / "actions" / "eos-proof-check" / "action.yml").read_text(encoding="utf-8"))
+    action_doc = yaml.safe_load((ROOT / "actions" / "cns-proof-check" / "action.yml").read_text(encoding="utf-8"))
     assert "require-signed-commits" in action_doc["inputs"]
-    jira_wf = yaml.safe_load((ROOT / "examples" / "integrations" / "jira-jql-eos-sync.yml").read_text(encoding="utf-8"))
+    jira_wf = yaml.safe_load((ROOT / "examples" / "integrations" / "jira-jql-cns-sync.yml").read_text(encoding="utf-8"))
     for step in jira_wf["jobs"]["jira-working-set-sync"]["steps"]:
         if "uses" in step:
             assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]), step["uses"]
-    hermes_cat = (ROOT / "examples" / "integrations" / "hermes-plugin-catalog-eos.yaml").read_text(encoding="utf-8")
+    hermes_cat = (ROOT / "examples" / "integrations" / "hermes-plugin-catalog-swarmcns.yaml").read_text(encoding="utf-8")
     assert "V1_3_1" not in hermes_cat
-    n8n_txt = (ROOT / "examples" / "integrations" / "n8n-eos-linear-sync.json").read_text(encoding="utf-8")
+    n8n_txt = (ROOT / "examples" / "integrations" / "n8n-cns-linear-sync.json").read_text(encoding="utf-8")
     assert "flattenAdf" in n8n_txt
     assert "SAFE_ISSUE_ID_RE" in n8n_txt
 
@@ -610,14 +610,14 @@ targets:
         encoding="utf-8",
     )
     monkeypatch.delenv("MISSING_SIGNING_SECRET_XYZ", raising=False)
-    with pytest.raises(eos_webhooks.WebhookConfigError, match="failing closed"):
-        eos_webhooks.dispatch_event(repo, "custom", summary="Test", raise_on_error=True)
+    with pytest.raises(cns_webhooks.WebhookConfigError, match="failing closed"):
+        cns_webhooks.dispatch_event(repo, "custom", summary="Test", raise_on_error=True)
 
     # Slack mrkdwn escaping & 3000-char limit
     long_summary = "Alert <&> " + ("x" * 3500)
-    slack_payload = eos_webhooks.format_payload(
+    slack_payload = cns_webhooks.format_payload(
         "slack",
-        eos_webhooks.build_event_payload(repo, "custom", summary=long_summary, actor="a&b<c>"),
+        cns_webhooks.build_event_payload(repo, "custom", summary=long_summary, actor="a&b<c>"),
     )
     sec_txt = slack_payload["blocks"][0]["text"]["text"]
     assert "&amp;" in sec_txt and "&lt;" in sec_txt and "&gt;" in sec_txt
@@ -632,14 +632,14 @@ targets:
         ip = "93.184.216.34" if calls_dns["n"] == 1 else "127.0.0.1"
         return [(2, 1, 6, "", (ip, 443))]
 
-    monkeypatch.setattr(eos_webhooks.socket, "getaddrinfo", fake_getaddrinfo)
-    _url, ips = eos_webhooks.resolve_and_validate_webhook_url("https://rebind.example.test/hook", resolve_dns=True)
+    monkeypatch.setattr(cns_webhooks.socket, "getaddrinfo", fake_getaddrinfo)
+    _url, ips = cns_webhooks.resolve_and_validate_webhook_url("https://rebind.example.test/hook", resolve_dns=True)
     assert ips == ["93.184.216.34"]
-    opener = eos_webhooks._build_ssrf_safe_opener(pinned_ips={"rebind.example.test": ips[0]})
-    https_handler = next(h for h in opener.handlers if isinstance(h, eos_webhooks._PinnedSSRFHTTPSHandler))
+    opener = cns_webhooks._build_ssrf_safe_opener(pinned_ips={"rebind.example.test": ips[0]})
+    https_handler = next(h for h in opener.handlers if isinstance(h, cns_webhooks._PinnedSSRFHTTPSHandler))
     assert https_handler._pinned_ips["rebind.example.test"] == "93.184.216.34"
     monkeypatch.setenv("MISSING_SIGNING_SECRET_XYZ", "super-secret-value")
-    dry = eos_webhooks.dispatch_event(repo, "custom", summary="ok", dry_run=True)
+    dry = cns_webhooks.dispatch_event(repo, "custom", summary="ok", dry_run=True)
     assert dry["ok"] is True
 
 
@@ -663,12 +663,12 @@ def test_finops_codex_otlp_opencode_and_devin_contracts(tmp_path: Path) -> None:
         + "\n",
         encoding="utf-8",
     )
-    c_res = eos_finops_parsers.parse_codex_jsonl(cfile, allowed_root=codex_dir)
+    c_res = cns_finops_parsers.parse_codex_jsonl(cfile, allowed_root=codex_dir)
     assert len(c_res["events"]) == 1
     assert c_res["events"][0]["tokens"] == 1200  # NOT 1600 and NOT 19998
 
     # 2. OTLP project_otlp_metric_record supports gen_ai.provider.name
-    proj = eos_finops_parsers.project_otlp_metric_record(
+    proj = cns_finops_parsers.project_otlp_metric_record(
         {"attributes": {"gen_ai.provider.name": "anthropic", "gen_ai.usage.input_tokens": 50, "gen_ai.usage.output_tokens": 10}}
     )
     assert proj["tool_name"] == "anthropic"
@@ -676,7 +676,7 @@ def test_finops_codex_otlp_opencode_and_devin_contracts(tmp_path: Path) -> None:
 
     # 3. OTLP HTTP handler supports gzip + chunked via direct do_POST invocation (zero sockets)
     repo, _, _ = _init_repo(tmp_path, "finops_repo")
-    srv = eos_finops_parsers.start_otlp_receiver(repo, port=0)
+    srv = cns_finops_parsers.start_otlp_receiver(repo, port=0)
     try:
         HandlerCls = srv.RequestHandlerClass
         otlp_payload = json.dumps(
@@ -726,19 +726,19 @@ def test_finops_codex_otlp_opencode_and_devin_contracts(tmp_path: Path) -> None:
     )
     conn.commit()
     conn.close()
-    oc1 = eos_finops_parsers.ingest_opencode_sqlite(oc_db, repo_root=repo, allowed_root=oc_dir, since_rowid=1, dry_run=True)
+    oc1 = cns_finops_parsers.ingest_opencode_sqlite(oc_db, repo_root=repo, allowed_root=oc_dir, since_rowid=1, dry_run=True)
     assert len(oc1["events"]) == 1
     assert oc1["events"][0]["input_tokens"] == 200
     assert oc1["new_since_rowid"] == 2
 
     # 5. Devin parser
-    devin_res = eos_finops_parsers.ingest_devin_sessions(
+    devin_res = cns_finops_parsers.ingest_devin_sessions(
         repo,
         {"sessions": [{"session_id": "devin-sess-1", "acus_used": 1.5, "duration_seconds": 120, "model": "devin-acu"}]},
     )
     assert devin_res["ingested_events"] == 1
     assert devin_res["total_acus"] == pytest.approx(1.5)
-    devin_dup = eos_finops_parsers.ingest_devin_sessions(
+    devin_dup = cns_finops_parsers.ingest_devin_sessions(
         repo,
         {"sessions": [{"session_id": "devin-sess-1", "acus_used": 1.5, "duration_seconds": 120, "model": "devin-acu"}]},
     )
@@ -752,23 +752,23 @@ def test_finops_codex_otlp_opencode_and_devin_contracts(tmp_path: Path) -> None:
 
 
 def test_plugins_hermes_skills_and_packaged_runtime_assets(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location("eos_hermes_test", ROOT / "plugins" / "hermes-eos" / "__init__.py")
+    spec = importlib.util.spec_from_file_location("cns_hermes_test", ROOT / "plugins" / "hermes-swarmcns" / "__init__.py")
     assert spec and spec.loader
     hermes_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(hermes_mod)
     assert "inbox_only" in hermes_mod.VALID_PROFILES
     assert hermes_mod.get_mcp_server_config("inbox_only")["args"] == ["mcp", "serve", "--profile", "inbox_only"]
-    assert "importlib.util" in (ROOT / "plugins" / "hermes-eos" / "README.md").read_text(encoding="utf-8")
-    assert (ROOT / "plugins" / "claude-eos" / "commands" / "eos-workflow.md").is_file()
+    assert "importlib.util" in (ROOT / "plugins" / "hermes-swarmcns" / "README.md").read_text(encoding="utf-8")
+    assert (ROOT / "plugins" / "claude-swarmcns" / "commands" / "cns-workflow.md").is_file()
 
     # install_plugin.py installs all 15 skills for codex & wave-2 clients
     prefix = tmp_path / "codex_prefix"
-    eos_home = tmp_path / "eos_home"
-    (eos_home / "bin").mkdir(parents=True)
-    (eos_home / "bin" / "eos").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    res = install_plugin_mod.install_plugin("codex", prefix=prefix, eos_home=eos_home)
+    cns_home = tmp_path / "cns_home"
+    (cns_home / "bin").mkdir(parents=True)
+    (cns_home / "bin" / "eos").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    res = install_plugin_mod.install_plugin("codex", prefix=prefix, cns_home=cns_home)
     assert res["ok"] is True
-    for skill in ("eos-workflow", "eos-govern", "eos-ship", "eos-audit", "eos-harden"):
+    for skill in ("cns-workflow", "cns-govern", "cns-ship", "cns-audit", "cns-harden"):
         assert (prefix / "skills" / skill / "SKILL.md").is_file()
 
     # REQUIRED_PACKAGED_RUNTIME_ASSETS covers every runtime module & asset

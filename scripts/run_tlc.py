@@ -28,16 +28,16 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_TLA_DIR = REPO_ROOT / "formal" / "tla"
 CFG_PATTERN = re.compile(r"^(?P<module>.+)_(?P<kind>Fixed|Buggy.*)\.cfg$")
 KNOWN_TLA_MODULES: tuple[str, ...] = (
-    "EOSClaimReorder",
-    "EOSControlSync",
-    "EOSCommunityApplicationFlow",
-    "EOSPortfolioCsrfIsolation",
-    "EOSWorktreeRewind",
-    "EOSAutopilotKillSwitch",
-    "EOSStaleLockRace",
-    "EOSAutopilotSelfHealLoop",
-    "EOSPolicyEpochDecisionBlock",
-    "EOSRemoteCasLease",
+    "CnsClaimReorder",
+    "CnsControlSync",
+    "CnsCommunityApplicationFlow",
+    "CnsPortfolioCsrfIsolation",
+    "CnsWorktreeRewind",
+    "CnsAutopilotKillSwitch",
+    "CnsStaleLockRace",
+    "CnsAutopilotSelfHealLoop",
+    "CnsPolicyEpochDecisionBlock",
+    "CnsRemoteCasLease",
 )
 
 
@@ -158,7 +158,7 @@ def run_single_config(
         }
 
     t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="eos_tlc_") as tmp_meta:
+    with tempfile.TemporaryDirectory(prefix="cns_tlc_") as tmp_meta:
         tmp_dir = pathlib.Path(tmp_meta)
         tmp_tla = tmp_dir / tla_path.name
         tmp_cfg = tmp_dir / cfg_path.name
@@ -237,7 +237,7 @@ def _install_hint() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run TLA+ TLC model checks for EOS formal specs.")
+    parser = argparse.ArgumentParser(description="Run TLA+ TLC model checks for SwarmCNS formal specs.")
     parser.add_argument("--tla-dir", default=str(DEFAULT_TLA_DIR), help="Directory containing .tla and .cfg files")
     parser.add_argument("--jar", default=None, help="Explicit path to tla2tools.jar")
     parser.add_argument("--workers", default="2", help="TLC worker threads (default: 2)")

@@ -27,15 +27,15 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_finops  # noqa: E402
-import eos_finops_parsers  # noqa: E402
-import eos_init  # noqa: E402
-import eos_replay  # noqa: E402
-import eos_site  # noqa: E402
-import eos_top  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_finops  # noqa: E402
+import cns_finops_parsers  # noqa: E402
+import cns_init  # noqa: E402
+import cns_replay  # noqa: E402
+import cns_site  # noqa: E402
+import cns_top  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -51,11 +51,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -74,12 +74,12 @@ def _init_git_repo(tmp_path: Path, name: str = "repo") -> Path:
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\nprivate-epics/\n", encoding="utf-8")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump({"repo_id": name, "site": {"title": name}}, sort_keys=False),
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -227,7 +227,7 @@ def _run_node(script: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. Privacy Parity Across streams.py, eos_site.py, and eos_control.py
+# 1. Privacy Parity Across streams.py, cns_site.py, and cns_control.py
 # ---------------------------------------------------------------------------
 
 
@@ -250,7 +250,7 @@ def test_exclude_private_board_doc_and_mutating_routes_parity(tmp_path: Path) ->
         ),
         encoding="utf-8",
     )
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         yaml.safe_dump(
             {
                 "streams": [
@@ -281,26 +281,26 @@ def test_exclude_private_board_doc_and_mutating_routes_parity(tmp_path: Path) ->
     (pub_ep / "specs" / "public-note.md").write_text("# Public Spec\nPUBLIC_SPEC_OK\n", encoding="utf-8")
 
     # Board activity: mix of public and private messages, presence, reservations, and archives
-    eos_board.record_presence(repo, agent="pub-agent", epic="EPIC_001_PUB", card="S1-01", owns_paths=["src/pub.py"])
-    eos_board.record_presence(repo, agent="priv-agent-md", epic="EPIC_002_MDPRIV", card="S1-04", owns_paths=["epics/EPIC_002_MDPRIV/secret.py"])
-    eos_board.record_presence(repo, agent="priv-agent-card", epic="EPIC_001_PUB", card="S1-02", owns_paths=["src/hidden.py"])
-    eos_board.reserve_paths(repo, agent="priv-agent-md", paths=["epics/EPIC_002_MDPRIV/secret.py"], epic="EPIC_002_MDPRIV")
-    eos_board.reserve_paths(repo, agent="pub-agent", paths=["src/pub.py"], epic="EPIC_001_PUB")
-    eos_board.post_message(repo, from_agent="pub-agent", to="@all", message="PUBLIC_MSG_ALPHA", epic="EPIC_001_PUB", card="S1-01")
-    eos_board.post_message(repo, from_agent="priv-agent-md", to="@all", message="SECRET_MSG_BETA", epic="EPIC_002_MDPRIV", card="S1-04")
-    eos_board.post_message(repo, from_agent="priv-agent-card", to="@all", message="SECRET_MSG_GAMMA", epic="EPIC_001_PUB", card="S1-02")
+    cns_board.record_presence(repo, agent="pub-agent", epic="EPIC_001_PUB", card="S1-01", owns_paths=["src/pub.py"])
+    cns_board.record_presence(repo, agent="priv-agent-md", epic="EPIC_002_MDPRIV", card="S1-04", owns_paths=["epics/EPIC_002_MDPRIV/secret.py"])
+    cns_board.record_presence(repo, agent="priv-agent-card", epic="EPIC_001_PUB", card="S1-02", owns_paths=["src/hidden.py"])
+    cns_board.reserve_paths(repo, agent="priv-agent-md", paths=["epics/EPIC_002_MDPRIV/secret.py"], epic="EPIC_002_MDPRIV")
+    cns_board.reserve_paths(repo, agent="pub-agent", paths=["src/pub.py"], epic="EPIC_001_PUB")
+    cns_board.post_message(repo, from_agent="pub-agent", to="@all", message="PUBLIC_MSG_ALPHA", epic="EPIC_001_PUB", card="S1-01")
+    cns_board.post_message(repo, from_agent="priv-agent-md", to="@all", message="SECRET_MSG_BETA", epic="EPIC_002_MDPRIV", card="S1-04")
+    cns_board.post_message(repo, from_agent="priv-agent-card", to="@all", message="SECRET_MSG_GAMMA", epic="EPIC_001_PUB", card="S1-02")
 
     # Archive mixed general chunk + private epic chunk
-    eos_board.archive_board(repo, reason="Mixed session", archived_by="owner", force=True)
-    mixed_arc_id = eos_board.list_archives(repo)[0]["id"]
+    cns_board.archive_board(repo, reason="Mixed session", archived_by="owner", force=True)
+    mixed_arc_id = cns_board.list_archives(repo)[0]["id"]
 
-    eos_board.post_message(repo, from_agent="priv-agent-md", to="@all", message="SECRET_ARCHIVE_ONLY", epic="EPIC_002_MDPRIV", card="S1-04")
-    eos_board.archive_board(repo, reason="Private epic archive", archived_by="owner", epic="EPIC_002_MDPRIV", force=True)
-    priv_arc_id = next(a["id"] for a in eos_board.list_archives(repo) if a.get("epic") == "EPIC_002_MDPRIV")
+    cns_board.post_message(repo, from_agent="priv-agent-md", to="@all", message="SECRET_ARCHIVE_ONLY", epic="EPIC_002_MDPRIV", card="S1-04")
+    cns_board.archive_board(repo, reason="Private epic archive", archived_by="owner", epic="EPIC_002_MDPRIV", force=True)
+    priv_arc_id = next(a["id"] for a in cns_board.list_archives(repo) if a.get("epic") == "EPIC_002_MDPRIV")
 
     # Add fresh active messages after archiving
-    eos_board.post_message(repo, from_agent="pub-agent", to="@all", message="PUBLIC_LIVE_MSG", epic="EPIC_001_PUB", card="S1-01")
-    eos_board.post_message(repo, from_agent="priv-agent-md", to="@all", message="SECRET_LIVE_MSG", epic="EPIC_002_MDPRIV", card="S1-04")
+    cns_board.post_message(repo, from_agent="pub-agent", to="@all", message="PUBLIC_LIVE_MSG", epic="EPIC_001_PUB", card="S1-01")
+    cns_board.post_message(repo, from_agent="priv-agent-md", to="@all", message="SECRET_LIVE_MSG", epic="EPIC_002_MDPRIV", card="S1-04")
 
     # 1) Snapshot check
     snap = streams.collect_repo_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
@@ -319,12 +319,12 @@ def test_exclude_private_board_doc_and_mutating_routes_parity(tmp_path: Path) ->
     assert all(a.get("epic") != "EPIC_002_MDPRIV" for a in board_snap["archives"])
 
     # 2) Live server HTTP endpoints with exclude_private=True
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
     try:
         st_html, html = _dispatch(srv, "GET", "/")
         assert st_html == 200
         csrf = _extract_csrf_from_html(html)
-        hdrs = {"X-EOS-CSRF": csrf, "Origin": f"http://127.0.0.1:{srv.server_address[1]}"}
+        hdrs = {"X-SwarmCNS-CSRF": csrf, "Origin": f"http://127.0.0.1:{srv.server_address[1]}"}
 
         # GET /api/board
         st, board_res = _dispatch(srv, "GET", "/api/board")
@@ -397,11 +397,11 @@ def test_exclude_private_board_doc_and_mutating_routes_parity(tmp_path: Path) ->
         assert st == 200 and ok_comment["ok"] is True
 
         # Local grounded chat respects exclude_private
-        chat_res = eos_control._local_grounded_chat(
+        chat_res = cns_control._local_grounded_chat(
             snap,
             "find SECRET_LIVE_MSG",
             writable=False,
-            board_hits=eos_board.search_messages(repo, "SECRET_LIVE_MSG", include_archive=True, limit=8),
+            board_hits=cns_board.search_messages(repo, "SECRET_LIVE_MSG", include_archive=True, limit=8),
             repo_root=repo,
         )
         assert "SECRET_LIVE_MSG" not in chat_res["reply"]
@@ -468,10 +468,10 @@ def test_multi_repo_query_param_consistency_and_worktree_resolve(tmp_path: Path,
         wt_link = wt_real
     _write_card(ep_a, "S1-02", title="Priv WT Card", visibility="private", worktree=str(wt_link), branch="priv/wt-branch")
 
-    import eos_worktree
+    import cns_worktree
 
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "discover_worktrees",
         lambda _root, target_branch=None: [
             {
@@ -513,12 +513,12 @@ def test_multi_repo_query_param_consistency_and_worktree_resolve(tmp_path: Path,
         ],
     )
     monkeypatch.setattr(
-        eos_worktree,
+        cns_worktree,
         "verify_branch_merged",
         lambda *_a, **_kw: {"merged": True, "method": "mock"},
     )
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         repos=[repo_a, repo_b],
         host="127.0.0.1",
@@ -543,7 +543,7 @@ def test_multi_repo_query_param_consistency_and_worktree_resolve(tmp_path: Path,
         # POST ?repo=repo-b edits repo-b cleanly using repo-b CSRF token
         _, html_b = _dispatch(srv, "GET", "/?repo=repo-b")
         csrf_b = _extract_csrf_from_html(html_b)
-        hdrs_b = {"X-EOS-CSRF": csrf_b, "Origin": f"http://127.0.0.1:{srv.server_address[1]}"}
+        hdrs_b = {"X-SwarmCNS-CSRF": csrf_b, "Origin": f"http://127.0.0.1:{srv.server_address[1]}"}
         st, edit_b = _dispatch(
             srv,
             "POST",
@@ -565,7 +565,7 @@ def test_multi_repo_query_param_consistency_and_worktree_resolve(tmp_path: Path,
 
 
 # ---------------------------------------------------------------------------
-# 2. Frontend JS & eos-widget.js Tests (Node VM)
+# 2. Frontend JS & cns-widget.js Tests (Node VM)
 # ---------------------------------------------------------------------------
 
 
@@ -693,14 +693,14 @@ app.state.finopsError = "stale err";
     out = _run_node(script)
     assert "APP_JS_PART1_OK" in out
 
-    # Verify RTL Kanban resize drag direction, Progress Map CSS.escape on epic_id, docCache cap/clear, and eos-widget.js RTL Gantt
+    # Verify RTL Kanban resize drag direction, Progress Map CSS.escape on epic_id, docCache cap/clear, and cns-widget.js RTL Gantt
     app_src = (ASSETS_DIR / "app.js").read_text(encoding="utf-8")
     assert 'document.documentElement.dir === "rtl" ? -1 : 1' in app_src
     assert 'if (force) docCache.clear();' in app_src
     assert 'DOC_CACHE_MAX = 64' in app_src
     assert '[data-pm-epic="${safeEpicAttr}"]' in app_src
 
-    widget_src = (ASSETS_DIR / "eos-widget.js").read_text(encoding="utf-8")
+    widget_src = (ASSETS_DIR / "cns-widget.js").read_text(encoding="utf-8")
     assert ".eos-shell[dir='rtl'] .eos-gantt-track { direction: ltr; }" in widget_src
 
 
@@ -734,15 +734,15 @@ app.setTestSnapshot({ meta: { snapshot_hash: "h1", repo_id: "r1", counts: {} }, 
 
 
 # ---------------------------------------------------------------------------
-# 3. eos_init.py GitHub Remote Parsing
+# 3. cns_init.py GitHub Remote Parsing
 # ---------------------------------------------------------------------------
 
 
-def test_eos_init_github_remote_url_variants(tmp_path: Path) -> None:
+def test_cns_init_github_remote_url_variants(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "init_urls")
 
     # No remote -> placeholder
-    assert "<owner>/<repo>" in eos_init.build_verified_badge_snippet(repo)
+    assert "<owner>/<repo>" in cns_init.build_verified_badge_snippet(repo)
 
     cases = [
         ("ssh://git@github.com:443/acme/widget.git", "acme/widget"),
@@ -757,66 +757,66 @@ def test_eos_init_github_remote_url_variants(tmp_path: Path) -> None:
     _git(repo, "remote", "add", "origin", "https://github.com/init/init.git")
     for remote_url, expected in cases:
         _git(repo, "remote", "set-url", "origin", remote_url)
-        badge = eos_init.build_verified_badge_snippet(repo)
-        assert f"https://github.com/{expected}/actions/workflows/eos-pr-proof.yml/badge.svg" in badge
+        badge = cns_init.build_verified_badge_snippet(repo)
+        assert f"https://github.com/{expected}/actions/workflows/cns-pr-proof.yml/badge.svg" in badge
 
 
 # ---------------------------------------------------------------------------
-# 4. eos_top.py C1 Unterminated, CSI Drain, Watch Files, Overlay Clipping
+# 4. cns_top.py C1 Unterminated, CSI Drain, Watch Files, Overlay Clipping
 # ---------------------------------------------------------------------------
 
 
-def test_eos_top_c1_csi_drain_watch_files_and_overlay_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cns_top_c1_csi_drain_watch_files_and_overlay_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Unterminated C1 OSC & DCS/PM/APC/SOS payloads stripped
-    assert eos_top.sanitize_terminal_text("ok\x9d0;spoofed-title") == "ok"
-    assert eos_top.sanitize_terminal_text("ok\x901$qPAYLOAD") == "ok"
-    assert eos_top.sanitize_terminal_text("ok\x9fAPC_UNTERMINATED") == "ok"
+    assert cns_top.sanitize_terminal_text("ok\x9d0;spoofed-title") == "ok"
+    assert cns_top.sanitize_terminal_text("ok\x901$qPAYLOAD") == "ok"
+    assert cns_top.sanitize_terminal_text("ok\x9fAPC_UNTERMINATED") == "ok"
     # Isolated \x9f before BiDi still preserves trailing safe text
-    assert eos_top.sanitize_terminal_text("\x9f\u202ereversed\u202c") == "reversed"
+    assert cns_top.sanitize_terminal_text("\x9f\u202ereversed\u202c") == "reversed"
 
     # Multi-byte CSI drain in _read_vt100_key_posix
     fake_stream = io.StringIO("\x1b[1;5A")
-    monkeypatch.setattr(eos_top.sys, "stdin", fake_stream)
-    monkeypatch.setattr(eos_top.select, "select", lambda rlist, *_a: (rlist if fake_stream.tell() < len(fake_stream.getvalue()) else [], [], []))
-    key = eos_top._read_vt100_key_posix(0.1)
+    monkeypatch.setattr(cns_top.sys, "stdin", fake_stream)
+    monkeypatch.setattr(cns_top.select, "select", lambda rlist, *_a: (rlist if fake_stream.tell() < len(fake_stream.getvalue()) else [], [], []))
+    key = cns_top._read_vt100_key_posix(0.1)
     assert key == "ESC"
     assert fake_stream.read() == "", "Trailing CSI bytes were left in stdin"
 
     fake_up = io.StringIO("\x1b[A")
-    monkeypatch.setattr(eos_top.sys, "stdin", fake_up)
-    monkeypatch.setattr(eos_top.select, "select", lambda rlist, *_a: (rlist if fake_up.tell() < len(fake_up.getvalue()) else [], [], []))
-    assert eos_top._read_vt100_key_posix(0.1) == "UP"
+    monkeypatch.setattr(cns_top.sys, "stdin", fake_up)
+    monkeypatch.setattr(cns_top.select, "select", lambda rlist, *_a: (rlist if fake_up.tell() < len(fake_up.getvalue()) else [], [], []))
+    assert cns_top._read_vt100_key_posix(0.1) == "UP"
 
-    # Stat signature watches framework/eos_repo_config.yaml and streams.yaml
+    # Stat signature watches framework/cns_repo_config.yaml and streams.yaml
     repo = _init_git_repo(tmp_path, "top_stat")
     ep = _create_epic(repo, "EPIC_001_TOP")
-    fw_cfg = repo / "framework" / "eos_repo_config.yaml"
+    fw_cfg = repo / "framework" / "cns_repo_config.yaml"
     fw_cfg.parent.mkdir(parents=True, exist_ok=True)
     fw_cfg.write_text("repo_id: top_stat\n", encoding="utf-8")
     streams_y = repo / "streams.yaml"
     streams_y.write_text("streams: []\n", encoding="utf-8")
 
-    sig1 = eos_top._compute_top_stat_signature(repo, [ep])
+    sig1 = cns_top._compute_top_stat_signature(repo, [ep])
     fw_cfg.write_text("repo_id: top_stat_v2_longer\n", encoding="utf-8")
-    sig2 = eos_top._compute_top_stat_signature(repo, [ep])
+    sig2 = cns_top._compute_top_stat_signature(repo, [ep])
     assert sig1 != sig2
 
     streams_y.write_text("streams:\n  - id: extra\n", encoding="utf-8")
-    sig3 = eos_top._compute_top_stat_signature(repo, [ep])
+    sig3 = cns_top._compute_top_stat_signature(repo, [ep])
     assert sig2 != sig3
 
 
 # ---------------------------------------------------------------------------
-# 5. eos_replay.py Newest 2000 Lines & Ambiguous Short Card ID
+# 5. cns_replay.py Newest 2000 Lines & Ambiguous Short Card ID
 # ---------------------------------------------------------------------------
 
 
-def test_eos_replay_newest_telemetry_and_ambiguous_short_card_id(tmp_path: Path) -> None:
+def test_cns_replay_newest_telemetry_and_ambiguous_short_card_id(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "replay_sec")
     pub_ep = _create_epic(repo, "EPIC_001_PUB")
     priv_ep = _create_epic(repo, "EPIC_002_PRIV", rel_parent="private-epics", private_epic_md=True)
     (repo / ".eos-local").mkdir(exist_ok=True)
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         yaml.safe_dump(
             {
                 "streams": [
@@ -842,7 +842,7 @@ def test_eos_replay_newest_telemetry_and_ambiguous_short_card_id(tmp_path: Path)
     _git(repo, "commit", "-m", "S1-01: secret ambiguous work")
 
     # Write >2000 lines to messages.jsonl with a board_pause event at the very end
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
     lines = [
         json.dumps({"id": f"m-{i}", "ts": "2026-12-08T00:00:00Z", "kind": "note", "from_agent": "a", "to": "@all", "message": "noise"})
@@ -853,14 +853,14 @@ def test_eos_replay_newest_telemetry_and_ambiguous_short_card_id(tmp_path: Path)
     )
     (bdir / "messages.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    payload = eos_replay.compile_replay_bundle(repo)
+    payload = cns_replay.compile_replay_bundle(repo)
     assert payload["summary"]["board_pauses"] >= 1
     commit_events = [ev for ev in payload["events"] if ev["kind"] == "git_commit"]
     assert all("secret ambiguous work" not in (ev.get("summary") or "") for ev in commit_events)
 
 
 # ---------------------------------------------------------------------------
-# 6. eos_finops.py + eos_finops_parsers.py cache_write_per_1m
+# 6. cns_finops.py + cns_finops_parsers.py cache_write_per_1m
 # ---------------------------------------------------------------------------
 
 
@@ -870,8 +870,8 @@ def test_finops_cache_write_per_1m_and_claude_fallback(tmp_path: Path) -> None:
     _write_card(ep, "S1-01", title="Claude Cache Write Card", status="done", evidence=["pytest"])
 
     # 1) Default 1.25x fallback for Claude cache_creation_tokens when cache_write_per_1m omitted
-    fresh_ep = eos_finops._parse_iso_epoch(eos_finops.DEFAULT_PRICING_EFFECTIVE_DATE) or time.time()
-    est_def = eos_finops.estimate_event_cost(
+    fresh_ep = cns_finops._parse_iso_epoch(cns_finops.DEFAULT_PRICING_EFFECTIVE_DATE) or time.time()
+    est_def = cns_finops.estimate_event_cost(
         repo,
         model="claude-sonnet-4-5",
         tool="claude",
@@ -885,7 +885,7 @@ def test_finops_cache_write_per_1m_and_claude_fallback(tmp_path: Path) -> None:
     assert est_def["cost_usd"] == pytest.approx(3.75)
 
     # 2) Explicit cache_write_per_1m in .eos-local/pricing.json overrides 1.25x
-    pricing_p = eos_finops.local_pricing_path(repo)
+    pricing_p = cns_finops.local_pricing_path(repo)
     pricing_p.parent.mkdir(parents=True, exist_ok=True)
     pricing_p.write_text(
         json.dumps(
@@ -927,16 +927,16 @@ def test_finops_cache_write_per_1m_and_claude_fallback(tmp_path: Path) -> None:
         + "\n",
         encoding="utf-8",
     )
-    ing = eos_finops_parsers.ingest_local_sessions(
+    ing = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
         now_epoch=fresh_ep + 86400.0,
     )
     assert ing["ingested_events"] == 1
-    import eos_device
+    import cns_device
 
-    ledger = eos_device.load_usage_ledger(repo)
+    ledger = cns_device.load_usage_ledger(repo)
     assert len(ledger["events"]) == 1
     # 0.5M * $4.0 + 0.5M * $6.0 = $2.0 + $3.0 = $5.0
     assert ledger["events"][0]["cost_usd"] == pytest.approx(5.0)

@@ -24,13 +24,13 @@ ASSETS_DIR = FRAMEWORK / "site_assets"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_bakeoff  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_site  # noqa: E402
-import eos_triggers  # noqa: E402
+import cns_bakeoff  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_site  # noqa: E402
+import cns_triggers  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -46,11 +46,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -69,12 +69,12 @@ def _init_git_repo(tmp_path: Path, name: str = "repo") -> Path:
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\nprivate-epics/\n", encoding="utf-8")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump({"repo_id": name, "site": {"title": name}}, sort_keys=False),
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -225,13 +225,13 @@ def test_recall_api_privacy_no_decay_and_multirepo(tmp_path: Path) -> None:
     _write_card(ep_a, "S1-01", title="Public Shipped Quantum Cache", status="done", scope="Quantum cache shipped.")
     _write_card(ep_a, "S1-02", title="Private Secret Quantum Key", status="todo", visibility="private", scope="TOPSECRET_RECALL_LEAK")
     _write_card(ep_a, "S1-03", title="Dropped Quantum Experiment", status="dropped", scope="Quantum negative memory.")
-    eos_recall.build_or_refresh_recall_index(repo_a)
+    cns_recall.build_or_refresh_recall_index(repo_a)
 
     ep_b = _create_epic(repo_b, "EPIC_002_BETA")
     _write_card(ep_b, "S1-01", title="Repo B Nebula Index", status="todo", scope="Nebula exclusive token.")
-    eos_recall.build_or_refresh_recall_index(repo_b)
+    cns_recall.build_or_refresh_recall_index(repo_b)
 
-    srv_pub = eos_site.create_live_server(
+    srv_pub = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -285,7 +285,7 @@ def test_recall_api_privacy_no_decay_and_multirepo(tmp_path: Path) -> None:
         srv_pub.server_close()
 
     # exclude_private=False exposes private card locally
-    srv_priv = eos_site.create_live_server(repo_a, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
+    srv_priv = cns_site.create_live_server(repo_a, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
     try:
         st_p, body_p = _dispatch(srv_priv, "GET", "/api/recall?q=Quantum")
         assert st_p == 200
@@ -319,7 +319,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
     _write_card(priv_ep, "S1-04", title="Private Wake Card", status="deferred", visibility="private", wake_on_yaml=multiline_wake)
 
     # Read-only server must reject wake/snooze with 405
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
     try:
         _, ro_html = _dispatch(srv_ro, "GET", "/")
         ro_rt = _extract_runtime_from_html(ro_html)
@@ -341,7 +341,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
         srv_ro.server_close()
 
     # Writable server with multi-repo
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         host="127.0.0.1",
         port=0,
@@ -367,7 +367,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/wake?repo=no-such-repo",
             body_json={"epic_id": "EPIC_010_WAK", "card_id": "S1-01"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_unk == 404 and body_unk["error"] == "unknown_repo"
 
@@ -377,7 +377,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/wake",
             body_json={"epic_id": "EPIC_010_WAK", "card_id": "S1-01", "repo": "bad-body-repo"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_unk_body == 404
 
@@ -387,7 +387,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/wake",
             body_json={"epic_id": "EPIC_011_PRV", "card_id": "S1-04"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_priv == 403
 
@@ -397,7 +397,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/wake",
             body_json={"epic_id": "EPIC_010_WAK", "card_id": "S1-03"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_clm == 409
 
@@ -407,7 +407,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/snooze",
             body_json={"epic_id": "EPIC_010_WAK", "card_id": "S1-01", "days": 7},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_snz == 200
         assert body_snz["result"]["snoozed_until"]
@@ -421,7 +421,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/snooze",
             body_json={"epic_id": "EPIC_010_WAK", "card_id": "S1-02", "clear": True},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_clr == 200
         assert body_clr["result"]["cleared"] is True
@@ -434,7 +434,7 @@ def test_wake_triggers_wake_and_snooze_multiline_l1_security(tmp_path: Path) -> 
             "POST",
             "/api/card/wake",
             body_json={"epic_id": "EPIC_010_WAK", "card_id": "S1-01"},
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_wk == 200
         assert body_wk["result"]["status"] == "todo"
@@ -453,10 +453,10 @@ def test_bakeoffs_api_and_static_build_omission(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "bo-repo")
     ep = _create_epic(repo, "EPIC_020_BO")
     _write_card(ep, "S1-01", title="Bakeoff Public Card", status="done", scope="Public bakeoff scope.")
-    eos_recall.build_or_refresh_recall_index(repo)
+    cns_recall.build_or_refresh_recall_index(repo)
 
     # Plant a recall marker & saved bakeoff reports (1 public, 1 private)
-    bo_dir = repo / ".eos-local" / "bakeoffs"
+    bo_dir = repo / ".cns-local" / "bakeoffs"
     bo_dir.mkdir(parents=True, exist_ok=True)
     pub_report = {
         "version": 1,
@@ -491,7 +491,7 @@ def test_bakeoffs_api_and_static_build_omission(tmp_path: Path) -> None:
 
     # Static site build MUST NEVER embed recall_index.sqlite or .eos-local/bakeoffs/
     static_out = tmp_path / "static_site"
-    built = eos_site.build_site(repo, static_out, exclude_private=True, epic_mod=epic_mod)
+    built = cns_site.build_site(repo, static_out, exclude_private=True, epic_mod=epic_mod)
     static_html = built["index_path"].read_text(encoding="utf-8")
     static_snap = built["snapshot_path"].read_text(encoding="utf-8")
     for forbidden in ("bo-pub-001", "bo-priv-002", "SECRET_PRIVATE_WINNER", "Gemini Neon", "recall_index.sqlite"):
@@ -502,7 +502,7 @@ def test_bakeoffs_api_and_static_build_omission(tmp_path: Path) -> None:
         assert static_rt[k] is None
 
     # Live /api/bakeoffs respects exclude_private and strips report_path & <script>
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
     try:
         st, body = _dispatch(srv, "GET", "/api/bakeoffs")
         assert st == 200
@@ -522,7 +522,7 @@ def test_board_post_to_epic_and_privacy_parity(tmp_path: Path) -> None:
     _create_epic(repo, "EPIC_030_RM")
     _create_epic(repo, "EPIC_031_PRV", rel_parent="private-epics", private_epic_md=True)
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
     try:
         _, html_doc = _dispatch(srv, "GET", "/")
         csrf = _extract_runtime_from_html(html_doc)["csrf_token"]
@@ -539,7 +539,7 @@ def test_board_post_to_epic_and_privacy_parity(tmp_path: Path) -> None:
                 "kind": "note",
                 "message": "Check S1-01 in #EPIC_030_RM",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok == 200
         assert body_ok["entry"]["epic"] == "EPIC_030_RM"
@@ -557,7 +557,7 @@ def test_board_post_to_epic_and_privacy_parity(tmp_path: Path) -> None:
                 "kind": "note",
                 "message": "Should be denied",
             },
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
         )
         assert st_priv == 403
     finally:
@@ -567,7 +567,7 @@ def test_board_post_to_epic_and_privacy_parity(tmp_path: Path) -> None:
 def test_local_assistant_v160_topics(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "chat-repo")
     _create_epic(repo, "EPIC_040_CHT")
-    snap = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    snap = cns_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
     cases = [
         ("What's new in EOS?", ["eos recall", "wake_on:", "eos bakeoff", "sim-lab"]),
         ("How does eos recall work?", ["Shipped", "Standing Decisions", "Rejected / Negative Memory"]),
@@ -579,7 +579,7 @@ def test_local_assistant_v160_topics(tmp_path: Path) -> None:
         ("How do #epic factory rooms work?", ["Factory Rooms", "to_epic"]),
     ]
     for prompt, expected_tokens in cases:
-        res = eos_control.handle_chat_message(repo, snap, prompt, writable=False)
+        res = cns_control.handle_chat_message(repo, snap, prompt, writable=False)
         assert res["provider"] == "local"
         reply = res["reply"]
         for tok in expected_tokens:

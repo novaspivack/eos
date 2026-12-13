@@ -22,12 +22,12 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_config  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_worktree  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_config  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_worktree  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -43,7 +43,7 @@ def _init_repo(tmp_path: Path, name: str = "chaos_wkt_repo") -> Path:
     repo = tmp_path / name
     (repo / "src").mkdir(parents=True, exist_ok=True)
     (repo / "src" / "main.py").write_text("VALUE = 0\n", encoding="utf-8")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".cns-local/\n.cns-board/\n.eos-local/\n.eos-board/\n", encoding="utf-8")
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.name", "Chaos Tester")
     _git(repo, "config", "user.email", "chaos@example.com")
@@ -57,8 +57,8 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     return fake_home
 
 
@@ -68,7 +68,7 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_worktree_and_rewind_lean_matrices_parity_zero_sorry() -> None:
-    lean_dir = ROOT / "formal" / "lean" / "EOSFormal"
+    lean_dir = ROOT / "formal" / "lean" / "CnsFormal"
     for mod_name in ("WorktreeReleaseGateMatrix", "RewindGateMatrix"):
         p = lean_dir / f"{mod_name}.lean"
         assert p.is_file(), f"Missing {p}"
@@ -98,7 +98,7 @@ def test_worktree_and_rewind_lean_matrices_parity_zero_sorry() -> None:
         for a, b, c, d, e, dec in wkt_arms
     }
     for tup in itertools.product((False, True), repeat=5):
-        assert wkt_map[tup] == eos_worktree.evaluate_worktree_release_gate(*tup)
+        assert wkt_map[tup] == cns_worktree.evaluate_worktree_release_gate(*tup)
 
     rew_txt = (lean_dir / "RewindGateMatrix.lean").read_text(encoding="utf-8")
     for thm in (
@@ -122,18 +122,18 @@ def test_worktree_and_rewind_lean_matrices_parity_zero_sorry() -> None:
         for a, b, c, d, e, dec in rew_arms
     }
     for tup in itertools.product((False, True), repeat=5):
-        assert rew_map[tup] == eos_rewind.evaluate_rewind_gate(*tup)
+        assert rew_map[tup] == cns_rewind.evaluate_rewind_gate(*tup)
 
-    assert export_eos_tables_to_lean.check_lean_files() == []
+    assert export_cns_tables_to_lean.check_lean_files() == []
 
 
 def test_worktree_rewind_ast_ratchets_reject_unsafe_git_mutations(tmp_path: Path) -> None:
-    assert "worktree_common" not in check_eos_invariants.ALLOWED_LOCAL_MODULES
-    assert "worktree_cap_check" not in check_eos_invariants.ALLOWED_LOCAL_MODULES
+    assert "worktree_common" not in check_cns_invariants.ALLOWED_LOCAL_MODULES
+    assert "worktree_cap_check" not in check_cns_invariants.ALLOWED_LOCAL_MODULES
 
     bad_repo = tmp_path / "bad_wkt_ratchet"
     (bad_repo / "framework").mkdir(parents=True, exist_ok=True)
-    (bad_repo / "framework" / "eos_rewind.py").write_text(
+    (bad_repo / "framework" / "cns_rewind.py").write_text(
         "import requests\n"
         "def bad_helper(wt):\n"
         "    cmd1 = ['git', 'clean', '-fd']\n"
@@ -146,13 +146,13 @@ def test_worktree_rewind_ast_ratchets_reject_unsafe_git_mutations(tmp_path: Path
         "    return None\n",
         encoding="utf-8",
     )
-    (bad_repo / "framework" / "eos_worktree.py").write_text(
+    (bad_repo / "framework" / "cns_worktree.py").write_text(
         "def bad_gc(wt):\n"
         "    return ['git', 'worktree', 'remove', '--force', wt]\n",
         encoding="utf-8",
     )
     errs: list[str] = []
-    check_eos_invariants.check_v150_worktree_rewind_top_finops_ratchets(
+    check_cns_invariants.check_v150_worktree_rewind_top_finops_ratchets(
         errs, repo_root=bad_repo, tracked_files=[]
     )
     joined = "\n".join(errs)
@@ -173,7 +173,7 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
 ) -> None:
     rng = random.Random(20261209)
     repo = _init_repo(tmp_path, "state_fuzz")
-    wt = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-01", epoch=1)["worktree"]
+    wt = cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-01", epoch=1)["worktree"]
     wt_path = Path(wt)
 
     # Create pre-existing untracked file that must survive every rewind
@@ -190,7 +190,7 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
         op = rng.choice(["claim", "edit_dirty", "commit", "rewind", "rewind_fail_archive", "release_check"])
         if op == "claim" and not claimed:
             epoch += 1
-            res = eos_rewind.stamp_pre_claim_ref(repo, epic_id, card_id, epoch, worktree_path=wt_path)
+            res = cns_rewind.stamp_pre_claim_ref(repo, epic_id, card_id, epoch, worktree_path=wt_path)
             assert res["ok"] is True
             pre_claim_sha = res["target_sha"]
             claimed = True
@@ -207,11 +207,11 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
             head_before = _git(wt_path, "rev-parse", "HEAD").stdout.strip()
             with monkeypatch.context() as mp:
                 mp.setattr(
-                    eos_rewind,
+                    cns_rewind,
                     "atomic_write_text",
                     lambda *_a, **_kw: (_ for _ in ()).throw(PermissionError("simulated io failure")),
                 )
-                blocked = eos_rewind.rewind_worktree(
+                blocked = cns_rewind.rewind_worktree(
                     repo,
                     wt_path,
                     epic_id,
@@ -226,8 +226,8 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
             assert _git(wt_path, "rev-parse", "HEAD").stdout.strip() == head_before
             assert f"UNSAVED = {step}" in (wt_path / "src" / "main.py").read_text(encoding="utf-8")
         elif op == "rewind" and claimed:
-            cat = rng.choice(eos_rewind.VALID_FAILURE_CATEGORIES)
-            rew = eos_rewind.rewind_worktree(
+            cat = rng.choice(cns_rewind.VALID_FAILURE_CATEGORIES)
+            rew = cns_rewind.rewind_worktree(
                 repo,
                 wt_path,
                 epic_id,
@@ -245,7 +245,7 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
             expected_archived_epochs.append(epoch)
             claimed = False
         elif op == "release_check":
-            chk = eos_worktree.check_worktree(repo, wt_path, target_branch="main")
+            chk = cns_worktree.check_worktree(repo, wt_path, target_branch="main")
             if chk["is_dirty"]:
                 assert chk["decision"] == "block_dirty_worktree"
             elif not chk["merge_verified"]:
@@ -254,11 +254,11 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
                 assert chk["decision"] == "allow_clean_merged"
 
     # Verify all archived attempts exist with 0o600 permissions and valid epochs
-    attempts = eos_rewind.load_card_attempts(repo, epic_id, card_id, include_patch=True)
+    attempts = cns_rewind.load_card_attempts(repo, epic_id, card_id, include_patch=True)
     assert [a["claim_epoch"] for a in attempts] == expected_archived_epochs
     for ep_num in expected_archived_epochs:
-        jp = repo / ".eos-local" / "attempts" / epic_id / card_id / f"epoch_{ep_num}.json"
-        pp = repo / ".eos-local" / "attempts" / epic_id / card_id / f"epoch_{ep_num}.patch"
+        jp = repo / ".cns-local" / "attempts" / epic_id / card_id / f"epoch_{ep_num}.json"
+        pp = repo / ".cns-local" / "attempts" / epic_id / card_id / f"epoch_{ep_num}.patch"
         assert stat.S_IMODE(jp.stat().st_mode) == 0o600
         assert stat.S_IMODE(pp.stat().st_mode) == 0o600
 
@@ -271,7 +271,7 @@ def test_seeded_chaos_claim_rewind_release_state_sequences(
 def test_fuzz_allowlist_and_worktree_boundary_symlink_traversal_attacks(tmp_path: Path) -> None:
     rng = random.Random(20261209 + 1)
     repo = _init_repo(tmp_path, "traversal_repo")
-    wt = Path(eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-01", epoch=1)["worktree"])
+    wt = Path(cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-01", epoch=1)["worktree"])
 
     outside_dir = tmp_path / "outside_secrets"
     outside_dir.mkdir(parents=True, exist_ok=True)
@@ -293,13 +293,13 @@ def test_fuzz_allowlist_and_worktree_boundary_symlink_traversal_attacks(tmp_path
     ]
     rng.shuffle(malicious_wt_paths)
     for bad_wt in malicious_wt_paths:
-        with pytest.raises(eos_worktree.WorktreeError):
-            eos_worktree.validate_worktree_path(repo, bad_wt)
-        assert not eos_diff.is_path_inside_worktree_boundary(repo, bad_wt) or bad_wt in ("", "   ")
+        with pytest.raises(cns_worktree.WorktreeError):
+            cns_worktree.validate_worktree_path(repo, bad_wt)
+        assert not cns_diff.is_path_inside_worktree_boundary(repo, bad_wt) or bad_wt in ("", "   ")
 
-    # Symlinked .eos-local or worktree_env_allowlist must be rejected
-    eos_local = repo / ".eos-local"
-    eos_local.mkdir(parents=True, exist_ok=True)
+    # Symlinked .cns-local or worktree_env_allowlist must be rejected
+    cns_local = repo / ".cns-local"
+    cns_local.mkdir(parents=True, exist_ok=True)
     malicious_allowlist_entries = [
         "/etc/passwd",
         "~/secret",
@@ -308,37 +308,37 @@ def test_fuzz_allowlist_and_worktree_boundary_symlink_traversal_attacks(tmp_path
         "sub/../../outside",
         ".git/config",
         ".git/hooks/pre-commit",
-        "_eos/work/S2-01.md",
-        ".eos-board/control.json",
-        ".eos-local/usage_ledger.json",
+        "_cns/work/S2-01.md",
+        ".cns-board/control.json",
+        ".cns-local/usage_ledger.json",
         "bad\x00file",
         ".",
         "./",
     ]
     rng.shuffle(malicious_allowlist_entries)
-    allowlist_file = eos_local / "worktree_env_allowlist"
+    allowlist_file = cns_local / "worktree_env_allowlist"
     for entry in malicious_allowlist_entries:
         allowlist_file.write_text(f"{entry}\n", encoding="utf-8")
-        with pytest.raises(eos_worktree.WorktreeError):
-            eos_worktree.sync_worktree_env_allowlist(repo, wt)
+        with pytest.raises(cns_worktree.WorktreeError):
+            cns_worktree.sync_worktree_env_allowlist(repo, wt)
 
     # Symlinked allowlist file pointing outside
     allowlist_file.unlink()
     allowlist_file.symlink_to(outside_dir / "secret.txt")
-    with pytest.raises(eos_worktree.WorktreeError, match="symlinked"):
-        eos_worktree.sync_worktree_env_allowlist(repo, wt)
+    with pytest.raises(cns_worktree.WorktreeError, match="symlinked"):
+        cns_worktree.sync_worktree_env_allowlist(repo, wt)
     allowlist_file.unlink()
 
     # Valid entry pointing to a symlinked source inside repo must also be rejected
     (repo / "link_out.env").symlink_to(outside_dir / "secret.txt")
     allowlist_file.write_text("link_out.env\n", encoding="utf-8")
-    with pytest.raises(eos_worktree.WorktreeError, match="symlink"):
-        eos_worktree.sync_worktree_env_allowlist(repo, wt)
+    with pytest.raises(cns_worktree.WorktreeError, match="symlink"):
+        cns_worktree.sync_worktree_env_allowlist(repo, wt)
 
     # Valid regular non-secret file copies cleanly without overwriting existing target
     (repo / ".env.local.example").write_text("SAFE_MODE=1\n", encoding="utf-8")
     allowlist_file.write_text("# comment\n.env.local.example\n", encoding="utf-8")
-    res = eos_worktree.sync_worktree_env_allowlist(repo, wt)
+    res = cns_worktree.sync_worktree_env_allowlist(repo, wt)
     assert res["copied"] == [".env.local.example"]
     assert (wt / ".env.local.example").read_text(encoding="utf-8") == "SAFE_MODE=1\n"
 
@@ -350,7 +350,7 @@ def test_fuzz_allowlist_and_worktree_boundary_symlink_traversal_attacks(tmp_path
 
 def test_detached_head_mid_rebase_and_squash_merge_permutations(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "merge_perm_repo")
-    wt = Path(eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-02", epoch=1)["worktree"])
+    wt = Path(cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-02", epoch=1)["worktree"])
 
     # Make feature commits in worktree
     (wt / "src" / "feature.py").write_text("def feat():\n    return 42\n", encoding="utf-8")
@@ -359,7 +359,7 @@ def test_detached_head_mid_rebase_and_squash_merge_permutations(tmp_path: Path) 
     feat_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
 
     # Unmerged worktree must fail both regular and fallback checks
-    unmerged = eos_worktree.verify_branch_merged(repo, wt, target_branch="main")
+    unmerged = cns_worktree.verify_branch_merged(repo, wt, target_branch="main")
     assert unmerged["merged"] is False
     assert unmerged["method"] == "unmerged"
 
@@ -368,29 +368,29 @@ def test_detached_head_mid_rebase_and_squash_merge_permutations(tmp_path: Path) 
     _git(repo, "commit", "-m", "squash feature into main")
 
     # Both Git >= 2.38 merge-tree and < 2.38 patch-id fallback verify squash merge
-    sq_tree = eos_worktree.verify_branch_merged(repo, wt, target_branch="main", _force_merge_tree_unsupported=False)
+    sq_tree = cns_worktree.verify_branch_merged(repo, wt, target_branch="main", _force_merge_tree_unsupported=False)
     assert sq_tree["merged"] is True
-    sq_fb = eos_worktree.verify_branch_merged(repo, wt, target_branch="main", _force_merge_tree_unsupported=True)
+    sq_fb = cns_worktree.verify_branch_merged(repo, wt, target_branch="main", _force_merge_tree_unsupported=True)
     assert sq_fb["merged"] is True
 
     # Detached HEAD in worktree at squash-equivalent commit still verifies clean & merged
     _git(wt, "checkout", "--detach", feat_sha)
-    det_res = eos_worktree.verify_branch_merged(repo, wt, target_branch="main")
+    det_res = cns_worktree.verify_branch_merged(repo, wt, target_branch="main")
     assert det_res["merged"] is True
-    assert eos_worktree.check_worktree(repo, wt, target_branch="main")["decision"] == "allow_clean_merged"
+    assert cns_worktree.check_worktree(repo, wt, target_branch="main")["decision"] == "allow_clean_merged"
 
     # Simulated mid-rebase state (REBASE_HEAD / rebase-merge inside worktree gitdir) MUST block release
-    git_dir = eos_worktree.resolve_git_dir(wt)
+    git_dir = cns_worktree.resolve_git_dir(wt)
     assert git_dir is not None
     (git_dir / "REBASE_HEAD").write_text(f"{feat_sha}\n", encoding="utf-8")
     try:
-        mid_rebase = eos_worktree.verify_branch_merged(repo, wt, target_branch="main")
+        mid_rebase = cns_worktree.verify_branch_merged(repo, wt, target_branch="main")
         assert mid_rebase["merged"] is False
         assert mid_rebase["method"] == "in_progress_git_op"
-        chk_rebase = eos_worktree.check_worktree(repo, wt, target_branch="main")
+        chk_rebase = cns_worktree.check_worktree(repo, wt, target_branch="main")
         assert chk_rebase["decision"] == "block_dirty_worktree"
         # Only explicit accept_worktree_override allows release
-        chk_ov = eos_worktree.check_worktree(repo, wt, target_branch="main", accept_worktree_override=True)
+        chk_ov = cns_worktree.check_worktree(repo, wt, target_branch="main", accept_worktree_override=True)
         assert chk_ov["decision"] == "allow_accepted_override"
     finally:
         (git_dir / "REBASE_HEAD").unlink(missing_ok=True)
@@ -404,8 +404,8 @@ def test_detached_head_mid_rebase_and_squash_merge_permutations(tmp_path: Path) 
 def test_secret_host_path_bidi_injection_in_rewind_patches_reasons_diffstats(tmp_path: Path) -> None:
     rng = random.Random(20261209 + 2)
     repo = _init_repo(tmp_path, "secret_inject_repo")
-    wt = Path(eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-03", epoch=1)["worktree"])
-    eos_rewind.stamp_pre_claim_ref(repo, "EPIC_024_WKT", "S2-03", 1, worktree_path=wt)
+    wt = Path(cns_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S2-03", epoch=1)["worktree"])
+    cns_rewind.stamp_pre_claim_ref(repo, "EPIC_024_WKT", "S2-03", 1, worktree_path=wt)
 
     secret_tokens = [
         "sk-" + "A1b2C3d4E5f6G7h8I9j0K1L2",
@@ -432,7 +432,7 @@ def test_secret_host_path_bidi_injection_in_rewind_patches_reasons_diffstats(tmp
     )
     (wt / ".env.secret").write_text("API_KEY=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456\n", encoding="utf-8")
 
-    verify_log = repo / ".eos-local" / "verify-S2-03.log"
+    verify_log = repo / ".cns-local" / "verify-S2-03.log"
     verify_log.parent.mkdir(parents=True, exist_ok=True)
     verify_log.write_text(
         f"FAIL at {host_paths[0]} with token {secret_tokens[1]} {bidi_payload}\n",
@@ -440,12 +440,12 @@ def test_secret_host_path_bidi_injection_in_rewind_patches_reasons_diffstats(tmp
     )
 
     # Count-only diffstat MUST contain zero filenames
-    ds = eos_rewind.compute_secret_safe_diffstat(wt, base_ref="HEAD")
+    ds = cns_rewind.compute_secret_safe_diffstat(wt, base_ref="HEAD")
     assert secret_file_name not in ds["one_line"]
     assert ".env.secret" not in ds["one_line"]
     assert ds["files_changed"] >= 2
 
-    rew = eos_rewind.rewind_worktree(
+    rew = cns_rewind.rewind_worktree(
         repo,
         wt,
         "EPIC_024_WKT",
@@ -476,7 +476,7 @@ def test_secret_host_path_bidi_injection_in_rewind_patches_reasons_diffstats(tmp
 
     # Private card Negative Memory must never be written into tracked card Markdown
     card_md = "# S2-03\n\n## Scope\nPrivate.\n\n## History\n- created\n"
-    updated_priv, changed_priv = eos_rewind.apply_negative_memory_to_card_text(
+    updated_priv, changed_priv = cns_rewind.apply_negative_memory_to_card_text(
         card_md,
         {"id": "S2-03", "visibility": "private"},
         neg_entry,

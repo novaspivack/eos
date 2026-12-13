@@ -38,7 +38,7 @@ graph TD
     S1_01["S1-01 · Design & spec Two-Tier Batch & Cross-Epic Preflight Gate (T…"]:::todo
   end
   subgraph stage_S2 [S2]
-    S1_02["S1-02 · Implement pure-stdlib framework/eos_preflight.py and epic.p…"]:::todo
+    S1_02["S1-02 · Implement pure-stdlib framework/cns_preflight.py and epic.p…"]:::todo
     S1_03["S1-03 · Wire Preflight toggle into Dashboard Settings (14 locales),…"]:::todo
   end
   subgraph stage_S3 [S3]

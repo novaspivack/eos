@@ -306,8 +306,8 @@
     <section class="card-panel">
       <div class="header-row">
         <div class="title-block">
-          <span class="brand-pill" id="brandPill">EOS BUILD REPLAY</span>
-          <h1 id="repoTitle">EOS Build Replay</h1>
+          <span class="brand-pill" id="brandPill">CNS BUILD REPLAY</span>
+          <h1 id="repoTitle">SwarmCNS Build Replay</h1>
           <div class="subtitle" id="epicSubtitle"></div>
         </div>
         <div class="btn-group">
@@ -937,13 +937,13 @@
         }, intervalMs);
       }
 
-      els.repoTitle.textContent = project.title || project.repo_id || "EOS Build Replay";
+      els.repoTitle.textContent = project.title || project.repo_id || "SwarmCNS Build Replay";
       if (epics.length === 1) {
         els.epicSubtitle.textContent = epics[0].id + " — " + (epics[0].title || "");
       } else {
         els.epicSubtitle.textContent = epics.length + " public epics · " + events.length + " events";
       }
-      els.footerNote.textContent = "Built with EOS v" + (project.eos_version || "") + " · Zero-CDN Offline Replay";
+      els.footerNote.textContent = "Built with SwarmCNS v" + (project.cns_version || "") + " · Zero-CDN Offline Replay";
 
       applyTheme(state.theme);
       els.btnThemeToggle.addEventListener("click", function () {

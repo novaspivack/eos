@@ -29,7 +29,7 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-02](../work/S1-02.md) | Implement pure-stdlib framework/eos_preflight.py and epic.py preflight CLI + MCP tool | todo | — | — | — | — | S1-01 |
+| [S1-02](../work/S1-02.md) | Implement pure-stdlib framework/cns_preflight.py and epic.py preflight CLI + MCP tool | todo | — | — | — | — | S1-01 |
 | [S1-03](../work/S1-03.md) | Wire Preflight toggle into Dashboard Settings (14 locales), EOS Agent Rules, Skills & Docs | todo | — | — | — | — | S1-02 |
 
 ### S3

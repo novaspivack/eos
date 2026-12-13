@@ -1,6 +1,6 @@
-# EOS User & Agent Guide
+# SwarmCNS™ User & Agent Guide
 
-This guide explains how humans and AI coding agents operate **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — day to day, from claiming cards and verifying evidence to managing deferred ideas, standing ledgers, and the local visual Dashboard. Run `--help` on any subcommand for exact flags; the CLI parser is always the source of truth.
+This guide explains how humans and AI coding agents operate **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — day to day, from claiming cards and verifying evidence to managing deferred ideas, standing ledgers, and the local visual Dashboard. Run `--help` on any subcommand for exact flags; the CLI parser is always the source of truth.
 
 ## Table of Contents
 
@@ -9,13 +9,13 @@ This guide explains how humans and AI coding agents operate **EOS (Epic Operatin
 3. [Optional Hardened Artifact Lifecycle](#3-optional-hardened-artifact-lifecycle)
 4. [Hybrid Registry Epics (Deferred Ideas & Structured Notes)](#4-hybrid-registry-epics-deferred-ideas--structured-notes)
 5. [Standing Ledger Epics (CRM, Watchlists, Notes & Chat Timers)](#5-standing-ledger-epics-crm-watchlists-notes--chat-timers)
-6. [Visual EOS Dashboard & Local Human Control Plane](#6-visual-eos-dashboard--local-human-control-plane)
+6. [Visual SwarmCNS Dashboard & Local Human Control Plane](#6-visual-swarmcns-dashboard--local-human-control-plane)
 
 ---
 
 ## 1. Daily Workflow (Ready, Brief, Claim, Release & Checkpoint)
 
-Start every session by reading your repository's short `specs/EOS_HOME.md` entrypoint, then check ready work and assemble a focused context brief for the card you intend to execute.
+Start every session by reading your repository's short `specs/CNS_HOME.md` entrypoint, then check ready work and assemble a focused context brief for the card you intend to execute.
 
 ```sh
 # 1. List cards whose dependencies are all done
@@ -39,7 +39,7 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 - **Non-destructive creation:** `epic.py init` refuses an existing `_eos/` directory, and `epic.py new` refuses an already-existing card ID.
 - **Status updates & clearing assignment:** `epic.py status` updates a card's status with a required `--note` (use `--clear-agent` to clear active assignment while preserving history).
 - **Append-only decisions:** Decisions in `_eos/DECISIONS.md` are verified append-only against `git HEAD` (except documented annotation fields). When direction changes, supersede or move records rather than rewriting history; uncommitted changes outside Git cannot be verified against a baseline until committed.
-- **Reconcile stale state explicitly:** Orchestrators run `epic.py checkpoint` and update `EOS_HOME.md` at phase boundaries. Stale cards, stale views, and inconsistent evidence must be reconciled rather than hidden.
+- **Reconcile stale state explicitly:** Orchestrators run `epic.py checkpoint` and update `CNS_HOME.md` at phase boundaries. Stale cards, stale views, and inconsistent evidence must be reconciled rather than hidden.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -47,7 +47,7 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 
 ## 2. Evidence Verification & Knowledge Federation
 
-EOS binds card claims and evidence paths to source bytes so changes later in a repository's life never leave outdated "done" claims unflagged.
+SwarmCNS binds card claims and evidence paths to source bytes so changes later in a repository's life never leave outdated "done" claims unflagged.
 
 ```sh
 # Look up exact Markdown section bindings and freshness status
@@ -67,7 +67,7 @@ python3 eos/knowledge.py inventory --root . --out .eos-local/knowledge --include
 
 ## 3. Optional Hardened Artifact Lifecycle
 
-For manuscripts or high-rigor deliverables requiring cryptographic-style receipt chains across technical, manuscript, and publication gates, EOS provides an optional hardened lifecycle (`paper_trail.py`). It expects an explicitly initialized ledger rather than auto-importing existing projects.
+For manuscripts or high-rigor deliverables requiring cryptographic-style receipt chains across technical, manuscript, and publication gates, SwarmCNS provides an optional hardened lifecycle (`paper_trail.py`). It expects an explicitly initialized ledger rather than auto-importing existing projects.
 
 | Subcommand | Purpose & Key Requirements |
 | :--- | :--- |
@@ -77,7 +77,7 @@ For manuscripts or high-rigor deliverables requiring cryptographic-style receipt
 | `validate` | Verifies hash-linked history and committed tip integrity. |
 | `recover` | Diagnoses a crashed or incomplete revision without silently adopting or discarding it. |
 
-Workflow status in EOS never authorizes external publication on its own. When migrating from the older compatibility lifecycle module (`integrations/legacy_lifecycle/`), compare schemas and receiver sets manually, preserve both histories, bind identical source bytes, and review every changed field — no automatic converter exists because identity and approval semantics differ. Default EOS usage requires neither lifecycle module.
+Workflow status in SwarmCNS never authorizes external publication on its own. When migrating from the older compatibility lifecycle module (`integrations/legacy_lifecycle/`), compare schemas and receiver sets manually, preserve both histories, bind identical source bytes, and review every changed field — no automatic converter exists because identity and approval semantics differ. Default SwarmCNS usage requires neither lifecycle module.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -87,10 +87,10 @@ Workflow status in EOS never authorizes external publication on its own. When mi
 
 When a project needs a tag-searchable backlog of **deferred ideas** (for example `EPIC_<EEE>_IDE` under `DEFERRED/`) or a **structured notes registry** (`EPIC_<EEE>_NOT`), keep them in a single living **hybrid registry epic** instead of spawning a new epic for every spark.
 
-1. **Maintain one master catalog:** Create a scannable catalog inside the registry epic (starting from `eos_templates/HYBRID_REGISTRY_CATALOG.md`) listing card ID, summary, tags, revisit trigger or topic, **`Promoted / Target`** pointer, and optional spec link — plus a small *Quick-Capture Parking Lot* table for one-line sparks.
+1. **Maintain one master catalog:** Create a scannable catalog inside the registry epic (starting from `cns_templates/HYBRID_REGISTRY_CATALOG.md`) listing card ID, summary, tags, revisit trigger or topic, **`Promoted / Target`** pointer, and optional spec link — plus a small *Quick-Capture Parking Lot* table for one-line sparks.
 2. **Keep per-item cards compact:** Give each substantial idea or note one `_eos/work/<ID>.md` card (`status: deferred`, `stage: D`) with searchable YAML `tags: [...]` and concrete revisit criteria.
 3. **Promote or drop without deleting history:** When an idea is approved into an active epic, close the backlog card via native `moved`, update its **`Promoted / Target`** row in the catalog, and run `epic.py checkpoint`. If rejected after analysis, mark it `dropped` with the rationale in `## History` or `DECISIONS.md` and note `Dropped (D-YYYYMMDD-NN)` in the catalog.
-4. **Cross-epic resolution:** `find_epic_folder()` resolves `moved_to` targets under `specs/`, `internal/specs/`, and `internal/founder-private/`, and `moved_to_re()` accepts all standard and standing-ledger EOS card IDs (`S1+`, `X`, `Z`, `D`, `COND`, `PAP`, `CRM`, `IDE`, `WCH`, `NOT`).
+4. **Cross-epic resolution:** `find_epic_folder()` resolves `moved_to` targets under `specs/`, `internal/specs/`, and `internal/founder-private/`, and `moved_to_re()` accepts all standard and standing-ledger SwarmCNS card IDs (`S1+`, `X`, `Z`, `D`, `COND`, `PAP`, `CRM`, `IDE`, `WCH`, `NOT`).
 
 ```sh
 # Promote a deferred idea card cleanly to an active epic without deleting history
@@ -104,12 +104,12 @@ python3 eos/epic.py checkpoint --epic specs/INCOMPLETE/DEFERRED/EPIC_001_IDE
 
 ## 5. Standing Ledger Epics (CRM, Watchlists, Notes & Chat Timers)
 
-EOS supports five standing ledger stages — `CRM`, `IDE`, `WCH`, `NOT`, and `PAP` — that pass `epic.py checkpoint` strict validation while staying excluded from engineering `ready` queues and DAG critical paths.
+SwarmCNS supports five standing ledger stages — `CRM`, `IDE`, `WCH`, `NOT`, and `PAP` — that pass `epic.py checkpoint` strict validation while staying excluded from engineering `ready` queues and DAG critical paths.
 
-- **CRM & vendor/competitor watchlists:** Use `stage: CRM` (for investors, advisors, partners, vendors, or customers) or `stage: WCH` (for monitored competitors, standards, or tools), starting your master index from `eos_templates/CRM_INDEX.md`.
+- **CRM & vendor/competitor watchlists:** Use `stage: CRM` (for investors, advisors, partners, vendors, or customers) or `stage: WCH` (for monitored competitors, standards, or tools), starting your master index from `cns_templates/CRM_INDEX.md`.
 - **Fast due-date queries:** Use `epic.py ledger` to print due-date-sorted follow-up summaries filtered by tags, entity type, pipeline stage, or due date.
 - **Confidential privacy boundary:** Store founder-confidential outreach or personal notes inside a gitignored path (such as `internal/founder-private/CRM/EPIC_001_CRM/`) when collaborating, linking outward to shared technical specs via `related: [...]`.
-- **Persistent chat timers (`_eos/AUTOMATIONS.md`):** Conversation-bound recurring schedules do not survive across fresh chat sessions. Record active crons, source chat IDs, baseline cursors, and exact prompts in `_eos/AUTOMATIONS.md` (from `eos_templates/AUTOMATIONS.md`) so a new chat can cleanly cancel old timers and re-register them without duplicates.
+- **Persistent chat timers (`_eos/AUTOMATIONS.md`):** Conversation-bound recurring schedules do not survive across fresh chat sessions. Record active crons, source chat IDs, baseline cursors, and exact prompts in `_eos/AUTOMATIONS.md` (from `cns_templates/AUTOMATIONS.md`) so a new chat can cleanly cancel old timers and re-register them without duplicates.
 
 ### Optional Standing Ledger YAML Fields
 
@@ -128,7 +128,7 @@ python3 eos/epic.py ledger --epic internal/founder-private/CRM/EPIC_001_CRM --du
 
 ---
 
-## 6. Visual EOS Dashboard & Local Human Control Plane
+## 6. Visual SwarmCNS Dashboard & Local Human Control Plane
 
 Render a self-contained offline HTML dashboard or serve a live local Dashboard covering every epic, spec, idea backlog, CRM ledger, watchlist, notes folder, and `knowledge.py` inventory in your repository.
 
@@ -174,11 +174,11 @@ Claiming a card automatically records `session_tool` and `session_id` from ambie
 | **OpenAI Codex** | `CODEX_SESSION_ID` | `codex resume` copy action |
 | **Grok Build (Cursor)** | `CURSOR_SESSION_ID` | `cursor://file/...` link |
 
-### Present-First Focus, `Jump to Now` & Floating EOS Chat
+### Present-First Focus, `Jump to Now` & Floating SwarmCNS Chat
 
 - **Present-First Auto-Follow:** Overview's **Live Progress Map**, **Epics & Specs**, and **Graphs → Dependency DAG** follow your actively claimed or most recently updated engineering epic by default (`● Active Epic` when agents are working, or `Recent Epic` when idle), while keeping a secondary **`Latest #`** jump button whenever a higher-numbered epic exists. Picking a specific epic manually pauses auto-follow until you click **`● Active Epic`** / **`Recent Epic`** again.
 - **Progress Map ordering & `Jump to Now`:** **Subway Map** and **Completion Grid** list active and newest epics at the top (with standing ledgers at the bottom), **Gantt Timeline** places active and recent bars at the top and unscheduled cards at the bottom, and **`Jump to Now`** smoothly scrolls directly to the `Now` hairline or active lane.
-- **Floating `EOS Chat` button:** A persistent **`EOS Chat`** button sits at the bottom-right corner across every tab for 1-click access to the Assistant drawer and automatically hides whenever a drawer, modal dialog, or toolbar menu is open. Hover its `×` icon (or toggle **Show floating EOS Chat button** in **Settings**) to hide or restore it anytime.
+- **Floating `SwarmCNS Chat` button:** A persistent **`SwarmCNS Chat`** button sits at the bottom-right corner across every tab for 1-click access to the Assistant drawer and automatically hides whenever a drawer, modal dialog, or toolbar menu is open. Hover its `×` icon (or toggle **Show floating SwarmCNS Chat button** in **Settings**) to hide or restore it anytime.
 
 ### Kanban `Recently Added` & Custom Streams
 
@@ -187,7 +187,7 @@ Claiming a card automatically records `session_tool` and `session_id` from ambie
 
 ### Configuring Custom Streams
 
-Without a `streams:` block, EOS automatically discovers epics (`_eos/EPIC.md`), ideas, CRM, advisory, marketing, notes, and common watchlists. To pin exact lanes, titles, or custom paths, add `streams:` to `eos/eos_repo_config.yaml` — and place confidential streams in gitignored `eos/eos_local_streams.yaml` (entries there default to `private: true`):
+Without a `streams:` block, SwarmCNS automatically discovers epics (`_eos/EPIC.md`), ideas, CRM, advisory, marketing, notes, and common watchlists. To pin exact lanes, titles, or custom paths, add `streams:` to `eos/cns_repo_config.yaml` — and place confidential streams in gitignored `eos/cns_local_streams.yaml` (entries there default to `private: true`):
 
 ```yaml
 streams:

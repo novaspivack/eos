@@ -19,12 +19,12 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic
-import eos_board
-import eos_community
-import eos_config
-import eos_device
-import eos_sentinel
-import eos_site
+import cns_board
+import cns_community
+import cns_config
+import cns_device
+import cns_sentinel
+import cns_site
 import streams
 
 
@@ -34,8 +34,8 @@ def _init_git_repo(repo: Path, *, repo_id: str, extra_cfg: str = "", init_git: b
         subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(repo), "config", "user.email", "owner@example.com"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(repo), "config", "user.name", "Owner"], check=True, capture_output=True)
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     cfg_text = (
         f"repo_id: {repo_id}\n"
         "approval_authority: Owner\n"
@@ -43,7 +43,7 @@ def _init_git_repo(repo: Path, *, repo_id: str, extra_cfg: str = "", init_git: b
         "validate:\n  worktree_check: false\n"
         + extra_cfg
     )
-    (eos_dir / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
 
 
 def _dispatch(
@@ -140,16 +140,16 @@ def test_discover_epic_dirs_prunes_nested_projects_and_fixture_dirs(tmp_path: Pa
     (sub_git_file / ".git").write_text("gitdir: ../../.git/worktrees/wt_1\n", encoding="utf-8")
     epic.init_epic(sub_git_file / "specs" / "EPIC_102_WTF", "EPIC_102_WTF", "Nested Git File", light=True)
 
-    # Nested subproject with eos/eos_repo_config.yaml
+    # Nested subproject with eos/cns_repo_config.yaml
     sub_eos_cfg = repo / "subprojects" / "child_eos"
     (sub_eos_cfg / "eos").mkdir(parents=True)
-    (sub_eos_cfg / "eos" / "eos_repo_config.yaml").write_text("repo_id: child\n", encoding="utf-8")
+    (sub_eos_cfg / "eos" / "cns_repo_config.yaml").write_text("repo_id: child\n", encoding="utf-8")
     epic.init_epic(sub_eos_cfg / "specs" / "EPIC_103_EOS", "EPIC_103_EOS", "Nested EOS Config", light=True)
 
-    # Nested subproject with framework/eos_repo_config.yaml
+    # Nested subproject with framework/cns_repo_config.yaml
     sub_fw_cfg = repo / "subprojects" / "child_fw"
     (sub_fw_cfg / "framework").mkdir(parents=True)
-    (sub_fw_cfg / "framework" / "eos_repo_config.yaml").write_text("repo_id: fw-child\n", encoding="utf-8")
+    (sub_fw_cfg / "framework" / "cns_repo_config.yaml").write_text("repo_id: fw-child\n", encoding="utf-8")
     epic.init_epic(sub_fw_cfg / "specs" / "EPIC_104_FWC", "EPIC_104_FWC", "Nested FW Config", light=True)
 
     # Pruned directory names: examples/, fixtures/, test_fixtures/
@@ -173,7 +173,7 @@ def test_explicit_showcase_demo_and_explicit_streams_config_preserved(tmp_path: 
     showcase_root = ROOT / "examples" / "showcase-demo"
     showcase_snap = streams.collect_repo_snapshot(
         showcase_root,
-        config_path=showcase_root / "eos" / "eos_repo_config.yaml",
+        config_path=showcase_root / "eos" / "cns_repo_config.yaml",
         epic_mod=epic,
         lite=True,
     )
@@ -182,10 +182,10 @@ def test_explicit_showcase_demo_and_explicit_streams_config_preserved(tmp_path: 
     assert "EPIC_013_REL" in showcase_ids
     assert "EPIC_014_CRM" in showcase_ids
 
-    # Also verify zero-config discovery when base_dir itself IS inside examples/ with its own eos/eos_repo_config.yaml
+    # Also verify zero-config discovery when base_dir itself IS inside examples/ with its own eos/cns_repo_config.yaml
     base_ex = tmp_path / "examples" / "standalone_demo"
     (base_ex / "eos").mkdir(parents=True)
-    (base_ex / "eos" / "eos_repo_config.yaml").write_text("repo_id: standalone-demo\n", encoding="utf-8")
+    (base_ex / "eos" / "cns_repo_config.yaml").write_text("repo_id: standalone-demo\n", encoding="utf-8")
     epic.init_epic(base_ex / "specs" / "EPIC_010_STD", "EPIC_010_STD", "Standalone Demo", light=True)
     direct_found = streams._discover_epic_dirs(base_ex)
     assert [p.name for p in direct_found] == ["EPIC_010_STD"]
@@ -195,7 +195,7 @@ def test_explicit_showcase_demo_and_explicit_streams_config_preserved(tmp_path: 
     (repo / "eos").mkdir(parents=True)
     epic.init_epic(repo / "examples" / "EPIC_301_EXP", "EPIC_301_EXP", "Explicit Example", light=True)
     epic.init_epic(repo / "fixtures" / "EPIC_302_FXP", "EPIC_302_FXP", "Explicit Fixture", light=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: explicit-streams\n"
         "site:\n"
@@ -224,7 +224,7 @@ def test_snapshot_enrichments_progress_map_telemetry_modules_sentinels_community
     repo = tmp_path / "enriched_repo"
     _init_git_repo(repo, repo_id="enriched-repo", init_git=False)
     # Add community config (no PII in snapshot!) and module config
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: enriched-repo\n"
         "approval_authority: Owner\n"
         "modules: [lean]\n"
@@ -273,7 +273,7 @@ def test_snapshot_enrichments_progress_map_telemetry_modules_sentinels_community
         encoding="utf-8",
     )
 
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="claim",
         card_uid="EPIC_001_ENR/S1-01",
@@ -281,11 +281,11 @@ def test_snapshot_enrichments_progress_map_telemetry_modules_sentinels_community
         cost_usd=0.75,
         actor="worker-a",
     )
-    eos_sentinel.set_sentinel(repo, "wave-1", status="READY", ci_verified_green=True, notes="All green")
+    cns_sentinel.set_sentinel(repo, "wave-1", status="READY", ci_verified_green=True, notes="All green")
 
     # Seed an application with PII/SSH pubkey to verify snapshot community emits counts ONLY
-    eos_board.atomic_write_json(
-        eos_board.board_dir(repo) / "applications.json",
+    cns_board.atomic_write_json(
+        cns_board.board_dir(repo) / "applications.json",
         {
             "schema_version": 1,
             "applications": {
@@ -367,7 +367,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
     hook.write_text("#!/bin/sh\necho trap\n", encoding="utf-8")
     hook.chmod(0o755)
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -377,16 +377,16 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
     )
     try:
         # 1. Frozen registry & distinct per-repo HMAC CSRF tokens
-        reg = srv.eos_repo_registry
+        reg = srv.cns_repo_registry
         assert set(reg.keys()) == {"repo-a", "repo-b", "repo-c"}
         assert reg["repo-a"].writable is True and reg["repo-a"].forced_readonly is False
         assert reg["repo-b"].writable is False and reg["repo-b"].forced_readonly is False
         assert reg["repo-c"].writable is False and reg["repo-c"].forced_readonly is True
         assert reg["repo-c"].trust_warnings
 
-        tok_a = srv.eos_repo_csrf_tokens["repo-a"]
-        tok_b = srv.eos_repo_csrf_tokens["repo-b"]
-        assert tok_a == srv.eos_csrf_token
+        tok_a = srv.cns_repo_csrf_tokens["repo-a"]
+        tok_b = srv.cns_repo_csrf_tokens["repo-b"]
+        assert tok_a == srv.cns_csrf_token
         assert tok_a != tok_b
 
         # 2. Unknown repo_id -> 404 unknown_repo across HTML & API routes
@@ -436,7 +436,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
             "POST",
             "/api/repos/repo-a/sentinels",
             body={"action": "set", "slug": "cross", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_b},
+            headers={"X-SwarmCNS-CSRF": tok_b},
         )
         assert st_xcsrf == 403 and body_xcsrf["error"] == "invalid_csrf"
 
@@ -446,7 +446,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
             "POST",
             "/api/repos/repo-c/sentinels",
             body={"action": "set", "slug": "blocked", "status": "READY"},
-            headers={"X-EOS-CSRF": srv.eos_repo_csrf_tokens["repo-c"]},
+            headers={"X-SwarmCNS-CSRF": srv.cns_repo_csrf_tokens["repo-c"]},
         )
         assert st_ro_c == 405 and body_ro_c["forced_readonly"] is True
 
@@ -458,7 +458,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
             "POST",
             "/api/repos/repo-a/rules-check",
             body={},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_rc_post == 200 and rc_post["ok"] is True
 
@@ -467,7 +467,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
             "POST",
             "/api/repos/repo-a/sentinels",
             body={"action": "set", "slug": "night-1", "status": "READY", "ci_verified_green": True},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_set == 200 and set_res["sentinels"][0]["slug"] == "night-1"
         st_get_s, get_s = _dispatch(srv, "GET", "/api/repos/repo-a/sentinels")
@@ -477,7 +477,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
             "POST",
             "/api/repos/repo-a/sentinels",
             body={"action": "clear", "slug": "night-1"},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_clr == 200 and clr_res["sentinels"] == []
 
@@ -500,7 +500,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
                 "template": "crucible",
                 "variables": {"topic": "Auth Boundary"},
             },
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_qa == 200 and qa_res["ok"] is True
         assert "Auth Boundary" in qa_res["result"]["message"]
@@ -521,14 +521,14 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
                 "blueprint": "hardened-epic",
                 "variables": {"feature": "Portfolio Switcher"},
             },
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_bp == 200 and bp_res["ok"] is True
         assert len(bp_res["result"]["created_ids"]) >= 2
 
         # Community applications GET + POST accept/decline
-        eos_board.atomic_write_json(
-            eos_board.board_dir(repo_a) / "applications.json",
+        cns_board.atomic_write_json(
+            cns_board.board_dir(repo_a) / "applications.json",
             {
                 "schema_version": 1,
                 "applications": {
@@ -553,7 +553,7 @@ def test_multirepo_portfolio_csrf_isolation_trust_and_new_apis(tmp_path: Path) -
             "POST",
             "/api/repos/repo-a/board/applications",
             body={"action": "decline", "application_id": "APP-100", "reason": "Full for this wave"},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_dec == 200 and dec_res["result"]["declined"] is True
 
@@ -572,7 +572,7 @@ def test_cross_repo_csrf_rejection_when_both_writable(tmp_path: Path) -> None:
     epic.init_epic(repo_a / "specs" / "EPIC_001_WAA", "EPIC_001_WAA", "WA", light=True)
     epic.init_epic(repo_b / "specs" / "EPIC_002_WBB", "EPIC_002_WBB", "WB", light=True)
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         host="127.0.0.1",
         port=0,
@@ -581,14 +581,14 @@ def test_cross_repo_csrf_rejection_when_both_writable(tmp_path: Path) -> None:
         epic_mod=epic,
     )
     try:
-        tok_a = srv.eos_repo_csrf_tokens["wa"]
-        tok_b = srv.eos_repo_csrf_tokens["wb"]
+        tok_a = srv.cns_repo_csrf_tokens["wa"]
+        tok_b = srv.cns_repo_csrf_tokens["wb"]
         st, body = _dispatch(
             srv,
             "POST",
             "/api/repos/wb/sentinels",
             body={"action": "set", "slug": "test", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st == 403 and body["error"] == "invalid_csrf"
 
@@ -597,7 +597,7 @@ def test_cross_repo_csrf_rejection_when_both_writable(tmp_path: Path) -> None:
             "POST",
             "/api/repos/wb/sentinels",
             body={"action": "set", "slug": "test", "status": "READY"},
-            headers={"X-EOS-CSRF": tok_b},
+            headers={"X-SwarmCNS-CSRF": tok_b},
         )
         assert st_ok == 200 and body_ok["ok"] is True
     finally:
@@ -605,18 +605,18 @@ def test_cross_repo_csrf_rejection_when_both_writable(tmp_path: Path) -> None:
 
 
 def test_single_repo_writable_without_manifest_vs_multirepo_unverified_vendored(tmp_path: Path) -> None:
-    # Single-repo temp repo without EOS_MANIFEST.json must remain writable under --writable
+    # Single-repo temp repo without CNS_MANIFEST.json must remain writable under --writable
     single = tmp_path / "single_tmp"
     _init_git_repo(single, repo_id="single-tmp")
     epic.init_epic(single / "specs" / "EPIC_001_SGL", "EPIC_001_SGL", "Single", light=True)
-    srv_s = eos_site.create_live_server(single, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    srv_s = cns_site.create_live_server(single, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
     try:
-        assert srv_s.eos_repo_registry["single-tmp"].writable is True
-        assert srv_s.eos_repo_registry["single-tmp"].forced_readonly is False
+        assert srv_s.cns_repo_registry["single-tmp"].writable is True
+        assert srv_s.cns_repo_registry["single-tmp"].forced_readonly is False
     finally:
         srv_s.server_close()
 
-    # Multi-repo mode: repo with vendored eos/epic.py lacking EOS_MANIFEST.json MUST be forced read-only
+    # Multi-repo mode: repo with vendored eos/epic.py lacking CNS_MANIFEST.json MUST be forced read-only
     ok_repo = tmp_path / "ok_repo"
     unver_vend = tmp_path / "unver_vendored"
     _init_git_repo(ok_repo, repo_id="ok-repo")
@@ -625,7 +625,7 @@ def test_single_repo_writable_without_manifest_vs_multirepo_unverified_vendored(
     epic.init_epic(ok_repo / "specs" / "EPIC_001_OKR", "EPIC_001_OKR", "OK", light=True)
     epic.init_epic(unver_vend / "specs" / "EPIC_002_UNV", "EPIC_002_UNV", "Unverified", light=True)
 
-    srv_m = eos_site.create_live_server(
+    srv_m = cns_site.create_live_server(
         ok_repo,
         host="127.0.0.1",
         port=0,
@@ -634,9 +634,9 @@ def test_single_repo_writable_without_manifest_vs_multirepo_unverified_vendored(
         epic_mod=epic,
     )
     try:
-        assert srv_m.eos_repo_registry["ok-repo"].writable is True
-        assert srv_m.eos_repo_registry["unver-vend"].writable is False
-        assert srv_m.eos_repo_registry["unver-vend"].forced_readonly is True
+        assert srv_m.cns_repo_registry["ok-repo"].writable is True
+        assert srv_m.cns_repo_registry["unver-vend"].writable is False
+        assert srv_m.cns_repo_registry["unver-vend"].forced_readonly is True
     finally:
         srv_m.server_close()
 

@@ -30,25 +30,25 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_acp  # noqa: E402
-import eos_board  # noqa: E402
-import eos_card_lifecycle  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_device  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_guard  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_mcp_http  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_sentinel  # noqa: E402
-import eos_service  # noqa: E402
-import eos_site  # noqa: E402
-import eos_trust  # noqa: E402
-import eos_webhooks  # noqa: E402
+import cns_acp  # noqa: E402
+import cns_board  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_device  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_guard  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_mcp_http  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_sentinel  # noqa: E402
+import cns_service  # noqa: E402
+import cns_site  # noqa: E402
+import cns_trust  # noqa: E402
+import cns_webhooks  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -59,9 +59,9 @@ def _isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_NO_GLOBAL_SETTINGS", "1")
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_NO_GLOBAL_SETTINGS", "1")
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
     return fake_home
 
 
@@ -94,7 +94,7 @@ def _create_epic_with_card(
     epic_mod.init_epic(ep_dir, epic_id, epic_id)
     ep = epic_mod.load_epic(ep_dir)
     if private_meta:
-        ep_md = ep.root / "_eos" / "EPIC.md"
+        ep_md = ep.root / "_cns" / "EPIC.md"
         ep_md.write_text(f"---\nprivate: true\nvisibility: private\n---\n\n{ep_md.read_text(encoding='utf-8')}", encoding="utf-8")
         ep = epic_mod.load_epic(ep_dir)
     epic_mod.new_card(
@@ -120,7 +120,7 @@ def _create_epic_with_card(
 
 def _setup_public_and_private_repo(tmp_path: Path, *, multi_user: bool = False) -> tuple[Path, Any, Any]:
     repo = _init_git_repo(tmp_path, "pub_priv_repo")
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg["streams"] = [
         {"id": "specs-epics", "title": "Specs Epics", "kind": "epics_dir", "path": "specs", "private": False},
@@ -135,7 +135,7 @@ def _setup_public_and_private_repo(tmp_path: Path, *, multi_user: bool = False) 
     if multi_user:
         cfg["team"] = {"mode": "multi_user", "leader": "alice"}
     cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    eos_config._CONFIG = None
+    cns_config._CONFIG = None
     streams.clear_caches()
     pub_ep = _create_epic_with_card(repo, "specs/EPIC_001_PUB", "EPIC_001_PUB", "S1-01", title="Public card")
     priv_ep = _create_epic_with_card(
@@ -147,8 +147,8 @@ def _setup_public_and_private_repo(tmp_path: Path, *, multi_user: bool = False) 
         visibility="private",
         private_meta=True,
     )
-    eos_config._CONFIG = None
-    eos_board.clear_caches()
+    cns_config._CONFIG = None
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return repo, pub_ep, priv_ep
@@ -216,18 +216,18 @@ def _invoke_handler_in_memory(
 
 
 # ---------------------------------------------------------------------------
-# SEC-01: eos-intake-email.yml nonce= kwarg contract
+# SEC-01: cns-intake-email.yml nonce= kwarg contract
 # ---------------------------------------------------------------------------
 
 
 def test_sec01_eos_intake_email_workflow_hmac_contract(tmp_path: Path) -> None:
-    yml_path = ROOT / "examples" / "ci" / "eos-intake-email.yml"
+    yml_path = ROOT / "examples" / "ci" / "cns-intake-email.yml"
     raw_yml = yml_path.read_text(encoding="utf-8")
     assert "nonce_header=" not in raw_yml
     assert "nonce=str(envelope.get(" in raw_yml
 
     doc = yaml.safe_load(raw_yml)
-    steps = doc["jobs"]["eos-intake-email"]["steps"]
+    steps = doc["jobs"]["cns-intake-email"]["steps"]
     ingest_run = next(
         s["run"] for s in steps if isinstance(s.get("run"), str) and "verify_cloudflare_hmac_envelope" in s["run"]
     )
@@ -255,9 +255,9 @@ def test_sec01_eos_intake_email_workflow_hmac_contract(tmp_path: Path) -> None:
     }
 
     env = os.environ.copy()
-    env["EOS_INTAKE_HMAC_SECRET"] = secret
-    env["EOS_INTAKE_PAYLOAD"] = json.dumps(envelope_payload)
-    env["EOS_NO_GLOBAL_SETTINGS"] = "1"
+    env["CNS_INTAKE_HMAC_SECRET"] = secret
+    env["CNS_INTAKE_PAYLOAD"] = json.dumps(envelope_payload)
+    env["CNS_NO_GLOBAL_SETTINGS"] = "1"
     env["TMPDIR"] = str(tmp_path.resolve())
     env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
     _git_bin = shutil.which("git")
@@ -287,7 +287,7 @@ def test_sec01_eos_intake_email_workflow_hmac_contract(tmp_path: Path) -> None:
     bad_proc = subprocess.run(
         [sys.executable, "-c", py_code],
         cwd=str(repo),
-        env=dict(env, EOS_INTAKE_PAYLOAD=json.dumps(bad_payload)),
+        env=dict(env, CNS_INTAKE_PAYLOAD=json.dumps(bad_payload)),
         capture_output=True,
         text=True,
         check=False,
@@ -304,15 +304,15 @@ def test_sec01_eos_intake_email_workflow_hmac_contract(tmp_path: Path) -> None:
 
 def test_sec02_mcp_privacy_and_multi_user_isolation_gates(tmp_path: Path) -> None:
     repo, _pub_ep, _priv_ep = _setup_public_and_private_repo(tmp_path, multi_user=False)
-    eos_device.record_usage_event(repo, card_uid="EPIC_099_PRV/S1-99", tokens=500, cost_usd=0.05)
-    eos_sentinel.set_sentinel(
+    cns_device.record_usage_event(repo, card_uid="EPIC_099_PRV/S1-99", tokens=500, cost_usd=0.05)
+    cns_sentinel.set_sentinel(
         repo,
         "priv-wave",
         status="READY",
         completed_epics=["EPIC_099_PRV"],
         notes="Private EPIC_099_PRV finished",
     )
-    eos_sentinel.set_sentinel(
+    cns_sentinel.set_sentinel(
         repo,
         "pub-wave",
         status="READY",
@@ -320,51 +320,51 @@ def test_sec02_mcp_privacy_and_multi_user_isolation_gates(tmp_path: Path) -> Non
         notes="Public EPIC_001_PUB finished",
     )
 
-    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly")
-    oro_srv = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
+    ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly")
+    oro_srv = cns_mcp.EosMcpServer(repo, profile="owner_readonly")
 
-    # 1. eos_validate blocks private epic under readonly or explicit exclude_private=True
+    # 1. cns_validate blocks private epic under readonly or explicit exclude_private=True
     res_val_ro = ro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "eos_validate", "arguments": {"epic": "EPIC_099_PRV"}}}
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "cns_validate", "arguments": {"epic": "EPIC_099_PRV"}}}
     )["result"]
     assert res_val_ro["isError"] is True
     assert "PrivacyPolicyError" in res_val_ro["content"][0]["text"]
 
     res_val_ex = oro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "eos_validate", "arguments": {"epic": "EPIC_099_PRV", "exclude_private": True}}}
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cns_validate", "arguments": {"epic": "EPIC_099_PRV", "exclude_private": True}}}
     )["result"]
     assert res_val_ex["isError"] is True
 
     # Positive: public epic validates cleanly, and solo owner_readonly with exclude_private=False can validate private
     res_val_pub = ro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "eos_validate", "arguments": {"epic": "EPIC_001_PUB"}}}
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cns_validate", "arguments": {"epic": "EPIC_001_PUB"}}}
     )["result"]
     assert res_val_pub["isError"] is False
     res_val_oro = oro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "eos_validate", "arguments": {"epic": "EPIC_099_PRV", "exclude_private": False}}}
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "cns_validate", "arguments": {"epic": "EPIC_099_PRV", "exclude_private": False}}}
     )["result"]
     assert res_val_oro["isError"] is False
 
-    # 2. eos_usage_show blocks private card_id / epic under readonly or exclude_private=True
+    # 2. cns_usage_show blocks private card_id / epic under readonly or exclude_private=True
     res_use_ro = ro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "eos_usage_show", "arguments": {"epic": "EPIC_099_PRV", "card_id": "S1-99"}}}
+        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "cns_usage_show", "arguments": {"epic": "EPIC_099_PRV", "card_id": "S1-99"}}}
     )["result"]
     assert res_use_ro["isError"] is True
     assert "PrivacyPolicyError" in res_use_ro["content"][0]["text"]
 
     res_use_ep_only = oro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "eos_usage_show", "arguments": {"epic": "EPIC_099_PRV", "exclude_private": True}}}
+        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "cns_usage_show", "arguments": {"epic": "EPIC_099_PRV", "exclude_private": True}}}
     )["result"]
     assert res_use_ep_only["isError"] is True
 
     res_use_oro = oro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "eos_usage_show", "arguments": {"epic": "EPIC_099_PRV", "card_id": "S1-99"}}}
+        {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "cns_usage_show", "arguments": {"epic": "EPIC_099_PRV", "card_id": "S1-99"}}}
     )["result"]
     assert res_use_oro["isError"] is False
 
-    # 3. eos_sentinel_check filters private sentinels & rejects direct private slug
+    # 3. cns_sentinel_check filters private sentinels & rejects direct private slug
     res_sent_list = ro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "eos_sentinel_check", "arguments": {}}}
+        {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "cns_sentinel_check", "arguments": {}}}
     )["result"]
     assert res_sent_list["isError"] is False
     sent_payload = json.loads(res_sent_list["content"][0]["text"])
@@ -373,26 +373,26 @@ def test_sec02_mcp_privacy_and_multi_user_isolation_gates(tmp_path: Path) -> Non
     assert "priv-wave" not in slugs
 
     res_sent_priv = ro_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "eos_sentinel_check", "arguments": {"slug": "priv-wave"}}}
+        {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "cns_sentinel_check", "arguments": {"slug": "priv-wave"}}}
     )["result"]
     assert res_sent_priv["isError"] is True
 
-    # 4. eos://trust and eos://usage enforce exclude_private
+    # 4. cns://trust and cns://usage enforce exclude_private
     trust_res = json.loads(
-        ro_srv.handle_message({"jsonrpc": "2.0", "id": 10, "method": "resources/read", "params": {"uri": "eos://trust"}})["result"]["contents"][0]["text"]
+        ro_srv.handle_message({"jsonrpc": "2.0", "id": 10, "method": "resources/read", "params": {"uri": "cns://trust"}})["result"]["contents"][0]["text"]
     )
     assert trust_res["exclude_private"] is True
     assert str(repo) not in trust_res["repo_root"]
 
     usage_res = json.loads(
-        ro_srv.handle_message({"jsonrpc": "2.0", "id": 11, "method": "resources/read", "params": {"uri": "eos://usage"}})["result"]["contents"][0]["text"]
+        ro_srv.handle_message({"jsonrpc": "2.0", "id": 11, "method": "resources/read", "params": {"uri": "cns://usage"}})["result"]["contents"][0]["text"]
     )
     assert usage_res["exclude_private"] is True
     assert str(repo) not in usage_res["ledger_path"]
 
 
 # ---------------------------------------------------------------------------
-# SEC-03: ACP _clamp_session_mode, _is_private_target_for_tool, eos_ready
+# SEC-03: ACP _clamp_session_mode, _is_private_target_for_tool, cns_ready
 # ---------------------------------------------------------------------------
 
 
@@ -401,32 +401,32 @@ def test_sec03_acp_clamp_mode_fail_closed_private_target_and_ready(tmp_path: Pat
 
     # 1. inbox_only NEVER escalates to readonly / owner_readonly / cos / full
     for srv_mode in ("inbox_only", "readonly", "owner_readonly", "cos", "full"):
-        assert eos_acp._clamp_session_mode(srv_mode, "inbox_only") == "inbox_only"
-    assert eos_acp._clamp_session_mode("inbox_only", "full") == "inbox_only"
+        assert cns_acp._clamp_session_mode(srv_mode, "inbox_only") == "inbox_only"
+    assert cns_acp._clamp_session_mode("inbox_only", "full") == "inbox_only"
 
-    acp = eos_acp.AcpServer(repo, mode="readonly", exclude_private=False)
+    acp = cns_acp.AcpServer(repo, mode="readonly", exclude_private=False)
     sess = acp.handle_message(
         {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"sessionId": "s-inbox", "mode": "inbox_only"}}
     )["result"]
     assert sess["mode"] == "inbox_only"
     assert sess["mode_clamped"] is False
     tools_listed = acp.handle_message({"jsonrpc": "2.0", "id": 2, "method": "eos/tools/list", "params": {"sessionId": "s-inbox"}})["result"]["tools"]
-    assert [t["name"] for t in tools_listed] == ["eos_intake_add"]
+    assert [t["name"] for t in tools_listed] == ["cns_intake_add"]
 
     # 2. _is_private_target_for_tool fails closed on exception
-    with patch.object(eos_mcp, "_resolve_epic_and_card", side_effect=RuntimeError("boom")):
-        assert eos_acp._is_private_target_for_tool(
+    with patch.object(cns_mcp, "_resolve_epic_and_card", side_effect=RuntimeError("boom")):
+        assert cns_acp._is_private_target_for_tool(
             repo,
             {"epic": "EPIC_UNKNOWN", "card_id": "S1-01"},
             private_epic_ids=set(),
             private_rel_prefixes=[],
         ) is True
 
-    # 3. eos_ready respects exclude_private=True even under owner_readonly/cos
-    oro_mcp = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
+    # 3. cns_ready respects exclude_private=True even under owner_readonly/cos
+    oro_mcp = cns_mcp.EosMcpServer(repo, profile="owner_readonly")
     ready_filtered = json.loads(
         oro_mcp.handle_message(
-            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "eos_ready", "arguments": {"exclude_private": True}}}
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cns_ready", "arguments": {"exclude_private": True}}}
         )["result"]["content"][0]["text"]
     )
     ids_filtered = {c["id"] for c in ready_filtered["cards"]}
@@ -435,7 +435,7 @@ def test_sec03_acp_clamp_mode_fail_closed_private_target_and_ready(tmp_path: Pat
 
     ready_unfiltered = json.loads(
         oro_mcp.handle_message(
-            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "eos_ready", "arguments": {"exclude_private": False}}}
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "cns_ready", "arguments": {"exclude_private": False}}}
         )["result"]["content"][0]["text"]
     )
     ids_unfiltered = {c["id"] for c in ready_unfiltered["cards"]}
@@ -443,7 +443,7 @@ def test_sec03_acp_clamp_mode_fail_closed_private_target_and_ready(tmp_path: Pat
 
 
 # ---------------------------------------------------------------------------
-# SEC-04: eos_control._extract_http_error_detail redacts secrets
+# SEC-04: cns_control._extract_http_error_detail redacts secrets
 # ---------------------------------------------------------------------------
 
 
@@ -463,14 +463,14 @@ def test_sec04_eos_control_http_error_detail_redacts_secrets() -> None:
             hdrs={},  # type: ignore[arg-type]
             fp=io.BytesIO(body_bytes),
         )
-        detail = eos_control._extract_http_error_detail(err)
+        detail = cns_control._extract_http_error_detail(err)
         assert "HTTP 401" in detail
         assert leaked_prefix not in detail
         assert "[REDACTED]" in detail
 
 
 # ---------------------------------------------------------------------------
-# SEC-05: eos_guard find -delete/-exec, bash -lc, /tmp/../ traversal
+# SEC-05: cns_guard find -delete/-exec, bash -lc, /tmp/../ traversal
 # ---------------------------------------------------------------------------
 
 
@@ -486,27 +486,27 @@ def test_sec05_eos_guard_find_subshell_and_temp_traversal(tmp_path: Path) -> Non
         'zsh -xc "rm -rf /tmp/../Users/nova"',
         "rm -r /tmp/../Users/nova",
     ):
-        chk = eos_guard.check_command_safety(repo, bad_cmd)
+        chk = cns_guard.check_command_safety(repo, bad_cmd)
         assert chk["allowed"] is False, f"Expected deny for {bad_cmd!r}, got {chk}"
         assert chk["decision"] == "block_destructive"
 
-    prot = eos_guard.check_command_safety(repo, "find eos -delete")
+    prot = cns_guard.check_command_safety(repo, "find eos -delete")
     assert prot["allowed"] is False
     assert prot["is_constitution_or_protected"] is True
 
-    assert eos_guard._is_safe_temp_path("/tmp/../Users/nova") is False
-    assert eos_guard._is_safe_temp_path("/tmp/sub/../../etc") is False
-    assert eos_guard._is_safe_temp_path("/tmp/./") is False
-    assert eos_guard._is_safe_temp_path("/tmp/safe_dir/artifact.txt") is True
+    assert cns_guard._is_safe_temp_path("/tmp/../Users/nova") is False
+    assert cns_guard._is_safe_temp_path("/tmp/sub/../../etc") is False
+    assert cns_guard._is_safe_temp_path("/tmp/./") is False
+    assert cns_guard._is_safe_temp_path("/tmp/safe_dir/artifact.txt") is True
 
     # Positive safe commands remain allowed
     for safe_cmd in ("find . -name '*.py'", 'bash -lc "ls -la"', "rm -rf /tmp/safe_work_dir"):
-        ok_chk = eos_guard.check_command_safety(repo, safe_cmd)
+        ok_chk = cns_guard.check_command_safety(repo, safe_cmd)
         assert ok_chk["allowed"] is True, f"Expected allow for {safe_cmd!r}, got {ok_chk}"
 
 
 # ---------------------------------------------------------------------------
-# SEC-06: eos_service.render_service_configs skips host home lstat on preview
+# SEC-06: cns_service.render_service_configs skips host home lstat on preview
 # ---------------------------------------------------------------------------
 
 
@@ -520,30 +520,30 @@ def test_sec06_eos_service_cross_os_render_no_host_lstat(tmp_path: Path) -> None
         return orig_is_symlink(self)
 
     with patch.object(Path, "is_symlink", _forbid_home_dot_config):
-        rendered = eos_service.render_service_configs(repo, os_name="linux")
+        rendered = cns_service.render_service_configs(repo, os_name="linux")
     assert rendered["ok"] is True
     assert rendered["os_name"] == "linux"
-    assert rendered["count"] == len(eos_service.DEFAULT_ONBOARD_SERVICES)
+    assert rendered["count"] == len(cns_service.DEFAULT_ONBOARD_SERVICES)
 
     # Explicit symlinked target_dir still fails closed
     sym_dir = tmp_path / "sym_target"
     sym_dir.symlink_to(tmp_path)
-    with pytest.raises(eos_service.ServiceSecurityError):
-        eos_service.render_service_configs(repo, os_name="linux", target_dir=sym_dir)
+    with pytest.raises(cns_service.ServiceSecurityError):
+        cns_service.render_service_configs(repo, os_name="linux", target_dir=sym_dir)
 
 
 # ---------------------------------------------------------------------------
-# SEC-07: eos_webhooks._SSRFGuardedRedirectHandler strips sensitive headers
+# SEC-07: cns_webhooks._SSRFGuardedRedirectHandler strips sensitive headers
 # ---------------------------------------------------------------------------
 
 
 def test_sec07_eos_webhooks_redirect_strips_auth_and_signatures(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        eos_webhooks.socket,
+        cns_webhooks.socket,
         "getaddrinfo",
-        lambda host, port, *a, **kw: [(eos_webhooks.socket.AF_INET, eos_webhooks.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        lambda host, port, *a, **kw: [(cns_webhooks.socket.AF_INET, cns_webhooks.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
     )
-    handler = eos_webhooks._SSRFGuardedRedirectHandler(allow_private=False)
+    handler = cns_webhooks._SSRFGuardedRedirectHandler(allow_private=False)
     req = urllib.request.Request(
         "https://hooks.example.com/start",
         data=b'{"ok":true}',
@@ -552,7 +552,7 @@ def test_sec07_eos_webhooks_redirect_strips_auth_and_signatures(monkeypatch: pyt
             "Cookie": "session=abc",
             "X-Api-Key": "k-123",
             "X-EOS-Signature": "sha256=deadbeef",
-            "X-EOS-Signature-256": "sha256=deadbeef",
+            "X-SwarmCNS-Signature-256": "sha256=deadbeef",
             "Accept": "application/json",
             "Content-Type": "application/json",
         },
@@ -572,7 +572,7 @@ def test_sec07_eos_webhooks_redirect_strips_auth_and_signatures(monkeypatch: pyt
             "Authorization": "Bearer secret-tok",
             "Cookie": "session=abc",
             "X-EOS-Signature": "sha256=deadbeef",
-            "X-EOS-Signature-256": "sha256=deadbeef",
+            "X-SwarmCNS-Signature-256": "sha256=deadbeef",
             "Accept": "application/json",
         },
         method="GET",
@@ -586,16 +586,16 @@ def test_sec07_eos_webhooks_redirect_strips_auth_and_signatures(monkeypatch: pyt
 
 
 # ---------------------------------------------------------------------------
-# SEC-08: eos_site exclude_private on sentinels, orchestrator, lifecycle, resume-human, _check_csrf
+# SEC-08: cns_site exclude_private on sentinels, orchestrator, lifecycle, resume-human, _check_csrf
 # ---------------------------------------------------------------------------
 
 
 def test_sec08_eos_site_exclude_private_and_csrf_bool(tmp_path: Path) -> None:
     repo, _pub_ep, _priv_ep = _setup_public_and_private_repo(tmp_path)
-    eos_sentinel.set_sentinel(repo, "priv-sent", status="READY", completed_epics=["EPIC_099_PRV"])
-    eos_sentinel.set_sentinel(repo, "pub-sent", status="READY", completed_epics=["EPIC_001_PUB"])
+    cns_sentinel.set_sentinel(repo, "priv-sent", status="READY", completed_epics=["EPIC_099_PRV"])
+    cns_sentinel.set_sentinel(repo, "pub-sent", status="READY", completed_epics=["EPIC_001_PUB"])
 
-    srv_obj = eos_site.create_live_server(repo, writable=True, exclude_private=True, port=0)
+    srv_obj = cns_site.create_live_server(repo, writable=True, exclude_private=True, port=0)
     handler_cls = srv_obj.RequestHandlerClass
     srv_stub = type("StubSrv", (), {"server_address": ("127.0.0.1", int(srv_obj.server_address[1]))})()
     try:
@@ -623,7 +623,7 @@ def test_sec08_eos_site_exclude_private_and_csrf_bool(tmp_path: Path) -> None:
             handler_cls,
             "POST",
             "/api/cards/archive",
-            headers={"X-EOS-CSRF": "wrong", "Content-Type": "application/json"},
+            headers={"X-SwarmCNS-CSRF": "wrong", "Content-Type": "application/json"},
             body=json.dumps({"epic_id": "EPIC_001_PUB", "card_id": "S1-01"}).encode("utf-8"),
             server_stub=srv_stub,
         )
@@ -642,7 +642,7 @@ def test_sec08_eos_site_exclude_private_and_csrf_bool(tmp_path: Path) -> None:
                 handler_cls,
                 "POST",
                 route,
-                headers={"X-EOS-CSRF": csrf_tok, "Content-Type": "application/json"},
+                headers={"X-SwarmCNS-CSRF": csrf_tok, "Content-Type": "application/json"},
                 body=json.dumps({"epic_id": "EPIC_099_PRV", "card_id": "S1-99", "confirm_purge": True}).encode("utf-8"),
                 server_stub=srv_stub,
             )
@@ -654,7 +654,7 @@ def test_sec08_eos_site_exclude_private_and_csrf_bool(tmp_path: Path) -> None:
             handler_cls,
             "POST",
             "/api/cards/archive",
-            headers={"X-EOS-CSRF": csrf_tok, "Content-Type": "application/json"},
+            headers={"X-SwarmCNS-CSRF": csrf_tok, "Content-Type": "application/json"},
             body=json.dumps({"epic_id": "EPIC_001_PUB", "card_id": "S1-01", "reason": "done"}).encode("utf-8"),
             server_stub=srv_stub,
         )
@@ -664,7 +664,7 @@ def test_sec08_eos_site_exclude_private_and_csrf_bool(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# SEC-09: eos_privacy.is_epic_meta_private fails closed
+# SEC-09: cns_privacy.is_epic_meta_private fails closed
 # ---------------------------------------------------------------------------
 
 
@@ -672,24 +672,24 @@ def test_sec09_is_epic_meta_private_fails_closed(tmp_path: Path) -> None:
     ep_bad_yaml = tmp_path / "ep_bad_yaml"
     (ep_bad_yaml / "_eos").mkdir(parents=True)
     (ep_bad_yaml / "_eos" / "EPIC.md").write_text("---\nvisibility: [unterminated\n---\n# Bad\n", encoding="utf-8")
-    assert eos_privacy.is_epic_meta_private(ep_bad_yaml) is True
+    assert cns_privacy.is_epic_meta_private(ep_bad_yaml) is True
 
     ep_unclosed = tmp_path / "ep_unclosed"
     (ep_unclosed / "_eos").mkdir(parents=True)
     (ep_unclosed / "_eos" / "EPIC.md").write_text("---\nprivate: false\n", encoding="utf-8")
-    assert eos_privacy.is_epic_meta_private(ep_unclosed) is True
+    assert cns_privacy.is_epic_meta_private(ep_unclosed) is True
 
     ep_sym = tmp_path / "ep_sym"
     (ep_sym / "_eos").mkdir(parents=True)
     target_md = tmp_path / "public.md"
     target_md.write_text("# Public\n", encoding="utf-8")
     (ep_sym / "_eos" / "EPIC.md").symlink_to(target_md)
-    assert eos_privacy.is_epic_meta_private(ep_sym) is True
+    assert cns_privacy.is_epic_meta_private(ep_sym) is True
 
     ep_pub = tmp_path / "ep_pub"
     (ep_pub / "_eos").mkdir(parents=True)
     (ep_pub / "_eos" / "EPIC.md").write_text("---\nvisibility: public\n---\n# Pub\n", encoding="utf-8")
-    assert eos_privacy.is_epic_meta_private(ep_pub) is False
+    assert cns_privacy.is_epic_meta_private(ep_pub) is False
 
 
 # ---------------------------------------------------------------------------
@@ -699,27 +699,27 @@ def test_sec09_is_epic_meta_private_fails_closed(tmp_path: Path) -> None:
 
 def test_sec10_core_required_eos_files_completeness(tmp_path: Path) -> None:
     for fname in (
-        "eos_service.py",
-        "eos_guard.py",
-        "eos_sentinel.py",
-        "eos_card_lifecycle.py",
-        "eos_email_cos.py",
-        "eos_rollback.py",
+        "cns_service.py",
+        "cns_guard.py",
+        "cns_sentinel.py",
+        "cns_card_lifecycle.py",
+        "cns_email_cos.py",
+        "cns_rollback.py",
     ):
-        assert fname in eos_trust.CORE_REQUIRED_EOS_FILES
+        assert fname in cns_trust.CORE_REQUIRED_EOS_FILES
         assert fname in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
 
     repo = _init_git_repo(tmp_path, "trust_req_repo")
-    assert eos_trust.verify_repo_security(repo, include_global=False)["ok"] is True
+    assert cns_trust.verify_repo_security(repo, include_global=False)["ok"] is True
 
-    # Removing eos_guard.py fails verify_repo_security closed
-    (repo / "eos" / "eos_guard.py").unlink()
-    rep_bad = eos_trust.verify_repo_security(repo, include_global=False)
+    # Removing cns_guard.py fails verify_repo_security closed
+    (repo / "eos" / "cns_guard.py").unlink()
+    rep_bad = cns_trust.verify_repo_security(repo, include_global=False)
     assert rep_bad["ok"] is False
 
 
 # ---------------------------------------------------------------------------
-# SEC-11: eos_proof sanitizes and fences cross_model["summary"]
+# SEC-11: cns_proof sanitizes and fences cross_model["summary"]
 # ---------------------------------------------------------------------------
 
 
@@ -750,7 +750,7 @@ def test_sec11_eos_proof_sanitizes_cross_model_summary() -> None:
         "blast_radius": {"total_files": 1, "in_scope": ["src/app.py"], "protected_escapes": [], "unowned_non_protected": [], "sensitive_files": []},
         "efficiency": {"total_verify_duration_s": 1.2, "retry_loops": 0},
     }
-    md = eos_proof.render_proof_packet_markdown(result)
+    md = cns_proof.render_proof_packet_markdown(result)
     assert "/Users/nova" not in md
     assert "sk-1234567890" not in md
     assert "`backtick`" not in md
@@ -765,10 +765,10 @@ def test_sec11_eos_proof_sanitizes_cross_model_summary() -> None:
 
 
 def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path) -> None:
-    assert eos_mcp.DEFAULT_PROTOCOL_VERSION == eos_mcp_http.DEFAULT_MCP_HTTP_PROTOCOL_VERSION == "2025-06-18"
+    assert cns_mcp.DEFAULT_PROTOCOL_VERSION == cns_mcp_http.DEFAULT_MCP_HTTP_PROTOCOL_VERSION == "2025-06-18"
     repo, _pub_ep, _priv_ep = _setup_public_and_private_repo(tmp_path)
 
-    cos_srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="cos-chief")
+    cos_srv = cns_mcp.EosMcpServer(repo, profile="cos", agent="cos-chief")
     init_res = cos_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})["result"]
     assert init_res["protocolVersion"] == "2025-06-18"
 
@@ -776,24 +776,24 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
     assert len(tools_cos) == 67
     cos_names = {t["name"] for t in tools_cos}
     for expected_tool in (
-        "eos_card_archive",
-        "eos_card_unarchive",
-        "eos_card_trash",
-        "eos_card_restore",
-        "eos_email_draft_outbound",
-        "eos_email_send_outbound",
-        "eos_email_process_owner",
+        "cns_card_archive",
+        "cns_card_unarchive",
+        "cns_card_trash",
+        "cns_card_restore",
+        "cns_email_draft_outbound",
+        "cns_email_send_outbound",
+        "cns_email_process_owner",
     ):
         assert expected_tool in cos_names
 
     # Purge stays strictly human_only_escape
-    for esc in ("eos_trash_purge", "eos_card_purge"):
-        assert esc in eos_mcp.HUMAN_ONLY_ESCAPE_TOOLS
+    for esc in ("cns_trash_purge", "cns_card_purge"):
+        assert esc in cns_mcp.HUMAN_ONLY_ESCAPE_TOOLS
         assert esc not in cos_names
-        assert eos_mcp.evaluate_mcp_tool_gate("full", "human_only_escape") == "deny_human_only"
+        assert cns_mcp.evaluate_mcp_tool_gate("full", "human_only_escape") == "deny_human_only"
 
     # Card lifecycle round-trip via MCP (archive -> unarchive -> trash -> restore)
-    for tname in ("eos_card_archive", "eos_card_unarchive", "eos_card_trash", "eos_card_restore"):
+    for tname in ("cns_card_archive", "cns_card_unarchive", "cns_card_trash", "cns_card_restore"):
         r = cos_srv.handle_message(
             {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": tname, "arguments": {"epic": "EPIC_001_PUB", "card_id": "S1-01", "reason": "mcp lifecycle"}}}
         )["result"]
@@ -801,7 +801,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
 
     # Private lifecycle blocked under exclude_private=True
     r_priv = cos_srv.handle_message(
-        {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "eos_card_archive", "arguments": {"epic": "EPIC_099_PRV", "card_id": "S1-99", "exclude_private": True}}}
+        {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "cns_card_archive", "arguments": {"epic": "EPIC_099_PRV", "card_id": "S1-99", "exclude_private": True}}}
     )["result"]
     assert r_priv["isError"] is True
     assert "PrivacyPolicyError" in r_priv["content"][0]["text"]
@@ -821,7 +821,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
                 "id": 12,
                 "method": "tools/call",
                 "params": {
-                    "name": "eos_email_draft_outbound",
+                    "name": "cns_email_draft_outbound",
                     "arguments": {"to": "owner@example.com", "subject": "Daily Briefing", "body": "All clear."},
                 },
             }
@@ -834,7 +834,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
                 "jsonrpc": "2.0",
                 "id": 13,
                 "method": "tools/call",
-                "params": {"name": "eos_email_send_outbound", "arguments": {"draft_id": owner_draft["draft_id"], "dry_run": True}},
+                "params": {"name": "cns_email_send_outbound", "arguments": {"draft_id": owner_draft["draft_id"], "dry_run": True}},
             }
         )["result"]["content"][0]["text"]
     )
@@ -847,7 +847,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
                 "id": 14,
                 "method": "tools/call",
                 "params": {
-                    "name": "eos_email_draft_outbound",
+                    "name": "cns_email_draft_outbound",
                     "arguments": {"to": "external@other.example", "subject": "Hello", "body": "External note"},
                 },
             }
@@ -858,7 +858,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
             "jsonrpc": "2.0",
             "id": 15,
             "method": "tools/call",
-            "params": {"name": "eos_email_send_outbound", "arguments": {"draft_id": third_draft["draft_id"], "dry_run": True}},
+            "params": {"name": "cns_email_send_outbound", "arguments": {"draft_id": third_draft["draft_id"], "dry_run": True}},
         }
     )["result"]
     assert send_third["isError"] is True
@@ -872,7 +872,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
             "id": 150,
             "method": "tools/call",
             "params": {
-                "name": "eos_email_send_outbound",
+                "name": "cns_email_send_outbound",
                 "arguments": {
                     "draft_id": third_draft["draft_id"],
                     "dry_run": True,
@@ -891,13 +891,13 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
     assert spoof_third["isError"] is True
     assert "EmailCosAuthorizationError" in spoof_third["content"][0]["text"]
 
-    # Verifier P1-2 regression: eos-intake-email.yml must ingest verified signed_obj, never unsigned outer payload
-    email_wf_txt = (ROOT / "examples" / "ci" / "eos-intake-email.yml").read_text(encoding="utf-8")
+    # Verifier P1-2 regression: cns-intake-email.yml must ingest verified signed_obj, never unsigned outer payload
+    email_wf_txt = (ROOT / "examples" / "ci" / "cns-intake-email.yml").read_text(encoding="utf-8")
     assert "signed_obj = json.loads(raw_payload)" in email_wf_txt
     assert "json.dump([signed_obj]" in email_wf_txt
     assert "json.dump([payload]" not in email_wf_txt
 
-    # Unauthenticated inbound email quarantines cleanly via eos_email_process_owner
+    # Unauthenticated inbound email quarantines cleanly via cns_email_process_owner
     proc_res = json.loads(
         cos_srv.handle_message(
             {
@@ -905,7 +905,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
                 "id": 16,
                 "method": "tools/call",
                 "params": {
-                    "name": "eos_email_process_owner",
+                    "name": "cns_email_process_owner",
                     "arguments": {
                         "email": {
                             "from": "spoof@evil.example",
@@ -932,7 +932,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
                 "id": 17,
                 "method": "tools/call",
                 "params": {
-                    "name": "eos_email_process_owner",
+                    "name": "cns_email_process_owner",
                     "arguments": {
                         "email": {
                             "from": "owner@example.com",
@@ -952,18 +952,18 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
 
 
 # ---------------------------------------------------------------------------
-# SEC-12: eos_mcp_http GET/DELETE audit logging, DELETE rate limit, pre-body auth
+# SEC-12: cns_mcp_http GET/DELETE audit logging, DELETE rate limit, pre-body auth
 # ---------------------------------------------------------------------------
 
 
 def test_sec12_mcp_http_audit_delete_ratelimit_and_pre_body_auth(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "mcp_http_sec12")
-    tok_info = eos_mcp_http.ensure_mcp_http_token(repo, label="sec12", profile="owner_readonly")
+    tok_info = cns_mcp_http.ensure_mcp_http_token(repo, label="sec12", profile="owner_readonly")
     raw_token = str(tok_info["token"])
 
     # Use create_mcp_http_server if socket bind allowed, else inspect handler via rate_limit_per_min=2
     try:
-        srv_obj = eos_mcp_http.create_mcp_http_server(repo, host="127.0.0.1", port=0, profile="owner_readonly", rate_limit_per_min=2)
+        srv_obj = cns_mcp_http.create_mcp_http_server(repo, host="127.0.0.1", port=0, profile="owner_readonly", rate_limit_per_min=2)
         handler_cls = srv_obj.RequestHandlerClass
         srv_stub = type("StubSrv", (), {"server_address": ("127.0.0.1", int(srv_obj.server_address[1]))})()
     except OSError:
@@ -1022,7 +1022,7 @@ def test_sec12_mcp_http_audit_delete_ratelimit_and_pre_body_auth(tmp_path: Path)
         assert st_del2 == 429
         assert int(del_hdrs["retry-after"]) >= 1
 
-        audit_file = repo / eos_mcp_http.MCP_HTTP_AUDIT_REL_PATH
+        audit_file = repo / cns_mcp_http.MCP_HTTP_AUDIT_REL_PATH
         assert audit_file.is_file()
         audit_lines = [json.loads(ln) for ln in audit_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
         methods_seen = {row["method"] for row in audit_lines}
@@ -1056,13 +1056,13 @@ import {{ handleContactRequest }} from {json.dumps(worker_path.as_uri())};
 
 const unsetEnv = {{
   TURNSTILE_SECRET_KEY: "ts-secret",
-  EOS_INTAKE_HMAC_SECRET: "hmac-secret",
+  CNS_INTAKE_HMAC_SECRET: "hmac-secret",
   GITHUB_DISPATCH_TOKEN: "ghp_test",
   GITHUB_PRIVATE_REPO: "acme/private-eos",
   GITHUB_PRIVATE_REPO_CONFIRMED: "true",
 }};
 
-const optReq = new Request("https://epicos.dev/api/contact", {{
+const optReq = new Request("https://swarmcns.ai/api/contact", {{
   method: "OPTIONS",
   headers: {{ Origin: "https://evil.example" }},
 }});
@@ -1070,7 +1070,7 @@ const optResp = await handleContactRequest(optReq, unsetEnv, {{ rateStore: new M
 assert.equal(optResp.status, 403);
 assert.equal(optResp.headers.get("Access-Control-Allow-Origin"), null);
 
-const postReq = new Request("https://epicos.dev/api/contact", {{
+const postReq = new Request("https://swarmcns.ai/api/contact", {{
   method: "POST",
   headers: {{ Origin: "https://evil.example", "Content-Type": "application/json" }},
   body: JSON.stringify({{}}),
@@ -1102,12 +1102,12 @@ def test_sec14_streams_cached_load_priv_json_returns_deepcopy(tmp_path: Path) ->
     os.chmod(target, 0o600)
 
     with streams._snapshot_scoped_caches(epic_mod):
-        first = eos_mandates._load_private_json_doc(repo, priv_rel, {})
+        first = cns_mandates._load_private_json_doc(repo, priv_rel, {})
         first["injected"] = True
         first["nested"]["flags"].append("poison")
         first["nested"]["mode"] = "corrupted"
 
-        second = eos_mandates._load_private_json_doc(repo, priv_rel, {})
+        second = cns_mandates._load_private_json_doc(repo, priv_rel, {})
         assert "injected" not in second
         assert second["nested"]["flags"] == ["a", "b"]
         assert second["nested"]["mode"] == "safe"

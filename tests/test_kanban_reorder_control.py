@@ -20,8 +20,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board
-import eos_control
+import cns_board
+import cns_control
 import epic
 import streams
 
@@ -31,9 +31,9 @@ def _make_sync_repo(tmp_path: Path) -> tuple[Path, Path, epic.Epic]:
     repo.mkdir()
     (repo / ".git").mkdir()
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
-    cfg_path = eos_dir / "eos_repo_config.yaml"
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
+    cfg_path = cns_dir / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: sync-demo\n"
         "approval_authority: Nova\n"
@@ -76,7 +76,7 @@ def test_unified_comparator_and_node_parity(tmp_path: Path) -> None:
     epic.set_card_priority(ep, "BUG-02", 500)
 
     cards, _ = epic.load_cards(ep)
-    py_sorted = [c.id for c in sorted(cards.values(), key=eos_control.card_queue_sort_key)]
+    py_sorted = [c.id for c in sorted(cards.values(), key=cns_control.card_queue_sort_key)]
     # S1-01 & BUG-02 both have priority 500 (S1 stage < BUG stage);
     # then unranked P0 bug (BUG-01), then S1-02 before S1-10 (natural key).
     assert py_sorted == ["S1-01", "BUG-02", "BUG-01", "S1-02", "S1-10"]
@@ -93,7 +93,7 @@ def test_unified_comparator_and_node_parity(tmp_path: Path) -> None:
             "item_kind": "card",
             "stage": c.stage,
             "status": c.status,
-            "priority": eos_control._card_priority(c),
+            "priority": cns_control._card_priority(c),
             "kind": c.opt("kind") or "",
             "severity": c.opt("severity") or "",
             "is_bug": epic.is_bug_card(c),
@@ -137,7 +137,7 @@ def test_single_lock_no_nested_board_lock_and_sparse_midpoint_single_file_mutati
     in_epic_lock = False
     board_lock_calls = 0
     orig_epic_lock = epic.epic_lock
-    orig_board_lock = eos_board.board_lock
+    orig_board_lock = cns_board.board_lock
 
     @contextlib.contextmanager
     def spy_epic_lock(epic_obj: Any):
@@ -160,7 +160,7 @@ def test_single_lock_no_nested_board_lock_and_sparse_midpoint_single_file_mutati
             yield bdir
 
     monkeypatch.setattr(epic, "epic_lock", spy_epic_lock)
-    monkeypatch.setattr(eos_board, "board_lock", spy_board_lock)
+    monkeypatch.setattr(cns_board, "board_lock", spy_board_lock)
 
     # Record untouched siblings' exact bytes & mtime_ns before drag
     untouched_before = {
@@ -173,11 +173,11 @@ def test_single_lock_no_nested_board_lock_and_sparse_midpoint_single_file_mutati
     time.sleep(0.02)
 
     cards_pre, _ = epic.load_cards(ep)
-    rev0 = eos_control.compute_queue_rev_unlocked(ep, cards_pre, repo, epic_mod=epic)
+    rev0 = cns_control.compute_queue_rev_unlocked(ep, cards_pre, repo, epic_mod=epic)
     assert rev0.startswith("q0:")
 
     # Drag S1-04 (4000) between S1-01 (1000) and S1-02 (2000) -> midpoint 1500
-    res = eos_control.reorder_cards(
+    res = cns_control.reorder_cards(
         repo,
         ep.name,
         ["S1-01", "S1-04", "S1-02", "S1-03"],
@@ -200,7 +200,7 @@ def test_single_lock_no_nested_board_lock_and_sparse_midpoint_single_file_mutati
         assert p.stat().st_mtime_ns == mtime_ns
 
     # Drag S1-03 (3000) to very top (ahead of S1-01 at 1000) -> 500
-    res_top = eos_control.reorder_cards(
+    res_top = cns_control.reorder_cards(
         repo,
         ep.name,
         ["S1-03", "S1-01", "S1-04", "S1-02"],
@@ -212,7 +212,7 @@ def test_single_lock_no_nested_board_lock_and_sparse_midpoint_single_file_mutati
     assert res_top["updated_cards"][0]["priority"] == 500
 
     # Drag S1-03 (500) to bottom (after S1-02 at 2000) -> 3000
-    res_bot = eos_control.reorder_cards(
+    res_bot = cns_control.reorder_cards(
         repo,
         ep.name,
         ["S1-01", "S1-04", "S1-02", "S1-03"],
@@ -237,9 +237,9 @@ def test_reorder_rebalance_on_tight_gap_cas_conflict_and_claimed_cards(tmp_path:
 
     # 1. Stale expected_queue_rev -> 409 queue_rev_conflict
     cards_now, _ = epic.load_cards(ep)
-    real_rev = eos_control.compute_queue_rev_unlocked(ep, cards_now, repo, epic_mod=epic)
-    with pytest.raises(eos_control.ControlError) as exc_cas:
-        eos_control.reorder_cards(
+    real_rev = cns_control.compute_queue_rev_unlocked(ep, cards_now, repo, epic_mod=epic)
+    with pytest.raises(cns_control.ControlError) as exc_cas:
+        cns_control.reorder_cards(
             repo,
             ep.name,
             ["S1-01", "S1-03", "S1-02"],
@@ -252,8 +252,8 @@ def test_reorder_rebalance_on_tight_gap_cas_conflict_and_claimed_cards(tmp_path:
     assert exc_cas.value.extra["current_queue_rev"] == real_rev
 
     # 2. Dragging claimed card S1-04 -> 409 card_claimed_by_agent
-    with pytest.raises(eos_control.ControlError) as exc_claimed:
-        eos_control.reorder_cards(
+    with pytest.raises(cns_control.ControlError) as exc_claimed:
+        cns_control.reorder_cards(
             repo,
             ep.name,
             ["S1-04", "S1-01", "S1-02", "S1-03"],
@@ -266,7 +266,7 @@ def test_reorder_rebalance_on_tight_gap_cas_conflict_and_claimed_cards(tmp_path:
 
     # 3. Dragging S1-03 between S1-01 (1000) and S1-02 (1001) triggers clean 1000,2000,3000 rebalance
     #    while skipping S1-01 (already 1000), skipping S1-03 (already 2000), and skipping claimed S1-04!
-    res = eos_control.reorder_cards(
+    res = cns_control.reorder_cards(
         repo,
         ep.name,
         ["S1-01", "S1-03", "S1-02", "S1-04"],
@@ -277,9 +277,9 @@ def test_reorder_rebalance_on_tight_gap_cas_conflict_and_claimed_cards(tmp_path:
     assert res["rebalanced"] is True
     assert res["updated_ids"] == ["S1-02"]
     cards_after, _ = epic.load_cards(ep)
-    assert eos_control._card_priority(cards_after["S1-01"]) == 1000
-    assert eos_control._card_priority(cards_after["S1-03"]) == 2000
-    assert eos_control._card_priority(cards_after["S1-02"]) == 3000
+    assert cns_control._card_priority(cards_after["S1-01"]) == 1000
+    assert cns_control._card_priority(cards_after["S1-03"]) == 2000
+    assert cns_control._card_priority(cards_after["S1-02"]) == 3000
     assert epic.is_card_claimed(cards_after["S1-04"]) is True
 
 
@@ -295,7 +295,7 @@ def test_filtered_column_slot_preservation_and_blocked_by_open_deps(tmp_path: Pa
     epic.set_card_priority(ep, "S1-04", 4000)
 
     # Filtered column only shows ["S1-02", "S1-04"]; user drags S1-04 above S1-02
-    res = eos_control.reorder_cards(
+    res = cns_control.reorder_cards(
         repo,
         ep.name,
         ["S1-04", "S1-02"],
@@ -305,11 +305,11 @@ def test_filtered_column_slot_preservation_and_blocked_by_open_deps(tmp_path: Pa
     assert res["filtered_slot_mode"] is True
     cards_after, _ = epic.load_cards(ep)
     # Hidden cards S1-01 (1000) and S1-03 (3000) MUST NOT be clobbered!
-    assert eos_control._card_priority(cards_after["S1-01"]) == 1000
-    assert eos_control._card_priority(cards_after["S1-03"]) == 3000
+    assert cns_control._card_priority(cards_after["S1-01"]) == 1000
+    assert cns_control._card_priority(cards_after["S1-03"]) == 3000
     # Visible cards permuted ONLY their existing slots [2000, 4000]!
-    assert eos_control._card_priority(cards_after["S1-04"]) == 2000
-    assert eos_control._card_priority(cards_after["S1-02"]) == 4000
+    assert cns_control._card_priority(cards_after["S1-04"]) == 2000
+    assert cns_control._card_priority(cards_after["S1-02"]) == 4000
 
     # Dependency-inversion hint returned!
     assert res["blocked_by_open_deps"] == [
@@ -330,12 +330,12 @@ def test_inbox_coalescing_15s_and_board_directive_outside_lock(
     clock = {"now": t0}
     monkeypatch.setattr(epic, "now_et", lambda: clock["now"])
 
-    r1 = eos_control.reorder_cards(repo, ep.name, ["S1-02", "S1-01"], dragged_card_id="S1-02", epic_mod=epic)
+    r1 = cns_control.reorder_cards(repo, ep.name, ["S1-02", "S1-01"], dragged_card_id="S1-02", epic_mod=epic)
     assert r1["inbox_entry"]["coalesced"] is False
 
     # 8 seconds later -> consecutive unacked queue_reorder coalesces!
     clock["now"] = t0 + timedelta(seconds=8)
-    r2 = eos_control.reorder_cards(repo, ep.name, ["S1-01", "S1-02"], dragged_card_id="S1-01", epic_mod=epic)
+    r2 = cns_control.reorder_cards(repo, ep.name, ["S1-01", "S1-02"], dragged_card_id="S1-01", epic_mod=epic)
     assert r2["inbox_entry"]["coalesced"] is True
     assert r2["inbox_entry"]["id"] == r1["inbox_entry"]["id"]
     inbox = epic.load_owner_inbox(ep)
@@ -343,16 +343,16 @@ def test_inbox_coalescing_15s_and_board_directive_outside_lock(
 
     # 20 seconds after t0 (> 15s) -> creates a second entry
     clock["now"] = t0 + timedelta(seconds=20)
-    r3 = eos_control.reorder_cards(repo, ep.name, ["S1-02", "S1-01"], dragged_card_id="S1-02", epic_mod=epic)
+    r3 = cns_control.reorder_cards(repo, ep.name, ["S1-02", "S1-01"], dragged_card_id="S1-02", epic_mod=epic)
     assert r3["inbox_entry"]["coalesced"] is False
     inbox2 = epic.load_owner_inbox(ep)
     assert len([e for e in inbox2 if e["kind"] == "queue_reorder"]) == 2
 
     # Board messages.jsonl received 3 high-priority queue alerts, and queue_revs.json incremented to 3
-    msgs = eos_board.read_messages(repo)
+    msgs = cns_board.read_messages(repo)
     assert len(msgs) == 3
     assert all(m["epic"] == ep.name for m in msgs)
-    qrev_file = eos_board.board_dir(repo) / "queue_revs.json"
+    qrev_file = cns_board.board_dir(repo) / "queue_revs.json"
     qrev_data = json.loads(qrev_file.read_text(encoding="utf-8"))
     assert qrev_data["epics"][ep.name] == 3
 
@@ -365,7 +365,7 @@ def test_lock_safe_auto_id_skips_reserved_ids_and_insert_at_top_and_overlap_warn
     epic.set_card_priority(ep, "S1-01", 1000)
 
     # Create active reservations for S1-02 and BUG-01, plus an expired reservation for BUG-02
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
     future_iso = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     past_iso = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
@@ -404,7 +404,7 @@ def test_lock_safe_auto_id_skips_reserved_ids_and_insert_at_top_and_overlap_warn
     # Ensure quick_capture_card & add_follow_on NEVER acquire board_lock inside epic_lock
     in_epic_lock = False
     orig_epic_lock = epic.epic_lock
-    orig_board_lock = eos_board.board_lock
+    orig_board_lock = cns_board.board_lock
 
     @contextlib.contextmanager
     def guard_epic_lock(epic_obj: Any):
@@ -423,16 +423,16 @@ def test_lock_safe_auto_id_skips_reserved_ids_and_insert_at_top_and_overlap_warn
             yield bd
 
     monkeypatch.setattr(epic, "epic_lock", guard_epic_lock)
-    monkeypatch.setattr(eos_board, "board_lock", guard_board_lock)
+    monkeypatch.setattr(cns_board, "board_lock", guard_board_lock)
 
     # 1. add_follow_on skips active reserved S1-02 -> picks S1-03!
-    fo = eos_control.add_follow_on(repo, ep.name, "S1-01", "Follow-on task", epic_mod=epic)
+    fo = cns_control.add_follow_on(repo, ep.name, "S1-01", "Follow-on task", epic_mod=epic)
     assert fo["card_id"] == "S1-03"
     assert fo["queue_rev"].startswith("q1:")
 
     # 2. quick_capture_card P0 bug skips active reserved BUG-01 (does NOT skip expired BUG-02 -> picks BUG-02),
     #    defaults insert_position="top" -> places at midpoint 500 (< 1000), and emits prefix/suffix glob overlap_warnings!
-    qa_p0 = eos_control.quick_capture_card(
+    qa_p0 = cns_control.quick_capture_card(
         repo,
         ep.name,
         "Urgent auth crash",
@@ -448,7 +448,7 @@ def test_lock_safe_auto_id_skips_reserved_ids_and_insert_at_top_and_overlap_warn
     assert "S1-01" in qa_p0["overlap_warnings"][0]
 
     # 3. Sequenced card (depends_on: ["S1-01", "BUG-02"]) does NOT emit overlap warning
-    qa_seq = eos_control.quick_capture_card(
+    qa_seq = cns_control.quick_capture_card(
         repo,
         ep.name,
         "Sequenced test update",
@@ -462,8 +462,8 @@ def test_lock_safe_auto_id_skips_reserved_ids_and_insert_at_top_and_overlap_warn
     assert qa_seq["priority"] is None
 
     # 4. Collision rebalancing on insert_position="top" when min_priority == 1
-    eos_control.set_priority(repo, ep.name, "BUG-02", 1, epic_mod=epic)
-    qa_top_collide = eos_control.quick_capture_card(
+    cns_control.set_priority(repo, ep.name, "BUG-02", 1, epic_mod=epic)
+    qa_top_collide = cns_control.quick_capture_card(
         repo,
         ep.name,
         "Even hotter P0",
@@ -474,15 +474,15 @@ def test_lock_safe_auto_id_skips_reserved_ids_and_insert_at_top_and_overlap_warn
     assert qa_top_collide["priority"] == 1000
     assert "BUG-02" in qa_top_collide["rebalanced_ids"]
     cards_final, _ = epic.load_cards(ep)
-    assert eos_control._card_priority(cards_final[qa_top_collide["card_id"]]) == 1000
-    assert eos_control._card_priority(cards_final["BUG-02"]) == 2000
-    assert eos_control._card_priority(cards_final["S1-01"]) == 3000
+    assert cns_control._card_priority(cards_final[qa_top_collide["card_id"]]) == 1000
+    assert cns_control._card_priority(cards_final["BUG-02"]) == 2000
+    assert cns_control._card_priority(cards_final["S1-01"]) == 3000
 
     # Verify set_hold also emits inbox + board alert
-    hold_res = eos_control.set_hold(repo, ep.name, "S1-04", True, reason="Paused pending spec", epic_mod=epic)
+    hold_res = cns_control.set_hold(repo, ep.name, "S1-04", True, reason="Paused pending spec", epic_mod=epic)
     assert hold_res["hold"] is True
     assert hold_res["inbox_entry"]["kind"] == "hold_change"
-    assert len(eos_board.read_messages(repo)) >= 5
+    assert len(cns_board.read_messages(repo)) >= 5
 
 
 def test_app_js_syntax_and_ui_hooks() -> None:

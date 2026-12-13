@@ -19,9 +19,9 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_init  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_publish_audit  # noqa: E402
+import cns_init  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_publish_audit  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -52,7 +52,7 @@ def _init_clean_git_repo(
     install_mod.install(repo, with_starter=True)
 
     # Configure clean posture & optional allowed public emails
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_text = cfg_path.read_text(encoding="utf-8")
     extra_lines = [
         "",
@@ -65,7 +65,7 @@ def _init_clean_git_repo(
             extra_lines.append(f"    - {em}")
     cfg_path.write_text(cfg_text.rstrip("\n") + "\n" + "\n".join(extra_lines) + "\n", encoding="utf-8")
 
-    (repo / ".gitignore").write_text("\n".join(eos_init.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("\n".join(cns_init.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
     (repo / "README.md").write_text("# Clean Public Project\n\nOpen-source toolkit.\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "initial clean commit")
@@ -87,7 +87,7 @@ def test_clean_public_repo_passes_and_is_strictly_readonly(tmp_path: Path) -> No
     head_before = _git(repo, "rev-parse", "HEAD").stdout.strip()
     status_before = _git(repo, "status", "--porcelain").stdout
 
-    report = eos_publish_audit.run_publish_audit(repo, max_bytes=2 * 1024 * 1024)
+    report = cns_publish_audit.run_publish_audit(repo, max_bytes=2 * 1024 * 1024)
 
     head_after = _git(repo, "rev-parse", "HEAD").stdout.strip()
     status_after = _git(repo, "status", "--porcelain").stdout
@@ -98,13 +98,13 @@ def test_clean_public_repo_passes_and_is_strictly_readonly(tmp_path: Path) -> No
     assert report["counts"]["P0"] == 0
     assert report["counts"]["P1"] == 0
     assert report["history_stats"]["unscanned_blobs"] == 0
-    assert report["counts"]["P2"] == len(eos_publish_audit.PLANE5_HOSTING_SURFACES)
+    assert report["counts"]["P2"] == len(cns_publish_audit.PLANE5_HOSTING_SURFACES)
     assert report["repo_posture"] == "public"
 
-    # Verify report written in .eos-local/ with 0o600 permissions
+    # Verify report written in .cns-local/ with 0o600 permissions
     rp = Path(str(report["report_path"]))
     assert rp.is_file()
-    assert rp.parent.name == ".eos-local"
+    assert rp.parent.name == ".cns-local"
     if os.name != "nt":
         assert stat.S_IMODE(rp.stat().st_mode) == 0o600
 
@@ -117,7 +117,7 @@ def test_clean_public_repo_passes_and_is_strictly_readonly(tmp_path: Path) -> No
     assert "git-filter-repo" in md
     assert "git checkout --orphan public-release" in md
 
-    summary = eos_publish_audit.format_publish_audit_report(report)
+    summary = cns_publish_audit.format_publish_audit_report(report)
     assert "P0=0" in summary
     assert "P1=0" in summary
 
@@ -135,7 +135,7 @@ def test_plane2_catches_deleted_historical_env_and_raw_secret_without_echo(tmp_p
     _git(repo, "commit", "-m", "remove .env")
     assert not env_file.exists()
 
-    report = eos_publish_audit.run_publish_audit(repo)
+    report = cns_publish_audit.run_publish_audit(repo)
     assert report["ok"] is False
     assert report["counts"]["P0"] >= 2
 
@@ -148,7 +148,7 @@ def test_plane2_catches_deleted_historical_env_and_raw_secret_without_echo(tmp_p
     assert secret_val not in serialized
     md = Path(str(report["report_path"])).read_text(encoding="utf-8")
     assert secret_val not in md
-    summary = eos_publish_audit.format_publish_audit_report(report)
+    summary = cns_publish_audit.format_publish_audit_report(report)
     assert secret_val not in summary
 
 
@@ -167,7 +167,7 @@ def test_plane2_catches_deleted_crm_and_internal_files_and_max_blobs_unscanned(t
     _git(repo, "rm", "-r", "specs/EPIC_002_CRM", "internal")
     _git(repo, "commit", "-m", "delete private docs")
 
-    full_report = eos_publish_audit.run_publish_audit(repo)
+    full_report = cns_publish_audit.run_publish_audit(repo)
     assert full_report["ok"] is False
     assert full_report["counts"]["P1"] >= 2
     p1_paths = {item["path"] for item in full_report["findings"]["P1"]}
@@ -175,7 +175,7 @@ def test_plane2_catches_deleted_crm_and_internal_files_and_max_blobs_unscanned(t
     assert "internal/strategy.md" in p1_paths
 
     # Bounded max_blobs=1 reports unscanned_blobs > 0 as P2
-    bounded_report = eos_publish_audit.run_publish_audit(repo, max_blobs=1, write_report=False)
+    bounded_report = cns_publish_audit.run_publish_audit(repo, max_blobs=1, write_report=False)
     stats = bounded_report["history_stats"]
     assert stats["total_unique_blobs"] > 1
     assert stats["unscanned_blobs"] == stats["total_unique_blobs"] - 1
@@ -183,7 +183,7 @@ def test_plane2_catches_deleted_crm_and_internal_files_and_max_blobs_unscanned(t
     assert "UNSCANNED_HISTORY_BLOBS" in p2_codes
 
     # Bounded max_bytes=5 reports skipped_oversize_blobs > 0
-    tiny_report = eos_publish_audit.run_publish_audit(repo, max_bytes=5, write_report=False)
+    tiny_report = cns_publish_audit.run_publish_audit(repo, max_bytes=5, write_report=False)
     assert tiny_report["history_stats"]["skipped_oversize_blobs"] >= 1
     assert tiny_report["history_stats"]["unscanned_blobs"] >= 1
 
@@ -237,8 +237,8 @@ def test_plane1_catches_working_tree_leaks_and_respects_synthetic_fixtures(tmp_p
         encoding="utf-8",
     )
 
-    # Tracked eos_repo_config.yaml with unconfigured email -> P1
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    # Tracked cns_repo_config.yaml with unconfigured email -> P1
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\nnotify_email: founder@privatecorp.example\n",
         encoding="utf-8",
@@ -252,7 +252,7 @@ def test_plane1_catches_working_tree_leaks_and_respects_synthetic_fixtures(tmp_p
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "add plane1 artifacts")
 
-    report = eos_publish_audit.run_publish_audit(repo, write_report=False)
+    report = cns_publish_audit.run_publish_audit(repo, write_report=False)
     assert report["ok"] is False
 
     p0_items = report["findings"]["P0"]
@@ -297,7 +297,7 @@ def test_plane3_metadata_refs_emails_and_gitmodules(tmp_path: Path) -> None:
     _git(repo, "add", ".gitmodules")
     _git(repo, "commit", "-m", "add submodule")
 
-    report = eos_publish_audit.run_publish_audit(repo, write_report=False)
+    report = cns_publish_audit.run_publish_audit(repo, write_report=False)
     assert report["ok"] is False
 
     p1_codes = {item["code"] for item in report["findings"]["P1"]}
@@ -314,11 +314,11 @@ def test_plane3_metadata_refs_emails_and_gitmodules(tmp_path: Path) -> None:
 
 def test_plane4_priv06_local_home_paths_exceptions_and_pin_tamper(tmp_path: Path) -> None:
     repo = _init_clean_git_repo(tmp_path, name="plane4_proj")
-    ledger_file = tmp_path / "eos_global" / "repo_privacy_ledger.json"
-    exc_file = tmp_path / "eos_global" / "privacy_exceptions.json"
+    ledger_file = tmp_path / "cns_global" / "repo_privacy_ledger.json"
+    exc_file = tmp_path / "cns_global" / "privacy_exceptions.json"
 
-    # Pin posture, then tamper with eos_repo_config.yaml without updating pin
-    eos_privacy.pin_repo_privacy_posture(repo, "public", ledger_path=ledger_file)
+    # Pin posture, then tamper with cns_repo_config.yaml without updating pin
+    cns_privacy.pin_repo_privacy_posture(repo, "public", ledger_path=ledger_file)
 
     # Create gitignored private epic to test PRIV-06 reference from public card
     priv_epic = repo / ".eos-local" / "streams" / "EPIC_009_PRV"
@@ -343,7 +343,7 @@ def test_plane4_priv06_local_home_paths_exceptions_and_pin_tamper(tmp_path: Path
     # File with active human privacy exception
     exc_doc = repo / "docs" / "PARTNER_QUOTE.md"
     exc_doc.write_text("# Quote\n\nReviewed internal draft.\n", encoding="utf-8")
-    eos_privacy.add_privacy_exception(
+    cns_privacy.add_privacy_exception(
         repo,
         "docs/PARTNER_QUOTE.md",
         "confidential_prose",
@@ -352,7 +352,7 @@ def test_plane4_priv06_local_home_paths_exceptions_and_pin_tamper(tmp_path: Path
     )
 
     # Tamper repo config after pinning
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace("repo_posture: public", "repo_posture: private_team"),
         encoding="utf-8",
@@ -361,7 +361,7 @@ def test_plane4_priv06_local_home_paths_exceptions_and_pin_tamper(tmp_path: Path
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "add plane4 fixtures")
 
-    report = eos_publish_audit.run_publish_audit(
+    report = cns_publish_audit.run_publish_audit(
         repo,
         exceptions_path=exc_file,
         ledger_path=ledger_file,
@@ -381,8 +381,8 @@ def test_plane4_priv06_local_home_paths_exceptions_and_pin_tamper(tmp_path: Path
 
 def test_refuses_tracked_output_path(tmp_path: Path) -> None:
     repo = _init_clean_git_repo(tmp_path, name="tracked_out_proj")
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_publish_audit.run_publish_audit(repo, output_path=repo / "README.md")
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_publish_audit.run_publish_audit(repo, output_path=repo / "README.md")
 
 
 def test_cli_audit_public_and_privacy_audit_publish_strict(tmp_path: Path) -> None:
@@ -430,7 +430,7 @@ def test_non_git_dir_and_tracked_secret_and_commit_msg_secret(tmp_path: Path) ->
     tok1 = "sk-ant-api03-" + "SecretNonGit1234567890abcd"
     (non_git / "app.py").write_text(f'KEY = "{tok1}"\n', encoding="utf-8")
 
-    rep_ng = eos_publish_audit.run_publish_audit(non_git)
+    rep_ng = cns_publish_audit.run_publish_audit(non_git)
     assert rep_ng["is_git_repo"] is False
     assert rep_ng["ok"] is False
     assert rep_ng["counts"]["P0"] >= 1
@@ -445,13 +445,13 @@ def test_non_git_dir_and_tracked_secret_and_commit_msg_secret(tmp_path: Path) ->
     _git(repo, "add", "data.sqlite")
     _git(repo, "commit", "-m", f"debug with {tok2}")
 
-    rep_git = eos_publish_audit.run_publish_audit(repo, max_bytes=2 * 1024 * 1024)
+    rep_git = cns_publish_audit.run_publish_audit(repo, max_bytes=2 * 1024 * 1024)
     assert rep_git["ok"] is False
     assert any(i["code"] == "COMMIT_MSG_SECRET" for i in rep_git["findings"]["P0"])
     assert any(i["code"] == "OPAQUE_BINARY_TRACKED" and i["path"] == "data.sqlite" for i in rep_git["findings"]["P2"])
     assert tok2 not in json.dumps(rep_git)
     assert tok2 not in Path(str(rep_git["report_path"])).read_text(encoding="utf-8")
-    assert tok2 not in eos_publish_audit.format_publish_audit_report(rep_git)
+    assert tok2 not in cns_publish_audit.format_publish_audit_report(rep_git)
 
 
 def test_branch_and_tag_name_secret_redacted_in_json_and_md(tmp_path: Path) -> None:
@@ -461,7 +461,7 @@ def test_branch_and_tag_name_secret_redacted_in_json_and_md(tmp_path: Path) -> N
     _git(repo, "branch", f"feat/{br_tok}")
     _git(repo, "tag", f"rel-{tag_tok}")
 
-    report = eos_publish_audit.run_publish_audit(repo)
+    report = cns_publish_audit.run_publish_audit(repo)
     assert report["ok"] is False
     p0_codes = {item["code"] for item in report["findings"]["P0"]}
     assert "BRANCH_NAME_SECRET" in p0_codes
@@ -469,7 +469,7 @@ def test_branch_and_tag_name_secret_redacted_in_json_and_md(tmp_path: Path) -> N
 
     serialized = json.dumps(report)
     md_text = Path(str(report["report_path"])).read_text(encoding="utf-8")
-    summary = eos_publish_audit.format_publish_audit_report(report)
+    summary = cns_publish_audit.format_publish_audit_report(report)
     for tok in (br_tok, tag_tok):
         assert tok not in serialized
         assert tok not in md_text
@@ -489,13 +489,13 @@ def test_intermediate_symlink_output_path_rejected_direct_and_cli(tmp_path: Path
     escape_link.symlink_to(outside_dir, target_is_directory=True)
 
     # Direct API call with absolute path through intermediate symlink
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_publish_audit.run_publish_audit(repo, output_path=escape_link / "sub" / "audit.md")
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_publish_audit.run_publish_audit(repo, output_path=escape_link / "sub" / "audit.md")
     assert not (outside_dir / "sub" / "audit.md").exists()
 
     # Direct API call with relative path through intermediate symlink
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_publish_audit.run_publish_audit(repo, output_path="escape_dir/sub/audit.md")
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_publish_audit.run_publish_audit(repo, output_path="escape_dir/sub/audit.md")
     assert not (outside_dir / "sub" / "audit.md").exists()
 
     # CLI call must NOT pre-resolve --output before symlink check runs
@@ -522,7 +522,7 @@ def test_remediation_commands_match_real_cli_and_no_drift(tmp_path: Path) -> Non
     repo = _init_clean_git_repo(tmp_path, name="remed_drift_proj", posture="private_team")
     _git(repo, "remote", "add", "origin", "https://github.com/example/private.git")
 
-    report = eos_publish_audit.run_publish_audit(repo)
+    report = cns_publish_audit.run_publish_audit(repo)
     assert report["ok"] is False
     serialized = json.dumps(report)
     md_text = Path(str(report["report_path"])).read_text(encoding="utf-8")
@@ -538,7 +538,7 @@ def test_remediation_commands_match_real_cli_and_no_drift(tmp_path: Path) -> Non
 
 def test_failed_cat_file_batch_chunk_counted_and_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _init_clean_git_repo(tmp_path, name="cat_file_fail_proj")
-    orig_run_git = eos_publish_audit._run_git
+    orig_run_git = cns_publish_audit._run_git
 
     def _fail_cat_file_batch(root_arg: Path, args: list[str], *, input_bytes: bytes | None = None, timeout: int = 30):
         if args[:2] == ["cat-file", "--batch"]:
@@ -550,8 +550,8 @@ def test_failed_cat_file_batch_chunk_counted_and_reported(tmp_path: Path, monkey
             )
         return orig_run_git(root_arg, args, input_bytes=input_bytes, timeout=timeout)
 
-    monkeypatch.setattr(eos_publish_audit, "_run_git", _fail_cat_file_batch)
-    report = eos_publish_audit.run_publish_audit(repo, write_report=False)
+    monkeypatch.setattr(cns_publish_audit, "_run_git", _fail_cat_file_batch)
+    report = cns_publish_audit.run_publish_audit(repo, write_report=False)
     stats = report["history_stats"]
     assert stats["total_unique_blobs"] >= 1
     assert stats["unscanned_blobs"] == stats["total_unique_blobs"]

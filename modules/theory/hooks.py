@@ -78,7 +78,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict:
 def _handle_theory_cmd(args: Any, epic_mod: Any) -> int:
     subcmd = str(getattr(args, "theory_cmd", "") or "").strip()
     if not subcmd:
-        raise epic_mod.EosError("theory subcommand is required")
+        raise epic_mod.CnsError("theory subcommand is required")
 
     argv: list[str] = []
     repo_arg = getattr(args, "repo", None)

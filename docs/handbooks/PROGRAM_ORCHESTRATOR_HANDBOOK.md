@@ -1,6 +1,6 @@
 # Program Orchestrator Handbook: Interactive Multi-Swarm Supervision
 
-The **Interactive Program Orchestrator** (`--role program-lead`) is an optional, human-facing supervisory chat session that coordinates multiple concurrent or Sentinel-chained swarms, routes mid-run directives, monitors stalls and CI gates, and keeps chat and the visual EOS Dashboard in sync — without editing code while execution swarms hold cards.
+The **Interactive Program Orchestrator** (`--role program-lead`) is an optional, human-facing supervisory chat session that coordinates multiple concurrent or Sentinel-chained swarms, routes mid-run directives, monitors stalls and CI gates, and keeps chat and the visual SwarmCNS™ Dashboard in sync — without editing code while execution swarms hold cards.
 
 Unlike the automated policy, tick, and Skeptic engine documented in the [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md), a Program Orchestrator is a live interactive session running in your coding tool alongside your swarms. Pair this guide with the [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md) for local worktree and file-scope mechanics, and [Agent Terminal Permissions](../AGENT_PERMISSIONS.md) for safe allowlist setup.
 
@@ -19,7 +19,7 @@ Unlike the automated policy, tick, and Skeptic engine documented in the [Metaswa
 
 ### What It Is
 
-An **Interactive Program Orchestrator** is an optional, strictly read-only supervisory session (`--role program-lead`) running inside your coding IDE or CLI that coordinates two or more parallel or Sentinel-chained swarms through EOS's cross-session message board (`.eos-board/`).
+An **Interactive Program Orchestrator** is an optional, strictly read-only supervisory session (`--role program-lead`) running inside your coding IDE or CLI that coordinates two or more parallel or Sentinel-chained swarms through SwarmCNS's cross-session message board (`.eos-board/`).
 
 ### What Problem It Solves
 
@@ -44,7 +44,7 @@ Think of the Program Orchestrator as **air-traffic control outside the write pat
 | **Primary job** | Human communication, mid-run steering, Sentinel handoffs, Dashboard mirroring, and dangling-file sweeps | Monotonic `~/.eos/master_policy.yaml` ceilings, conflict adjudication, Skeptic QA, and circuit-breaker auto-pause |
 | **Full guide** | This handbook | [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) |
 
-> **Antigravity `/goal` + `/swarm` Overnight Pattern *(Antigravity Only)*:** For unattended overnight multi-wave execution in Antigravity, use `/goal` as the outer relentless-completion wrapper with bounded `/swarm` waves inside it — guarded mechanically by EOS atomic `owns_paths` locks, SHA-256 `epic.py verify` receipts, `~/.eos/master_policy.yaml` budget caps + `<= 5s` kill-switch (`eos kill-switch trigger`), and `eos rewind` Negative Memory.
+> **Antigravity `/goal` + `/swarm` Overnight Pattern *(Antigravity Only)*:** For unattended overnight multi-wave execution in Antigravity, use `/goal` as the outer relentless-completion wrapper with bounded `/swarm` waves inside it — guarded mechanically by SwarmCNS atomic `owns_paths` locks, SHA-256 `epic.py verify` receipts, `~/.eos/master_policy.yaml` budget caps + `<= 5s` kill-switch (`eos kill-switch trigger`), and `eos rewind` Negative Memory.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -178,7 +178,7 @@ Inside a single IDE swarm, subagent workers communicate strictly on their native
 
 #### Direct-to-Live-Swarm Messaging (`--to-epic`)
 
-Pass `--to-epic <EPIC_ID>` to `epic.py board post` to resolve the live recipient automatically from `.eos-board/presence.json`. EOS normalizes full paths (such as `specs/EPIC_001_API` or `specs/EPIC_001_API/_eos`) to `EPIC_001_API`, excludes the sender, and preserves the sender's own `epic` in presence.
+Pass `--to-epic <EPIC_ID>` to `epic.py board post` to resolve the live recipient automatically from `.eos-board/presence.json`. SwarmCNS normalizes full paths (such as `specs/EPIC_001_API` or `specs/EPIC_001_API/_eos`) to `EPIC_001_API`, excludes the sender, and preserves the sender's own `epic` in presence.
 
 | Active Presence on `<EPIC_ID>` | Resolved Recipient (`to`) | Behavior |
 | :--- | :--- | :--- |
@@ -206,7 +206,7 @@ When `--json` is passed, inspect `id`, `to`, `resolved_recipients`, and `offline
 
 Whenever you add a requirement, approval, or operational finding in any chat while swarms are running, agents inspect `epic.py board presence` first and follow this exact ladder:
 
-1. **Program Orchestrator active:** Route the item directly to `@program-lead` via `epic.py board post`. Send immediately when already authorized, or state under `## Decisions for you`: *"Once you approve, I will post this directly to `@program-lead` on the EOS message board (no copy-pasting needed)."*
+1. **Program Orchestrator active:** Route the item directly to `@program-lead` via `epic.py board post`. Send immediately when already authorized, or state under `## Decisions for you`: *"Once you approve, I will post this directly to `@program-lead` on the SwarmCNS message board (no copy-pasting needed)."*
 2. **No Program Orchestrator running:** Route directly to the right active swarm via `epic.py board post --to-epic <EPIC_ID>` (or `@coordinator`) and report the `MSG-...` ID and resolved live recipients. If approval is needed first, promise direct board delivery on approval with zero copy-pasting.
 3. **Two or more swarms with no Orchestrator yet:** When `>= 2` swarms are active or Sentinel-chained with no `--role program-lead` session active, also present the 3-option optional Program Orchestrator offer.
 
@@ -276,7 +276,7 @@ Never forge `--sender-type human_owner` for an agent-written summary unless the 
 
 ### Uncommitted-Work Handoff & Dangling-Files Sweep
 
-When a separate side chat finishes documentation, tests, or config tweaks while an execution swarm is actively pushing to `main`, holding off on `git commit` prevents `.git/index` collisions. To make sure finished edits are never forgotten when you close that side chat, EOS splits responsibility cleanly between producer and consumer.
+When a separate side chat finishes documentation, tests, or config tweaks while an execution swarm is actively pushing to `main`, holding off on `git commit` prevents `.git/index` collisions. To make sure finished edits are never forgotten when you close that side chat, SwarmCNS splits responsibility cleanly between producer and consumer.
 
 #### Producer Rule: Side Chats Holding Off
 
@@ -301,7 +301,7 @@ Once the active execution swarm pushes its work to `main`, sweep pending handoff
 
 ### Multi-User & Multi-Device "Running State of Play" Rollups & Zero-Trust Fencing
 
-When running EOS across two of your own laptops or collaborating in a `multi_user` team Metaswarm, remote board snapshots live on isolated Git refs (`refs/eos/board` in solo cross-device mode, or per-user `refs/eos/users/<handle>` plus Leader `refs/eos/control` in `multi_user` mode) without touching `main`.
+When running SwarmCNS across two of your own laptops or collaborating in a `multi_user` team Metaswarm, remote board snapshots live on isolated Git refs (`refs/eos/board` in solo cross-device mode, or per-user `refs/eos/users/<handle>` plus Leader `refs/eos/control` in `multi_user` mode) without touching `main`.
 
 During periodic check-ins — after running `epic.py board sync` when remote refs exist, and **only when relevant updates occurred** — the Program Orchestrator delivers a concise, attributed **"Running State of Play"** rollup in chat and mirrors a brief summary to `@owner` on the Dashboard:
 
@@ -328,7 +328,7 @@ Remote board rollups are **strictly informational status summaries** (`peer_cann
 Paste the prompt below into **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor / Grok Build**, or **Windsurf** to spin up a `--role program-lead` session cleanly (either upfront or mid-run). Replace the bracketed placeholders with your target epics or Sentinel names before sending:
 
 ```markdown
-Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this repository under EOS (`eos/EOS_AGENT_RULES.md` §8.6).
+Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this repository under SwarmCNS (`eos/CNS_AGENT_RULES.md` §8.6).
 
 ## Scope
 - Oversee: `[EPIC_001_API, EPIC_002_WEB / Sentinel chain: wave-1-complete -> wave-2-complete]`
@@ -336,7 +336,7 @@ Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this
 
 ## First-Turn Setup (Required Immediately)
 1. Rehydrate state read-only:
-   - Read `specs/EOS_HOME.md` and check `python3 eos/epic.py board status`, `python3 eos/epic.py board presence`, `python3 eos/epic.py sentinel list`, and `python3 eos/epic.py ready --epic [specs/EPIC_001_API]`.
+   - Read `specs/CNS_HOME.md` and check `python3 eos/epic.py board status`, `python3 eos/epic.py board presence`, `python3 eos/epic.py sentinel list`, and `python3 eos/epic.py ready --epic [specs/EPIC_001_API]`.
 2. Announce-on-Join & register presence:
    - Run `python3 eos/epic.py board post --from program-lead --role program-lead --to @all --priority high --kind directive --message "Program Orchestrator live overseeing [epics/sentinels]. Route escalations, gate completions, and uncommitted-file handoffs to @program-lead."`
 3. Print copy-ready Dashboard commands for the user in fenced code blocks:
@@ -361,7 +361,7 @@ Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this
 - **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Automated policy ceilings, conflict adjudication, and Skeptic QA
 - **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Team setup, isolated Git refs, and zero-trust peer fencing
 - **[Agent Terminal Permissions & Command Allowlists](../AGENT_PERMISSIONS.md)** — Safe terminal allowlists for `board watch` and `board post`
-- **[EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)** — Full operational rules enforced across sessions
+- **[SwarmCNS Agent Operating Rules](../../instructions/CNS_AGENT_RULES.md)** — Full operational rules enforced across sessions
 - **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stalled locks, paused boards, and dirty trees
 - **[Security Model](../../SECURITY.md)** — Zero-trust fencing and non-delegable human boundaries
 

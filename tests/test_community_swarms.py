@@ -19,10 +19,10 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic
-import eos_board
-import eos_community
-import eos_config
-import eos_site
+import cns_board
+import cns_community
+import cns_config
+import cns_site
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -47,8 +47,8 @@ def _make_community_repo(
     _git(repo, "init")
     _git(repo, "config", "user.email", "alice@example.com")
     _git(repo, "config", "user.name", "Alice")
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
     cfg_lines = [
         f"repo_id: {name}",
         "tool_path: eos/epic.py",
@@ -83,7 +83,7 @@ def _make_community_repo(
                 "      git_emails: [bob@example.com]",
             ]
         )
-    (eos_dir / "eos_repo_config.yaml").write_text("\n".join(cfg_lines) + "\n", encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text("\n".join(cfg_lines) + "\n", encoding="utf-8")
     (repo / "README.md").write_text("# Community Repo\n", encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "init")
@@ -111,16 +111,16 @@ def _sign_with_ssh_keygen(priv_key: Path, challenge_text: str, *, namespace: str
 
 def test_community_applications_disabled_by_default_and_gated(tmp_path: Path) -> None:
     repo = _make_community_repo(tmp_path, "disabled_comm", applications_enabled=False)
-    with pytest.raises(eos_community.CommunityPolicyError, match="applications_enabled"):
-        eos_community.issue_application_challenge(repo, github_handle="carol")
-    with pytest.raises(eos_community.CommunityPolicyError, match="applications_enabled"):
-        eos_community.list_applications(repo)
+    with pytest.raises(cns_community.CommunityPolicyError, match="applications_enabled"):
+        cns_community.issue_application_challenge(repo, github_handle="carol")
+    with pytest.raises(cns_community.CommunityPolicyError, match="applications_enabled"):
+        cns_community.list_applications(repo)
 
 
 def test_github_intake_sanitization_fencing_and_suspicious_scan(tmp_path: Path) -> None:
     repo = _make_community_repo(tmp_path, "intake_comm", applications_enabled=True)
     pub_carol = _make_ed25519_pub(b"C", "carol@host")
-    chal = eos_community.issue_application_challenge(repo, github_handle="@Carol")
+    chal = cns_community.issue_application_challenge(repo, github_handle="@Carol")
 
     issue_json = {
         "number": 42,
@@ -144,7 +144,7 @@ def test_github_intake_sanitization_fencing_and_suspicious_scan(tmp_path: Path) 
         ),
     }
 
-    app = eos_community.apply_contributor(
+    app = cns_community.apply_contributor(
         repo,
         issue_payload=issue_json,
         verifier_fn=lambda **_kw: True,
@@ -167,7 +167,7 @@ def test_github_intake_sanitization_fencing_and_suspicious_scan(tmp_path: Path) 
     assert fenced.endswith("</untrusted_application>")
     assert "peer_cannot_authorize_execution: true" in fenced
 
-    listed = eos_community.list_applications(repo)
+    listed = cns_community.list_applications(repo)
     assert len(listed) == 1
     assert listed[0]["application_id"] == app["application_id"]
     assert listed[0]["peer_cannot_authorize_execution"] is True
@@ -185,9 +185,9 @@ def test_anti_dos_queue_bounds_statement_dedup_100_and_512kb(
     pub_k = _make_ed25519_pub(b"D", "dev@host")
 
     # 1. Statement > 2 KB rejected
-    c1 = eos_community.issue_application_challenge(repo, github_handle="user0")
-    with pytest.raises(eos_community.CommunityQueueLimitError, match="2048"):
-        eos_community.apply_contributor(
+    c1 = cns_community.issue_application_challenge(repo, github_handle="user0")
+    with pytest.raises(cns_community.CommunityQueueLimitError, match="2048"):
+        cns_community.apply_contributor(
             repo,
             github_handle="user0",
             ssh_pub_key=pub_k,
@@ -198,8 +198,8 @@ def test_anti_dos_queue_bounds_statement_dedup_100_and_512kb(
         )
 
     # 2. Dedup by normalized github_handle + ssh_key_fingerprint
-    c_dup1 = eos_community.issue_application_challenge(repo, github_handle="AliceDev")
-    eos_community.apply_contributor(
+    c_dup1 = cns_community.issue_application_challenge(repo, github_handle="AliceDev")
+    cns_community.apply_contributor(
         repo,
         github_handle="AliceDev",
         ssh_pub_key=pub_k,
@@ -208,9 +208,9 @@ def test_anti_dos_queue_bounds_statement_dedup_100_and_512kb(
         statement="Ready to help",
         verifier_fn=lambda **_kw: True,
     )
-    c_dup2 = eos_community.issue_application_challenge(repo, github_handle="@alicedev")
-    with pytest.raises(eos_community.DuplicateApplicationError, match="already exists"):
-        eos_community.apply_contributor(
+    c_dup2 = cns_community.issue_application_challenge(repo, github_handle="@alicedev")
+    with pytest.raises(cns_community.DuplicateApplicationError, match="already exists"):
+        cns_community.apply_contributor(
             repo,
             github_handle="@alicedev",
             ssh_pub_key=pub_k,
@@ -223,8 +223,8 @@ def test_anti_dos_queue_bounds_statement_dedup_100_and_512kb(
     # 3. 100 pending cap (already have 1 pending -> add 99 more, then 101st fails)
     for idx in range(1, 100):
         handle = f"contrib-{idx}"
-        ch = eos_community.issue_application_challenge(repo, github_handle=handle)
-        eos_community.apply_contributor(
+        ch = cns_community.issue_application_challenge(repo, github_handle=handle)
+        cns_community.apply_contributor(
             repo,
             github_handle=handle,
             ssh_pub_key=pub_k,
@@ -234,9 +234,9 @@ def test_anti_dos_queue_bounds_statement_dedup_100_and_512kb(
             verifier_fn=lambda **_kw: True,
         )
 
-    ch_101 = eos_community.issue_application_challenge(repo, github_handle="contrib-101")
-    with pytest.raises(eos_community.CommunityQueueLimitError, match="queue is full"):
-        eos_community.apply_contributor(
+    ch_101 = cns_community.issue_application_challenge(repo, github_handle="contrib-101")
+    with pytest.raises(cns_community.CommunityQueueLimitError, match="queue is full"):
+        cns_community.apply_contributor(
             repo,
             github_handle="contrib-101",
             ssh_pub_key=pub_k,
@@ -247,9 +247,9 @@ def test_anti_dos_queue_bounds_statement_dedup_100_and_512kb(
         )
 
     # 4. 512 KB total ledger size cap
-    monkeypatch.setattr(eos_community, "MAX_APPLICATIONS_FILE_BYTES", 512)
-    with pytest.raises(eos_community.CommunityQueueLimitError, match="512"):
-        eos_community.issue_application_challenge(repo, github_handle="oversize-check")
+    monkeypatch.setattr(cns_community, "MAX_APPLICATIONS_FILE_BYTES", 512)
+    with pytest.raises(cns_community.CommunityQueueLimitError, match="512"):
+        cns_community.issue_application_challenge(repo, github_handle="oversize-check")
 
 
 # ---------------------------------------------------------------------------
@@ -272,12 +272,12 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
     carol_pub = (keys_dir / "carol_ed25519.pub").read_text(encoding="utf-8").strip()
     mallory_pub = (keys_dir / "mallory_ed25519.pub").read_text(encoding="utf-8").strip()
 
-    chal = eos_community.issue_application_challenge(repo, github_handle="carol")
+    chal = cns_community.issue_application_challenge(repo, github_handle="carol")
 
     # Wrong namespace ('git' instead of 'eos-apply') MUST fail closed
     wrong_ns_sig = _sign_with_ssh_keygen(carol_priv, chal["challenge_text"], namespace="git")
-    with pytest.raises(eos_community.CommunityAuthError, match="namespace"):
-        eos_community.apply_contributor(
+    with pytest.raises(cns_community.CommunityAuthError, match="namespace"):
+        cns_community.apply_contributor(
             repo,
             github_handle="carol",
             ssh_pub_key=carol_pub,
@@ -288,8 +288,8 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
 
     # Mallory's signature with Carol's pubkey MUST fail closed
     mallory_sig = _sign_with_ssh_keygen(mallory_priv, chal["challenge_text"], namespace="eos-apply")
-    with pytest.raises(eos_community.CommunityAuthError):
-        eos_community.apply_contributor(
+    with pytest.raises(cns_community.CommunityAuthError):
+        cns_community.apply_contributor(
             repo,
             github_handle="carol",
             ssh_pub_key=carol_pub,
@@ -300,7 +300,7 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
 
     # Valid signature from Carol succeeds
     carol_sig = _sign_with_ssh_keygen(carol_priv, chal["challenge_text"], namespace="eos-apply")
-    app = eos_community.apply_contributor(
+    app = cns_community.apply_contributor(
         repo,
         github_handle="carol",
         ssh_pub_key=carol_pub,
@@ -312,12 +312,12 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
     )
     assert app["ssh_pop_verified"] is True
     assert app["ssh_pop_method"] == "ssh-keygen"
-    carol_fp = eos_board.compute_ssh_key_fingerprint(carol_pub)
+    carol_fp = cns_board.compute_ssh_key_fingerprint(carol_pub)
     assert app["ssh_key_fingerprint"] == carol_fp
 
     # Replay of consumed challenge nonce MUST fail
-    with pytest.raises(eos_community.CommunityAuthError, match="already been used"):
-        eos_community.apply_contributor(
+    with pytest.raises(cns_community.CommunityAuthError, match="already been used"):
+        cns_community.apply_contributor(
             repo,
             github_handle="carol",
             ssh_pub_key=carol_pub,
@@ -328,12 +328,12 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
 
     # Non-leader CANNOT accept or decline
     with pytest.raises(PermissionError, match="Only team leader"):
-        eos_community.accept_application(repo, app["application_id"], by_handle="bob")
+        cns_community.accept_application(repo, app["application_id"], by_handle="bob")
     with pytest.raises(PermissionError, match="Only team leader"):
-        eos_community.decline_application(repo, app["application_id"], by_handle="bob")
+        cns_community.decline_application(repo, app["application_id"], by_handle="bob")
 
     # Leader accepts -> mints SSH-fingerprint-bound invite
-    accepted = eos_community.accept_application(
+    accepted = cns_community.accept_application(
         repo,
         app["application_id"],
         role="contributor",
@@ -345,10 +345,10 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
     assert "Welcome @carol" in accepted["welcome_message"]
 
     # Stolen invite token CANNOT be redeemed without ssh_pub_key or with Mallory's SSH key
-    with pytest.raises(eos_board.InviteError, match="bound to SSH key fingerprint"):
-        eos_board.redeem_invite(repo, invite["invite_uri"], allow_unverified_repo=True)
-    with pytest.raises(eos_board.InviteError, match="fingerprint mismatch"):
-        eos_board.redeem_invite(
+    with pytest.raises(cns_board.InviteError, match="bound to SSH key fingerprint"):
+        cns_board.redeem_invite(repo, invite["invite_uri"], allow_unverified_repo=True)
+    with pytest.raises(cns_board.InviteError, match="fingerprint mismatch"):
+        cns_board.redeem_invite(
             repo,
             invite["invite_uri"],
             ssh_pub_key=mallory_pub,
@@ -356,7 +356,7 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
         )
 
     # Carol redeems with her matching SSH key -> succeeds!
-    redeemed = eos_board.redeem_invite(
+    redeemed = cns_board.redeem_invite(
         repo,
         invite["invite_uri"],
         ssh_pub_key=carol_pub,
@@ -374,8 +374,8 @@ def test_real_ssh_pop_and_invite_fingerprint_binding(tmp_path: Path) -> None:
 def test_decline_and_self_service_leave_cleanup(tmp_path: Path) -> None:
     repo = _make_community_repo(tmp_path, "leave_repo", applications_enabled=True)
     pub_dave = _make_ed25519_pub(b"V", "dave@host")
-    chal = eos_community.issue_application_challenge(repo, github_handle="dave")
-    app = eos_community.apply_contributor(
+    chal = cns_community.issue_application_challenge(repo, github_handle="dave")
+    app = cns_community.apply_contributor(
         repo,
         github_handle="dave",
         ssh_pub_key=pub_dave,
@@ -384,7 +384,7 @@ def test_decline_and_self_service_leave_cleanup(tmp_path: Path) -> None:
         statement="Interested in contributing",
         verifier_fn=lambda **_kw: True,
     )
-    declined = eos_community.decline_application(
+    declined = cns_community.decline_application(
         repo,
         app["application_id"],
         reason="Cohort full for this week",
@@ -411,14 +411,14 @@ def test_decline_and_self_service_leave_cleanup(tmp_path: Path) -> None:
     ep = epic.load_epic(ep_dir)
     epic.new_card(ep, "S1-01", "Bob task", "S1", owns_paths=["src/bob.py"])
     epic.claim_card(ep, "S1-01", agent="bob")
-    eos_board.reserve_paths(repo, paths=["src/bob.py"], agent="bob", user="bob")
+    cns_board.reserve_paths(repo, paths=["src/bob.py"], agent="bob", user="bob")
 
     # Bob CANNOT leave on behalf of Alice
-    with pytest.raises(eos_community.CommunityPolicyError, match="strictly self-service"):
-        eos_community.leave_team(repo, by_handle="alice", epic_mod=epic)
+    with pytest.raises(cns_community.CommunityPolicyError, match="strictly self-service"):
+        cns_community.leave_team(repo, by_handle="alice", epic_mod=epic)
 
     # Bob leaves cleanly
-    left = eos_community.leave_team(repo, reason="Rotating off project", epic_mod=epic)
+    left = cns_community.leave_team(repo, reason="Rotating off project", epic_mod=epic)
     assert left["left"] is True
     assert left["handle"] == "bob"
     assert len(left["released_cards"]) == 1
@@ -439,7 +439,7 @@ def test_decline_and_self_service_leave_cleanup(tmp_path: Path) -> None:
     assert "alice " in signers_after
     assert "bob " not in signers_after
 
-    assert eos_community.COMMUNITY_HUMAN_ONLY_ESCAPES == frozenset(
+    assert cns_community.COMMUNITY_HUMAN_ONLY_ESCAPES == frozenset(
         {"accept-application", "decline-application", "team leave"}
     )
 
@@ -469,7 +469,7 @@ def test_export_public_progress_allowlist_and_fail_closed_hygiene(tmp_path: Path
         "CRM",
         extra_meta={"contact": "secret.vip@private-corp.org", "org": "Secret Corp"},
     )
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "streams:\n"
@@ -477,7 +477,7 @@ def test_export_public_progress_allowlist_and_fail_closed_hygiene(tmp_path: Path
         + "  - id: ops\n    title: Private Ops\n    kind: epic_stream\n    category: ops\n    private: true\n    path: specs/EPIC_002_OPS\n",
         encoding="utf-8",
     )
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="alice",
         user="alice",
@@ -486,7 +486,7 @@ def test_export_public_progress_allowlist_and_fail_closed_hygiene(tmp_path: Path
     )
 
     out_dir = tmp_path / "public_site"
-    res = eos_site.export_public_progress(repo, out_dir, with_embed=True, epic_mod=epic)
+    res = cns_site.export_public_progress(repo, out_dir, with_embed=True, epic_mod=epic)
     status_file = Path(res["status_path"])
     widget_file = Path(res["widget_path"])
     embed_file = Path(res["embed_path"])
@@ -521,17 +521,17 @@ def test_export_public_progress_allowlist_and_fail_closed_hygiene(tmp_path: Path
     # Fail-closed check: injecting PII/secret into a public card title MUST abort before writing
     bad_out = tmp_path / "public_site_bad"
     epic.new_card(ep_pub, "S1-03", "Leak test john.doe@secret-leak.org", "S1")
-    with pytest.raises(eos_site.PublicExportHygieneError, match="Email address"):
-        eos_site.export_public_progress(repo, bad_out, with_embed=False, epic_mod=epic)
+    with pytest.raises(cns_site.PublicExportHygieneError, match="Email address"):
+        cns_site.export_public_progress(repo, bad_out, with_embed=False, epic_mod=epic)
     assert not (bad_out / "public-status.json").exists()
 
 
 def test_embed_assets_zero_cdn_zero_innerhtml_and_https_only_urls() -> None:
     assets_dir = FRAMEWORK / "site_assets"
-    widget_text = (assets_dir / "eos-widget.js").read_text(encoding="utf-8")
+    widget_text = (assets_dir / "cns-widget.js").read_text(encoding="utf-8")
     embed_text = (assets_dir / "embed.html").read_text(encoding="utf-8")
 
-    for name, txt in (("eos-widget.js", widget_text), ("embed.html", embed_text)):
+    for name, txt in (("cns-widget.js", widget_text), ("embed.html", embed_text)):
         assert "innerHTML" not in txt, f"Forbidden innerHTML in {name}"
         assert "outerHTML" not in txt, f"Forbidden outerHTML in {name}"
         assert "insertAdjacentHTML" not in txt, f"Forbidden insertAdjacentHTML in {name}"
@@ -568,7 +568,7 @@ def test_embed_assets_zero_cdn_zero_innerhtml_and_https_only_urls() -> None:
         assert(sub.nodes[1].x > sub.nodes[0].x);
         """
         proc = subprocess.run(
-            ["node", "-e", node_script, str(assets_dir / "eos-widget.js")],
+            ["node", "-e", node_script, str(assets_dir / "cns-widget.js")],
             capture_output=True,
             text=True,
             check=False,
@@ -678,7 +678,7 @@ def test_p1_6_p1_11_p2_13_public_module_schema_leader_leave_and_widget_csp(tmp_p
         "summary": {"sorry_count": 3, "proved_decls": 7, "total_decls": 10},
         "sorry_burndown": [{"file": "Proofs/A.lean", "sorry_count": 3, "proved_decls": 7, "total_decls": 10}],
     }
-    lean_pub = eos_site._extract_public_lean_burndown({"lean": lean_proj})
+    lean_pub = cns_site._extract_public_lean_burndown({"lean": lean_proj})
     assert lean_pub["available"] is True
     assert lean_pub["total_sorrys"] == 3 and lean_pub["proved_count"] == 7 and lean_pub["theorems_total"] == 10
     assert len(lean_pub["modules"]) == 1 and lean_pub["modules"][0]["proved_count"] == 7
@@ -689,7 +689,7 @@ def test_p1_6_p1_11_p2_13_public_module_schema_leader_leave_and_widget_csp(tmp_p
             {"epic": "EPIC_002_PRV", "card_id": "EXP-02", "title": "Secret", "metric_name": "loss", "metric_direction": "min", "candidate_value": 0.1},
         ]
     }
-    exp_pub = eos_site._extract_public_experiment_leaderboard(
+    exp_pub = cns_site._extract_public_experiment_leaderboard(
         {"experiments": exp_proj},
         public_uids={"EPIC_001_PUB/EXP-01"},
         excluded_epic_ids={"EPIC_002_PRV"},
@@ -699,8 +699,8 @@ def test_p1_6_p1_11_p2_13_public_module_schema_leader_leave_and_widget_csp(tmp_p
 
     # P1-11: leader cannot leave without transferring leadership; comma-separated allowed_signers pruned cleanly
     repo = _make_community_repo(tmp_path, "leave_hardening")
-    with pytest.raises(eos_community.CommunityPolicyError, match="transferring leadership"):
-        eos_community.leave_team(repo, by_handle="alice", reason="oops")
+    with pytest.raises(cns_community.CommunityPolicyError, match="transferring leadership"):
+        cns_community.leave_team(repo, by_handle="alice", reason="oops")
 
     # Switch local identity to member bob with comma-separated allowed_signers principal
     signers = repo / "eos" / "allowed_signers"
@@ -713,18 +713,18 @@ def test_p1_6_p1_11_p2_13_public_module_schema_leader_leave_and_widget_csp(tmp_p
         json.dumps({"uid": "bob", "handle": "bob", "role": "member"}),
         encoding="utf-8",
     )
-    eos_board.register_user_handle(repo, "bob", uid="bob", role="member")
-    res_leave = eos_community.leave_team(repo, by_handle="bob", reason="done")
+    cns_board.register_user_handle(repo, "bob", uid="bob", role="member")
+    res_leave = cns_community.leave_team(repo, by_handle="bob", reason="done")
     assert res_leave["allowed_signers_updated"] is True
     after_signers = signers.read_text(encoding="utf-8")
     assert "alice ssh-ed25519" in after_signers and "bob" not in after_signers
-    reg = eos_board.load_user_registry(repo)
+    reg = cns_board.load_user_registry(repo)
     assert reg["users"]["bob"].get("revoked") is True
 
-    # P2-13: embed.html has CSP meta tag and eos-widget.js rejects blob: / https:host in validateStatusUrl
+    # P2-13: embed.html has CSP meta tag and cns-widget.js rejects blob: / https:host in validateStatusUrl
     embed_html = (FRAMEWORK / "site_assets" / "embed.html").read_text(encoding="utf-8")
     assert 'http-equiv="Content-Security-Policy"' in embed_html
-    widget_js = (FRAMEWORK / "site_assets" / "eos-widget.js").read_text(encoding="utf-8")
+    widget_js = (FRAMEWORK / "site_assets" / "cns-widget.js").read_text(encoding="utf-8")
     assert "/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)" in widget_js
 
 
@@ -745,24 +745,24 @@ def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Pa
     _git(checkout_a, "config", "user.email", "alice@example.com")
 
     bob_pub = _make_ed25519_pub(b"R", "bob@example.com")
-    bob_fp = eos_board.compute_ssh_key_fingerprint(bob_pub)
+    bob_fp = cns_board.compute_ssh_key_fingerprint(bob_pub)
 
     # Checkout A mints two invites for bob (one remains pending, one reaches join_requested)
-    inv_pending = eos_board.create_invite(
+    inv_pending = cns_board.create_invite(
         checkout_a,
         github_username="bob-gh",
         handle="bob",
         by_handle="alice",
         ssh_key_fingerprint=bob_fp,
     )
-    inv_join_req = eos_board.create_invite(
+    inv_join_req = cns_board.create_invite(
         checkout_a,
         github_username="bob-gh",
         handle="bob",
         by_handle="alice",
         ssh_key_fingerprint=bob_fp,
     )
-    eos_board.redeem_invite(
+    cns_board.redeem_invite(
         checkout_a,
         inv_join_req["invite_uri"],
         ssh_pub_key=bob_pub,
@@ -770,25 +770,25 @@ def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Pa
     )
 
     # Meanwhile Leader on alice_repo revokes bob and pushes refs/eos/control
-    eos_board.revoke_member(alice_repo, "bob", by_handle="alice", reason="Removed from project")
-    eos_board.sync_git_ref(alice_repo, user_handle="alice", verify_signatures=False)
+    cns_board.revoke_member(alice_repo, "bob", by_handle="alice", reason="Removed from project")
+    cns_board.sync_git_ref(alice_repo, user_handle="alice", verify_signatures=False)
 
     # Checkout A pulls refs/eos/control -> sync_board MUST sweep both invites to "revoked"
-    eos_board.sync_git_ref(checkout_a, user_handle="alice", pull_only=True, verify_signatures=False)
-    invites_after = {inv["invite_id"]: inv for inv in eos_board.list_invites(checkout_a, include_expired=True)}
+    cns_board.sync_git_ref(checkout_a, user_handle="alice", pull_only=True, verify_signatures=False)
+    invites_after = {inv["invite_id"]: inv for inv in cns_board.list_invites(checkout_a, include_expired=True)}
     assert invites_after[inv_pending["invite_id"]]["status"] == "revoked"
     assert invites_after[inv_join_req["invite_id"]]["status"] == "revoked"
 
     # Replaying redeem_invite or accept_invite_join on swept invites MUST fail closed
-    with pytest.raises(eos_board.InviteError):
-        eos_board.redeem_invite(checkout_a, inv_pending["invite_uri"], ssh_pub_key=bob_pub, allow_unverified_repo=True)
-    with pytest.raises(eos_board.InviteError):
-        eos_board.accept_invite_join(checkout_a, inv_join_req["invite_id"], by_handle="alice")
+    with pytest.raises(cns_board.InviteError):
+        cns_board.redeem_invite(checkout_a, inv_pending["invite_uri"], ssh_pub_key=bob_pub, allow_unverified_repo=True)
+    with pytest.raises(cns_board.InviteError):
+        cns_board.accept_invite_join(checkout_a, inv_join_req["invite_id"], by_handle="alice")
 
     # 2. Direct create_invite / redeem_invite / accept_invite_join fail closed when member is revoked
     #    even if an unswept invite record is sitting in local invites.json
-    with pytest.raises(eos_board.InviteError, match="revoked"):
-        eos_board.create_invite(
+    with pytest.raises(cns_board.InviteError, match="revoked"):
+        cns_board.create_invite(
             alice_repo,
             github_username="bob-gh",
             handle="bob",
@@ -798,49 +798,49 @@ def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Pa
 
     # Seed an unswept pending invite for carol, then mark carol revoked via users.json (revoked: True)
     carol_pub = _make_ed25519_pub(b"C", "carol@example.com")
-    carol_fp = eos_board.compute_ssh_key_fingerprint(carol_pub)
-    inv_carol = eos_board.create_invite(
+    carol_fp = cns_board.compute_ssh_key_fingerprint(carol_pub)
+    inv_carol = cns_board.create_invite(
         alice_repo,
         github_username="carol-gh",
         handle="carol",
         by_handle="alice",
         ssh_key_fingerprint=carol_fp,
     )
-    eos_board.register_user_handle(alice_repo, "carol", uid="carol", role="member")
-    with eos_board.board_lock(alice_repo) as bdir:
-        reg = eos_board._load_user_registry_unlocked(bdir)
+    cns_board.register_user_handle(alice_repo, "carol", uid="carol", role="member")
+    with cns_board.board_lock(alice_repo) as bdir:
+        reg = cns_board._load_user_registry_unlocked(bdir)
         reg["users"]["carol"]["revoked"] = True
         reg["users"]["carol"]["github_username"] = "carol-gh"
         reg["users"]["carol"]["ssh_key_fingerprint"] = carol_fp
-        eos_board._save_user_registry_unlocked(bdir, reg)
+        cns_board._save_user_registry_unlocked(bdir, reg)
 
-    with pytest.raises(eos_board.InviteError, match="revoked"):
-        eos_board.redeem_invite(alice_repo, inv_carol["invite_uri"], ssh_pub_key=carol_pub, allow_unverified_repo=True)
+    with pytest.raises(cns_board.InviteError, match="revoked"):
+        cns_board.redeem_invite(alice_repo, inv_carol["invite_uri"], ssh_pub_key=carol_pub, allow_unverified_repo=True)
 
     # Even if an invite reached join_requested before revocation, accept_invite_join refuses & sweeps it
     inv_dan_pub = _make_ed25519_pub(b"D", "dan@example.com")
-    inv_dan = eos_board.create_invite(
+    inv_dan = cns_board.create_invite(
         alice_repo,
         github_username="dan-gh",
         handle="dan",
         by_handle="alice",
     )
-    eos_board.redeem_invite(alice_repo, inv_dan["invite_uri"], ssh_pub_key=inv_dan_pub, allow_unverified_repo=True)
-    with eos_board.board_lock(alice_repo) as bdir:
-        ctrl = eos_board._load_control_unlocked(bdir)
+    cns_board.redeem_invite(alice_repo, inv_dan["invite_uri"], ssh_pub_key=inv_dan_pub, allow_unverified_repo=True)
+    with cns_board.board_lock(alice_repo) as bdir:
+        ctrl = cns_board._load_control_unlocked(bdir)
         ctrl["revoked_members"].append({"uid": "dan", "handle": "dan", "revoked_at": "2026-12-06T00:00:00Z"})
-        eos_board._save_control_unlocked(bdir, ctrl)
-    with pytest.raises(eos_board.InviteError, match="revoked"):
-        eos_board.accept_invite_join(alice_repo, inv_dan["invite_id"], by_handle="alice")
+        cns_board._save_control_unlocked(bdir, ctrl)
+    with pytest.raises(cns_board.InviteError, match="revoked"):
+        cns_board.accept_invite_join(alice_repo, inv_dan["invite_id"], by_handle="alice")
     signers_file = alice_repo / "eos" / "allowed_signers"
     if signers_file.is_file():
         assert "dan " not in signers_file.read_text(encoding="utf-8")
 
     # 3. accept_application rejects an applicant who became revoked after submitting
     eve_pub = _make_ed25519_pub(b"E", "eve@example.com")
-    eve_fp = eos_board.compute_ssh_key_fingerprint(eve_pub)
-    chal = eos_community.issue_application_challenge(alice_repo, github_handle="eve-gh")
-    eve_app = eos_community.apply_contributor(
+    eve_fp = cns_board.compute_ssh_key_fingerprint(eve_pub)
+    chal = cns_community.issue_application_challenge(alice_repo, github_handle="eve-gh")
+    eve_app = cns_community.apply_contributor(
         alice_repo,
         github_handle="eve-gh",
         ssh_pub_key=eve_pub,
@@ -849,8 +849,8 @@ def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Pa
         statement="Help with proofs",
         verifier_fn=lambda **_kw: True,
     )
-    with eos_board.board_lock(alice_repo) as bdir:
-        ctrl = eos_board._load_control_unlocked(bdir)
+    with cns_board.board_lock(alice_repo) as bdir:
+        ctrl = cns_board._load_control_unlocked(bdir)
         ctrl["revoked_members"].append({
             "uid": "eve-local",
             "handle": "eve-local",
@@ -858,37 +858,37 @@ def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Pa
             "ssh_key_fingerprint": eve_fp,
             "revoked_at": "2026-12-06T00:00:00Z",
         })
-        eos_board._save_control_unlocked(bdir, ctrl)
-    with pytest.raises(eos_community.CommunityPolicyError, match="revoked"):
-        eos_community.accept_application(alice_repo, eve_app["application_id"], by_handle="alice")
+        cns_board._save_control_unlocked(bdir, ctrl)
+    with pytest.raises(cns_community.CommunityPolicyError, match="revoked"):
+        cns_community.accept_application(alice_repo, eve_app["application_id"], by_handle="alice")
 
     # 4. apply_contributor with require_ssh_pop: false MUST STILL run gate and reject revoked applicant
     no_pop_repo = _make_community_repo(tmp_path, "no_pop_revoked", applications_enabled=True, multi_user=True)
-    cfg_path = no_pop_repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = no_pop_repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace("require_ssh_pop: true", "require_ssh_pop: false"),
         encoding="utf-8",
     )
-    eos_board.revoke_member(no_pop_repo, "bob", by_handle="alice", reason="Revoked before apply")
-    with pytest.raises(eos_community.CommunityPolicyError, match="revoked"):
-        eos_community.apply_contributor(
+    cns_board.revoke_member(no_pop_repo, "bob", by_handle="alice", reason="Revoked before apply")
+    with pytest.raises(cns_community.CommunityPolicyError, match="revoked"):
+        cns_community.apply_contributor(
             no_pop_repo,
             github_handle="bob",
             ssh_pub_key=bob_pub,
             statement="Trying to re-enter without PoP",
         )
     # Matching by SSH key fingerprint under a fresh GitHub handle also fails closed
-    with eos_board.board_lock(no_pop_repo) as bdir:
-        ctrl = eos_board._load_control_unlocked(bdir)
+    with cns_board.board_lock(no_pop_repo) as bdir:
+        ctrl = cns_board._load_control_unlocked(bdir)
         ctrl["revoked_members"].append({
             "uid": "old-key-user",
             "handle": "old-key-user",
             "ssh_key_fingerprint": eve_fp,
             "revoked_at": "2026-12-06T00:00:00Z",
         })
-        eos_board._save_control_unlocked(bdir, ctrl)
-    with pytest.raises(eos_community.CommunityPolicyError, match="revoked"):
-        eos_community.apply_contributor(
+        cns_board._save_control_unlocked(bdir, ctrl)
+    with pytest.raises(cns_community.CommunityPolicyError, match="revoked"):
+        cns_community.apply_contributor(
             no_pop_repo,
             github_handle="fresh-alias-gh",
             ssh_pub_key=eve_pub,

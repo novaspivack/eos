@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "cns",
+  "displayName": "SwarmCNS",
+  "version": "2.0.0",
+  "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
+  "author": {
+    "name": "Nova Spivack",
+    "url": "https://github.com/novaspivack"
+  },
+  "homepage": "https://swarmcns.ai",
+  "repository": "https://github.com/swarmcns/swarmcns",
+  "license": "Apache-2.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check the active SwarmCNS epic status, ready queue, and any Owner Priority Directives",
+    "Claim the next ready SwarmCNS card and run its verification suite",
+    "Run SwarmCNS strict validation, stale-evidence check, and rule-conflict audit"
+  ]
+}

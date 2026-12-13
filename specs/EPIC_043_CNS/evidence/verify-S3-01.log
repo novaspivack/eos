@@ -1,0 +1,24 @@
+EOS Verification Receipt (v2.0.0)
+Card: S3-01
+Epic: EPIC_043_CNS
+Agent: coordinator
+Git HEAD: b242d2644314f355439f24fc030912b40c13b712
+Owned Files SHA-256: sha256:ec8f27d5337ad766ee67e825b8d6abf04ff05187b3da812025bfc8b2bc9152d8
+Writer Tool: antigravity
+Command: node --check framework/site_assets/app.js
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T01:30:08Z
+Finished (UTC): 2026-12-13T01:30:08Z
+Duration (s): 0.034
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["node", "--check", "framework/site_assets/app.js"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=0)
+Holdout Gate: NONE
+
+--- STDOUT ---
+
+
+--- STDERR ---
+

@@ -26,7 +26,7 @@ if str(FRAMEWORK) not in sys.path:
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import check_eos_invariants as invariants_mod  # noqa: E402
+import check_cns_invariants as invariants_mod  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 from modules.github_bridge import bridge as gh_bridge  # noqa: E402
@@ -351,7 +351,7 @@ def test_work_issue_live_fetch_via_transport_and_denies_unapproved(tmp_path: Pat
 
 def test_fork_mode_enforces_per_contributor_cap_blocked_protected_and_collision(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "fork_cap_repo", with_github_bridge=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\n"
         "modules: [github_bridge]\n"
@@ -508,12 +508,12 @@ def test_evaluate_fork_contributor_claim_gate_all_128_states_and_invariants() ->
 
 
 # ---------------------------------------------------------------------------
-# 5. `examples/ci/eos-fork-coordinator.yml` YAML, Security, SHA Pin & Script Smoke Checks
+# 5. `examples/ci/cns-fork-coordinator.yml` YAML, Security, SHA Pin & Script Smoke Checks
 # ---------------------------------------------------------------------------
 
 
 def test_fork_coordinator_workflow_yaml_sha_pins_and_security_invariants(tmp_path: Path) -> None:
-    wf_path = ROOT / "examples" / "ci" / "eos-fork-coordinator.yml"
+    wf_path = ROOT / "examples" / "ci" / "cns-fork-coordinator.yml"
     assert wf_path.is_file()
     raw = wf_path.read_text(encoding="utf-8")
     doc = yaml.safe_load(raw)
@@ -593,7 +593,7 @@ def test_fork_coordinator_workflow_yaml_sha_pins_and_security_invariants(tmp_pat
     )
     assert res_unapp.returncode == 0
     assert "deny_issue_not_approved" in res_unapp.stderr
-    assert list((ep_dir / "_eos" / "work").glob("*.md")) == []
+    assert list((ep_dir / "_cns" / "work").glob("*.md")) == []
 
     approved_issue = {
         "number": 302,
@@ -618,7 +618,7 @@ def test_fork_coordinator_workflow_yaml_sha_pins_and_security_invariants(tmp_pat
         text=True,
     )
     assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
-    assert (ep_dir / "_eos" / "work" / "S1-01.md").is_file()
+    assert (ep_dir / "_cns" / "work" / "S1-01.md").is_file()
 
 
 def test_repo_invariants_pass_for_github_bridge() -> None:

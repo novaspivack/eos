@@ -129,7 +129,7 @@ Export a filtered Notion database query (`page_size: 25`) to `/tmp/notion-workin
 }
 ```
 
-Preview and import into EOS:
+Preview and import into SwarmCNS™:
 
 ```sh
 # 1. Preview changes
@@ -180,7 +180,7 @@ python3 eos/epic.py sync import --provider salesforce --epic specs/EPIC_001_APP 
 
 ### Option B: Private Gitignored Stream (`--allow-pii-private`)
 
-If your working set includes contact emails or phone numbers (for example, `"Email": "lead@partner.example.com"`), EOS **blocks import into any Git-tracked epic** (`deny_pii_or_secret`). Target an untracked, gitignored path such as `internal/founder-private/EPIC_002_CRM` and pass `--allow-pii-private`:
+If your working set includes contact emails or phone numbers (for example, `"Email": "lead@partner.example.com"`), SwarmCNS **blocks import into any Git-tracked epic** (`deny_pii_or_secret`). Target an untracked, gitignored path such as `internal/founder-private/EPIC_002_CRM` and pass `--allow-pii-private`:
 
 ```sh
 # Import PII-bearing CRM records strictly into a private gitignored stream

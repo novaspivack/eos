@@ -21,8 +21,8 @@ for _p in (ROOT, FRAMEWORK):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_mcp  # noqa: E402
-import eos_mcp_http  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_mcp_http  # noqa: E402
 
 
 def _init_minimal_repo(tmp_path: Path, name: str = "repo") -> Path:
@@ -30,7 +30,7 @@ def _init_minimal_repo(tmp_path: Path, name: str = "repo") -> Path:
     (repo / "eos").mkdir(parents=True, exist_ok=True)
     (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
     (repo / ".gitignore").write_text(".eos-local/\n", encoding="utf-8")
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "streams:\n"
         "  - id: inbox\n"
         "    title: Inbox\n"
@@ -51,10 +51,10 @@ def test_evaluate_mcp_http_auth_gate_exhaustive_64_states() -> None:
     seen_decisions: set[str] = set()
     allow_count = 0
     for is_lb, store_ok, bearer_ok, rate_ok, prof_ok, meth_ok in states:
-        dec = eos_mcp_http.evaluate_mcp_http_auth_gate(
+        dec = cns_mcp_http.evaluate_mcp_http_auth_gate(
             is_lb, store_ok, bearer_ok, rate_ok, prof_ok, meth_ok
         )
-        assert dec in eos_mcp_http.VALID_MCP_HTTP_AUTH_DECISIONS
+        assert dec in cns_mcp_http.VALID_MCP_HTTP_AUTH_DECISIONS
         seen_decisions.add(dec)
         if is_lb and store_ok and bearer_ok and rate_ok and prof_ok and meth_ok:
             assert dec == "allow_mcp_http"
@@ -63,14 +63,14 @@ def test_evaluate_mcp_http_auth_gate_exhaustive_64_states() -> None:
             assert dec != "allow_mcp_http"
 
     assert allow_count == 1
-    assert seen_decisions == set(eos_mcp_http.VALID_MCP_HTTP_AUTH_DECISIONS)
+    assert seen_decisions == set(cns_mcp_http.VALID_MCP_HTTP_AUTH_DECISIONS)
 
 
 def test_loopback_bind_host_and_http_host_header_validation() -> None:
-    assert eos_mcp_http.is_loopback_bind_host("127.0.0.1") is True
-    assert eos_mcp_http.is_loopback_bind_host("::1") is True
-    assert eos_mcp_http.is_loopback_bind_host("localhost") is True
-    assert eos_mcp_http.is_loopback_bind_host("LOCALHOST") is True
+    assert cns_mcp_http.is_loopback_bind_host("127.0.0.1") is True
+    assert cns_mcp_http.is_loopback_bind_host("::1") is True
+    assert cns_mcp_http.is_loopback_bind_host("localhost") is True
+    assert cns_mcp_http.is_loopback_bind_host("LOCALHOST") is True
 
     for bad in (
         "0.0.0.0",
@@ -78,21 +78,21 @@ def test_loopback_bind_host_and_http_host_header_validation() -> None:
         "127.0.0.2",
         "192.168.1.10",
         "10.0.0.1",
-        "mcp.epicos.dev",
+        "mcp.swarmcns.ai",
         "127.0.0.1:8766",
         " localhost",
         "localhost\n",
         "",
     ):
-        assert eos_mcp_http.is_loopback_bind_host(bad) is False, f"Expected refusal for {bad!r}"
+        assert cns_mcp_http.is_loopback_bind_host(bad) is False, f"Expected refusal for {bad!r}"
 
-    assert eos_mcp_http.is_allowed_http_host_header("127.0.0.1:8766") is True
-    assert eos_mcp_http.is_allowed_http_host_header("localhost:8766") is True
-    assert eos_mcp_http.is_allowed_http_host_header("[::1]:8766") is True
-    assert eos_mcp_http.is_allowed_http_host_header("evil.example") is False
+    assert cns_mcp_http.is_allowed_http_host_header("127.0.0.1:8766") is True
+    assert cns_mcp_http.is_allowed_http_host_header("localhost:8766") is True
+    assert cns_mcp_http.is_allowed_http_host_header("[::1]:8766") is True
+    assert cns_mcp_http.is_allowed_http_host_header("evil.example") is False
     assert (
-        eos_mcp_http.is_allowed_http_host_header(
-            "mcp.epicos.dev", allowed_hosts=("mcp.epicos.dev",)
+        cns_mcp_http.is_allowed_http_host_header(
+            "mcp.swarmcns.ai", allowed_hosts=("mcp.swarmcns.ai",)
         )
         is True
     )
@@ -100,12 +100,12 @@ def test_loopback_bind_host_and_http_host_header_validation() -> None:
 
 def test_token_store_0600_hashing_rotation_and_symlink_safety(tmp_path: Path) -> None:
     repo = _init_minimal_repo(tmp_path)
-    created = eos_mcp_http.ensure_mcp_http_token(repo, label="primary", profile="owner_readonly")
+    created = cns_mcp_http.ensure_mcp_http_token(repo, label="primary", profile="owner_readonly")
     assert created["ok"] is True
     assert created["created"] is True
     assert created["rotated"] is False
     raw_token = created["token"]
-    assert isinstance(raw_token, str) and raw_token.startswith("eos_mcp_")
+    assert isinstance(raw_token, str) and raw_token.startswith("cns_mcp_")
 
     tok_path = Path(created["token_path"])
     assert tok_path.is_file()
@@ -118,49 +118,49 @@ def test_token_store_0600_hashing_rotation_and_symlink_safety(tmp_path: Path) ->
     assert created["fingerprint"] in disk_text
 
     # Non-rotating follow-up call does not re-emit plaintext token.
-    second = eos_mcp_http.ensure_mcp_http_token(repo, label="primary", profile="owner_readonly")
+    second = cns_mcp_http.ensure_mcp_http_token(repo, label="primary", profile="owner_readonly")
     assert second["created"] is False
     assert second["rotated"] is False
     assert second["token"] is None
     assert second["fingerprint"] == created["fingerprint"]
 
     # Valid verification passes; wrong token or mismatched profile fails.
-    ok_ver = eos_mcp_http.verify_mcp_http_bearer(repo, raw_token, expected_profile="owner_readonly")
+    ok_ver = cns_mcp_http.verify_mcp_http_bearer(repo, raw_token, expected_profile="owner_readonly")
     assert ok_ver["valid"] is True
     assert ok_ver["matched"] is True
     assert ok_ver["token_store_valid_0600"] is True
 
-    wrong_ver = eos_mcp_http.verify_mcp_http_bearer(repo, "eos_mcp_wrong_token_value", expected_profile="owner_readonly")
+    wrong_ver = cns_mcp_http.verify_mcp_http_bearer(repo, "cns_mcp_wrong_token_value", expected_profile="owner_readonly")
     assert wrong_ver["valid"] is False
     assert wrong_ver["matched"] is False
     assert wrong_ver["token_store_valid_0600"] is True
 
-    mismatch_ver = eos_mcp_http.verify_mcp_http_bearer(repo, raw_token, expected_profile="full")
+    mismatch_ver = cns_mcp_http.verify_mcp_http_bearer(repo, raw_token, expected_profile="full")
     assert mismatch_ver["matched"] is True
     assert mismatch_ver["profile_valid"] is False
     assert mismatch_ver["valid"] is False
 
     # Rotation invalidates the previous token.
-    rotated = eos_mcp_http.ensure_mcp_http_token(
+    rotated = cns_mcp_http.ensure_mcp_http_token(
         repo, label="primary", profile="owner_readonly", rotate=True
     )
     assert rotated["rotated"] is True
     new_token = rotated["token"]
     assert isinstance(new_token, str) and new_token != raw_token
-    assert eos_mcp_http.verify_mcp_http_bearer(repo, raw_token, expected_profile="owner_readonly")["matched"] is False
-    assert eos_mcp_http.verify_mcp_http_bearer(repo, new_token, expected_profile="owner_readonly")["valid"] is True
+    assert cns_mcp_http.verify_mcp_http_bearer(repo, raw_token, expected_profile="owner_readonly")["matched"] is False
+    assert cns_mcp_http.verify_mcp_http_bearer(repo, new_token, expected_profile="owner_readonly")["valid"] is True
 
     # Relaxing permissions to 0o644 fails closed on POSIX.
     if os.name != "nt":
         os.chmod(tok_path, 0o644)
-        bad_mode_ver = eos_mcp_http.verify_mcp_http_bearer(repo, new_token, expected_profile="owner_readonly")
+        bad_mode_ver = cns_mcp_http.verify_mcp_http_bearer(repo, new_token, expected_profile="owner_readonly")
         assert bad_mode_ver["token_store_valid_0600"] is False
         assert bad_mode_ver["valid"] is False
         os.chmod(tok_path, 0o600)
 
     # Corrupt JSON fails closed.
     tok_path.write_text("{corrupt", encoding="utf-8")
-    corrupt_ver = eos_mcp_http.verify_mcp_http_bearer(repo, new_token, expected_profile="owner_readonly")
+    corrupt_ver = cns_mcp_http.verify_mcp_http_bearer(repo, new_token, expected_profile="owner_readonly")
     assert corrupt_ver["token_store_valid_0600"] is False
 
 
@@ -178,14 +178,14 @@ def test_token_store_rejects_symlink(tmp_path: Path) -> None:
     except OSError:
         pytest.skip("symlink creation not permitted")
 
-    ver = eos_mcp_http.verify_mcp_http_bearer(repo, "eos_mcp_anything", expected_profile="readonly")
+    ver = cns_mcp_http.verify_mcp_http_bearer(repo, "cns_mcp_anything", expected_profile="readonly")
     assert ver["token_store_valid_0600"] is False
     assert ver["valid"] is False
 
 
 def test_rate_limiter_rolling_window_and_per_token_isolation() -> None:
     now = [1000.0]
-    limiter = eos_mcp_http.McpHttpRateLimiter(max_requests=3, window_seconds=60.0, clock=lambda: now[0])
+    limiter = cns_mcp_http.McpHttpRateLimiter(max_requests=3, window_seconds=60.0, clock=lambda: now[0])
 
     for idx in range(3):
         allowed, rem, retry_after = limiter.consume("tok_a")
@@ -212,14 +212,14 @@ def test_rate_limiter_rolling_window_and_per_token_isolation() -> None:
 
 def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: Path) -> None:
     repo = _init_minimal_repo(tmp_path)
-    tok_info = eos_mcp_http.ensure_mcp_http_token(repo, label="ro", profile="readonly")
+    tok_info = cns_mcp_http.ensure_mcp_http_token(repo, label="ro", profile="readonly")
     raw_token = str(tok_info["token"])
     fp = str(tok_info["fingerprint"])
 
     ping_body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode("utf-8")
 
     # 1. Non-loopback host refusal -> 403
-    non_lb = eos_mcp_http.process_mcp_http_request(
+    non_lb = cns_mcp_http.process_mcp_http_request(
         repo,
         host="0.0.0.0",
         auth_header=f"Bearer {raw_token}",
@@ -230,7 +230,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert non_lb["decision"] == "deny_non_loopback_bind"
 
     # 2. Missing / wrong bearer token -> 401
-    missing_auth = eos_mcp_http.process_mcp_http_request(
+    missing_auth = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header="",
@@ -241,10 +241,10 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert missing_auth["decision"] == "deny_unauthorized_bearer"
     assert "WWW-Authenticate" in missing_auth["headers"]
 
-    wrong_auth = eos_mcp_http.process_mcp_http_request(
+    wrong_auth = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
-        auth_header="Bearer eos_mcp_not_a_real_token",
+        auth_header="Bearer cns_mcp_not_a_real_token",
         body_bytes=ping_body,
         profile="readonly",
     )
@@ -252,7 +252,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert wrong_auth["decision"] == "deny_unauthorized_bearer"
 
     # 3. Profile mismatch -> 403
-    wrong_prof = eos_mcp_http.process_mcp_http_request(
+    wrong_prof = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_token}",
@@ -263,7 +263,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert wrong_prof["decision"] == "deny_invalid_profile"
 
     # 4. Disallowed JSON-RPC method -> 405
-    bad_method = eos_mcp_http.process_mcp_http_request(
+    bad_method = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_token}",
@@ -274,7 +274,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert bad_method["decision"] == "deny_method_not_allowed"
 
     # 5. Valid dispatch + rate-limit overflow -> 200 then 429
-    limiter = eos_mcp_http.McpHttpRateLimiter(max_requests=2, window_seconds=60.0)
+    limiter = cns_mcp_http.McpHttpRateLimiter(max_requests=2, window_seconds=60.0)
     calls: list[dict[str, Any]] = []
 
     def _mock_handler(payload: dict[str, Any], profile: str = "readonly") -> dict[str, Any]:
@@ -282,7 +282,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
         return {"jsonrpc": "2.0", "id": payload.get("id"), "result": {"pong": True}}
 
     for _ in range(2):
-        ok_res = eos_mcp_http.process_mcp_http_request(
+        ok_res = cns_mcp_http.process_mcp_http_request(
             repo,
             host="127.0.0.1",
             auth_header=f"Bearer {raw_token}",
@@ -297,7 +297,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
 
     assert len(calls) == 2
 
-    rate_limited = eos_mcp_http.process_mcp_http_request(
+    rate_limited = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_token}",
@@ -311,7 +311,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert int(rate_limited["headers"]["Retry-After"]) >= 1
 
     # 6. Notification returns 202 with empty body
-    notif_res = eos_mcp_http.process_mcp_http_request(
+    notif_res = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_token}",
@@ -323,7 +323,7 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
     assert notif_res["body_bytes"] == b""
 
     # 7. Audit log must be 0o600 and NEVER contain raw bearer token.
-    audit_path = repo / eos_mcp_http.MCP_HTTP_AUDIT_REL_PATH
+    audit_path = repo / cns_mcp_http.MCP_HTTP_AUDIT_REL_PATH
     assert audit_path.is_file()
     if os.name != "nt":
         assert stat.S_IMODE(audit_path.stat().st_mode) == 0o600
@@ -338,21 +338,21 @@ def test_process_mcp_http_request_auth_rate_limit_and_audit_redaction(tmp_path: 
 
 def test_real_eos_mcp_dispatch_readonly_vs_owner_readonly(tmp_path: Path) -> None:
     repo = _init_minimal_repo(tmp_path)
-    ro_tok = str(eos_mcp_http.ensure_mcp_http_token(repo, label="ro", profile="readonly")["token"])
+    ro_tok = str(cns_mcp_http.ensure_mcp_http_token(repo, label="ro", profile="readonly")["token"])
     owner_tok = str(
-        eos_mcp_http.ensure_mcp_http_token(repo, label="owner", profile="owner_readonly")["token"]
+        cns_mcp_http.ensure_mcp_http_token(repo, label="owner", profile="owner_readonly")["token"]
     )
 
     list_body = json.dumps({"jsonrpc": "2.0", "id": 10, "method": "tools/list", "params": {}}).encode("utf-8")
-    ro_list = eos_mcp_http.process_mcp_http_request(
+    ro_list = cns_mcp_http.process_mcp_http_request(
         repo, host="127.0.0.1", auth_header=f"Bearer {ro_tok}", body_bytes=list_body, profile="readonly"
     )
     assert ro_list["status_code"] == 200
     ro_tools = {t["name"] for t in ro_list["body"]["result"]["tools"]}
-    assert "eos_overview" in ro_tools
-    assert "eos_claim" not in ro_tools
+    assert "cns_overview" in ro_tools
+    assert "cns_claim" not in ro_tools
 
-    owner_list = eos_mcp_http.process_mcp_http_request(
+    owner_list = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {owner_tok}",
@@ -361,14 +361,14 @@ def test_real_eos_mcp_dispatch_readonly_vs_owner_readonly(tmp_path: Path) -> Non
     )
     assert owner_list["status_code"] == 200
     owner_tools = {t["name"] for t in owner_list["body"]["result"]["tools"]}
-    assert "eos_overview" in owner_tools
-    assert "eos_claim" not in owner_tools
-    assert "eos_inbox_add" not in owner_tools
+    assert "cns_overview" in owner_tools
+    assert "cns_claim" not in owner_tools
+    assert "cns_inbox_add" not in owner_tools
     for tname in owner_tools:
-        assert eos_mcp.TOOL_REGISTRY[tname].tier == "read"
+        assert cns_mcp.TOOL_REGISTRY[tname].tier == "read"
 
     # Calling write or human-only escape tools under owner_readonly must be denied.
-    for blocked_tool in ("eos_claim", "eos_policy_activate"):
+    for blocked_tool in ("cns_claim", "cns_policy_activate"):
         call_body = json.dumps(
             {
                 "jsonrpc": "2.0",
@@ -377,7 +377,7 @@ def test_real_eos_mcp_dispatch_readonly_vs_owner_readonly(tmp_path: Path) -> Non
                 "params": {"name": blocked_tool, "arguments": {}},
             }
         ).encode("utf-8")
-        res = eos_mcp_http.process_mcp_http_request(
+        res = cns_mcp_http.process_mcp_http_request(
             repo,
             host="127.0.0.1",
             auth_header=f"Bearer {owner_tok}",
@@ -395,16 +395,16 @@ def test_real_eos_mcp_dispatch_readonly_vs_owner_readonly(tmp_path: Path) -> Non
             "jsonrpc": "2.0",
             "id": 12,
             "method": "tools/call",
-            "params": {"name": "eos_overview", "arguments": {"exclude_private": False}},
+            "params": {"name": "cns_overview", "arguments": {"exclude_private": False}},
         }
     ).encode("utf-8")
-    ro_ov = eos_mcp_http.process_mcp_http_request(
+    ro_ov = cns_mcp_http.process_mcp_http_request(
         repo, host="127.0.0.1", auth_header=f"Bearer {ro_tok}", body_bytes=ov_body, profile="readonly"
     )
     ro_ov_data = json.loads(ro_ov["body"]["result"]["content"][0]["text"])
     assert ro_ov_data["exclude_private"] is True
 
-    owner_ov = eos_mcp_http.process_mcp_http_request(
+    owner_ov = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {owner_tok}",
@@ -418,18 +418,18 @@ def test_real_eos_mcp_dispatch_readonly_vs_owner_readonly(tmp_path: Path) -> Non
 def test_create_mcp_http_server_refuses_non_loopback_bind(tmp_path: Path) -> None:
     repo = _init_minimal_repo(tmp_path)
     with pytest.raises(ValueError, match="non-loopback"):
-        eos_mcp_http.create_mcp_http_server(repo, host="0.0.0.0", port=0)
+        cns_mcp_http.create_mcp_http_server(repo, host="0.0.0.0", port=0)
     with pytest.raises(ValueError, match="non-loopback"):
-        eos_mcp_http.create_mcp_http_server(repo, host="::", port=0)
+        cns_mcp_http.create_mcp_http_server(repo, host="::", port=0)
 
 
 def test_live_loopback_mcp_http_server_e2e(tmp_path: Path) -> None:
     repo = _init_minimal_repo(tmp_path)
-    tok_info = eos_mcp_http.ensure_mcp_http_token(repo, label="live", profile="owner_readonly")
+    tok_info = cns_mcp_http.ensure_mcp_http_token(repo, label="live", profile="owner_readonly")
     raw_token = str(tok_info["token"])
 
     try:
-        server = eos_mcp_http.create_mcp_http_server(
+        server = cns_mcp_http.create_mcp_http_server(
             repo,
             host="127.0.0.1",
             port=0,
@@ -505,7 +505,7 @@ def test_live_loopback_mcp_http_server_e2e(tmp_path: Path) -> None:
         assert exc_429.value.code == 429
         assert int(exc_429.value.headers.get("Retry-After", "0")) >= 1
 
-        audit_text = (repo / eos_mcp_http.MCP_HTTP_AUDIT_REL_PATH).read_text(encoding="utf-8")
+        audit_text = (repo / cns_mcp_http.MCP_HTTP_AUDIT_REL_PATH).read_text(encoding="utf-8")
         assert raw_token not in audit_text
     finally:
         server.shutdown()
@@ -518,7 +518,7 @@ def test_cloudflare_tunnel_recipe_doc_complete() -> None:
     assert doc_path.is_file()
     text = doc_path.read_text(encoding="utf-8")
     for required in (
-        "mcp.epicos.dev",
+        "mcp.swarmcns.ai",
         "cloudflared",
         "CF-Access-Client-Id",
         "CF-Access-Client-Secret",

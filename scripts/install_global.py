@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Install the out-of-repo Global Trusted EOS runtime (`~/.eos/trusted` + `~/.eos/bin/eos`).
+"""Install the out-of-repo Global Trusted SwarmCNS runtime (`~/.cns/trusted` + `~/.cns/bin/cns`).
 
-Running `~/.eos/bin/eos --repo /path/to/untrusted-repo ...` executes ONLY the
-verified framework files inside `~/.eos/trusted/` (never importing `.py` code from
-the target repository) and stores `~/.eos/trusted/OFFICIAL_MANIFEST.json` so
-`eos verify-repo` can detect tampered forks even if `<repo>/eos/EOS_MANIFEST.json`
-was rewritten by an attacker.
+Running `~/.cns/bin/cns --repo /path/to/untrusted-repo ...` executes ONLY the
+verified framework files inside `~/.cns/trusted/` (never importing `.py` code from
+the target repository) and stores `~/.cns/trusted/OFFICIAL_MANIFEST.json` so
+`cns verify-repo` can detect tampered forks even if `<repo>/cns/CNS_MANIFEST.json`
+or `<repo>/eos/CNS_MANIFEST.json` was rewritten by an attacker.
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ _SCRIPTS_DIR = str(ROOT / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from eos_version import EOS_VERSION  # noqa: E402
-from eos_trust import CORE_REQUIRED_EOS_FILES, PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
+from cns_trust import CORE_REQUIRED_EOS_FILES, PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
 import install_plugin  # noqa: E402
 
-OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
-OFFICIAL_SOURCE_URL = "https://github.com/novaspivack/eos"
+OFFICIAL_UPSTREAM_REPO = "swarmcns/swarmcns"
+OFFICIAL_SOURCE_URL = "https://github.com/swarmcns/swarmcns"
 PRESERVED_IN_REPO = PRESERVED_UNHASHED_EOS_FILES
 
 
@@ -48,7 +48,7 @@ def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
             os.chmod(dest, stat.S_IRUSR | stat.S_IWUSR)
         except OSError:
             pass
-    fd, tmp_raw = tempfile.mkstemp(prefix=".eos-global.", suffix=".tmp", dir=str(dest.parent))
+    fd, tmp_raw = tempfile.mkstemp(prefix=".cns-global.", suffix=".tmp", dir=str(dest.parent))
     tmp = Path(tmp_raw)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -84,14 +84,14 @@ def _build_official_manifest(trusted_dir: Path) -> dict[str, object]:
         if _is_ignored_global_source(p) or not p.is_file():
             continue
         rel = p.relative_to(trusted_dir).as_posix()
-        if rel in PRESERVED_IN_REPO or rel == "OFFICIAL_MANIFEST.json" or rel == "EOS_GLOBAL_SAFETY_RULE.md":
+        if rel in PRESERVED_IN_REPO or rel == "OFFICIAL_MANIFEST.json" or rel == "CNS_GLOBAL_SAFETY_RULE.md":
             continue
         if rel.startswith(("footers/", "instructions/")):
             continue
         file_sha256[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
     return {
         "schema_version": 1,
-        "eos_version": EOS_VERSION,
+        "cns_version": CNS_VERSION,
         "installed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "upstream_repo": OFFICIAL_UPSTREAM_REPO,
         "official_source_url": OFFICIAL_SOURCE_URL,
@@ -108,28 +108,52 @@ def _launcher_script(python_exe: str, trusted_dir: Path) -> str:
         "    if tok == '--repo' and idx + 2 < len(sys.argv):\n"
         "        rp = os.path.abspath(sys.argv[idx + 2])\n"
         "        blocked.add(rp)\n"
+        "        blocked.add(os.path.join(rp, 'cns'))\n"
         "        blocked.add(os.path.join(rp, 'eos'))\n"
         "    elif tok.startswith('--repo='):\n"
         "        rp = os.path.abspath(tok.split('=', 1)[1])\n"
         "        blocked.add(rp)\n"
+        "        blocked.add(os.path.join(rp, 'cns'))\n"
         "        blocked.add(os.path.join(rp, 'eos'))\n"
         "clean_path = [p for p in sys.path if p not in ('', '.') and os.path.abspath(p) not in blocked]\n"
         "sys.path[:] = [TRUSTED_DIR, *clean_path]\n"
+        "os.environ.setdefault('CNS_TRUSTED_RUNTIME', '1')\n"
         "os.environ.setdefault('EOS_TRUSTED_RUNTIME', '1')\n"
         "sys.argv[0] = os.path.join(TRUSTED_DIR, 'epic.py')\n"
         "runpy.run_path(sys.argv[0], run_name='__main__')\n"
     )
     return (
         "#!/bin/sh\n"
-        "# Trusted out-of-repo EOS CLI launcher (strips PYTHONPATH/PYTHONSTARTUP before Python starts).\n"
+        "# Trusted out-of-repo SwarmCNS CLI launcher (strips PYTHONPATH/PYTHONSTARTUP before Python starts).\n"
         "unset PYTHONPATH\n"
         "unset PYTHONSTARTUP\n"
         f"exec {shlex.quote(python_exe)} -c {shlex.quote(py_code)} \"$@\"\n"
     )
 
 
+def _cns_alias_wrapper_script() -> str:
+    return (
+        "#!/bin/sh\n"
+        "# Convenience SwarmCNS CLI alias delegating cleanly to 'cns'.\n"
+        "SCRIPT_DIR=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n"
+        "exec \"$SCRIPT_DIR/cns\" \"$@\"\n"
+    )
+
+
+def _legacy_eos_wrapper_script() -> str:
+    return (
+        "#!/bin/sh\n"
+        "# Deprecated EOS compatibility alias delegating to SwarmCNS CLI.\n"
+        "if [ -t 2 ] && [ -z \"${CNS_SUPPRESS_DEPRECATION_WARNING:-}\" ]; then\n"
+        "  echo \"[cns] WARNING: 'eos' command is deprecated in v2.0.0; use 'cns' instead (set CNS_SUPPRESS_DEPRECATION_WARNING=1 to silence).\" >&2\n"
+        "fi\n"
+        "SCRIPT_DIR=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n"
+        "exec \"$SCRIPT_DIR/cns\" \"$@\"\n"
+    )
+
+
 def _select_global_python(python_exe: str | None = None) -> str:
-    """Select a Python interpreter for ``~/.eos/bin/eos``, preferring one with ``yaml`` installed."""
+    """Select a Python interpreter for ``~/.cns/bin/cns``, preferring one with ``yaml`` installed."""
     if python_exe:
         return python_exe
     candidates: list[str] = []
@@ -161,11 +185,14 @@ def _select_global_python(python_exe: str | None = None) -> str:
 def _resolve_global_prefix(prefix: Path | str | None = None) -> Path:
     if prefix is not None:
         return Path(prefix).expanduser().resolve()
-    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
-    return Path(env_home).expanduser().resolve() if env_home else (Path.home() / ".eos").resolve()
+    for env_key in ("CNS_GLOBAL_HOME", "EOS_GLOBAL_HOME"):
+        env_home = os.environ.get(env_key, "").strip()
+        if env_home:
+            return Path(env_home).expanduser().resolve()
+    return (Path.home() / ".cns").resolve()
 
 
-def install_global_eos(
+def install_global_cns(
     prefix: Path | str | None = None,
     *,
     python_exe: str | None = None,
@@ -173,7 +200,7 @@ def install_global_eos(
     upgrade: bool = False,
     force: bool = False,
 ) -> dict[str, Path]:
-    """Install read-only official EOS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/eos``."""
+    """Install read-only official SwarmCNS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/cns``."""
     base = _resolve_global_prefix(prefix)
     trusted_dir = base / "trusted"
     bin_dir = base / "bin"
@@ -189,16 +216,16 @@ def install_global_eos(
             dest.mkdir(parents=True, exist_ok=True)
         elif src.is_file():
             data = src.read_bytes()
-            if rel.as_posix() == "eos_repo_config.yaml":
+            if rel.as_posix() == "cns_repo_config.yaml":
                 data = data.replace(b"tool_path: framework/epic.py", b"tool_path: eos/epic.py")
             _atomic_write_bytes(dest, data, mode=0o444)
 
-    for extra_name in ("EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md", "EOS_GLOBAL_SAFETY_RULE.md"):
+    for extra_name in ("CNS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md", "CNS_GLOBAL_SAFETY_RULE.md"):
         extra_src = ROOT / "instructions" / extra_name
         if extra_src.is_file():
             _atomic_write_bytes(trusted_dir / extra_name, extra_src.read_bytes(), mode=0o444)
 
-    for instr_name in ("AGENTS.example.md", "EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
+    for instr_name in ("AGENTS.example.md", "CNS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
         instr_src = ROOT / "instructions" / instr_name
         if instr_src.is_file():
             _atomic_write_bytes(trusted_dir / "instructions" / instr_name, instr_src.read_bytes(), mode=0o444)
@@ -218,10 +245,10 @@ def install_global_eos(
     manifest = _build_official_manifest(trusted_dir)
     _staged_v19_core = frozenset(
         {
-            "eos_remote_transport.py",
-            "eos_v19_gates.py",
-            "eos_cross_repo.py",
-            "eos_mandates.py",
+            "cns_remote_transport.py",
+            "cns_v19_gates.py",
+            "cns_cross_repo.py",
+            "cns_mandates.py",
         }
     )
     missing_core = [
@@ -232,32 +259,49 @@ def install_global_eos(
     ]
     if missing_core:
         raise RuntimeError(
-            f"Refusing global EOS install: missing required core runtime file(s) in {trusted_dir}: {', '.join(missing_core)}"
+            f"Refusing global SwarmCNS install: missing required core runtime file(s) in {trusted_dir}: {', '.join(missing_core)}"
         )
     manifest_path = trusted_dir / "OFFICIAL_MANIFEST.json"
     _atomic_write_bytes(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"), mode=0o444)
 
-    launcher_path = bin_dir / "eos"
+    launcher_path = bin_dir / "cns"
+    scns_launcher_path = bin_dir / "scns"
+    swarmcns_launcher_path = bin_dir / "swarmcns"
+    legacy_launcher_path = bin_dir / "eos"
     py = _select_global_python(python_exe)
     _atomic_write_bytes(launcher_path, _launcher_script(py, trusted_dir).encode("utf-8"), mode=0o755)
+    _atomic_write_bytes(scns_launcher_path, _cns_alias_wrapper_script().encode("utf-8"), mode=0o755)
+    _atomic_write_bytes(swarmcns_launcher_path, _cns_alias_wrapper_script().encode("utf-8"), mode=0o755)
+    _atomic_write_bytes(legacy_launcher_path, _legacy_eos_wrapper_script().encode("utf-8"), mode=0o755)
 
     out: dict[str, Path] = {
         "prefix": base,
         "trusted_dir": trusted_dir,
         "manifest_path": manifest_path,
         "launcher_path": launcher_path,
+        "scns_launcher_path": scns_launcher_path,
+        "swarmcns_launcher_path": swarmcns_launcher_path,
+        "legacy_launcher_path": legacy_launcher_path,
     }
     if install_global_rule_to is not None:
         rule_dest_dir = Path(install_global_rule_to).expanduser().resolve()
         rule_dest_dir.mkdir(parents=True, exist_ok=True)
-        rule_dest = rule_dest_dir / "eos-global-safety.md"
-        rule_src = ROOT / "instructions" / "EOS_GLOBAL_SAFETY_RULE.md"
-        if rule_dest.exists() and not (upgrade or force):
-            out["global_rule_preserved"] = rule_dest
+        rule_dest = rule_dest_dir / "cns-global-safety.md"
+        legacy_rule_dest = rule_dest_dir / "eos-global-safety.md"
+        rule_src = ROOT / "instructions" / "CNS_GLOBAL_SAFETY_RULE.md"
+        existing_rule = rule_dest if rule_dest.exists() else (legacy_rule_dest if legacy_rule_dest.exists() else None)
+        if existing_rule is not None and not (upgrade or force):
+            out["global_rule_preserved"] = existing_rule
         else:
-            _atomic_write_bytes(rule_dest, rule_src.read_bytes(), mode=0o644)
+            rule_bytes = rule_src.read_bytes()
+            _atomic_write_bytes(rule_dest, rule_bytes, mode=0o644)
+            if legacy_rule_dest.exists() and not legacy_rule_dest.is_symlink():
+                _atomic_write_bytes(legacy_rule_dest, rule_bytes, mode=0o644)
             out["global_rule_path"] = rule_dest
     return out
+
+
+install_global_eos = install_global_cns
 
 
 def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | None = None) -> dict[str, Any]:
@@ -272,17 +316,17 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
     except OSError:
         pass
     try:
-        import eos_doctor
-        import eos_rules_lint
+        import cns_doctor
+        import cns_rules_lint
 
-        for gf in eos_rules_lint._discover_global_rule_files(eff_home):
+        for gf in cns_rules_lint._discover_global_rule_files(eff_home):
             try:
                 gtext = gf.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
             if "eos" not in gtext.lower():
                 continue
-            for lineno, stale_v, _excerpt in eos_doctor._find_stale_eos_version_refs(gf, current_version):
+            for lineno, stale_v, _excerpt in cns_doctor._find_stale_eos_version_refs(gf, current_version):
                 stale_rules.append({"path": str(gf), "line": lineno, "stale_version": stale_v})
     except Exception:  # noqa: BLE001
         pass
@@ -320,7 +364,7 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
         ver_label = f"on v{sp['installed_version']}" if sp["installed_version"] else "un-stamped (legacy)"
         target_label = "Antigravity" if sp["target"] == "antigravity" else sp["target"].capitalize()
         plugin_upgrade_hint = (
-            f"{target_label} EOS plugin at {sp['install_dir']} is {ver_label} "
+            f"{target_label} SwarmCNS plugin at {sp['install_dir']} is {ver_label} "
             f"(expected v{current_version}); run: python3 scripts/install_plugin.py --target {sp['target']} --upgrade "
             "(or --target all --upgrade)"
         )
@@ -330,7 +374,7 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
             for sp in stale_plugins
         )
         plugin_upgrade_hint = (
-            f"{len(stale_plugins)} EOS IDE plugins differ from v{current_version} ({summary}); "
+            f"{len(stale_plugins)} SwarmCNS IDE plugins differ from v{current_version} ({summary}); "
             "run: python3 scripts/install_plugin.py --target all --upgrade"
         )
 
@@ -343,19 +387,19 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--prefix", type=Path, default=None, help="target global EOS prefix (default: ~/.eos)")
+    ap.add_argument("--prefix", type=Path, default=None, help="target global SwarmCNS prefix (default: ~/.cns)")
     ap.add_argument(
         "--install-rule-dir",
         type=Path,
         default=None,
-        help="optional global agent rules directory (e.g. ~/.gemini/config/rules) to write eos-global-safety.md",
+        help="optional global agent rules directory (e.g. ~/.gemini/config/rules) to write cns-global-safety.md",
     )
-    ap.add_argument("--upgrade", action="store_true", help="update an existing eos-global-safety.md rule file")
-    ap.add_argument("--force", action="store_true", help="overwrite an existing eos-global-safety.md rule file")
+    ap.add_argument("--upgrade", action="store_true", help="update an existing cns-global-safety.md / eos-global-safety.md rule file")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing cns-global-safety.md / eos-global-safety.md rule file")
     ap.add_argument(
         "--upgrade-plugins",
         action="store_true",
-        help="after installing/upgrading ~/.eos/trusted, also upgrade every already-installed IDE plugin",
+        help="after installing/upgrading ~/.cns/trusted, also upgrade every already-installed IDE plugin",
     )
     ap.add_argument("--dry-run", action="store_true", help="preview planned plugin upgrades without modifying disk")
     ap.add_argument(
@@ -373,11 +417,12 @@ def main(argv: list[str] | None = None) -> int:
             "prefix": eff_prefix,
             "trusted_dir": eff_prefix / "trusted",
             "manifest_path": eff_prefix / "trusted" / "OFFICIAL_MANIFEST.json",
-            "launcher_path": eff_prefix / "bin" / "eos",
+            "launcher_path": eff_prefix / "bin" / "cns",
+            "legacy_launcher_path": eff_prefix / "bin" / "eos",
             "dry_run": True,
         }
     else:
-        res = install_global_eos(
+        res = install_global_cns(
             args.prefix,
             install_global_rule_to=args.install_rule_dir,
             upgrade=args.upgrade,
@@ -388,12 +433,12 @@ def main(argv: list[str] | None = None) -> int:
         upgraded_plugins = install_plugin.upgrade_installed_plugins(
             home_dir=args.home_dir,
             dry_run=args.dry_run,
-            eos_home=res["prefix"],
+            cns_home=res["prefix"],
         )
     audit = (
         {"stale_global_rules": [], "stale_plugins": [], "plugin_upgrade_hint": None}
         if args.no_global_audit
-        else _audit_global_rules_and_plugins(EOS_VERSION, home_dir=args.home_dir)
+        else _audit_global_rules_and_plugins(CNS_VERSION, home_dir=args.home_dir)
     )
     if args.as_json:
         payload: dict[str, Any] = {k: (str(v) if isinstance(v, Path) else v) for k, v in res.items()}
@@ -406,10 +451,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(payload, indent=2))
     else:
         if args.dry_run:
-            print(f"Dry run: official EOS v{EOS_VERSION} trusted runtime target:")
+            print(f"Dry run: official SwarmCNS v{CNS_VERSION} trusted runtime target:")
         else:
-            print(f"Installed official EOS v{EOS_VERSION} trusted runtime:")
-        print(f"  Launcher:          {res['launcher_path']}")
+            print(f"Installed official SwarmCNS v{CNS_VERSION} trusted runtime:")
+        print(f"  Launcher:          {res['launcher_path']} (legacy alias: {res['legacy_launcher_path']})")
         print(f"  Trusted runtime:   {res['trusted_dir']} (read-only 0444)")
         print(f"  Official manifest: {res['manifest_path']}")
         if "global_rule_path" in res:
@@ -419,16 +464,16 @@ def main(argv: list[str] | None = None) -> int:
             for item in upgraded_plugins["results"]:
                 print(f"  - {item['target']}: {item['status']} ({item['install_dir']})")
         if audit["stale_global_rules"]:
-            print("\n⚠️  Stale EOS version references detected in global IDE rules:")
+            print("\n⚠️  Stale SwarmCNS/EOS version references detected in global IDE rules:")
             for hit in audit["stale_global_rules"]:
                 print(
-                    f"  - {hit['path']}:{hit['line']} references older EOS v{hit['stale_version']} "
+                    f"  - {hit['path']}:{hit['line']} references older v{hit['stale_version']} "
                     f"(consider removing hardcoded upper version numbers so global rules stay version-agnostic)"
                 )
         if audit["plugin_upgrade_hint"]:
             print(f"\n⚠️  {audit['plugin_upgrade_hint']}")
         print(f'\nAdd `{res["launcher_path"].parent}` to your PATH, then verify external repos safely with:')
-        print("  eos verify-repo --strict --repo /path/to/repo")
+        print("  cns verify-repo --strict --repo /path/to/repo")
     return 0 if (upgraded_plugins is None or upgraded_plugins.get("ok")) else 1
 
 

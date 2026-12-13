@@ -1,4 +1,4 @@
-"""Comprehensive unit & integration tests for EOS PR Proof Gate (`framework/eos_proof.py` & `gh check-pr`)."""
+"""Comprehensive unit & integration tests for EOS PR Proof Gate (`framework/cns_proof.py` & `gh check-pr`)."""
 from __future__ import annotations
 
 import argparse
@@ -26,9 +26,9 @@ if str(ROOT / "scripts") not in sys.path:
 
 from modules.github_bridge import bridge as gh_bridge  # noqa: E402
 from modules.github_bridge import hooks as gh_hooks  # noqa: E402
-import eos_device  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_security  # noqa: E402
+import cns_device  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -137,8 +137,8 @@ def test_evaluate_pr_proof_gate_all_256_states() -> None:
             req_cm,
             cm_distinct,
         ) = bits
-        verdict = eos_proof.evaluate_pr_proof_gate(*bits)
-        assert verdict in eos_proof.PR_PROOF_GATE_VERDICTS
+        verdict = cns_proof.evaluate_pr_proof_gate(*bits)
+        assert verdict in cns_proof.PR_PROOF_GATE_VERDICTS
         seen_verdicts.add(verdict)
 
         if not has_linked:
@@ -158,7 +158,7 @@ def test_evaluate_pr_proof_gate_all_256_states() -> None:
         else:
             assert verdict == "pass_verified"
 
-    assert seen_verdicts == set(eos_proof.PR_PROOF_GATE_VERDICTS)
+    assert seen_verdicts == set(cns_proof.PR_PROOF_GATE_VERDICTS)
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +167,7 @@ def test_evaluate_pr_proof_gate_all_256_states() -> None:
 
 
 def test_blast_radius_protected_paths_cannot_be_bypassed_by_allowed_globs() -> None:
-    res = eos_proof.classify_blast_radius(
+    res = cns_proof.classify_blast_radius(
         diff_paths=[
             "src/app.py",
             ".github/workflows/deploy.yml",
@@ -176,7 +176,7 @@ def test_blast_radius_protected_paths_cannot_be_bypassed_by_allowed_globs() -> N
             "docs/guide.md",
         ],
         owns_paths=["src/app.py"],
-        protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+        protected_paths=cns_security.DEFAULT_PROTECTED_PATHS,
         allowed_unowned_globs=["**", ".github/**", ".env*", "specs/**/evidence/**"],
     )
     assert res["in_scope"] == ["src/app.py"]
@@ -186,10 +186,10 @@ def test_blast_radius_protected_paths_cannot_be_bypassed_by_allowed_globs() -> N
     assert res["non_protected_creep"] is False
 
     # Broad root wildcards in owns_paths also cannot authorize protected paths
-    res_wild = eos_proof.classify_blast_radius(
+    res_wild = cns_proof.classify_blast_radius(
         diff_paths=[".github/workflows/ci.yml", "src/app.py"],
         owns_paths=["**"],
-        protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+        protected_paths=cns_security.DEFAULT_PROTECTED_PATHS,
     )
     assert res_wild["protected_escapes"] == [".github/workflows/ci.yml"]
     assert res_wild["in_scope"] == ["src/app.py"]
@@ -208,14 +208,14 @@ def test_diff_path_rejects_traversal_absolute_control_chars_and_symlink_escapes(
         symlink_supported = False
 
     for bad in ("../secret.txt", "a/../../b.py", "/etc/passwd", "C:\\Windows\\win.ini", "bad\x00path.py", "bidi\u202epy"):
-        with pytest.raises(eos_proof.ProofPathError):
-            eos_proof.normalize_diff_path(bad, repo_root=repo)
+        with pytest.raises(cns_proof.ProofPathError):
+            cns_proof.normalize_diff_path(bad, repo_root=repo)
 
     if symlink_supported:
-        with pytest.raises(eos_proof.ProofPathError):
-            eos_proof.normalize_diff_path("escape_link", repo_root=repo)
+        with pytest.raises(cns_proof.ProofPathError):
+            cns_proof.normalize_diff_path("escape_link", repo_root=repo)
 
-    assert eos_proof.normalize_diff_path("./src//app.py", repo_root=repo) == "src/app.py"
+    assert cns_proof.normalize_diff_path("./src//app.py", repo_root=repo) == "src/app.py"
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +237,7 @@ def test_shallow_clone_and_missing_merge_base_fail_closed(tmp_path: Path) -> Non
         capture_output=True,
         text=True,
     )
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         shallow,
         epic_path=shallow / "specs" / "EPIC_001_TST",
         card_ids=["S1-01"],
@@ -252,7 +252,7 @@ def test_shallow_clone_and_missing_merge_base_fail_closed(tmp_path: Path) -> Non
     assert "fetch-depth: 0" in (res["diff_error"] or "")
 
     # Non-shallow repo with non-existent base ref also fails closed
-    res_missing = eos_proof.run_pr_proof_check(
+    res_missing = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -283,7 +283,7 @@ def test_receipt_binding_spoofing_hash_mismatch_and_head_drift(tmp_path: Path) -
     _git(repo, "commit", "-qm", "verify and mark S1-01 done")
 
     # Clean pass (only _eos metadata changed after verify commit; src/app.py unchanged after verify)
-    res_ok = eos_proof.run_pr_proof_check(
+    res_ok = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -302,7 +302,7 @@ def test_receipt_binding_spoofing_hash_mismatch_and_head_drift(tmp_path: Path) -
     _git(repo, "add", "src/app.py")
     _git(repo, "commit", "-qm", "post-verify edit")
 
-    res_drift = eos_proof.run_pr_proof_check(
+    res_drift = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -350,7 +350,7 @@ def test_cross_model_and_non_blocking_same_model_self_audit_notice(tmp_path: Pat
     )
 
     # Non-blocking notice when require_cross_model is False
-    res_warn = eos_proof.run_pr_proof_check(
+    res_warn = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -365,7 +365,7 @@ def test_cross_model_and_non_blocking_same_model_self_audit_notice(tmp_path: Pat
     assert "Same-Model Self-Audit" in res_warn["markdown"]
 
     # Blocking fail when require_cross_model is True
-    res_fail = eos_proof.run_pr_proof_check(
+    res_fail = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -401,7 +401,7 @@ def test_private_card_host_path_and_secret_redaction_in_proof_packet(tmp_path: P
     epic_mod.atomic_write_text(cpath, "\n".join(lines) + "\n", encoding="utf-8")
 
     # Record a usage event with an actor handle that must NOT leak
-    eos_device.record_usage_event(
+    cns_device.record_usage_event(
         repo,
         kind="claim",
         card_uid="EPIC_001_TST/S1-01",
@@ -410,7 +410,7 @@ def test_private_card_host_path_and_secret_redaction_in_proof_packet(tmp_path: P
         actor="secret-human-handle",
     )
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -427,7 +427,7 @@ def test_private_card_host_path_and_secret_redaction_in_proof_packet(tmp_path: P
     assert res["efficiency"]["usage_24h"]["tokens_24h"] == 1500
 
     # Also check sanitize_public_text directly
-    scrubbed = eos_proof.sanitize_public_text(
+    scrubbed = cns_proof.sanitize_public_text(
         "Failed at /home/bob/proj/.eos-local/ledger.json with ghp_1234567890abcdefghijklmno",
         repo_root=repo,
     )
@@ -508,37 +508,37 @@ def test_cli_gh_check_pr_formats_discovery_and_site_snapshot(tmp_path: Path) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_eos_proof_delegates_model_normalization_inherits_skeptic_and_fails_closed(
+def test_cns_proof_delegates_model_normalization_inherits_skeptic_and_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # 1. _normalize_model_family delegates to eos_orchestrator.normalize_model_family (including antigravity-neon)
-    assert not hasattr(eos_proof, "_MODEL_FAMILY_PREFIXES")
-    assert eos_proof._normalize_model_family("antigravity-neon") == "google_gemini"
-    assert eos_proof._normalize_model_family("claude-sonnet-4-5") == "anthropic_claude"
-    assert eos_proof._normalize_model_family("unknown-custom-model") == ""
+    # 1. _normalize_model_family delegates to cns_orchestrator.normalize_model_family (including antigravity-neon)
+    assert not hasattr(cns_proof, "_MODEL_FAMILY_PREFIXES")
+    assert cns_proof._normalize_model_family("antigravity-neon") == "google_gemini"
+    assert cns_proof._normalize_model_family("claude-sonnet-4-5") == "anthropic_claude"
+    assert cns_proof._normalize_model_family("unknown-custom-model") == ""
 
     # 2. load_pr_proof_config inherits require_cross_model from skeptic.require_different_model_family & Master Policy
-    cfg_inherited = eos_proof.load_pr_proof_config({"skeptic": {"require_different_model_family": True}})
+    cfg_inherited = cns_proof.load_pr_proof_config({"skeptic": {"require_different_model_family": True}})
     assert cfg_inherited["require_cross_model"] is True
 
     master = tmp_path / "proof_master_policy.yaml"
     master.write_text("skeptic:\n  require_different_model_family: true\n", encoding="utf-8")
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(master))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(master))
     repo, ep_dir = _init_git_epic_repo(tmp_path, "cm_inherit_repo")
     # Even if repo sets pr_proof.require_cross_model: false, Master Policy lock keeps it True
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8") + "\npr_proof:\n  require_cross_model: false\n",
         encoding="utf-8",
     )
-    loaded_cfg = eos_proof.load_pr_proof_config(
+    loaded_cfg = cns_proof.load_pr_proof_config(
         {"pr_proof": {"require_cross_model": False}},
         repo_root=repo,
     )
     assert loaded_cfg["require_cross_model"] is True
 
     # 3. Missing/unknown model families fail CLOSED when require_cross_model=True, even when agent handles differ!
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "none_master_policy.yaml"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "none_master_policy.yaml"))
     cfg_path.write_text(
         "repo_id: cm-inherit\napproval_authority: Owner\ntool_path: eos/epic.py\n"
         "skeptic:\n  require_different_model_family: true\n",
@@ -565,7 +565,7 @@ def test_eos_proof_delegates_model_normalization_inherits_skeptic_and_fails_clos
     epic_mod.set_front_matter(lines, fm_end, {"skeptic_by": "bob-rev"}, cpath.name)
     epic_mod.atomic_write_text(cpath, "\n".join(lines) + "\n", encoding="utf-8")
 
-    res_fail = eos_proof.run_pr_proof_check(
+    res_fail = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -581,7 +581,7 @@ def test_eos_proof_delegates_model_normalization_inherits_skeptic_and_fails_clos
 def test_nested_private_epic_full_redaction_and_receipt_command_repo_root_scrubbing(tmp_path: Path) -> None:
     repo, _pub_ep = _init_git_epic_repo(tmp_path, "priv_nested_repo")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nstreams:\n  - id: priv\n    title: Private Stream\n    path: .eos-local/private\n    kind: epics_dir\n    private: true\n",
@@ -618,11 +618,11 @@ def test_nested_private_epic_full_redaction_and_receipt_command_repo_root_scrubb
 
     # Test parse_verify_receipt scrubs repo_root from command directly
     rec_path = priv_ep_dir / "evidence" / "verify-S1-01.log"
-    parsed_rec = eos_proof.parse_verify_receipt(rec_path, "evidence/verify-S1-01.log", None, repo_root=repo)
+    parsed_rec = cns_proof.parse_verify_receipt(rec_path, "evidence/verify-S1-01.log", None, repo_root=repo)
     assert parsed_rec is not None
     assert str(repo.resolve()) not in (parsed_rec["command"] or "")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=priv_ep_dir,
         card_ids=["S1-01"],
@@ -656,7 +656,7 @@ def test_github_bridge_format_pr_comment_and_site_snapshot_redact_private_epics(
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(".eos-local/\nspecs/private_bucket/\n", encoding="utf-8")
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "version: 1\nmodules:\n  - github_bridge\nstreams:\n"
         "  - id: priv-stream\n    title: Private Stream\n    kind: epics_dir\n"
         "    path: specs/private_bucket\n    private: true\n",
@@ -748,7 +748,7 @@ def test_single_commit_pr_flow_passes_with_owned_files_sha256(tmp_path: Path) ->
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "feat(S1-01): edit, verify, release, commit")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -771,7 +771,7 @@ def test_single_commit_pr_pre_commit_post_verify_edit_fails_closed(tmp_path: Pat
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "feat(S1-01): tampered before commit")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -795,7 +795,7 @@ def test_single_commit_pr_post_commit_edit_fails_closed(tmp_path: Path) -> None:
     _git(repo, "add", "src/app.py")
     _git(repo, "commit", "-qm", "post-commit unverified edit")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -811,7 +811,7 @@ def test_single_commit_pr_post_commit_edit_fails_closed(tmp_path: Path) -> None:
 
 
 def test_require_different_agent_does_not_enable_require_cross_model(tmp_path: Path) -> None:
-    cfg = eos_proof.load_pr_proof_config(
+    cfg = cns_proof.load_pr_proof_config(
         {"skeptic": {"require_different_agent": True, "require_different_model_family": False}}
     )
     assert cfg["require_cross_model"] is False
@@ -819,7 +819,7 @@ def test_require_different_agent_does_not_enable_require_cross_model(tmp_path: P
     # End-to-end: repo with require_different_agent: true & require_different_model_family: false
     # and release(..., skeptic_by=...) with auto_on_done: false shows real auditor attribution and passes
     repo, ep_dir = _init_git_epic_repo(tmp_path, "diff_agent_only_repo")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: diff-agent-only\napproval_authority: Owner\ntool_path: eos/epic.py\n"
         "skeptic:\n  auto_on_done: false\n  require_different_agent: true\n  require_different_model_family: false\n",
@@ -845,7 +845,7 @@ def test_require_different_agent_does_not_enable_require_cross_model(tmp_path: P
         note="Released with independent reviewer",
         skeptic_by="bob-rev",
     )
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],

@@ -23,14 +23,14 @@ for _p in (FRAMEWORK, SCRIPTS, MODULES_RELEASES):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_factory  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_security  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_factory  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 import releases as rel_mod  # noqa: E402
@@ -54,7 +54,7 @@ def _run_py(
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("PORTABLE_EOS_CONFIG", "EXAMPLE_EOS_CONFIG", "EOS_TRUSTED_RUNTIME")
+        if k not in ("PORTABLE_EOS_CONFIG", "EXAMPLE_EOS_CONFIG", "CNS_TRUSTED_RUNTIME")
     }
     if extra_env:
         env.update(extra_env)
@@ -138,18 +138,18 @@ def _create_verified_rel_card(
 def test_p1_3_strict_head_catches_non_owned_code_drift_and_allows_clean_one_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_config.clear_module_hook_cache()
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "absent_mp.yaml"))
+    cns_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "absent_mp.yaml"))
     repo, ep_rel = _init_git_releases_repo(tmp_path, "p1_3_strict_head")
 
     _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "high-assurance", "--write")
-    _git(repo, "add", "eos/eos_repo_config.yaml")
+    _git(repo, "add", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable high-assurance release_playbook")
 
     rel_card = _create_verified_rel_card(repo, ep_rel, "REL-01", commit=True)
 
     # Clean 1-commit flow passes strict_head=True and run_release_gate_check.
-    fresh_ok = eos_proof.check_receipt_head_freshness(
+    fresh_ok = cns_proof.check_receipt_head_freshness(
         repo, rel_card, require_cross_model=True, strict_head=True
     )
     assert fresh_ok["head_matches"] is True
@@ -159,12 +159,12 @@ def test_p1_3_strict_head_catches_non_owned_code_drift_and_allows_clean_one_comm
     assert gate_ok["ready"] is True
     assert gate_ok["gate_decision"] == "allow_release"
 
-    # An _eos/-only commit after verification still passes strict_head=True.
+    # An _cns/-only commit after verification still passes strict_head=True.
     ep = epic_mod.load_epic(repo / ep_rel)
     epic_mod.new_card(ep, "S1-99", "Done note", "S1", status="done", acceptance="- [x] ok")
-    _git(repo, "add", f"{ep_rel}/_eos/work/S1-99.md")
+    _git(repo, "add", f"{ep_rel}/_cns/work/S1-99.md")
     _git(repo, "commit", "-qm", "eos-only metadata commit")
-    assert eos_proof.check_receipt_head_freshness(
+    assert cns_proof.check_receipt_head_freshness(
         repo, rel_card, require_cross_model=True, strict_head=True
     )["head_matches"] is True
 
@@ -174,17 +174,17 @@ def test_p1_3_strict_head_catches_non_owned_code_drift_and_allows_clean_one_comm
     _git(repo, "commit", "-qm", "late commit outside owns_paths")
 
     # Default PR-scoped mode (strict_head=False) ignores non-owned file, whereas strict_head=True catches it!
-    non_strict = eos_proof.check_receipt_head_freshness(
+    non_strict = cns_proof.check_receipt_head_freshness(
         repo, rel_card, require_cross_model=True, strict_head=False
     )
     assert non_strict["head_matches"] is True
 
-    strict_res = eos_proof.check_receipt_head_freshness(
+    strict_res = cns_proof.check_receipt_head_freshness(
         repo, rel_card, require_cross_model=True, strict_head=True
     )
     assert strict_res["head_matches"] is False
     assert strict_res["ok"] is False
-    assert any("non-_eos/" in r for r in strict_res["reasons"])
+    assert any("non-_cns/" in r or "non-_eos/" in r for r in strict_res["reasons"])
 
     gate_fail = rel_mod.run_release_gate_check(repo, epic_path=ep_rel, card_id="REL-01")
     assert gate_fail["ready"] is False
@@ -194,11 +194,11 @@ def test_p1_3_strict_head_catches_non_owned_code_drift_and_allows_clean_one_comm
 def test_p1_3_strict_head_catches_non_owned_file_bundled_in_receipt_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_config.clear_module_hook_cache()
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "absent_mp.yaml"))
+    cns_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "absent_mp.yaml"))
     repo, ep_rel = _init_git_releases_repo(tmp_path, "p1_3_bundled")
     _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "standard", "--write")
-    _git(repo, "add", "eos/eos_repo_config.yaml")
+    _git(repo, "add", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "enable standard playbook")
 
     rel_card = _create_verified_rel_card(repo, ep_rel, "REL-01", commit=False)
@@ -207,7 +207,7 @@ def test_p1_3_strict_head_catches_non_owned_file_bundled_in_receipt_commit(
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "bundle receipt with unverified non-owned edit")
 
-    strict_res = eos_proof.check_receipt_head_freshness(repo, rel_card, strict_head=True)
+    strict_res = cns_proof.check_receipt_head_freshness(repo, rel_card, strict_head=True)
     assert strict_res["head_matches"] is False
 
     gate_fail = rel_mod.run_release_gate_check(repo, epic_path=ep_rel, card_id="REL-01")
@@ -223,12 +223,12 @@ def test_p1_3_strict_head_catches_non_owned_file_bundled_in_receipt_commit(
 def test_p1_4_releases_propagates_symlinked_and_malformed_master_policy_and_clamps_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_git_releases_repo(tmp_path, "p1_4_mp")
 
     # Configure repo with weakest minimal profile + formal_qa disabled.
     _run_py(repo, "eos/epic.py", "rel", "init-playbook", "--profile", "minimal", "--write")
-    _git(repo, "add", "eos/eos_repo_config.yaml")
+    _git(repo, "add", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "set minimal release_playbook")
 
     # Same-model writer/auditor REL-01 card (normally passes minimal/standard).
@@ -242,39 +242,39 @@ def test_p1_4_releases_propagates_symlinked_and_malformed_master_policy_and_clam
         skeptic_by="claude-auditor",
     )
 
-    # 1. Symlinked master_policy.yaml must raise EosConfigError (never swallowed).
+    # 1. Symlinked master_policy.yaml must raise SwarmCNSConfigError (never swallowed).
     outside = tmp_path / "outside_mp.yaml"
     outside.write_text("release_playbook:\n  profile: minimal\n", encoding="utf-8")
     g_home = tmp_path / "global_home_sym"
     g_home.mkdir()
     sym_mp = g_home / "master_policy.yaml"
     sym_mp.symlink_to(outside)
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(g_home))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(g_home))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
 
-    with pytest.raises(eos_config.EosConfigError, match="symlink"):
+    with pytest.raises(cns_config.SwarmCNSConfigError, match="symlink"):
         rel_mod.load_release_playbook_config(repo)
-    with pytest.raises(eos_config.EosConfigError, match="symlink"):
+    with pytest.raises(cns_config.SwarmCNSConfigError, match="symlink"):
         rel_mod.run_release_gate_check(repo, epic_path=ep_rel, card_id="REL-01")
 
-    # 2. Symlinked EOS_GLOBAL_HOME directory must raise EosConfigError.
+    # 2. Symlinked CNS_GLOBAL_HOME directory must raise SwarmCNSConfigError.
     real_home = tmp_path / "real_global_home"
     real_home.mkdir()
     (real_home / "master_policy.yaml").write_text("release_playbook:\n  profile: standard\n", encoding="utf-8")
     sym_dir = tmp_path / "sym_global_home"
     sym_dir.symlink_to(real_home)
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(sym_dir))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(sym_dir))
 
-    with pytest.raises(eos_config.EosConfigError, match="symlink"):
+    with pytest.raises(cns_config.SwarmCNSConfigError, match="symlink"):
         rel_mod.load_release_playbook_config(repo)
 
-    # 3. Malformed YAML in master_policy.yaml must raise EosConfigError (never swallowed).
+    # 3. Malformed YAML in master_policy.yaml must raise SwarmCNSConfigError (never swallowed).
     bad_home = tmp_path / "bad_yaml_home"
     bad_home.mkdir()
     (bad_home / "master_policy.yaml").write_text("release_playbook: [\nbad yaml\n", encoding="utf-8")
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(bad_home))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(bad_home))
 
-    with pytest.raises(eos_config.EosConfigError):
+    with pytest.raises(cns_config.SwarmCNSConfigError):
         rel_mod.load_release_playbook_config(repo)
 
     # 4. master_policy release_playbook.profile: high_assurance clamps profile & raises implied flags.
@@ -284,7 +284,7 @@ def test_p1_4_releases_propagates_symlinked_and_malformed_master_policy_and_clam
         yaml.safe_dump({"release_playbook": {"profile": "high_assurance"}}),
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(ha_home))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(ha_home))
 
     pb = rel_mod.load_release_playbook_config(repo)
     assert pb["profile"] == "high_assurance"
@@ -315,7 +315,7 @@ def test_p1_4_releases_propagates_symlinked_and_malformed_master_policy_and_clam
 
 
 # ---------------------------------------------------------------------------
-# 3. [P2-3] eos_factory.py omitted release_playbook & security.protected_paths
+# 3. [P2-3] cns_factory.py omitted release_playbook & security.protected_paths
 # ---------------------------------------------------------------------------
 
 
@@ -338,7 +338,7 @@ def test_p2_3_factory_clamps_omitted_release_playbook_and_enforces_security_prot
 ) -> None:
     repo = tmp_path / "factory_p2_3"
     (repo / "eos").mkdir(parents=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text("repo_id: demo\n", encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("repo_id: demo\n", encoding="utf-8")
 
     mp = {
         "release_playbook": {"profile": "high_assurance"},
@@ -346,8 +346,8 @@ def test_p2_3_factory_clamps_omitted_release_playbook_and_enforces_security_prot
     }
 
     # 1. Omitted release_playbook AND omitted protected_paths: compiled output is monotonically clamped!
-    (repo / "eos_factory.yaml").write_text(yaml.safe_dump(_minimal_factory(), sort_keys=False), encoding="utf-8")
-    plan = eos_factory.plan_factory_apply(repo, master_policy=mp)
+    (repo / "cns_factory.yaml").write_text(yaml.safe_dump(_minimal_factory(), sort_keys=False), encoding="utf-8")
+    plan = cns_factory.plan_factory_apply(repo, master_policy=mp)
     assert plan["allowed"] is True
     compiled = plan["compiled_config"]
     assert compiled is not None
@@ -360,37 +360,37 @@ def test_p2_3_factory_clamps_omitted_release_playbook_and_enforces_security_prot
     assert "vault/*.key" in compiled["security"]["protected_paths"]
 
     # 2. Explicitly disabling formal_qa under high_assurance master_policy is denied.
-    (repo / "eos_factory.yaml").write_text(
+    (repo / "cns_factory.yaml").write_text(
         yaml.safe_dump(_minimal_factory(release_playbook={"formal_qa": {"enabled": False}}), sort_keys=False),
         encoding="utf-8",
     )
-    denied_rp = eos_factory.plan_factory_apply(repo, master_policy=mp)
+    denied_rp = cns_factory.plan_factory_apply(repo, master_policy=mp)
     assert denied_rp["allowed"] is False
     assert denied_rp["decision"] == "deny_exceeds_master_policy"
 
     # 3. Declaring security.protected_paths without master_policy patterns (even when top-level protected_paths omits or includes them) is denied!
-    (repo / "eos_factory.yaml").write_text(
+    (repo / "cns_factory.yaml").write_text(
         yaml.safe_dump(
-            _minimal_factory(security={"protected_paths": list(eos_security.DEFAULT_PROTECTED_PATHS)}),
+            _minimal_factory(security={"protected_paths": list(cns_security.DEFAULT_PROTECTED_PATHS)}),
             sort_keys=False,
         ),
         encoding="utf-8",
     )
-    denied_pp = eos_factory.plan_factory_apply(repo, master_policy=mp)
+    denied_pp = cns_factory.plan_factory_apply(repo, master_policy=mp)
     assert denied_pp["allowed"] is False
     assert denied_pp["decision"] == "deny_exceeds_master_policy"
     assert any("security.protected_paths" in v for v in denied_pp["violations"])
 
     # 4. Including master_policy patterns in both declared lists passes cleanly.
-    full_pp = [*eos_security.DEFAULT_PROTECTED_PATHS, "secrets/**", "vault/*.key"]
-    (repo / "eos_factory.yaml").write_text(
+    full_pp = [*cns_security.DEFAULT_PROTECTED_PATHS, "secrets/**", "vault/*.key"]
+    (repo / "cns_factory.yaml").write_text(
         yaml.safe_dump(
             _minimal_factory(protected_paths=full_pp, security={"protected_paths": full_pp}),
             sort_keys=False,
         ),
         encoding="utf-8",
     )
-    ok_pp = eos_factory.plan_factory_apply(repo, master_policy=mp)
+    ok_pp = cns_factory.plan_factory_apply(repo, master_policy=mp)
     assert ok_pp["allowed"] is True
     assert ok_pp["decision"] == "allow_factory_apply"
 
@@ -430,8 +430,8 @@ def test_p2_5_doc18_handles_unlink_file_not_found_race_and_oserror_cleanly(
             raise FileNotFoundError(2, "No such file or directory", str(p))
         real_unlink(p)
 
-    monkeypatch.setattr(eos_doctor.os, "unlink", _race_unlink)
-    rep_fnf = eos_doctor.run_doctor(repo_fnf, include_global=False, check_epics=False, fix_stale_locks=True)
+    monkeypatch.setattr(cns_doctor.os, "unlink", _race_unlink)
+    rep_fnf = cns_doctor.run_doctor(repo_fnf, include_global=False, check_epics=False, fix_stale_locks=True)
     assert rep_fnf["workspace_friction_summary"]["locks_removed"] == 0
     assert rep_fnf["workspace_friction_summary"]["locks_refused"] == 0
 
@@ -443,8 +443,8 @@ def test_p2_5_doc18_handles_unlink_file_not_found_race_and_oserror_cleanly(
             raise PermissionError(13, "Permission denied", str(p))
         real_unlink(p)
 
-    monkeypatch.setattr(eos_doctor.os, "unlink", _perm_unlink)
-    rep_perm = eos_doctor.run_doctor(repo_perm, include_global=False, check_epics=False, fix_stale_locks=True)
+    monkeypatch.setattr(cns_doctor.os, "unlink", _perm_unlink)
+    rep_perm = cns_doctor.run_doctor(repo_perm, include_global=False, check_epics=False, fix_stale_locks=True)
     assert rep_perm["workspace_friction_summary"]["locks_removed"] == 0
     assert rep_perm["workspace_friction_summary"]["locks_refused"] == 1
     doc18_findings = [f for f in rep_perm["findings"] if f.get("code") == "DOC-18"]
@@ -472,10 +472,10 @@ def test_p2_6_watch_board_watch_inbox_auto_enables_wake_mode(
 
     # Empty agent still fails loudly.
     with pytest.raises(ValueError, match="agent is required"):
-        eos_board.watch_board(repo, agent="", watch_inbox=True, wake_on_message=False)
+        cns_board.watch_board(repo, agent="", watch_inbox=True, wake_on_message=False)
 
     # Ensure triage_inbox exists before watching.
-    eos_intake.create_intake_drop(
+    cns_intake.create_intake_drop(
         repo,
         title="Baseline drop",
         body="baseline",
@@ -483,11 +483,11 @@ def test_p2_6_watch_board_watch_inbox_auto_enables_wake_mode(
         notify_board=False,
     )
 
-    monkeypatch.setattr(eos_board, "MIN_INBOX_POLL_INTERVAL_SECONDS", 0.02)
+    monkeypatch.setattr(cns_board, "MIN_INBOX_POLL_INTERVAL_SECONDS", 0.02)
 
     def _delayed_drop() -> None:
         time.sleep(0.08)
-        eos_intake.create_intake_drop(
+        cns_intake.create_intake_drop(
             repo,
             title="New Drop While Watching",
             body="hello",
@@ -497,7 +497,7 @@ def test_p2_6_watch_board_watch_inbox_auto_enables_wake_mode(
 
     t = threading.Thread(target=_delayed_drop, daemon=True)
     t.start()
-    rc, payload = eos_board.watch_board(
+    rc, payload = cns_board.watch_board(
         repo,
         agent="coord",
         timeout_seconds=2.0,
@@ -507,7 +507,7 @@ def test_p2_6_watch_board_watch_inbox_auto_enables_wake_mode(
         inbox_poll_interval=0.02,
     )
     t.join(timeout=2.0)
-    assert rc == eos_board.EXIT_NEW_INBOX_DROP
+    assert rc == cns_board.EXIT_NEW_INBOX_DROP
     assert payload["event"] == "NEW_INBOX_DROP"
     assert payload["count"] == 1
 
@@ -571,7 +571,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
     cfg_path.write_text(
         yaml.safe_dump(
             {
-                "expected_recipient_alias": "nova+eos-inbox-eos@example.com",
+                "expected_recipient_alias": "nova+cns-inbox-eos@example.com",
                 "sender_allowlist": ["trusted@example.com"],
                 "hmac_secret_env": "TEST_DRY_HMAC",
                 "max_body_bytes": 32768,
@@ -586,7 +586,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
     signed_valid = {
         "source_channel": "email_cloudflare",
         "sender": "trusted@example.com",
-        "recipient": "nova+eos-inbox-eos@example.com",
+        "recipient": "nova+cns-inbox-eos@example.com",
         "subject": "Signed Subject",
         "message_id": "<signed-1@example.com>",
         "authentication_results": "dkim=pass; dmarc=pass",
@@ -595,7 +595,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
     signed_evil_sender = {
         "source_channel": "email_cloudflare",
         "sender": "attacker@evil.example",
-        "recipient": "nova+eos-inbox-eos@example.com",
+        "recipient": "nova+cns-inbox-eos@example.com",
         "subject": "Evil Signed Subject",
         "message_id": "<signed-2@example.com>",
         "authentication_results": "dkim=pass; dmarc=pass",
@@ -607,7 +607,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Missing Envelope",
             "message_id": "<no-env@example.com>",
             "authentication_results": "dkim=pass; dmarc=pass",
@@ -628,7 +628,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Outer Looks Allowlisted",
             "message_id": "<outer-trusted@example.com>",
             "authentication_results": "dkim=pass; dmarc=pass",
@@ -639,7 +639,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Bad Sig",
             "message_id": "<bad-sig@example.com>",
             "authentication_results": "dkim=pass; dmarc=pass",
@@ -696,7 +696,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
         {
             "source_channel": "custom_unrecognized_channel",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Unknown Channel Missing HMAC",
             "message_id": "<unknown-chan@example.com>",
             "authentication_results": "dkim=pass; dmarc=pass",
@@ -705,7 +705,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
         {
             "source_channel": "email_cloudflare",
             "sender": "ignored@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Padded Nonce Replay",
             "message_id": "<padded-nonce@example.com>",
             "authentication_results": "dkim=pass; dmarc=pass",
@@ -727,7 +727,7 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
 
 def test_verifier_r1_ast_ratchets_pass() -> None:
     errs: list[str] = []
-    check_eos_invariants.check_v180_verifier_r1_core_ratchets(errs)
+    check_cns_invariants.check_v180_verifier_r1_core_ratchets(errs)
     assert errs == []
 
 
@@ -735,7 +735,7 @@ def test_module_hook_import_never_writes_pycache_and_starter_epic_validates_in_b
     tmp_path: Path,
 ) -> None:
     """In-process module loading must not pollute consumer repos with __pycache__, and starter epic must pass both in-process and CLI validation."""
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo = tmp_path / "consumer_no_pyc"
     repo.mkdir()
     installer.install(repo, modules=("releases",), with_starter=True)
@@ -743,7 +743,7 @@ def test_module_hook_import_never_writes_pycache_and_starter_epic_validates_in_b
     prev_dw = sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = False
-        hooks = eos_config.module_hooks_by_name(repo_root=repo)
+        hooks = cns_config.module_hooks_by_name(repo_root=repo)
         assert [name for name, _mod in hooks] == ["releases"]
     finally:
         sys.dont_write_bytecode = prev_dw
@@ -754,10 +754,10 @@ def test_module_hook_import_never_writes_pycache_and_starter_epic_validates_in_b
 
     # Starter epic passes strict validation BOTH in-process (framework/epic.py) and via vendored CLI (eos/epic.py)
     starter_dir = repo / "specs" / "EPIC_000_EOS"
-    readme_txt = (starter_dir / "_eos" / "README.md").read_text(encoding="utf-8")
+    readme_txt = (starter_dir / "_cns" / "README.md").read_text(encoding="utf-8")
     assert "eos/epic.py checkpoint" in readme_txt
     assert "framework/epic.py" not in readme_txt
-    log_files = list((starter_dir / "_eos" / "LOG").glob("*.md"))
+    log_files = list((starter_dir / "_cns" / "LOG").glob("*.md"))
     assert log_files and all("eos/epic.py init" in lf.read_text(encoding="utf-8") for lf in log_files)
     assert all("framework/epic.py" not in lf.read_text(encoding="utf-8") for lf in log_files)
     ep = epic_mod.load_epic(starter_dir)

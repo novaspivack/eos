@@ -19,8 +19,8 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import check_eos_invariants  # noqa: E402
-import eos_doctor  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_doctor  # noqa: E402
 
 RELEASE_WF = ROOT / ".github" / "workflows" / "release.yml"
 PUBLISH_PYPI_WF = ROOT / ".github" / "workflows" / "publish-pypi.yml"
@@ -115,7 +115,7 @@ def test_release_and_publish_pypi_workflow_schemas_and_security_invariants() -> 
 
 
 def test_doc13_passes_on_repository_workflows() -> None:
-    findings = eos_doctor._scan_github_workflow_hygiene(ROOT)
+    findings = cns_doctor._scan_github_workflow_hygiene(ROOT)
     rel_or_pypi = [
         f
         for f in findings
@@ -157,9 +157,9 @@ def test_changelog_extraction_and_release_body_against_real_changelog() -> None:
     assert heading_010.startswith("0.1.0")
     assert len(body_010) > 0
 
-    release_body = build_release_body(changelog_text, "1.4.0", "novaspivack/eos")
-    assert "[![Verified by EOS](" in release_body
-    assert "Verified by [EOS](https://github.com/novaspivack/eos)" in release_body
+    release_body = build_release_body(changelog_text, "1.4.0", "swarmcns/swarmcns")
+    assert "[![Verified by SwarmCNS](" in release_body
+    assert "Verified by [SwarmCNS](https://github.com/swarmcns/swarmcns)" in release_body
     assert "## 1.4.0 — 2026-12-09" in release_body
     assert "CHANGELOG.md#140--2026-12-09" in release_body
     assert "### Sync Your Fork & Upgrade" in release_body
@@ -181,15 +181,15 @@ def test_upsert_github_release_creates_and_updates_as_latest() -> None:
         calls.append((method, url, payload))
         if method == "GET":
             raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b"{}"))
-        return {"id": 101, "html_url": "https://github.com/novaspivack/eos/releases/tag/v1.5.0"}
+        return {"id": 101, "html_url": "https://github.com/swarmcns/swarmcns/releases/tag/v1.5.0"}
 
     res_create = upsert_github_release(
-        "novaspivack/eos", "v1.5.0", "body", "tok", request_fn=fake_create_req
+        "swarmcns/swarmcns", "v1.5.0", "body", "tok", request_fn=fake_create_req
     )
     assert res_create["id"] == 101
     assert calls[0][0] == "GET"
     assert calls[1][0] == "POST"
-    assert calls[1][1].endswith("/repos/novaspivack/eos/releases")
+    assert calls[1][1].endswith("/repos/swarmcns/swarmcns/releases")
     assert calls[1][2]["make_latest"] == "true"
     assert calls[1][2]["draft"] is False
     assert calls[1][2]["prerelease"] is False
@@ -200,14 +200,14 @@ def test_upsert_github_release_creates_and_updates_as_latest() -> None:
         update_calls.append((method, url, payload))
         if method == "GET":
             return {"id": 777}
-        return {"id": 777, "html_url": "https://github.com/novaspivack/eos/releases/tag/v1.5.0"}
+        return {"id": 777, "html_url": "https://github.com/swarmcns/swarmcns/releases/tag/v1.5.0"}
 
     res_update = upsert_github_release(
-        "novaspivack/eos", "v1.5.0", "updated body", "tok", request_fn=fake_update_req
+        "swarmcns/swarmcns", "v1.5.0", "updated body", "tok", request_fn=fake_update_req
     )
     assert res_update["id"] == 777
     assert update_calls[1][0] == "PATCH"
-    assert update_calls[1][1].endswith("/repos/novaspivack/eos/releases/777")
+    assert update_calls[1][1].endswith("/repos/swarmcns/swarmcns/releases/777")
     assert update_calls[1][2]["make_latest"] == "true"
 
 
@@ -218,8 +218,8 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
 
     comment_body = build_discussion_comment(
         tag="v1.5.0",
-        repo="novaspivack/eos",
-        release_url="https://github.com/novaspivack/eos/releases/tag/v1.5.0",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v1.5.0",
         heading_text="1.5.0 — 2026-12-09",
         section_body="- Automated release workflow.",
     )
@@ -240,11 +240,11 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
                 "repository": {
                     "discussion": {
                         "id": "DISC_5",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
-                                {"id": "C_1", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.5.00"}
+                                {"id": "C_1", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.5.00"}
                             ],
                         },
                     }
@@ -252,7 +252,7 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
             }
         }
 
-    res = post_discussion_announcement("novaspivack/eos", "v1.5.0", comment_body, "tok", request_fn=fake_req_post)
+    res = post_discussion_announcement("swarmcns/swarmcns", "v1.5.0", comment_body, "tok", request_fn=fake_req_post)
     assert res == {"id": "C_NEW", "url": "https://example/c"}
     assert len(posted_mutations) == 1
     assert posted_mutations[0]["discussionId"] == "DISC_5"
@@ -267,7 +267,7 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
                     "repository": {
                         "discussion": {
                             "id": "DISC_5",
-                            "url": "https://github.com/novaspivack/eos/discussions/5",
+                            "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                             "comments": {
                                 "pageInfo": {"hasNextPage": True, "endCursor": "CUR_1"},
                                 "nodes": [{"id": "C_1", "body": "Older v1.4.0 announcement"}],
@@ -281,13 +281,13 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
                 "repository": {
                     "discussion": {
                         "id": "DISC_5",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
                                 {
                                     "id": "C_2",
-                                    "body": "Announcing https://github.com/novaspivack/eos/releases/tag/v1.5.0",
+                                    "body": "Announcing https://github.com/swarmcns/swarmcns/releases/tag/v1.5.0",
                                 }
                             ],
                         },
@@ -296,7 +296,7 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
             }
         }
 
-    skipped = post_discussion_announcement("novaspivack/eos", "v1.5.0", comment_body, "tok", request_fn=fake_req_skip)
+    skipped = post_discussion_announcement("swarmcns/swarmcns", "v1.5.0", comment_body, "tok", request_fn=fake_req_skip)
     assert skipped is None
 
 
@@ -321,7 +321,7 @@ def test_sync_floating_major_tag_creates_and_updates_ref() -> None:
         return {"ref": "refs/tags/v1", "object": {"sha": target_sha}}
 
     res_create = sync_floating_major_tag(
-        "novaspivack/eos",
+        "swarmcns/swarmcns",
         "v1.5.0",
         target_sha,
         "tok",
@@ -329,10 +329,10 @@ def test_sync_floating_major_tag_creates_and_updates_ref() -> None:
     )
     assert res_create["ref"] == "refs/tags/v1"
     assert create_calls == [
-        ("GET", "https://api.github.com/repos/novaspivack/eos/git/ref/tags/v1", None),
+        ("GET", "https://api.github.com/repos/swarmcns/swarmcns/git/ref/tags/v1", None),
         (
             "POST",
-            "https://api.github.com/repos/novaspivack/eos/git/refs",
+            "https://api.github.com/repos/swarmcns/swarmcns/git/refs",
             {"ref": "refs/tags/v1", "sha": target_sha},
         ),
     ]
@@ -354,7 +354,7 @@ def test_sync_floating_major_tag_creates_and_updates_ref() -> None:
         return {"ref": "refs/tags/v1", "object": {"sha": new_sha}}
 
     res_update = sync_floating_major_tag(
-        "novaspivack/eos",
+        "swarmcns/swarmcns",
         "v1.5.0",
         new_sha,
         "tok",
@@ -362,10 +362,10 @@ def test_sync_floating_major_tag_creates_and_updates_ref() -> None:
     )
     assert res_update["object"]["sha"] == new_sha
     assert update_calls == [
-        ("GET", "https://api.github.com/repos/novaspivack/eos/git/ref/tags/v1", None),
+        ("GET", "https://api.github.com/repos/swarmcns/swarmcns/git/ref/tags/v1", None),
         (
             "PATCH",
-            "https://api.github.com/repos/novaspivack/eos/git/refs/tags/v1",
+            "https://api.github.com/repos/swarmcns/swarmcns/git/refs/tags/v1",
             {"sha": new_sha, "force": True},
         ),
     ]
@@ -387,7 +387,7 @@ def test_publish_mcp_workflow_pins_checkout_head_sha_and_passes_hygiene() -> Non
     assert checkout_step["uses"].startswith("actions/checkout@")
     assert checkout_step["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
 
-    findings = eos_doctor._scan_github_workflow_hygiene(ROOT)
+    findings = cns_doctor._scan_github_workflow_hygiene(ROOT)
     mcp_findings = [f for f in findings if f.get("path") == ".github/workflows/publish-mcp.yml"]
     assert mcp_findings == [], f"Unexpected DOC-13 findings on publish-mcp.yml: {mcp_findings}"
 
@@ -395,7 +395,7 @@ def test_publish_mcp_workflow_pins_checkout_head_sha_and_passes_hygiene() -> Non
 def test_self_referenced_action_tag_ratchet_positive_and_negative(tmp_path: Path) -> None:
     # Positive: live repository passes with zero errors
     live_errs: list[str] = []
-    check_eos_invariants.check_self_referenced_action_tags(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_self_referenced_action_tags(live_errs, repo_root=ROOT)
     assert live_errs == [], f"Live repo failed self-referenced action tag ratchet: {live_errs}"
 
     # Positive: synthetic repo with @v1 + maintained release.yml passes
@@ -403,17 +403,17 @@ def test_self_referenced_action_tag_ratchet_positive_and_negative(tmp_path: Path
     (good_repo / ".github" / "workflows").mkdir(parents=True)
     (good_repo / "examples" / "ci").mkdir(parents=True)
     (good_repo / "framework").mkdir(parents=True)
-    (good_repo / "framework" / "eos_version.py").write_text('EOS_VERSION = "1.5.0"\n', encoding="utf-8")
+    (good_repo / "framework" / "cns_version.py").write_text('CNS_VERSION = "1.5.0"\n', encoding="utf-8")
     (good_repo / ".github" / "workflows" / "release.yml").write_text(
         "name: Release\njobs:\n  release:\n    steps:\n      - run: |\n          # sync_floating_major_tag git/refs/tags/\n",
         encoding="utf-8",
     )
-    (good_repo / "examples" / "ci" / "eos-pr-proof.yml").write_text(
-        "jobs:\n  eos-proof:\n    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1\n",
+    (good_repo / "examples" / "ci" / "cns-pr-proof.yml").write_text(
+        "jobs:\n  eos-proof:\n    uses: swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v1\n",
         encoding="utf-8",
     )
     good_errs: list[str] = []
-    check_eos_invariants.check_self_referenced_action_tags(good_errs, repo_root=good_repo)
+    check_cns_invariants.check_self_referenced_action_tags(good_errs, repo_root=good_repo)
     assert good_errs == []
 
     # Negative 1: @v1 referenced when release.yml lacks floating major tag maintenance
@@ -424,12 +424,12 @@ def test_self_referenced_action_tag_ratchet_positive_and_negative(tmp_path: Path
         "name: Release\njobs:\n  release:\n    steps:\n      - run: echo release\n",
         encoding="utf-8",
     )
-    (unmaintained_repo / "examples" / "ci" / "eos-pr-proof.yml").write_text(
-        "jobs:\n  eos-proof:\n    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1\n",
+    (unmaintained_repo / "examples" / "ci" / "cns-pr-proof.yml").write_text(
+        "jobs:\n  eos-proof:\n    uses: swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v1\n",
         encoding="utf-8",
     )
     unmaintained_errs: list[str] = []
-    check_eos_invariants.check_self_referenced_action_tags(unmaintained_errs, repo_root=unmaintained_repo)
+    check_cns_invariants.check_self_referenced_action_tags(unmaintained_errs, repo_root=unmaintained_repo)
     assert any("@v1" in e and "release.yml" in e for e in unmaintained_errs), unmaintained_errs
 
     # Negative 2: unmaintained floating ref like @main or @v9 in action/workflow
@@ -437,21 +437,21 @@ def test_self_referenced_action_tag_ratchet_positive_and_negative(tmp_path: Path
     (bad_ref_repo / ".github" / "workflows").mkdir(parents=True)
     (bad_ref_repo / "actions" / "eos-proof-check").mkdir(parents=True)
     (bad_ref_repo / "framework").mkdir(parents=True)
-    (bad_ref_repo / "framework" / "eos_version.py").write_text('EOS_VERSION = "1.5.0"\n', encoding="utf-8")
+    (bad_ref_repo / "framework" / "cns_version.py").write_text('CNS_VERSION = "1.5.0"\n', encoding="utf-8")
     (bad_ref_repo / ".github" / "workflows" / "release.yml").write_text(
         "name: Release\njobs:\n  release:\n    steps:\n      - run: |\n          # sync_floating_major_tag git/refs/tags/\n",
         encoding="utf-8",
     )
-    (bad_ref_repo / ".github" / "workflows" / "eos-pr-proof-reusable.yml").write_text(
-        "jobs:\n  pr-proof:\n    steps:\n      - uses: novaspivack/eos/actions/eos-proof-check@main\n",
+    (bad_ref_repo / ".github" / "workflows" / "cns-pr-proof-reusable.yml").write_text(
+        "jobs:\n  pr-proof:\n    steps:\n      - uses: swarmcns/swarmcns/actions/cns-proof-check@main\n",
         encoding="utf-8",
     )
     (bad_ref_repo / "actions" / "eos-proof-check" / "action.yml").write_text(
-        "runs:\n  using: composite\n  steps:\n    - uses: novaspivack/eos/actions/helper@v9\n",
+        "runs:\n  using: composite\n  steps:\n    - uses: swarmcns/swarmcns/actions/helper@v9\n",
         encoding="utf-8",
     )
     bad_ref_errs: list[str] = []
-    check_eos_invariants.check_self_referenced_action_tags(bad_ref_errs, repo_root=bad_ref_repo)
+    check_cns_invariants.check_self_referenced_action_tags(bad_ref_errs, repo_root=bad_ref_repo)
     assert any("@main" in e for e in bad_ref_errs), bad_ref_errs
     assert any("@v9" in e for e in bad_ref_errs), bad_ref_errs
 
@@ -498,8 +498,8 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
 
     comment_body = build_discussion_comment(
         tag="v1.8.0",
-        repo="novaspivack/eos",
-        release_url="https://github.com/novaspivack/eos/releases/tag/v1.8.0",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v1.8.0",
         heading_text="1.8.0 — 2026-12-09",
         section_body="- See [Handbook](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md).",
     )
@@ -524,7 +524,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
                         "discussion": {
                             "id": variables["discussionId"],
                             "title": variables["title"],
-                            "url": "https://github.com/novaspivack/eos/discussions/5",
+                            "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         }
                     }
                 }
@@ -536,7 +536,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
                     "discussion": {
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.7.0 is live! (Control Plane)",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -544,7 +544,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
         }
 
     res = post_discussion_announcement(
-        "novaspivack/eos", "v1.8.0", comment_body, "tok", request_fn=fake_req_post_and_bump
+        "swarmcns/swarmcns", "v1.8.0", comment_body, "tok", request_fn=fake_req_post_and_bump
     )
     assert res == {"id": "C_180", "url": "https://example/c180"}
     assert title_updates == [
@@ -572,11 +572,11 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
                     "discussion": {
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.7.0 is live! (Control Plane)",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
-                                {"id": "C_180", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.8.0"}
+                                {"id": "C_180", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.8.0"}
                             ],
                         },
                     }
@@ -585,7 +585,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
         }
 
     skipped = post_discussion_announcement(
-        "novaspivack/eos", "v1.8.0", comment_body, "tok", request_fn=fake_req_existing_comment_stale_title
+        "swarmcns/swarmcns", "v1.8.0", comment_body, "tok", request_fn=fake_req_existing_comment_stale_title
     )
     assert skipped is None
     assert confirm_title_updates == [
@@ -608,11 +608,11 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
                     "discussion": {
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "nodes": [
-                                {"id": "C_180", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.8.0"}
+                                {"id": "C_180", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.8.0"}
                             ],
                         },
                     }
@@ -622,7 +622,7 @@ def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comm
 
     assert (
         post_discussion_announcement(
-            "novaspivack/eos", "v1.8.0", comment_body, "tok", request_fn=fake_req_already_current
+            "swarmcns/swarmcns", "v1.8.0", comment_body, "tok", request_fn=fake_req_already_current
         )
         is None
     )
@@ -645,19 +645,19 @@ def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() ->
         "```\n"
     )
 
-    rewritten = rewrite_relative_repo_links(sample_section, "novaspivack/eos")
-    assert "[Handbooks](https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md)" in rewritten
+    rewritten = rewrite_relative_repo_links(sample_section, "swarmcns/swarmcns")
+    assert "[Handbooks](https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/README.md)" in rewritten
     assert (
         "[`INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md`]"
-        "(https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)"
+        "(https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)"
     ) in rewritten
-    assert "[FAQ](https://github.com/novaspivack/eos/blob/main/docs/FAQ.md#install)" in rewritten
+    assert "[FAQ](https://github.com/swarmcns/swarmcns/blob/main/docs/FAQ.md#install)" in rewritten
     assert (
         "[`CHANGELOG.md#180--2026-12-09`]"
-        "(https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09)"
+        "(https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#180--2026-12-09)"
     ) in rewritten
-    assert '[Root](https://github.com/novaspivack/eos/blob/main/README.md "Top")' in rewritten
-    assert "![Arch](https://raw.githubusercontent.com/novaspivack/eos/main/docs/images/dashboard-overview.png)" in rewritten
+    assert '[Root](https://github.com/swarmcns/swarmcns/blob/main/README.md "Top")' in rewritten
+    assert "![Arch](https://raw.githubusercontent.com/swarmcns/swarmcns/main/docs/images/dashboard-overview.png)" in rewritten
     assert "[External](https://example.com/a)" in rewritten
     assert "[Anchor](#top)" in rewritten
     assert "[Mail](mailto:hi@example.com)" in rewritten
@@ -667,39 +667,39 @@ def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() ->
 
     comment = build_discussion_comment(
         tag="v1.8.0",
-        repo="novaspivack/eos",
-        release_url="https://github.com/novaspivack/eos/releases/tag/v1.8.0",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v1.8.0",
         heading_text="1.8.0 — 2026-12-09",
         section_body=sample_section,
     )
     non_code_comment = comment.split("```markdown")[0].replace("`[Code](docs/skip.md)`", "")
     assert "](docs/" not in non_code_comment
     assert "](CHANGELOG.md" not in non_code_comment
-    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md" in comment
-    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in comment
-    assert "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09" in comment
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/README.md" in comment
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in comment
+    assert "https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#180--2026-12-09" in comment
 
     synthetic_changelog = f"# Changelog\n\n## 1.8.0 — 2026-12-09\n\n{sample_section}"
-    release_body = build_release_body(synthetic_changelog, "1.8.0", "novaspivack/eos")
-    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md" in release_body
-    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in release_body
-    assert "https://github.com/novaspivack/eos/blob/main/docs/FAQ.md#install" in release_body
+    release_body = build_release_body(synthetic_changelog, "1.8.0", "swarmcns/swarmcns")
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/README.md" in release_body
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in release_body
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/FAQ.md#install" in release_body
 
     # Also verify against the real CHANGELOG.md 1.8.0 section (no relative docs/ links left behind)
     real_changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     real_heading, real_section = ns["extract_changelog_section"](real_changelog, "1.8.0")
-    real_release = build_release_body(real_changelog, "1.8.0", "novaspivack/eos")
+    real_release = build_release_body(real_changelog, "1.8.0", "swarmcns/swarmcns")
     real_disc = build_discussion_comment(
         tag="v1.8.0",
-        repo="novaspivack/eos",
-        release_url="https://github.com/novaspivack/eos/releases/tag/v1.8.0",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v1.8.0",
         heading_text=real_heading,
         section_body=real_section,
     )
     assert "](docs/" not in real_release
     assert "](docs/" not in real_disc
-    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_release
-    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_disc
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_release
+    assert "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_disc
 
 
 def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
@@ -708,7 +708,7 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
     rel_doc = yaml.safe_load(RELEASE_WF.read_text(encoding="utf-8"))
     rel_env = rel_doc["jobs"]["release"]["env"]
     assert rel_env["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
-    assert rel_env["GH_DISCUSSION_TOKEN"] == "${{ secrets.EOS_DISCUSSION_PAT || github.token }}"
+    assert rel_env["GH_DISCUSSION_TOKEN"] == "${{ secrets.CNS_DISCUSSION_PAT || secrets.EOS_DISCUSSION_PAT || github.token }}"
 
     rel_src = RELEASE_WF.read_text(encoding="utf-8")
     assert "discussion_token" in rel_src
@@ -720,8 +720,8 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
 
     comment_body = build_discussion_comment(
         tag="v1.9.0",
-        repo="novaspivack/eos",
-        release_url="https://github.com/novaspivack/eos/releases/tag/v1.9.0",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v1.9.0",
         heading_text="1.9.0 — 2026-12-10",
         section_body="- Constitutional governance.",
     )
@@ -751,7 +751,7 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
                     "discussion": {
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
@@ -759,13 +759,13 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
         }
 
     res = post_discussion_announcement(
-        "novaspivack/eos", "v1.9.0", comment_body, "pat-tok", request_fn=fake_req_forbidden
+        "swarmcns/swarmcns", "v1.9.0", comment_body, "pat-tok", request_fn=fake_req_forbidden
     )
     assert res == {"id": "C_190", "url": "https://example/c190"}
     assert seen_tokens == ["pat-tok", "pat-tok", "pat-tok"]
     captured = capsys.readouterr()
     assert "Non-fatal:" in captured.err
-    assert "EOS_DISCUSSION_PAT" in captured.err
+    assert "CNS_DISCUSSION_PAT" in captured.err
     assert "EOS v1.0.0 – v1.9.0 is live!" in captured.err
 
     # Negative: non-permission GraphQL errors on updateDiscussion still raise
@@ -781,10 +781,10 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
                     "discussion": {
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.8.0 is live!",
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
-                            "nodes": [{"id": "C_190", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.9.0"}],
+                            "nodes": [{"id": "C_190", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.9.0"}],
                         },
                     }
                 }
@@ -793,7 +793,7 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
 
     with pytest.raises(RuntimeError, match="INTERNAL"):
         post_discussion_announcement(
-            "novaspivack/eos", "v1.9.0", comment_body, "pat-tok", request_fn=fake_req_internal_error
+            "swarmcns/swarmcns", "v1.9.0", comment_body, "pat-tok", request_fn=fake_req_internal_error
         )
 
 
@@ -810,14 +810,14 @@ def test_refresh_discussion_body_inserts_replaces_and_preserves_prose() -> None:
     inserted = refresh_discussion_body(
         intro_prose,
         "v1.9.4",
-        "novaspivack/eos",
-        changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+        "swarmcns/swarmcns",
+        changelog_url="https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#194--2026-12-11",
     )
     assert inserted.startswith(start_marker)
     assert end_marker in inserted
-    assert "EOS v1.9.4" in inserted
-    assert "https://github.com/novaspivack/eos/releases/tag/v1.9.4" in inserted
-    assert "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11" in inserted
+    assert "SwarmCNS v1.9.4" in inserted
+    assert "https://github.com/swarmcns/swarmcns/releases/tag/v1.9.4" in inserted
+    assert "https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#194--2026-12-11" in inserted
     assert "### Sync Your Fork & Upgrade" in inserted
     assert intro_prose.strip() in inserted
 
@@ -825,15 +825,15 @@ def test_refresh_discussion_body_inserts_replaces_and_preserves_prose() -> None:
     existing_with_markers = (
         "## Pinned Release Thread\n\n"
         f"{start_marker}\n"
-        "**Latest Release:** [`EOS v1.9.0`](https://github.com/novaspivack/eos/releases/tag/v1.9.0)\n"
+        "**Latest Release:** [`EOS v1.9.0`](https://github.com/swarmcns/swarmcns/releases/tag/v1.9.0)\n"
         f"{end_marker}\n\n"
         "### Community Guidelines\nAsk questions below!"
     )
     refreshed = refresh_discussion_body(
         existing_with_markers,
         "v1.9.4",
-        "novaspivack/eos",
-        changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+        "swarmcns/swarmcns",
+        changelog_url="https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#194--2026-12-11",
     )
     assert refreshed.startswith("## Pinned Release Thread\n\n")
     assert refreshed.endswith("\n\n### Community Guidelines\nAsk questions below!")
@@ -847,8 +847,8 @@ def test_refresh_discussion_body_inserts_replaces_and_preserves_prose() -> None:
         refresh_discussion_body(
             refreshed,
             "v1.9.4",
-            "novaspivack/eos",
-            changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+            "swarmcns/swarmcns",
+            changelog_url="https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#194--2026-12-11",
         )
         == refreshed
     )
@@ -864,21 +864,21 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
 
     comment_body = build_discussion_comment(
         tag="v1.9.4",
-        repo="novaspivack/eos",
-        release_url="https://github.com/novaspivack/eos/releases/tag/v1.9.4",
+        repo="swarmcns/swarmcns",
+        release_url="https://github.com/swarmcns/swarmcns/releases/tag/v1.9.4",
         heading_text="1.9.4 — 2026-12-11",
         section_body="- Stream settings and governance hardening.",
     )
     initial_body = (
         "Pinned EOS intro prose.\n\n"
-        "<!-- eos-latest-release:start -->\nOld v1.9.0 block\n<!-- eos-latest-release:end -->\n\n"
+        "<!-- cns-latest-release:start -->\nOld v1.9.0 block\n<!-- cns-latest-release:end -->\n\n"
         "Footer prose."
     )
     expected_body = refresh_discussion_body(
         initial_body,
         "v1.9.4",
-        "novaspivack/eos",
-        changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+        "swarmcns/swarmcns",
+        changelog_url="https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md#194--2026-12-11",
     )
 
     # 1. Updates both title and marker-bounded body in updateDiscussion
@@ -901,14 +901,14 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.9.3 is live!",
                         "body": initial_body,
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                     }
                 }
             }
         }
 
-    res = post_discussion_announcement("novaspivack/eos", "v1.9.4", comment_body, "tok", request_fn=fake_req_refresh)
+    res = post_discussion_announcement("swarmcns/swarmcns", "v1.9.4", comment_body, "tok", request_fn=fake_req_refresh)
     assert res == {"id": "C_194", "url": "https://example/c194"}
     assert updates == [
         {
@@ -932,17 +932,17 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.9.4 is live!",
                         "body": expected_body,
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
-                            "nodes": [{"id": "C_194", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.9.4"}],
+                            "nodes": [{"id": "C_194", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.9.4"}],
                         },
                     }
                 }
             }
         }
 
-    assert post_discussion_announcement("novaspivack/eos", "v1.9.4", comment_body, "tok", request_fn=fake_req_idempotent) is None
+    assert post_discussion_announcement("swarmcns/swarmcns", "v1.9.4", comment_body, "tok", request_fn=fake_req_idempotent) is None
 
     # 3. HTTP 403 on updateDiscussion body refresh is non-fatal
     def fake_req_403_body(
@@ -958,17 +958,17 @@ def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back
                         "id": "DISC_5",
                         "title": "EOS v1.0.0 – v1.9.4 is live!",
                         "body": initial_body,
-                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "url": "https://github.com/swarmcns/swarmcns/discussions/5",
                         "comments": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
-                            "nodes": [{"id": "C_194", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.9.4"}],
+                            "nodes": [{"id": "C_194", "body": "See https://github.com/swarmcns/swarmcns/releases/tag/v1.9.4"}],
                         },
                     }
                 }
             }
         }
 
-    assert post_discussion_announcement("novaspivack/eos", "v1.9.4", comment_body, "tok", request_fn=fake_req_403_body) is None
+    assert post_discussion_announcement("swarmcns/swarmcns", "v1.9.4", comment_body, "tok", request_fn=fake_req_403_body) is None
     err_out = capsys.readouterr().err
     assert "Non-fatal:" in err_out
 

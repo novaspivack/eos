@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Adapted from the private owner-authorized snapshots recorded in provenance/.
-"""Epic Operating System tool.
+"""SwarmCNS tool.
 
 Every epic started or resumed from 2026-10-10 keeps its state in an `_eos/`
-folder inside the epic folder (`.cursor/rules/epic-operating-system.mdc`):
+folder inside the epic folder (`.cursor/rules/cns.mdc`):
 
     _eos/EPIC.md        charter (goal, scope, standing rules)
     _eos/DECISIONS.md   append-only decisions, `## D-YYYYMMDD-NN — title`
@@ -16,7 +16,7 @@ folder inside the epic folder (`.cursor/rules/epic-operating-system.mdc`):
 
 Commands (each takes `--epic <epic folder>`; the `_eos/` folder is also accepted):
 
-    init            bootstrap _eos/ from scripts/eos_templates/ (--id, --title, [--light]); never overwrites
+    init            bootstrap _eos/ from scripts/cns_templates/ (--id, --title, [--light]); never overwrites
     validate        schema, references, cycles, moved targets, spec coverage, EPIC.md front matter,
                     STATE.md size, DECISIONS.md fields and append-only vs git HEAD (the standing, amends and
                     reviewed_by_owner fields may be added or changed on a committed entry); warnings for prose
@@ -42,7 +42,7 @@ Commands (each takes `--epic <epic folder>`; the `_eos/` folder is also accepted
     fact-diff       facts in the sources missing from the destination
 
 Run: `python3 framework/epic.py <command> --epic <folder> ...` from the example-project root.
-Config: `framework/eos_repo_config.yaml` (override with PORTABLE_EOS_CONFIG); a missing config or
+Config: `framework/cns_repo_config.yaml` (override with PORTABLE_EOS_CONFIG); a missing config or
 footer is an error. Plain files only; stdlib plus PyYAML. Tests: `framework/tests/test_epic_os.py`.
 """
 
@@ -82,7 +82,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 try:
     import yaml
 except ModuleNotFoundError:
-    import eos_yaml_fallback as yaml  # type: ignore[no-redef]
+    import cns_yaml_fallback as yaml  # type: ignore[no-redef]
 
     sys.modules.setdefault("yaml", yaml)
 
@@ -92,16 +92,16 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
 from _atomic import atomic_write_json, atomic_write_text
-import eos_config
-import eos_device
-import eos_factory
-import eos_intake
-import eos_privacy
-import eos_sandbox
-import eos_security
-import eos_trust
-import eos_worktree
-from eos_version import EOS_VERSION
+import cns_config
+import cns_device
+import cns_factory
+import cns_intake
+import cns_privacy
+import cns_sandbox
+import cns_security
+import cns_trust
+import cns_worktree
+from cns_version import CNS_VERSION
 
 ET = ZoneInfo("America/New_York")
 
@@ -109,8 +109,8 @@ STATUSES = ("todo", "in_progress", "blocked", "done", "deferred", "dropped", "mo
 OPEN_STATUSES = frozenset({"todo", "in_progress", "blocked", "deferred"})
 # A `moved` card now lives in another epic (`moved_to: <EPIC_ID>/<card id>`); it is closed here, and a
 # `depends_on` that points at it follows `moved_to`.
-MOVED_TO_RE = eos_config.moved_to_re(include_modules=False)
-EPIC_ID_RE = eos_config.epic_id_re()
+MOVED_TO_RE = cns_config.moved_to_re(include_modules=False)
+EPIC_ID_RE = cns_config.epic_id_re()
 MAX_MOVED_HOPS = 5
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -124,13 +124,13 @@ EXIT_NEW_BOARD_MESSAGE = 12
 # WCH=competitor/vendor/tech watchlist, NOT=living notes) are never queued engineering work, so the
 # ready queue, DAG critical paths, and STATE.md engineering counts leave them out while still
 # providing strict schema validation, History, cross-links (`related`), and `epic.py ledger` queries.
-STAGES = tuple(eos_config.CORE_STAGES)
-LEDGER_STAGES = eos_config.CORE_LEDGER_STAGES
+STAGES = tuple(cns_config.CORE_STAGES)
+LEDGER_STAGES = cns_config.CORE_LEDGER_STAGES
 CARD_KINDS = ("task", "bug", "chore", "spike")
 SEVERITIES = ("P0", "P1", "P2", "P3")
-VALID_VISIBILITIES = eos_privacy.VALID_VISIBILITIES
+VALID_VISIBILITIES = cns_privacy.VALID_VISIBILITIES
 
-CARD_ID_RE = eos_config.card_id_re(include_modules=False)
+CARD_ID_RE = cns_config.card_id_re(include_modules=False)
 _INB_CARD_ID_RE = re.compile(r"^INB-\d{8}-\d{3,}$")
 D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
@@ -163,7 +163,7 @@ _BASE_OPTIONAL_KEYS = (
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget", "model_profile", "team",
     "loop_contract", "methodology",
 )
-OPTIONAL_KEYS = tuple(dict.fromkeys((*_BASE_OPTIONAL_KEYS, *eos_config.V19_CARD_OPTIONAL_KEYS)))
+OPTIONAL_KEYS = tuple(dict.fromkeys((*_BASE_OPTIONAL_KEYS, *cns_config.V19_CARD_OPTIONAL_KEYS)))
 KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
@@ -204,7 +204,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget", "model_profile", "team",
     "loop_contract", "methodology",
 )
-FRONT_MATTER_ORDER = tuple(dict.fromkeys((*_BASE_FRONT_MATTER_ORDER, *eos_config.V19_CARD_OPTIONAL_KEYS)))
+FRONT_MATTER_ORDER = tuple(dict.fromkeys((*_BASE_FRONT_MATTER_ORDER, *cns_config.V19_CARD_OPTIONAL_KEYS)))
 
 PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not restate the design.>"
 PLACEHOLDER_ACCEPTANCE = "<What 'done' means for this card, checkably.>"
@@ -223,7 +223,7 @@ STATE_AUTO_START = "<!-- eos:auto:start -->"
 STATE_AUTO_END = "<!-- eos:auto:end -->"
 AUTO_LIST_CAP = 12
 AUTO_PROGRESS_CAP = 20
-TEMPLATES_DIR = Path(__file__).resolve().parent / "eos_templates"
+TEMPLATES_DIR = Path(__file__).resolve().parent / "cns_templates"
 # EPIC.md front matter contract (front-matter contract; `.cursorrules` "Spec/epic front matter").
 EPIC_STATUSES = ("active", "complete", "superseded", "investigation-record")
 EPIC_FM_LIST_KEYS = ("supersedes", "superseded_by", "tracked_by", "open_items")
@@ -238,7 +238,7 @@ STATE_STALE_HOURS = 4.0  # `checkpoint` FAILS when STATE.md is older than this w
 SIZE_WARN_CARDS = 500  # validate warns above this many cards in one epic: split it or archive its done cards (never delete)
 SIZE_WARN_DECISIONS = 400  # ... and above this many decisions
 DECISION_DAYS_SHOWN = 7
-OWNER_NAME = str(eos_config.load_config().get("approval_authority", "Project Owner"))
+OWNER_NAME = str(cns_config.load_config().get("approval_authority", "Project Owner"))
 STANDING_HEADING = "STANDING RULINGS OF " + OWNER_NAME.upper()
 DELEGATION_HEADING = "Rulings made under delegation, for your review"
 HISTORY_STAMP_RE = re.compile(r"^\s*[-*]\s+\**\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?")
@@ -248,9 +248,9 @@ LAST_CHECKPOINT_STAMP_RE = re.compile(r"(Last checkpoint:\s*\**\s*)\d{4}-\d{2}-\
 # standing, recording what it amends, and Project Owner's review flag. Every other change to committed text still fails.
 DECISION_ANNOTATION_FIELDS = frozenset({"standing", "amends", "reviewed_by_owner"})
 
-EOS_WORK_MARK = "<!-- eos:work -->"
+CNS_WORK_MARK = "<!-- eos:work -->"
 ARCHIVED = "archived-not-carried"
-EPIC_TOOL = eos_config.load_config().get("tool_path", "framework/epic.py")
+EPIC_TOOL = cns_config.load_config().get("tool_path", "framework/epic.py")
 GENERATED_BANNER = (
     f"> Generated by `{EPIC_TOOL} render` from `_eos/work/*.md`. "
     "Do not edit by hand; edit the cards and re-render."
@@ -271,7 +271,7 @@ def _epic_tool_for_path(root: Path, *, repo_root: Path | None = None) -> str:
         cur = cur.parent
     for base in candidates:
         try:
-            cfg = eos_config.load_repo_config(repo_root=base)
+            cfg = cns_config.load_repo_config(repo_root=base)
             tp = str(cfg.get("tool_path") or "").strip() if isinstance(cfg, dict) else ""
             if tp:
                 return tp
@@ -296,7 +296,7 @@ def _generated_banner_for(epic: "Epic | None" = None) -> str:
 
 
 def _safety_footer() -> str:
-    return eos_config.safety_footer()
+    return cns_config.safety_footer()
 
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -306,11 +306,11 @@ DECISION_FIELD_RE = re.compile(r"^\s*[-*]\s+\*\*(?P<k>[^*]+?):\*\*\s*(?P<v>.*)$"
 D_ID_FIND_RE = re.compile(r"D-\d{8}-\d{2,}")
 
 
-class EosError(Exception):
+class CnsError(Exception):
     """A user-facing error: printed without a traceback, exit code 1."""
 
 
-class PathContainmentError(EosError, ValueError):
+class PathContainmentError(CnsError, ValueError):
     """Raised when a path escapes the repository root."""
 
 
@@ -322,25 +322,25 @@ def _confined_card_path(
     missing_ok: bool = False,
 ) -> Path | None:
     """Resolve ``epic.work / f'{card_id}.md'`` with strict path and symlink confinement."""
-    if not eos_config.is_safe_existing_card_id(card_id, work_dir=epic.work, require_on_disk=False):
+    if not cns_config.is_safe_existing_card_id(card_id, work_dir=epic.work, require_on_disk=False):
         raise PathContainmentError(f"Unsafe or invalid card_id {card_id!r} for {epic.display(epic.work)}")
     clean_id = card_id.strip()
     cpath = epic.work / f"{clean_id}.md"
     if require_on_disk:
-        if not eos_config.is_safe_existing_card_id(clean_id, work_dir=epic.work, require_on_disk=True):
+        if not cns_config.is_safe_existing_card_id(clean_id, work_dir=epic.work, require_on_disk=True):
             if cpath.is_symlink():
                 raise PathContainmentError(f"Refusing symlinked card path: {epic.display(cpath)}")
             if missing_ok:
                 return None
-            raise EosError(f"no card {clean_id} at {epic.display(cpath)}")
+            raise CnsError(f"no card {clean_id} at {epic.display(cpath)}")
     return cpath
 
 
-class PluginPolicyError(EosError, PermissionError):
+class PluginPolicyError(CnsError, PermissionError):
     """Raised when a configured plugin is not built-in or locally allowlisted."""
 
 
-class CardClaimedError(EosError):
+class CardClaimedError(CnsError):
     """Raised when an external caller tries to mutate a card currently claimed by an active agent."""
 
     def __init__(self, card_id: str, agent: str, message: str | None = None) -> None:
@@ -354,7 +354,7 @@ class CardClaimedError(EosError):
         )
 
 
-class QuarantinedCardError(EosError, eos_intake.IntakeQuarantineError):
+class QuarantinedCardError(CnsError, cns_intake.IntakeQuarantineError):
     """Raised when a coding worker attempts to claim a quarantined or unpromoted intake card."""
 
     def __init__(self, card_id: str, message: str | None = None) -> None:
@@ -366,7 +366,7 @@ class QuarantinedCardError(EosError, eos_intake.IntakeQuarantineError):
         )
 
 
-class QueuePrecedenceError(EosError):
+class QueuePrecedenceError(CnsError):
     """Raised when claim_card() is refused by unacked Owner Inbox directives, higher-ranked eligible cards, or queue_rev CAS (CLI exit code 2)."""
 
     def __init__(
@@ -385,7 +385,7 @@ class QueuePrecedenceError(EosError):
         super().__init__(message)
 
 
-class StaleClaimEpochError(EosError):
+class StaleClaimEpochError(CnsError):
     """Raised when a stale/zombie session attempts to mutate a card whose claim_epoch has advanced."""
 
     def __init__(
@@ -409,7 +409,7 @@ class StaleClaimEpochError(EosError):
         )
 
 
-class ForkedSessionError(EosError):
+class ForkedSessionError(CnsError):
     """Raised when a forked conversation/session collides with an active claim's session_id (CLI exit code 2)."""
 
     def __init__(
@@ -472,7 +472,7 @@ def evaluate_retry_loop_stall_gate(
     return "no_retry_loop"
 
 
-class SkepticQaError(EosError):
+class SkepticQaError(CnsError):
     """Raised when opt-in ``skeptic.auto_on_done`` rejects a corner-cut or self-audited ``done`` transition."""
 
     def __init__(self, card_id: str, defects: list[dict[str, Any]], message: str | None = None) -> None:
@@ -569,7 +569,7 @@ def hash_evidence_target(path: Path) -> str:
                     fh_hash.update(chunk)
             h.update(f"F:{rel}:{fh_hash.hexdigest()}\n".encode("utf-8"))
         return f"sha256:{h.hexdigest()}"
-    raise EosError(f"Cannot hash non-existent evidence target: {target}")
+    raise CnsError(f"Cannot hash non-existent evidence target: {target}")
 
 
 def compute_card_evidence_hashes(
@@ -609,7 +609,7 @@ def backfill_evidence_hashes(
         raw_ep = str(epic_filter).strip()
         cand = Path(raw_ep).expanduser()
         resolved_ep = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
-        if (resolved_ep / "_eos").is_dir() or (resolved_ep.name == "_eos" and resolved_ep.is_dir()):
+        if cns_config.has_epic_meta_dir(resolved_ep) or (resolved_ep.name in ("_cns", "_eos") and resolved_ep.is_dir()):
             epics = [load_epic(resolved_ep)]
         else:
             for ep in _iter_repo_epics_for_board(root):
@@ -617,10 +617,10 @@ def backfill_evidence_hashes(
                     epics = [ep]
                     break
             if not epics:
-                raise EosError(f"Epic {raw_ep!r} not found under {root}")
+                raise CnsError(f"Epic {raw_ep!r} not found under {root}")
     else:
         seen: set[Path] = set()
-        if (root / "_eos" / "work").is_dir():
+        if (root / "_cns" / "work").is_dir() or (root / "_eos" / "work").is_dir():
             ep0 = load_epic(root)
             seen.add(ep0.root.resolve())
             epics.append(ep0)
@@ -737,12 +737,12 @@ def pin_external_snapshot(
     """
     clean_name = str(name or "").strip()
     if not _SNAPSHOT_NAME_RE.fullmatch(clean_name) or ".." in clean_name:
-        raise EosError(
+        raise CnsError(
             f"Invalid snapshot name {name!r}: use 1-96 characters matching [A-Za-z0-9._-] starting with alphanumeric"
         )
     eff_fmt = str(fmt or "raw").strip().lower()
     if eff_fmt not in ("raw", "json", "text", "md"):
-        raise EosError(f"Unsupported snapshot format {fmt!r} (expected raw, json, text, or md)")
+        raise CnsError(f"Unsupported snapshot format {fmt!r} (expected raw, json, text, or md)")
 
     snap_dir = (epic_obj.root / "evidence" / "snapshots").resolve()
     epic_root_res = epic_obj.root.resolve()
@@ -755,7 +755,7 @@ def pin_external_snapshot(
         try:
             parsed = json.loads(payload_bytes.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise EosError(f"Snapshot payload is not valid UTF-8 JSON: {exc}") from exc
+            raise CnsError(f"Snapshot payload is not valid UTF-8 JSON: {exc}") from exc
         out_bytes = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
         filename = clean_name if has_ext else f"{clean_name}.json"
     elif eff_fmt == "md":
@@ -815,7 +815,7 @@ def pin_external_snapshot(
             assert cpath is not None
             card = parse_card(cpath)
             if card.error:
-                raise EosError(f"{cpath.name}: {card.error}")
+                raise CnsError(f"{cpath.name}: {card.error}")
             cur_ev = list(card.lst("evidence"))
             if rel_artifact not in cur_ev:
                 cur_ev.append(rel_artifact)
@@ -861,7 +861,7 @@ def _parse_verify_test_summary(stdout_txt: str, stderr_txt: str, exit_code: int)
             last = matches[-1]
             if isinstance(last, tuple):
                 last = last[0]
-            clean = " ".join(eos_security.sanitize_untrusted_text(str(last)).split())
+            clean = " ".join(cns_security.sanitize_untrusted_text(str(last)).split())
             if clean:
                 return clean[:160]
     line_count = len([ln for ln in stdout_txt.splitlines() if ln.strip()])
@@ -869,20 +869,20 @@ def _parse_verify_test_summary(stdout_txt: str, stderr_txt: str, exit_code: int)
 
 
 def _append_verify_receipt_mirror(board_root: Path, row: dict[str, Any]) -> Path:
-    """Safely append a v2 verification mirror row to ``.eos-local/verify_receipts.jsonl`` (0600, O_NOFOLLOW)."""
+    """Safely append a v2 verification mirror row to ``.cns-local/verify_receipts.jsonl`` (or ``.eos-local/...``, 0600, O_NOFOLLOW)."""
     import stat
 
     root = Path(board_root).expanduser().resolve()
-    local_dir = root / ".eos-local"
+    local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
     if os.path.islink(str(local_dir)) or local_dir.is_symlink():
-        raise PathContainmentError(f"Refusing symlinked .eos-local directory: {local_dir}")
+        raise PathContainmentError(f"Refusing symlinked {local_dir.name} directory: {local_dir}")
     if local_dir.exists() and not local_dir.is_dir():
-        raise EosError(f"Expected directory at {local_dir}")
+        raise CnsError(f"Expected directory at {local_dir}")
     local_dir.mkdir(parents=True, exist_ok=True)
     real_root = Path(os.path.realpath(str(root)))
     real_local = Path(os.path.realpath(str(local_dir)))
     if not (real_local == real_root or real_local.is_relative_to(real_root)):
-        raise PathContainmentError(f".eos-local escapes repository root: {local_dir}")
+        raise PathContainmentError(f"{local_dir.name} escapes repository root: {local_dir}")
 
     lock_path = local_dir / "verify_receipts.lock"
     if os.path.islink(str(lock_path)) or lock_path.is_symlink():
@@ -892,7 +892,7 @@ def _append_verify_receipt_mirror(board_root: Path, row: dict[str, Any]) -> Path
         raise PathContainmentError(f"Refusing symlinked verify_receipts mirror: {mirror_path}")
     real_mirror = Path(os.path.realpath(str(mirror_path)))
     if not real_mirror.is_relative_to(real_local):
-        raise PathContainmentError(f"verify_receipts mirror escapes .eos-local: {mirror_path}")
+        raise PathContainmentError(f"verify_receipts mirror escapes {local_dir.name}: {mirror_path}")
 
     lock_flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     lfd = os.open(str(lock_path), lock_flags, 0o600)
@@ -952,13 +952,13 @@ def run_card_verification(
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
     if not cmd:
-        raise EosError("verify requires a command after `--`, e.g. `epic.py verify S1-01 --epic <DIR> -- pytest -q`")
+        raise CnsError("verify requires a command after `--`, e.g. `epic.py verify S1-01 --epic <DIR> -- pytest -q`")
     target_epic = resolve_shared_epic_for_claim(epic_obj)
     cpath = _confined_card_path(target_epic, card_id, require_on_disk=True)
     assert cpath is not None
     pre_card = parse_card(cpath)
     if pre_card.error:
-        raise EosError(f"{cpath.name}: {pre_card.error}")
+        raise CnsError(f"{cpath.name}: {pre_card.error}")
 
     ev_dir = (target_epic.root / "evidence").resolve()
     if not ev_dir.is_relative_to(target_epic.root.resolve()):
@@ -967,7 +967,7 @@ def run_card_verification(
     if receipt_name:
         clean_rn = str(receipt_name).strip()
         if not _VERIFY_NAME_RE.fullmatch(clean_rn) or ".." in clean_rn:
-            raise EosError(f"Invalid --out receipt filename {receipt_name!r}")
+            raise CnsError(f"Invalid --out receipt filename {receipt_name!r}")
         filename = clean_rn if clean_rn.endswith(".log") else f"{clean_rn}.log"
     else:
         filename = default_fn
@@ -1012,7 +1012,7 @@ def run_card_verification(
         stdout_txt = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr_txt = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
     except FileNotFoundError as exc:
-        raise EosError(f"Verification command executable not found: {cmd[0]!r} ({exc})") from exc
+        raise CnsError(f"Verification command executable not found: {cmd[0]!r} ({exc})") from exc
 
     duration_s = round(max(0.0, time.monotonic() - t0), 3)
     finished_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1022,8 +1022,8 @@ def run_card_verification(
             eff_cfg_ho = _effective_repo_config(exec_root)
         except Exception:
             eff_cfg_ho = {}
-        ho_cfg = eos_security.load_holdout_config(eff_cfg_ho)
-        mod_holdouts = eos_security.find_modified_holdout_paths(exec_root, ho_cfg.get("paths") or [])
+        ho_cfg = cns_security.load_holdout_config(eff_cfg_ho)
+        mod_holdouts = cns_security.find_modified_holdout_paths(exec_root, ho_cfg.get("paths") or [])
         if mod_holdouts:
             holdout_gate = "FAIL"
             if exit_code == 0:
@@ -1037,7 +1037,7 @@ def run_card_verification(
 
     status_label = "PASS" if exit_code == 0 else ("TIMEOUT" if timed_out else "FAIL")
     cmd_str = shlex.join(cmd)
-    sanitized_argv = [eos_security.sanitize_untrusted_text(arg) for arg in cmd]
+    sanitized_argv = [cns_security.sanitize_untrusted_text(arg) for arg in cmd]
     cmd_argv_json = json.dumps(sanitized_argv, ensure_ascii=False)
     parsed_summary = _parse_verify_test_summary(stdout_txt, stderr_txt, exit_code)
     claim_epoch_val = card_claim_epoch(pre_card)
@@ -1047,8 +1047,8 @@ def run_card_verification(
     if len(stderr_txt) > _VERIFY_MAX_STREAM_CHARS:
         stderr_txt = "...[truncated head]...\n" + stderr_txt[-_VERIFY_MAX_STREAM_CHARS:]
 
-    import eos_orchestrator as _eos_orch
-    import eos_proof as _eos_proof
+    import cns_orchestrator as _eos_orch
+    import cns_proof as _eos_proof
 
     ci_owned = False
     try:
@@ -1080,7 +1080,7 @@ def run_card_verification(
     auditor_fam = str(pre_card.opt("auditor_model_family") or pre_card.opt("reviewer_model") or "").strip()
 
     header_lines = [
-        f"EOS Verification Receipt (v{EOS_VERSION})",
+        f"EOS Verification Receipt (v{CNS_VERSION})",
         f"Card: {card_id}",
         f"Epic: {target_epic.name}",
         f"Agent: {(agent or pre_card.opt('agent') or 'local').strip()}",
@@ -1147,7 +1147,7 @@ def run_card_verification(
     with epic_lock(target_epic):
         card_now = parse_card(cpath)
         if card_now.error:
-            raise EosError(f"{cpath.name}: {card_now.error}")
+            raise CnsError(f"{cpath.name}: {card_now.error}")
         cur_ev = list(card_now.lst("evidence"))
         ev_changed = rel_receipt not in cur_ev
         if ev_changed:
@@ -1196,7 +1196,7 @@ def run_card_verification(
             lines[last_i + 1 : last_i + 1] = ins
         atomic_write_text(cpath, "\n".join(lines), encoding="utf-8")
 
-    if exit_code != 0 and (target_epic.repo_root is not None or eos_device.usage_ledger_path(board_root).is_file()):
+    if exit_code != 0 and (target_epic.repo_root is not None or cns_device.usage_ledger_path(board_root).is_file()):
         try:
             eff_actor = (agent or pre_card.opt("agent") or "").strip()
             eff_epoch = card_claim_epoch(pre_card)
@@ -1204,7 +1204,7 @@ def run_card_verification(
             eff_tool = (pre_card.opt("writer_tool") or pre_card.opt("session_tool") or "").strip()
             eff_model = (pre_card.opt("writer_model") or "").strip()
             eff_mf = (pre_card.opt("writer_model_family") or "").strip()
-            eos_device.record_usage_event(
+            cns_device.record_usage_event(
                 board_root,
                 kind="verify_fail",
                 card_uid=f"{target_epic.name}/{card_id}",
@@ -1222,7 +1222,7 @@ def run_card_verification(
 
     if exit_code == 0:
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             ep_cards_after, _ = load_cards(target_epic)
             w_cards = work_cards(ep_cards_after)
@@ -1307,7 +1307,7 @@ def check_receipt_head_drift(
     """Detect whether code matching ``card.owns_paths`` changed in git commits after ``verify-*.log`` ``Git HEAD``.
 
     Reusable by ``epic.py stale --require-git-head-fresh``, ``streams.scan_repo_stale_evidence``,
-    and ``eos_proof``. Returns ``{"checked": bool, "drifted": bool, "drifted_files": list[str],
+    and ``cns_proof``. Returns ``{"checked": bool, "drifted": bool, "drifted_files": list[str],
     "receipt_git_heads": dict[str, str], "reasons": list[str]}``.
     """
     eff_root = (repo_root or epic_obj.repo_root or epic_obj.root).expanduser().resolve()
@@ -1366,7 +1366,7 @@ def check_receipt_head_drift(
             "reasons": [f"invalid target Git ref {head_ref!r} for receipt HEAD drift check"],
         }
 
-    import eos_board as _eos_board
+    import cns_board as _eos_board
 
     receipt_git_heads: dict[str, str] = {}
     drifted_files: list[str] = []
@@ -1472,14 +1472,15 @@ def _held_epic_lock_state() -> dict[str, tuple[int, int]]:
 
 @contextlib.contextmanager
 def epic_lock(epic: "Epic", *, shared: bool = False) -> Iterator[None]:
-    """Acquire an advisory POSIX flock on ``_eos/.eos.lock`` around multi-step mutations.
+    """Acquire an advisory POSIX flock on ``_cns/.cns.lock`` (or ``_eos/.eos.lock``) around multi-step mutations.
 
     Re-entering ``epic_lock`` on the same epic key in the same thread safely refcounts when
     the requested lock mode is ``<=`` the currently held mode (e.g. exclusive inside exclusive,
     or shared inside exclusive/shared), and raises ``RuntimeError`` on lock-upgrade re-entry
     (exclusive inside shared) rather than self-deadlocking on ``flock``.
     """
-    lock_path = epic.eos / ".eos.lock"
+    lock_name = ".eos.lock" if (epic.eos.name == "_eos" and not (epic.eos / ".cns.lock").exists()) else ".cns.lock"
+    lock_path = epic.eos / lock_name
     key = str(lock_path.resolve())
     req_rank = 1 if shared else 2
     state = _held_epic_lock_state()
@@ -1543,15 +1544,19 @@ def _repo_claim_lock(repo_root: Path) -> Iterator[None]:
     Serializes cross-epic ``owns_paths`` overlap checks, card claim writes, and board presence
     registration without nesting ``epic_lock`` and ``board_lock``.
     """
-    import eos_board as _eos_board  # noqa: PLC0415
+    import cns_board as _eos_board  # noqa: PLC0415
 
     primary_root = find_repo_root(repo_root)
     if primary_root is None:
         base = Path(repo_root).expanduser().resolve()
         for cand in (base, *base.parents):
             if (
-                (cand / "eos" / "eos_repo_config.yaml").is_file()
+                (cand / "cns" / "cns_repo_config.yaml").is_file()
+                or (cand / "cns" / "mandates.yaml").is_file()
+                or (cand / "eos" / "cns_repo_config.yaml").is_file()
                 or (cand / "eos" / "mandates.yaml").is_file()
+                or (cand / ".cns-local").is_dir()
+                or (cand / ".cns-board").is_dir()
                 or (cand / ".eos-local").is_dir()
                 or (cand / ".eos-board").is_dir()
             ):
@@ -1561,15 +1566,15 @@ def _repo_claim_lock(repo_root: Path) -> Iterator[None]:
         primary_root = _eos_board.resolve_primary_repo_root(repo_root)
     else:
         primary_root = _eos_board.resolve_primary_repo_root(primary_root)
-    local_dir = primary_root / ".eos-local"
+    local_dir = cns_config.resolve_repo_state_dir(primary_root, ".cns-local", ".eos-local")
     if local_dir.is_symlink():
-        raise EosError(f"Refusing symlinked .eos-local directory: {local_dir}")
+        raise CnsError(f"Refusing symlinked {local_dir.name} directory: {local_dir}")
     local_dir.mkdir(parents=True, exist_ok=True)
     if not local_dir.resolve().is_relative_to(primary_root.resolve()):
-        raise EosError(f".eos-local escapes repository root: {local_dir}")
+        raise CnsError(f"{local_dir.name} escapes repository root: {local_dir}")
     lock_path = local_dir / ".claim.lock"
     if lock_path.is_symlink():
-        raise EosError(f"Refusing symlinked claim lock: {lock_path}")
+        raise CnsError(f"Refusing symlinked claim lock: {lock_path}")
     key = str(lock_path.resolve())
     depths = _held_claim_lock_depths()
     cur_depth = depths.get(key, 0)
@@ -1587,11 +1592,11 @@ def _repo_claim_lock(repo_root: Path) -> Iterator[None]:
         try:
             fd = os.open(str(lock_path), flags, 0o600)
         except OSError as exc:
-            raise EosError(f"Failed opening claim lock {lock_path}: {exc}") from exc
+            raise CnsError(f"Failed opening claim lock {lock_path}: {exc}") from exc
         try:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
-                raise EosError(f"Claim lock is not a regular file: {lock_path}")
+                raise CnsError(f"Claim lock is not a regular file: {lock_path}")
             if os.name != "nt" and hasattr(os, "fchmod"):
                 try:
                     os.fchmod(fd, 0o600)
@@ -1640,7 +1645,7 @@ def _effective_stages(
     epic_root: Path | None = None,
 ) -> tuple[str, ...]:
     try:
-        return eos_config.all_stages(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
+        return cns_config.all_stages(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
     except Exception:
         return STAGES
 
@@ -1658,7 +1663,7 @@ def clear_repo_config_cache() -> None:
 
 
 def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    env_cfg = os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip()
+    env_cfg = cns_config.get_env(cns_config.CONFIG_ENV_VAR, cns_config.LEGACY_CONFIG_ENV_VAR)
     rr_str = str(Path(repo_root).expanduser().resolve()) if repo_root is not None else ""
     candidates: list[Path] = []
     if env_cfg:
@@ -1666,20 +1671,30 @@ def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, .
     if repo_root is not None:
         rr_path = Path(repo_root).expanduser().resolve()
         candidates.extend([
-            rr_path / "eos_repo_config.yaml",
+            rr_path / "cns_repo_config.yaml",
+            rr_path / "cns" / "cns_repo_config.yaml",
+            rr_path / "eos" / "cns_repo_config.yaml",
             rr_path / "eos" / "eos_repo_config.yaml",
-            rr_path / ".eos-local" / "eos_repo_config.yaml",
-            rr_path / "eos" / "eos_local_streams.yaml",
-            rr_path / ".eos-local" / "eos_local_streams.yaml",
+            rr_path / ".cns-local" / "cns_repo_config.yaml",
+            rr_path / ".eos-local" / "cns_repo_config.yaml",
+            rr_path / "cns" / "cns_local_streams.yaml",
+            rr_path / "eos" / "cns_local_streams.yaml",
+            rr_path / ".cns-local" / "cns_local_streams.yaml",
+            rr_path / ".eos-local" / "cns_local_streams.yaml",
         ])
     else:
         cwd = Path.cwd().resolve()
         candidates.extend([
-            cwd / "eos_repo_config.yaml",
+            cwd / "cns_repo_config.yaml",
+            cwd / "cns" / "cns_repo_config.yaml",
+            cwd / "eos" / "cns_repo_config.yaml",
             cwd / "eos" / "eos_repo_config.yaml",
-            cwd / ".eos-local" / "eos_repo_config.yaml",
-            cwd / "eos" / "eos_local_streams.yaml",
-            cwd / ".eos-local" / "eos_local_streams.yaml",
+            cwd / ".cns-local" / "cns_repo_config.yaml",
+            cwd / ".eos-local" / "cns_repo_config.yaml",
+            cwd / "cns" / "cns_local_streams.yaml",
+            cwd / "eos" / "cns_local_streams.yaml",
+            cwd / ".cns-local" / "cns_local_streams.yaml",
+            cwd / ".eos-local" / "cns_local_streams.yaml",
         ])
     sig_parts: list[tuple[str, int, int] | None] = []
     for p in candidates:
@@ -1689,10 +1704,10 @@ def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, .
         except OSError:
             sig_parts.append(None)
     fn_sig = (
-        id(eos_config.load_config),
-        id(eos_config.all_stages),
-        id(eos_config.all_ledger_stages),
-        id(eos_config.module_extra_ledger_stages),
+        id(cns_config.load_config),
+        id(cns_config.all_stages),
+        id(cns_config.all_ledger_stages),
+        id(cns_config.module_extra_ledger_stages),
     )
     key = (rr_str, env_cfg, fn_sig)
     return key, tuple(sig_parts)
@@ -1705,7 +1720,7 @@ def _effective_ledger_stages(repo_root: Path | None = None) -> frozenset[str]:
         if hit is not None and hit[0] == sig:
             return hit[1]
     try:
-        stages = eos_config.all_ledger_stages(repo_root=repo_root)
+        stages = cns_config.all_ledger_stages(repo_root=repo_root)
     except Exception:
         return LEDGER_STAGES
     with _REPO_CONFIG_CACHE_LOCK:
@@ -1722,13 +1737,13 @@ def _is_private_epic_context(
     rr = repo_root or (epic.repo_root if epic is not None else None) or (epic.root if epic is not None else None)
     if epic is not None:
         try:
-            if eos_config._is_private_epic_root(epic.root, repo_root=rr):
+            if cns_config._is_private_epic_root(epic.root, repo_root=rr):
                 return True
         except Exception:
             pass
     if stream and str(stream).strip():
         try:
-            ss = eos_config.resolve_stream_settings(str(stream).strip(), repo_root=rr)
+            ss = cns_config.resolve_stream_settings(str(stream).strip(), repo_root=rr)
             if bool(ss.get("private")):
                 return True
         except Exception:
@@ -1743,7 +1758,7 @@ def _effective_card_id_re(
     epic_root: Path | None = None,
 ) -> re.Pattern[str]:
     try:
-        return eos_config.card_id_re(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
+        return cns_config.card_id_re(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
     except Exception:
         return CARD_ID_RE
 
@@ -1755,7 +1770,7 @@ def _effective_moved_to_re(
     epic_root: Path | None = None,
 ) -> re.Pattern[str]:
     try:
-        return eos_config.moved_to_re(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
+        return cns_config.moved_to_re(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
     except Exception:
         return MOVED_TO_RE
 
@@ -1860,7 +1875,7 @@ def _format_fm_value(v: Any) -> str:
         return str(v)
     if isinstance(v, float):
         if v != v or v in (float("inf"), float("-inf")):
-            raise EosError(f"Non-finite float value {v!r} is not valid in card front matter")
+            raise CnsError(f"Non-finite float value {v!r} is not valid in card front matter")
         return repr(v)
     return yaml_scalar(v)
 
@@ -1921,13 +1936,13 @@ def parse_headings(text: str) -> list[Heading]:
         if not m:
             continue
         level = len(m.group(1))
-        marked = EOS_WORK_MARK in raw
-        htext = m.group(2).replace(EOS_WORK_MARK, "").strip()
+        marked = CNS_WORK_MARK in raw
+        htext = m.group(2).replace(CNS_WORK_MARK, "").strip()
         if not marked:
             for nxt in lines[i + 1:]:
                 if not nxt.strip():
                     continue
-                marked = nxt.strip().startswith(EOS_WORK_MARK)
+                marked = nxt.strip().startswith(CNS_WORK_MARK)
                 break
         while stack and out[stack[-1]].level >= level:
             stack.pop()
@@ -1994,7 +2009,11 @@ class Epic:
 
     @property
     def eos(self) -> Path:
-        return self.root / "_eos"
+        return cns_config.resolve_epic_meta_dir(self.root)
+
+    @property
+    def meta_dir(self) -> Path:
+        return cns_config.resolve_epic_meta_dir(self.root)
 
     @property
     def work(self) -> Path:
@@ -2010,7 +2029,7 @@ class Epic:
 
     @property
     def name(self) -> str:
-        return eos_config.epic_display_name(self.root)
+        return cns_config.epic_display_name(self.root)
 
     @functools.cached_property
     def repo_root(self) -> Path | None:
@@ -2038,22 +2057,22 @@ class Epic:
 def load_epic(path: str | Path) -> Epic:
     raw = Path(path).expanduser()
     p = raw.resolve()
-    if p.name == "_eos":
+    if p.name in ("_cns", "_eos"):
         p = p.parent
-    if not (p / "_eos").is_dir() and not raw.is_absolute():
+    if not cns_config.has_epic_meta_dir(p) and not raw.is_absolute():
         try:
-            import eos_worktree as _eos_worktree
+            import cns_worktree as _eos_worktree
 
             primary = _eos_worktree.resolve_primary_repo_root(Path.cwd())
             cand = (primary / raw).resolve()
-            if cand.name == "_eos":
+            if cand.name in ("_cns", "_eos"):
                 cand = cand.parent
-            if (cand / "_eos").is_dir():
+            if cns_config.has_epic_meta_dir(cand):
                 p = cand
         except Exception:
             pass
-    if not (p / "_eos").is_dir():
-        raise EosError(f"{p} has no _eos/ folder. If this epic predates EOS contract, bootstrap _eos/ (EPIC.md, DECISIONS.md, STATE.md, work/) first.")
+    if not cns_config.has_epic_meta_dir(p):
+        raise CnsError(f"{p} has no _cns/ (or legacy _eos/) folder. Bootstrap _cns/ (EPIC.md, DECISIONS.md, STATE.md, work/) first.")
     return Epic(p)
 
 
@@ -2133,7 +2152,7 @@ def parse_card(path: Path) -> Card:
     if fm is None:
         return Card(path, {}, text, "no YAML front matter (file must start with a '---' block)")
     try:
-        meta = eos_config.yaml_safe_load(fm) or {}
+        meta = cns_config.yaml_safe_load(fm) or {}
     except yaml.YAMLError as exc:
         return Card(path, {}, body, f"front matter is not valid YAML: {exc}".replace("\n", " "))
     if not isinstance(meta, dict):
@@ -2265,7 +2284,7 @@ def _spec_files(root: str) -> tuple[Path, ...]:
     base = Path(root) / "specs"
     if not base.is_dir():
         return ()
-    return tuple(sorted(p for p in base.rglob("*.md") if "_eos" not in p.parts))
+    return tuple(sorted(p for p in base.rglob("*.md") if "_cns" not in p.parts and "_eos" not in p.parts))
 
 
 def parse_spec_ref(ref: str) -> tuple[str, str | None]:
@@ -2303,7 +2322,7 @@ def resolve_doc(epic: Epic, doc: str) -> tuple[Path | None, str | None]:
 
     tiers: list[list[Path]] = [
         sorted(p for p in epic.root.glob("*.md") if matches(p)),
-        sorted(p for p in epic.root.glob("*/*.md") if matches(p) and "_eos" not in p.parts),
+        sorted(p for p in epic.root.glob("*/*.md") if matches(p) and "_cns" not in p.parts and "_eos" not in p.parts),
     ]
     if epic.repo_root is not None:
         tiers.append([p for p in _spec_files(str(epic.repo_root)) if matches(p)])
@@ -2329,7 +2348,7 @@ def spec_work_sections(path: Path) -> tuple[list[int], list[Heading], list[str]]
     entries: list[str] = []
     if fm is not None and "work_sections" in fm:
         try:
-            meta = eos_config.yaml_safe_load(fm) or {}
+            meta = cns_config.yaml_safe_load(fm) or {}
             raw = meta.get("work_sections") if isinstance(meta, dict) else None
         except yaml.YAMLError:
             m = re.search(r"^work_sections:\s*\[(.*)\]\s*$", fm, re.MULTILINE)
@@ -2467,7 +2486,7 @@ def card_claim_epoch(card: Card) -> int:
 
 
 def card_queue_sort_key(card: Card) -> tuple[Any, ...]:
-    """Unified queue comparator matching eos_control.card_queue_sort_key and app.js."""
+    """Unified queue comparator matching cns_control.card_queue_sort_key and app.js."""
     prio = card_priority(card)
     prio_key: int | float = prio if prio is not None else float("inf")
     is_p0_bug = bool(is_bug_card(card) and bug_severity(card) == "P0")
@@ -2479,7 +2498,7 @@ def _reserved_card_ids_unlocked(repo_root: Path | str | None, epic_name: str) ->
     if repo_root is None:
         return set()
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         rpath = _eos_board.board_dir(repo_root) / "reservations.json"
         if not rpath.is_file():
@@ -2562,8 +2581,8 @@ def compute_queue_rev(
     *,
     repo_root: Path | str | None = None,
 ) -> str:
-    """Compute deterministic ``f'q{local_seq}:{sha256_prefix_8}'`` using lock-free ``eos_board.read_queue_seq``."""
-    import eos_board as _eos_board
+    """Compute deterministic ``f'q{local_seq}:{sha256_prefix_8}'`` using lock-free ``cns_board.read_queue_seq``."""
+    import cns_board as _eos_board
 
     epic_obj = _coerce_epic(ep)
     if cards is None:
@@ -2607,7 +2626,7 @@ def compute_queue_rev(
 
 
 def _read_epic_frontmatter_for_quarantine(epic_root: Path) -> dict[str, Any]:
-    epic_md = epic_root / "_eos" / "EPIC.md"
+    epic_md = cns_config.resolve_epic_meta_dir(epic_root) / "EPIC.md"
     if not epic_md.is_file() or epic_md.is_symlink():
         return {}
     try:
@@ -2627,12 +2646,12 @@ def _evaluate_card_quarantine_for_worker(
     repo_root: Path | None = None,
     epic_cache: dict[str, tuple[dict[str, Any], bool, bool]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Evaluate ``eos_intake.evaluate_inbox_quarantine_gate`` for a coding worker."""
+    """Evaluate ``cns_intake.evaluate_inbox_quarantine_gate`` for a coding worker."""
     meta = card.meta if isinstance(card.meta, dict) else {}
     eff_epic = epic_root
     if eff_epic is None and isinstance(card.path, Path):
         p = card.path
-        if p.parent.name == "work" and p.parent.parent.name == "_eos":
+        if p.parent.name == "work" and p.parent.parent.name in ("_cns", "_eos"):
             eff_epic = p.parent.parent.parent
     eff_repo = repo_root
     if eff_repo is None and eff_epic is not None:
@@ -2657,9 +2676,9 @@ def _evaluate_card_quarantine_for_worker(
                 try:
                     r_res = eff_repo.resolve()
                     ep_res = eff_epic.resolve()
-                    if ep_res == eos_intake.resolve_triage_inbox_epic_dir(r_res).resolve():
+                    if ep_res == cns_intake.resolve_triage_inbox_epic_dir(r_res).resolve():
                         ep_is_triage = True
-                    for st in eos_privacy._load_all_configured_streams(r_res):
+                    for st in cns_privacy._load_all_configured_streams(r_res):
                         if not isinstance(st, dict):
                             continue
                         st_path = str(st.get("path") or "").strip()
@@ -2683,7 +2702,7 @@ def _evaluate_card_quarantine_for_worker(
 
     if stream_id and eff_repo is not None and not (ep_is_triage and stream_auto_dispatch_false):
         try:
-            for st in eos_privacy._load_all_configured_streams(eff_repo.resolve()):
+            for st in cns_privacy._load_all_configured_streams(eff_repo.resolve()):
                 if not isinstance(st, dict):
                     continue
                 sid = str(st.get("id") or "").strip().lower()
@@ -2725,12 +2744,12 @@ def _evaluate_card_quarantine_for_worker(
         or meta.get("routed_from")
     )
     if has_untrusted_hint:
-        trust_tier = raw_tier if raw_tier in eos_intake.VALID_INTAKE_TRUST_TIERS else "untrusted_external"
+        trust_tier = raw_tier if raw_tier in cns_intake.VALID_INTAKE_TRUST_TIERS else "untrusted_external"
     else:
         trust_tier = raw_tier or "local_self"
 
     human_promoted = bool(meta.get("human_promoted", False))
-    decision = eos_intake.evaluate_inbox_quarantine_gate(
+    decision = cns_intake.evaluate_inbox_quarantine_gate(
         is_triage_inbox=is_triage_inbox,
         auto_dispatch=auto_dispatch,
         trust_tier=trust_tier,
@@ -2751,7 +2770,7 @@ def _warn_git_index_lock_preflight(repo_root: Path | str | None) -> dict[str, An
     if repo_root is None:
         return None
     try:
-        res = eos_worktree.check_git_index_lock_preflight(repo_root)
+        res = cns_worktree.check_git_index_lock_preflight(repo_root)
     except Exception:  # noqa: BLE001
         return None
     if not res.get("ok", True) or res.get("present"):
@@ -2774,7 +2793,7 @@ def _dry_run_sync_email_inbox(
     config_path: Path | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Read-only dry-run preview of ``eos_intake.sync_email_inbox`` (zero disk mutations)."""
+    """Read-only dry-run preview of ``cns_intake.sync_email_inbox`` (zero disk mutations)."""
     import email
     import email.policy
     import email.utils
@@ -2782,20 +2801,20 @@ def _dry_run_sync_email_inbox(
 
     raw_root = Path(repo_root).expanduser()
     if raw_root.is_symlink():
-        raise eos_intake.IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
+        raise cns_intake.IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
     root = raw_root.resolve()
-    cfg = eos_intake.load_inbox_bridge_config(root, config_path=config_path, require_0600=True)
+    cfg = cns_intake.load_inbox_bridge_config(root, config_path=config_path, require_0600=True)
 
     def _safe_file(p: Path, label: str) -> Path:
         raw_p = Path(p).expanduser()
         if raw_p.is_symlink():
-            raise eos_intake.IntakeValidationError(f"Refusing symlinked {label}: {raw_p}")
+            raise cns_intake.IntakeValidationError(f"Refusing symlinked {label}: {raw_p}")
         for anc in raw_p.parents:
             if anc.is_symlink():
-                raise eos_intake.IntakeValidationError(f"Refusing symlinked ancestor on {label}: {anc}")
+                raise cns_intake.IntakeValidationError(f"Refusing symlinked ancestor on {label}: {anc}")
         res = raw_p.resolve()
         if not res.is_file():
-            raise eos_intake.IntakeValidationError(f"{label} does not exist: {res}")
+            raise cns_intake.IntakeValidationError(f"{label} does not exist: {res}")
         return res
 
     def _rec_from_msg(msg: email.message.Message) -> dict[str, Any]:
@@ -2808,7 +2827,7 @@ def _dry_run_sync_email_inbox(
                 for _dn, addr in email.utils.getaddresses([str(rv)]):
                     if addr:
                         recips.append(addr.strip().lower())
-        auth_passed, auth_verdict = eos_intake.verify_email_auth(
+        auth_passed, auth_verdict = cns_intake.verify_email_auth(
             [str(v) for v in msg.get_all("Authentication-Results", [])]
         )
         text_parts: list[str] = []
@@ -2865,9 +2884,9 @@ def _dry_run_sync_email_inbox(
                         if addr:
                             recips.append(addr.strip().lower())
         if "authentication_results" in item:
-            a_ok, a_ver = eos_intake.verify_email_auth(item.get("authentication_results"))
+            a_ok, a_ver = cns_intake.verify_email_auth(item.get("authentication_results"))
         elif isinstance(item.get("auth"), dict):
-            a_ok, a_ver = eos_intake.verify_email_auth(item.get("auth"))
+            a_ok, a_ver = cns_intake.verify_email_auth(item.get("auth"))
         else:
             a_ok, a_ver = False, {"dkim": "none", "spf": "none", "dmarc": "none"}
         raw_src = str(item.get("source_channel") or "email_cloudflare").strip().lower()
@@ -2894,11 +2913,11 @@ def _dry_run_sync_email_inbox(
         elif isinstance(loaded, list):
             items = loaded
         else:
-            raise eos_intake.IntakeValidationError("JSON email input must be an object, list, or {messages: [...]}")
+            raise cns_intake.IntakeValidationError("JSON email input must be an object, list, or {messages: [...]}")
         out: list[dict[str, Any]] = []
         for idx, item in enumerate(items):
             if not isinstance(item, dict):
-                raise eos_intake.IntakeValidationError(f"JSON email record[{idx}] must be an object")
+                raise cns_intake.IntakeValidationError(f"JSON email record[{idx}] must be an object")
             out.append(_normalize_dry_run_json_item(item))
         return out
 
@@ -2925,30 +2944,30 @@ def _dry_run_sync_email_inbox(
                 _rec_from_msg(email.message_from_bytes(stdin_text.encode("utf-8", errors="replace"), policy=email.policy.default))
             )
     elif cfg.get("pull_command_argv"):
-        import eos_autopilot_kernel as _eos_ak
+        import cns_autopilot_kernel as _eos_ak
 
         ok_argv, safe_argv, err = _eos_ak.validate_command_argv_safety(cfg["pull_command_argv"])
         if not ok_argv:
-            raise eos_intake.IntakeConfigError(f"Unsafe pull_command_argv: {err}")
+            raise cns_intake.IntakeConfigError(f"Unsafe pull_command_argv: {err}")
         proc = subprocess.run(
             list(safe_argv),
             cwd=str(root),
             shell=False,
             capture_output=True,
             text=True,
-            timeout=eos_intake.MAX_PULL_TIMEOUT_SECONDS,
+            timeout=cns_intake.MAX_PULL_TIMEOUT_SECONDS,
             check=False,
         )
         if proc.returncode != 0:
-            raise eos_intake.IntakeError(f"pull_command_argv failed (exit {proc.returncode}): {proc.stderr.strip()}")
+            raise cns_intake.IntakeError(f"pull_command_argv failed (exit {proc.returncode}): {proc.stderr.strip()}")
         if proc.stdout.strip():
             records.extend(_recs_from_json(proc.stdout.strip()))
     else:
-        raise eos_intake.IntakeValidationError(
+        raise cns_intake.IntakeValidationError(
             "Provide one of from_json, from_eml, from_mbox, stdin_text, or configure pull_command_argv"
         )
 
-    dedup_path = root / ".eos-local" / "inbox_dedup.json"
+    dedup_path = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local") / "inbox_dedup.json"
     dedup_set: set[str] = set()
     if dedup_path.is_file() and not dedup_path.is_symlink():
         try:
@@ -2959,8 +2978,8 @@ def _dry_run_sync_email_inbox(
             dedup_set = set()
 
     try:
-        inbox_ep = eos_intake.resolve_triage_inbox_epic_dir(root)
-        priv_res = eos_privacy.enforce_card_write_privacy(
+        inbox_ep = cns_intake.resolve_triage_inbox_epic_dir(root)
+        priv_res = cns_privacy.enforce_card_write_privacy(
             root,
             epic_root=inbox_ep,
             card_id=f"INB-{datetime.now(timezone.utc).strftime('%Y%m%d')}-001",
@@ -2981,7 +3000,7 @@ def _dry_run_sync_email_inbox(
     would_ingest: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     for idx, rec in enumerate(records):
-        rec, auth_ok, nonce_key, _hmac_reason = eos_intake.resolve_verified_email_record(
+        rec, auth_ok, nonce_key, _hmac_reason = cns_intake.resolve_verified_email_record(
             rec,
             cfg,
             now_ts=now_ts,
@@ -3013,7 +3032,7 @@ def _dry_run_sync_email_inbox(
         matched_addr = ""
         if not (acct_prof and msg_prof and acct_prof != msg_prof):
             for rcp in rec.get("recipients") or []:
-                pa = eos_intake.parse_recipient_alias(rcp)
+                pa = cns_intake.parse_recipient_alias(rcp)
                 if pa is None:
                     continue
                 if exp_alias and pa["address"] != exp_alias:
@@ -3024,7 +3043,7 @@ def _dry_run_sync_email_inbox(
                 matched_addr = pa["address"]
                 break
 
-        gate_decision = eos_intake.evaluate_email_intake_gate(
+        gate_decision = cns_intake.evaluate_email_intake_gate(
             auth_ok,
             sender_ok,
             acct_ok,
@@ -3032,7 +3051,7 @@ def _dry_run_sync_email_inbox(
             dest_ok,
             primary_bytes <= max_body,
         )
-        clean_subj = eos_intake.sanitize_intake_title(subject, max_chars=eos_intake.MAX_BOARD_NOTICE_TITLE_CHARS)
+        clean_subj = cns_intake.sanitize_intake_title(subject, max_chars=cns_intake.MAX_BOARD_NOTICE_TITLE_CHARS)
         if gate_decision != "allow_quarantine_ingest":
             rejected.append({
                 "index": idx,
@@ -3135,9 +3154,9 @@ def score_card_readiness(card: Card | dict[str, Any], ctx: dict[str, Any] | None
         cards_map = cctx.get("cards")
         follow_map = cctx.get("follow")
         if not isinstance(cards_map, dict) and isinstance(card_path, Path):
-            if card_path.parent.name == "work" and card_path.parent.parent.name == "_eos":
+            if card_path.parent.name == "work" and card_path.parent.parent.name in ("_cns", "_eos"):
                 cand_ep_root = card_path.parent.parent.parent
-                if (cand_ep_root / "_eos" / "EPIC.md").is_file():
+                if (cns_config.resolve_epic_meta_dir(cand_ep_root) / "EPIC.md").is_file():
                     try:
                         ep_loaded = load_epic(cand_ep_root)
                         loaded_cards, _ = load_cards(ep_loaded)
@@ -3173,11 +3192,11 @@ def score_card_readiness(card: Card | dict[str, Any], ctx: dict[str, Any] | None
     if cctx.get("protected_paths") is not None:
         prot_patterns = tuple(str(p) for p in cctx["protected_paths"] if str(p).strip())
     else:
-        prot_patterns = eos_config.get_protected_paths(repo_cfg if isinstance(repo_cfg, dict) else None)
+        prot_patterns = cns_config.get_protected_paths(repo_cfg if isinstance(repo_cfg, dict) else None)
     if cctx.get("holdout_paths") is not None:
         hold_patterns = tuple(str(p) for p in cctx["holdout_paths"] if str(p).strip())
     else:
-        hold_patterns = eos_security.get_holdout_paths(repo_cfg if isinstance(repo_cfg, dict) else None)
+        hold_patterns = cns_security.get_holdout_paths(repo_cfg if isinstance(repo_cfg, dict) else None)
 
     conflicts: list[str] = []
     if bool(cctx.get("protected_conflict")) or bool(cctx.get("holdout_conflict")):
@@ -3185,11 +3204,11 @@ def score_card_readiness(card: Card | dict[str, Any], ctx: dict[str, Any] | None
     all_restricted = tuple(dict.fromkeys([*prot_patterns, *hold_patterns]))
     for op in owns:
         hit = False
-        if hold_patterns and eos_security.matches_holdout_path(op, hold_patterns, case_insensitive=True):
+        if hold_patterns and cns_security.matches_holdout_path(op, hold_patterns, case_insensitive=True):
             hit = True
         if not hit:
             for pat in all_restricted:
-                if eos_security._matches_protected_pattern(op, pat, case_insensitive=True) or eos_security._matches_protected_pattern(pat, op, case_insensitive=True):
+                if cns_security._matches_protected_pattern(op, pat, case_insensitive=True) or cns_security._matches_protected_pattern(pat, op, case_insensitive=True):
                     hit = True
                     break
         if hit and op not in conflicts:
@@ -3247,10 +3266,10 @@ def _card_blocking_decisions_safe(
     eff_root: Path | None = None
     if (
         repo_root is not None
-        and (repo_root / ".eos-local").is_dir()
+        and ((repo_root / ".cns-local").is_dir() or (repo_root / ".eos-local").is_dir())
         and (
-            (repo_root / ".eos-local" / "decision_ledger.json").is_file()
-            or not (repo_root / "_eos").is_dir()
+            (cns_config.resolve_repo_state_dir(repo_root, ".cns-local", ".eos-local") / "decision_ledger.json").is_file()
+            or not cns_config.has_epic_meta_dir(repo_root)
         )
     ):
         eff_root = repo_root
@@ -3261,8 +3280,11 @@ def _card_blocking_decisions_safe(
             if eff_root is None:
                 for cand in (start, *start.parents):
                     if (
-                        (cand / ".eos-local").is_dir()
-                        or (cand / "eos" / "eos_repo_config.yaml").is_file()
+                        (cand / ".cns-local").is_dir()
+                        or (cand / ".eos-local").is_dir()
+                        or (cand / "cns" / "cns_repo_config.yaml").is_file()
+                        or (cand / "cns" / "mandates.yaml").is_file()
+                        or (cand / "eos" / "cns_repo_config.yaml").is_file()
                         or (cand / "eos" / "mandates.yaml").is_file()
                     ):
                         eff_root = cand
@@ -3271,7 +3293,7 @@ def _card_blocking_decisions_safe(
                 eff_root = repo_root or eff_epic
     if eff_root is None:
         return []
-    import eos_mandates as _eos_mandates  # noqa: PLC0415
+    import cns_mandates as _eos_mandates  # noqa: PLC0415
 
     check_card = card
     if extra_owns_paths:
@@ -3338,15 +3360,15 @@ def ready_cards(
             continue
         if fit_local and _has_resources(c.resources):
             if loaded_profile is None:
-                loaded_profile = eos_device.load_effective_device_profile(
+                loaded_profile = cns_device.load_effective_device_profile(
                     repo_root, allow_detect=False
                 )
-            fits, _reasons = eos_device.check_card_capacity(c.resources, loaded_profile)
+            fits, _reasons = cns_device.check_card_capacity(c.resources, loaded_profile)
             if not fits:
                 continue
         if fit_local and c.meta.get("requires_capabilities"):
             try:
-                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+                import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
                 _env_k = _eos_human_wait.detect_execution_env(repo_root)
                 _cap_chk = _eos_human_wait.check_card_capability_preflight(c.meta, env_kind=_env_k)
@@ -3406,7 +3428,7 @@ def _find_epic_folder_cached(repo_root_str: str, epic_id: str) -> str | None:
             for p in base.glob(pattern):
                 if p.is_dir() and (p.name == epic_id or p.name.startswith(epic_id + "_")):
                     found.append(p)
-    found.sort(key=lambda p: (not (p / "_eos").is_dir(), str(p)))
+    found.sort(key=lambda p: (not cns_config.has_epic_meta_dir(p), str(p)))
     return str(found[0]) if found else None
 
 
@@ -3449,11 +3471,12 @@ def resolve_moved_to(epic: Epic, moved_to: str | None, label: str, hops: int = 0
     folder = find_epic_folder(epic.repo_root, target_epic)
     if folder is None:
         return MovedTarget(None, warnings=[f"{label}: target epic {target_epic} was not found under specs/; the move cannot be verified"])
-    if not (folder / "_eos").is_dir():
-        return MovedTarget(None, warnings=[f"{label}: target epic {target_epic} has no _eos/ (it predates EOS or is not bootstrapped); the move cannot be verified"])
-    path = folder / "_eos" / "work" / f"{target_card}.md"
+    if not cns_config.has_epic_meta_dir(folder):
+        return MovedTarget(None, warnings=[f"{label}: target epic {target_epic} has no _cns/ or _eos/ (it predates SwarmCNS or is not bootstrapped); the move cannot be verified"])
+    meta_dir = cns_config.resolve_epic_meta_dir(folder)
+    path = meta_dir / "work" / f"{target_card}.md"
     if not path.is_file():
-        return MovedTarget(None, [f"{label}: moved_to {moved_to!r}: no card {target_card} in {target_epic}'s _eos/work/"])
+        return MovedTarget(None, [f"{label}: moved_to {moved_to!r}: no card {target_card} in {target_epic}'s {meta_dir.name}/work/"])
     tc = parse_card(path)
     if tc.error:
         return MovedTarget(None, [f"{label}: moved_to {moved_to!r}: target card is unreadable ({tc.error})"])
@@ -3497,10 +3520,10 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     meta = card.meta
     ep_root = (
         card.path.parent.parent.parent
-        if card.path.parent.parent.name == "_eos"
+        if card.path.parent.parent.name in ("_cns", "_eos")
         else None
     )
-    is_priv = bool(ep_root is not None and eos_config._is_private_epic_root(ep_root, repo_root=repo_root))
+    is_priv = bool(ep_root is not None and cns_config._is_private_epic_root(ep_root, repo_root=repo_root))
     pub_stages = _effective_stages(repo_root, include_local=False)
     eff_stages = _effective_stages(repo_root, include_local=is_priv, epic_root=ep_root)
     eff_cid_re = _effective_card_id_re(repo_root, include_local=is_priv, epic_root=ep_root)
@@ -3515,7 +3538,7 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         D_ID_RE.match(cid)
         or (
             not eff_cid_re.match(cid)
-            and not eos_config.is_safe_existing_card_id(cid, work_dir=card.path.parent, require_on_disk=True)
+            and not cns_config.is_safe_existing_card_id(cid, work_dir=card.path.parent, require_on_disk=True)
         )
     ):
         errs.append(f"{name}: id {cid!r} is not a card id (stage prefix {', '.join(pub_stages)}, then '-' and letters/digits)")
@@ -3635,7 +3658,7 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         if not isinstance(meta["attachments"], list) or not all(isinstance(x, dict) for x in meta["attachments"]):
             errs.append(f"{name}: 'attachments' must be a list of metadata mappings or null")
     if "wake_on" in meta and meta["wake_on"] is not None:
-        import eos_triggers as _eos_triggers
+        import cns_triggers as _eos_triggers
 
         wo_errs, _wo_warns = _eos_triggers.validate_wake_on_schema(
             meta["wake_on"],
@@ -3645,10 +3668,10 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         for we in wo_errs:
             errs.append(f"{name}: {we}")
     if "resources" in meta and meta["resources"] is not None:
-        for rerr in eos_device.validate_card_resources(meta["resources"]):
+        for rerr in cns_device.validate_card_resources(meta["resources"]):
             errs.append(f"{name}: {rerr}")
     if "budget" in meta and meta["budget"] is not None:
-        for berr in eos_device.validate_card_budget(meta["budget"]):
+        for berr in cns_device.validate_card_budget(meta["budget"]):
             errs.append(f"{name}: {berr}")
     if "evidence_hashes" in meta and meta["evidence_hashes"] is not None:
         eh = meta["evidence_hashes"]
@@ -3662,9 +3685,9 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
                     errs.append(
                         f"{name}: 'evidence_hashes[{ek!r}]' must be a valid SHA-256 hex digest (e.g. 'sha256:<64-hex>')"
                     )
-    for k, type_spec in eos_config.V19_CARD_SCHEMA.items():
+    for k, type_spec in cns_config.V19_CARD_SCHEMA.items():
         if k in meta and k != "promoted_from":
-            terr = eos_config.validate_typed_field(k, meta[k], type_spec)
+            terr = cns_config.validate_typed_field(k, meta[k], type_spec)
             if terr:
                 errs.append(f"{name}: {terr}")
     if "ac_format" in meta and meta["ac_format"] is not None:
@@ -3676,7 +3699,7 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         if not isinstance(mp_val, str):
             errs.append(f"{name}: 'model_profile' must be a string or null")
         elif mp_val.strip():
-            import eos_llm_router as _eos_llm_router  # noqa: PLC0415
+            import cns_llm_router as _eos_llm_router  # noqa: PLC0415
 
             if not _eos_llm_router.SAFE_PROFILE_NAME_RE.fullmatch(mp_val.strip()):
                 errs.append(
@@ -3685,14 +3708,14 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if "schedule" in meta and meta["schedule"] is not None and isinstance(meta["schedule"], str):
         sched_raw = meta["schedule"].strip()
         if sched_raw:
-            import eos_triggers as _eos_triggers  # noqa: PLC0415
+            import cns_triggers as _eos_triggers  # noqa: PLC0415
 
             for serr in _eos_triggers.validate_cron_expression(sched_raw):
                 errs.append(f"{name}: invalid schedule cron {sched_raw!r}: {serr}")
     module_schema = _module_card_schema(repo_root)
     for k, type_spec in module_schema.items():
         if k in meta:
-            terr = eos_config.validate_typed_field(k, meta[k], type_spec)
+            terr = cns_config.validate_typed_field(k, meta[k], type_spec)
             if terr:
                 errs.append(f"{name}: {terr}")
     unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS) - set(module_schema.keys()))
@@ -3708,8 +3731,8 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
 def _module_card_schema(repo_root: Path | None = None) -> dict[str, str]:
     """Typed card schema ``{key: type_spec}`` allowed by enabled optional modules; {} when none enabled."""
     try:
-        return eos_config.module_card_schema(repo_root=repo_root)
-    except eos_config.EosConfigError:
+        return cns_config.module_card_schema(repo_root=repo_root)
+    except cns_config.SwarmCNSConfigError:
         return {}  # reported once by _run_module_validators
 
 
@@ -3721,8 +3744,8 @@ def _module_card_keys(repo_root: Path | None = None) -> tuple[str, ...]:
 def _run_module_validators(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
     """Run the validators of optional modules enabled in the repo config (none by default)."""
     try:
-        hooks = eos_config.module_hooks(repo_root=epic.repo_root or epic.root)
-    except eos_config.EosConfigError as exc:
+        hooks = cns_config.module_hooks(repo_root=epic.repo_root or epic.root)
+    except cns_config.SwarmCNSConfigError as exc:
         rep.errors.append(str(exc))
         return
     for mod in hooks:
@@ -3746,7 +3769,7 @@ def _load_eos_plugin(name: str, repo_root: Path | None) -> Any:
 
     if is_simple_ident and builtin_file.is_file():
         mod_full = f"epic_plugins.{clean_name}"
-        with eos_config._MODULE_LOAD_LOCK:
+        with cns_config._MODULE_LOAD_LOCK:
             existing = sys.modules.get(mod_full)
             if existing is not None and getattr(existing, "__file__", None):
                 if Path(existing.__file__).resolve().is_relative_to(builtin_dir):
@@ -3766,7 +3789,7 @@ def _load_eos_plugin(name: str, repo_root: Path | None) -> Any:
                 sys.dont_write_bytecode = prev_dont_write
             return mod
 
-    policy = eos_config.load_local_policy(repo_root)
+    policy = cns_config.load_local_policy(repo_root)
     allowed_plugins = policy.get("allowed_plugins") or []
     if clean_name not in allowed_plugins:
         raise PluginPolicyError(
@@ -3781,7 +3804,7 @@ def _load_eos_plugin(name: str, repo_root: Path | None) -> Any:
 
 
 def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
-    val = eos_config.load_config().get("validate") or {}
+    val = cns_config.load_config().get("validate") or {}
     names = val.get("plugins") or []
     if not names:
         return
@@ -3798,8 +3821,8 @@ def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> No
 def _validate_v19_decisions_cross_repo_and_schedules(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
     """Validate v1.9.0 decision blocking parity, decision deadlock cycles, and cross-repo dependency cycles."""
     eff_root = epic.repo_root or epic.root
-    import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
-    import eos_mandates as _eos_mandates  # noqa: PLC0415
+    import cns_cross_repo as _eos_cross_repo  # noqa: PLC0415
+    import cns_mandates as _eos_mandates  # noqa: PLC0415
 
     # 1. Unconditional DEC-* blocking parity across active/completed cards & missing unresolved refs
     for c in cards.values():
@@ -3990,7 +4013,7 @@ def validate(
         if c.error:
             continue
         if "wake_on" in c.meta and c.meta["wake_on"] is not None:
-            import eos_triggers as _eos_triggers
+            import cns_triggers as _eos_triggers
 
             _wo_errs, wo_warns = _eos_triggers.validate_wake_on_schema(
                 c.meta["wake_on"],
@@ -4100,7 +4123,7 @@ def validate(
     _run_module_validators(epic, cards, rep)
 
     try:
-        import eos_backlog as _eos_backlog
+        import cns_backlog as _eos_backlog
 
         promo_errs, promo_warns = _eos_backlog.validate_epic_promotion_links(
             epic,
@@ -4114,8 +4137,8 @@ def validate(
 
     priv_repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
     try:
-        epic_is_private = eos_privacy.is_epic_in_private_stream(priv_repo_root, epic.root)
-    except eos_privacy.PrivacyPolicyError as exc:
+        epic_is_private = cns_privacy.is_epic_in_private_stream(priv_repo_root, epic.root)
+    except cns_privacy.PrivacyPolicyError as exc:
         rep.errors.append(f"PRIV-06 reference check failed: {exc}")
         epic_is_private = True
     if not epic_is_private:
@@ -4123,13 +4146,13 @@ def validate(
             if c.error or _is_private_card_visibility(c):
                 continue
             try:
-                priv06_res = eos_privacy.check_priv06_references(
+                priv06_res = cns_privacy.check_priv06_references(
                     priv_repo_root,
                     card_path=c.path,
                     meta=c.meta,
                     body=c.body,
                 )
-            except eos_privacy.PrivacyPolicyError as exc:
+            except cns_privacy.PrivacyPolicyError as exc:
                 rep.errors.append(f"PRIV-06 reference check failed: {exc}")
                 break
             raw_violations = (
@@ -4148,46 +4171,46 @@ def validate(
 
     try:
         repo_cfg = _effective_repo_config(epic.repo_root or epic.root)
-    except (eos_config.EosConfigError, yaml.YAMLError) as exc:
+    except (cns_config.SwarmCNSConfigError, yaml.YAMLError) as exc:
         rep.errors.append(str(exc))
     else:
         if "team" in repo_cfg and repo_cfg.get("team") is not None:
-            rep.errors.extend(eos_config.validate_team_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_team_config(repo_cfg))
         if "orchestrator" in repo_cfg and repo_cfg.get("orchestrator") is not None:
-            rep.errors.extend(eos_config.validate_orchestrator_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_orchestrator_config(repo_cfg))
         if ("skeptic" in repo_cfg and repo_cfg.get("skeptic") is not None) or (
             isinstance(repo_cfg.get("orchestrator"), dict) and repo_cfg["orchestrator"].get("skeptic") is not None
         ):
-            rep.errors.extend(eos_config.validate_skeptic_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_skeptic_config(repo_cfg))
         if "pr_proof" in repo_cfg and repo_cfg.get("pr_proof") is not None:
-            rep.errors.extend(eos_config.validate_pr_proof_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_pr_proof_config(repo_cfg))
         if "worktree" in repo_cfg and repo_cfg.get("worktree") is not None:
-            rep.errors.extend(eos_config.validate_worktree_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_worktree_config(repo_cfg))
         if "security" in repo_cfg and repo_cfg.get("security") is not None:
-            rep.errors.extend(eos_config.validate_security_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_security_config(repo_cfg))
         if "autopilot" in repo_cfg and repo_cfg.get("autopilot") is not None:
-            rep.errors.extend(eos_config.validate_autopilot_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_autopilot_config(repo_cfg))
         if "reflex" in repo_cfg and repo_cfg.get("reflex") is not None:
-            rep.errors.extend(eos_config.validate_reflex_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_reflex_config(repo_cfg))
         if "budget_pacing" in repo_cfg and repo_cfg.get("budget_pacing") is not None:
-            rep.errors.extend(eos_config.validate_budget_pacing_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_budget_pacing_config(repo_cfg))
         if "push_policy" in repo_cfg and repo_cfg.get("push_policy") is not None:
-            rep.errors.extend(eos_config.validate_push_policy_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_push_policy_config(repo_cfg))
         if "skills" in repo_cfg and repo_cfg.get("skills") is not None:
-            rep.errors.extend(eos_config.validate_skills_catalog_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_skills_catalog_config(repo_cfg))
         if "leases" in repo_cfg and repo_cfg.get("leases") is not None:
-            rep.errors.extend(eos_config.validate_leases_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_leases_config(repo_cfg))
         if "plan_gate" in repo_cfg and repo_cfg.get("plan_gate") is not None:
-            rep.errors.extend(eos_config.validate_plan_gate_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_plan_gate_config(repo_cfg))
         if "qa_gate" in repo_cfg and repo_cfg.get("qa_gate") is not None:
-            rep.errors.extend(eos_config.validate_qa_gate_config(repo_cfg))
+            rep.errors.extend(cns_config.validate_qa_gate_config(repo_cfg))
         if strict:
-            import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+            import cns_cross_repo as _eos_cross_repo  # noqa: PLC0415
 
             rr_root = epic.repo_root or find_repo_root(epic.root)
             if rr_root is None:
                 for p_cand in (epic.root, *epic.root.parents):
-                    if (p_cand / "eos" / "eos_repo_config.yaml").is_file() or (p_cand / "framework" / "eos_repo_config.yaml").is_file():
+                    if (p_cand / "eos" / "cns_repo_config.yaml").is_file() or (p_cand / "framework" / "cns_repo_config.yaml").is_file():
                         rr_root = p_cand
                         break
             if rr_root is None:
@@ -4199,10 +4222,10 @@ def validate(
                     rep.warnings.append(msg)
                 else:
                     rep.errors.append(msg)
-            for p_err in eos_config.validate_personas_config(repo_cfg):
+            for p_err in cns_config.validate_personas_config(repo_cfg):
                 rep.errors.append(p_err)
-        if strict and eos_config.require_signed_commits(repo_cfg):
-            import eos_worktree as _eos_worktree
+        if strict and cns_config.require_signed_commits(repo_cfg):
+            import cns_worktree as _eos_worktree
 
             sig_root = epic.repo_root or epic.root
             if _eos_worktree.resolve_git_common_dir(sig_root) is None:
@@ -4217,7 +4240,7 @@ def validate(
                         watch_paths.append(p_watch.resolve().relative_to(primary_sig).as_posix())
                     except ValueError:
                         pass
-                for cfg_rel in ("eos/eos_repo_config.yaml", "framework/eos_repo_config.yaml", "eos_repo_config.yaml"):
+                for cfg_rel in ("eos/cns_repo_config.yaml", "framework/cns_repo_config.yaml", "cns_repo_config.yaml"):
                     if (primary_sig / cfg_rel).is_file():
                         watch_paths.append(cfg_rel)
                 if watch_paths:
@@ -4232,7 +4255,7 @@ def validate(
 
     try:
         expected = render_all(epic, cards, follow=follow)
-    except EosError as exc:
+    except CnsError as exc:
         rep.errors.append(f"render: {exc}")
         expected = {}
     render_cmd = f"python3 {_epic_tool_for(epic)} render --epic {epic.display(epic.root)}"
@@ -4246,11 +4269,11 @@ def validate(
     if state.is_file():
         state_text = state.read_text(encoding="utf-8")
         if STATE_AUTO_START not in state_text and STATE_AUTO_END not in state_text:
-            rep.warnings.append("STATE.md has no 'eos:auto' markers; add them (see scripts/eos_templates/STATE.md) so `state` can keep the mechanical sections current")
+            rep.warnings.append("STATE.md has no 'eos:auto' markers; add them (see scripts/cns_templates/STATE.md) so `state` can keep the mechanical sections current")
         else:
             try:
                 want = update_state_text(state_text, render_state_auto(epic, cards, follow=follow))
-            except EosError as exc:
+            except CnsError as exc:
                 rep.errors.append(f"STATE.md: {exc}")
             else:
                 # The worktree section depends on the clock and the machine, so it is not part of the currency check.
@@ -4279,12 +4302,12 @@ def check_epic_front_matter(epic: Epic) -> list[str]:
     path = epic.eos / "EPIC.md"
     if not path.is_file():
         return []  # the missing file is reported by validate
-    hint = "see scripts/eos_templates/EPIC.md and `.cursorrules` 'Spec/epic front matter'"
+    hint = "see scripts/cns_templates/EPIC.md and `.cursorrules` 'Spec/epic front matter'"
     fm, _body, _n = split_front_matter(path.read_text(encoding="utf-8"))
     if fm is None:
         return [f"EPIC.md: no YAML front matter ({hint})"]
     try:
-        meta = eos_config.yaml_safe_load(fm) or {}
+        meta = cns_config.yaml_safe_load(fm) or {}
     except yaml.YAMLError as exc:
         return [f"EPIC.md: front matter is not valid YAML: {exc}".replace("\n", " ")]
     if not isinstance(meta, dict):
@@ -4320,7 +4343,7 @@ def check_epic_front_matter(epic: Epic) -> list[str]:
         if not isinstance(raw_team, str) or not raw_team.strip():
             errs.append("EPIC.md: front matter 'team' must be a non-empty string")
         else:
-            import eos_blueprints as _eos_bp
+            import cns_blueprints as _eos_bp
 
             try:
                 rr_team = epic.repo_root or find_repo_root(epic.root) or epic.root
@@ -4568,15 +4591,15 @@ def check_reason_diversity(epic: Epic) -> list[str]:
 
 @functools.lru_cache(maxsize=8)
 def _worktree_cap_warnings(repo_root: str) -> tuple[str, ...]:
-    """Warn via ``eos_worktree`` when registered linked worktrees exceed cap or show split-brain ``_eos/`` edits."""
-    import eos_worktree as _eos_worktree
+    """Warn via ``cns_worktree`` when registered linked worktrees exceed cap or show split-brain ``_eos/`` edits."""
+    import cns_worktree as _eos_worktree
 
     root = Path(repo_root)
     if _eos_worktree.resolve_git_common_dir(root) is None:
         return ()
     wts = _eos_worktree.discover_worktrees(root)
     linked = [w for w in wts if w.get("is_linked")]
-    cfg = eos_config.load_worktree_config(_effective_repo_config(root))
+    cfg = cns_config.load_worktree_config(_effective_repo_config(root))
     max_wt = int(cfg.get("max_worktrees") or _eos_worktree.DEFAULT_MAX_WORKTREES)
     warns: list[str] = []
     if len(linked) > max_wt:
@@ -4594,12 +4617,12 @@ def _worktree_cap_warnings(repo_root: str) -> tuple[str, ...]:
 
 def check_worktree_hygiene(epic: Epic, cards: dict[str, Card]) -> list[str]:
     """Warnings (X-WORKTREE-HYGIENE-PREVENTION): closed cards naming registered worktrees, split-brain ``_eos/`` edits, and cap breaches."""
-    if not eos_config.worktree_validate():
+    if not cns_config.worktree_validate():
         return []
     root = epic.repo_root
-    if root is None or os.environ.get(eos_config.VALIDATE_WORKTREE_CHECK_ENV_VAR) == "0":
+    if root is None or os.environ.get(cns_config.VALIDATE_WORKTREE_CHECK_ENV_VAR) == "0":
         return []
-    import eos_worktree as _eos_worktree
+    import cns_worktree as _eos_worktree
 
     if _eos_worktree.resolve_git_common_dir(root) is None:
         return []
@@ -4810,7 +4833,7 @@ def _is_private_card_visibility(card: Card) -> bool:
 def _filter_cards_for_tracked_render(epic: Epic, cards: dict[str, Card]) -> tuple[dict[str, Card], int]:
     """Exclude private/local_private cards when rendering tracked LEDGER/DAG for a non-private epic."""
     repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
-    if eos_privacy.is_epic_in_private_stream(repo_root, epic.root):
+    if cns_privacy.is_epic_in_private_stream(repo_root, epic.root):
         return dict(cards), 0
     visible: dict[str, Card] = {}
     omitted = 0
@@ -4981,8 +5004,8 @@ def render_dag(epic: Epic, cards: dict[str, Card], *, follow: dict[str, str | No
 
 def _render_plugins(repo_root: Path | None = None) -> list[Any]:
     """The plugin modules named under `render.plugins` in the repo config (each may define `generated_files(epic, cards)`
-    and `card_rewrites(epic, cards)`; both raise the plugin's own error type, which callers convert to EosError)."""
-    names = (eos_config.load_config().get("render") or {}).get("plugins") or []
+    and `card_rewrites(epic, cards)`; both raise the plugin's own error type, which callers convert to CnsError)."""
+    names = (cns_config.load_config().get("render") or {}).get("plugins") or []
     if not names:
         return []
     eff_root = repo_root or find_repo_root(Path.cwd().resolve())
@@ -4993,11 +5016,11 @@ def _plugin_call(mod: Any, fn: str, epic: Epic, cards: dict[str, Card]) -> Any:
     f = getattr(mod, fn, None)
     if f is None:
         return {}
-    plugin_error = getattr(mod, "PluginError", EosError)
+    plugin_error = getattr(mod, "PluginError", CnsError)
     try:
         return f(epic, cards)
     except plugin_error as exc:
-        raise EosError(f"{mod.__name__.rsplit('.', 1)[-1]}: {exc}") from exc
+        raise CnsError(f"{mod.__name__.rsplit('.', 1)[-1]}: {exc}") from exc
 
 
 def render_all(epic: Epic, cards: dict[str, Card] | None = None, *, follow: dict[str, str | None] | None = None) -> dict[str, str]:
@@ -5121,9 +5144,11 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             return ep_obj.repo_root
         for parent in (ep_obj.root, *ep_obj.root.parents):
             if (
-                (parent / "eos" / "eos_repo_config.yaml").is_file()
-                or (parent / "framework" / "eos_repo_config.yaml").is_file()
-                or (parent / "eos_repo_config.yaml").is_file()
+                (parent / "cns" / "cns_repo_config.yaml").is_file()
+                or (parent / "eos" / "cns_repo_config.yaml").is_file()
+                or (parent / "framework" / "cns_repo_config.yaml").is_file()
+                or (parent / "cns_repo_config.yaml").is_file()
+                or (parent / ".cns-local").is_dir()
                 or (parent / ".eos-local").is_dir()
             ):
                 return parent
@@ -5134,11 +5159,11 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     if created_by is not None and str(created_by).strip():
         resolved_created_by = str(created_by).strip()
     else:
-        resolved_created_by = str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
+        resolved_created_by = str(cns_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
 
     if handle_suffix:
         if handle_suffix is True or str(handle_suffix).strip() == "__AUTO__":
-            raw_sfx = resolved_created_by or str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
+            raw_sfx = resolved_created_by or str(cns_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
         else:
             raw_sfx = str(handle_suffix).strip()
         sfx = _sanitize_handle_card_suffix(raw_sfx)
@@ -5151,50 +5176,50 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     eff_ledger_stages = _effective_ledger_stages(repo_root)
     eff_cid_re = _effective_card_id_re(repo_root, include_local=is_priv_ep, epic_root=epic.root)
     if D_ID_RE.match(card_id) or not eff_cid_re.match(card_id):
-        raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, BUG-01, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
+        raise CnsError(f"{card_id!r} is not a valid card id (e.g. S3-10, BUG-01, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
     if stage not in eff_stages:
-        raise EosError(f"stage {stage!r} not in {', '.join(pub_stages)}")
+        raise CnsError(f"stage {stage!r} not in {', '.join(pub_stages)}")
     if status not in STATUSES:
-        raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
+        raise CnsError(f"status {status!r} not in {', '.join(STATUSES)}")
     clean_title = " ".join(str(title or "").splitlines()).strip()
     if not clean_title:
-        raise EosError("--title must not be empty")
+        raise CnsError("--title must not be empty")
     if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
-        raise EosError("--priority must be an integer")
+        raise CnsError("--priority must be an integer")
     norm_kind: str | None = None
     if kind is not None and str(kind).strip():
         norm_kind = str(kind).strip().lower()
         if norm_kind not in CARD_KINDS:
-            raise EosError(f"--kind {kind!r} not in {', '.join(CARD_KINDS)}")
+            raise CnsError(f"--kind {kind!r} not in {', '.join(CARD_KINDS)}")
     elif stage == "BUG" or card_id.upper().startswith("BUG-"):
         norm_kind = "bug"
     norm_sev: str | None = None
     if severity is not None and str(severity).strip():
         norm_sev = str(severity).strip().upper()
         if norm_sev not in SEVERITIES:
-            raise EosError(f"--severity {severity!r} not in {', '.join(SEVERITIES)}")
+            raise CnsError(f"--severity {severity!r} not in {', '.join(SEVERITIES)}")
     is_p0_bug = bool((norm_kind == "bug" or stage == "BUG" or card_id.upper().startswith("BUG-")) and norm_sev == "P0")
     if insert_position is None:
         eff_pos = "top" if is_p0_bug else "bottom"
     else:
         eff_pos = str(insert_position).strip().lower()
         if eff_pos not in ("top", "bottom"):
-            raise EosError("--insert-position must be 'top' or 'bottom'")
+            raise CnsError("--insert-position must be 'top' or 'bottom'")
     for dk, dv in (("last_touch", last_touch), ("next_due", next_due)):
         if dv is not None and not DATE_RE.match(dv):
-            raise EosError(f"--{dk.replace('_', '-')} must be 'YYYY-MM-DD' (optionally ' HH:MM')")
+            raise CnsError(f"--{dk.replace('_', '-')} must be 'YYYY-MM-DD' (optionally ' HH:MM')")
     raw_vis = visibility if visibility is not None else (extra_meta.get("visibility") if isinstance(extra_meta, dict) else None)
     norm_vis: str | None = None
     if raw_vis is not None and str(raw_vis).strip():
         norm_vis = str(raw_vis).strip().lower()
         if norm_vis not in VALID_VISIBILITIES:
-            raise EosError(f"--visibility {raw_vis!r} must be one of {', '.join(VALID_VISIBILITIES)}")
+            raise CnsError(f"--visibility {raw_vis!r} must be one of {', '.join(VALID_VISIBILITIES)}")
 
     merged_tags = list(dict.fromkeys(t.strip() for t in (tags or []) if t and t.strip()))
     if norm_kind == "bug" and not any(t.lower() == "bug" for t in merged_tags):
         merged_tags.insert(0, "bug")
 
-    privacy_res = eos_privacy.enforce_card_write_privacy(
+    privacy_res = cns_privacy.enforce_card_write_privacy(
         repo_root,
         epic_root=epic.root,
         card_id=card_id,
@@ -5204,7 +5229,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     )
     if privacy_res.get("decision") == "redirect_to_private_stream":
         if not allow_redirect:
-            raise eos_privacy.PrivacyPolicyError(
+            raise cns_privacy.PrivacyPolicyError(
                 f"Privacy guardrail blocked private card {card_id!r} in tracked epic {epic.name!r}: "
                 f"auto-redirect is disabled for this operation.",
                 decision="block_private_in_tracked_path",
@@ -5218,7 +5243,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             target_dir = Path(privacy_res["target_epic_dir"]).resolve()
             if target_dir != epic.root.resolve():
                 if _locked or _held_epic_locks():
-                    raise EosError(
+                    raise CnsError(
                         f"Cannot auto-redirect card {card_id!r} across epics ({epic.name} -> {target_dir.name}) "
                         f"while holding an epic lock; resolve privacy redirect before acquiring epic_lock."
                     )
@@ -5230,7 +5255,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     path = _confined_card_path(epic, card_id, require_on_disk=False)
     assert path is not None
     if path.exists():
-        raise EosError(f"card {card_id} already exists: {epic.display(path)}")
+        raise CnsError(f"card {card_id} already exists: {epic.display(path)}")
     today = today_et()
 
     assigned_priority = priority
@@ -5247,7 +5272,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             cards_now, _ = load_cards(epic)
             assigned_priority = _compute_top_priority_unlocked(epic, cards_now, card_id)
         if path.exists():
-            raise EosError(f"card {card_id} already exists: {epic.display(path)}")
+            raise CnsError(f"card {card_id} already exists: {epic.display(path)}")
         meta: dict[str, Any] = {
             "id": card_id, "title": clean_title, "stage": stage, "lane": lane, "gate": gate, "status": status,
             "owner": owner, "depends_on": depends_on or [], "decisions": decisions or [], "spec": spec or [],
@@ -5288,7 +5313,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             allowed_extra = (set(OPTIONAL_KEYS) | set(_module_card_schema(repo_root).keys())) - _EXTRA_META_FORBIDDEN_KEYS
             for ek, ev in extra_meta.items():
                 if ek in _EXTRA_META_FORBIDDEN_KEYS:
-                    raise EosError(f"extra_meta cannot override protected runtime/provenance key {ek!r}")
+                    raise CnsError(f"extra_meta cannot override protected runtime/provenance key {ek!r}")
                 if ek in allowed_extra and ev is not None:
                     meta[ek] = ev
         if status == "done" and meta.get("evidence"):
@@ -5301,10 +5326,10 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         if key_facts and str(key_facts).strip():
             rendered_md = rendered_md.replace(PLACEHOLDER_KEY_FACTS, str(key_facts).strip(), 1)
         fm_text_chk, body_chk, _ = split_front_matter(rendered_md)
-        parsed_fm_chk = eos_config.yaml_safe_load(fm_text_chk or "") or {}
+        parsed_fm_chk = cns_config.yaml_safe_load(fm_text_chk or "") or {}
         probe_errs = validate_card_schema(Card(path=path, meta=parsed_fm_chk, body=body_chk), repo_root=repo_root)
         if probe_errs:
-            raise EosError(f"Card {card_id!r} failed schema validation: {'; '.join(probe_errs)}")
+            raise CnsError(f"Card {card_id!r} failed schema validation: {'; '.join(probe_errs)}")
         epic.work.mkdir(parents=True, exist_ok=True)
         atomic_write_text(path, rendered_md, encoding="utf-8")
         # In multi_user mode, record local authorship/approval in gitignored .eos-local/approvals.json
@@ -5312,10 +5337,10 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         try:
             board_root = epic.repo_root or epic.root
             repo_cfg = _effective_repo_config(board_root)
-            if eos_config.is_multi_user_mode(repo_cfg):
-                local_ident = eos_config.resolve_local_identity(board_root, repo_cfg)
-                team_cfg = eos_config.load_team_config(repo_cfg)
-                local_email = eos_config._read_git_email(board_root)
+            if cns_config.is_multi_user_mode(repo_cfg):
+                local_ident = cns_config.resolve_local_identity(board_root, repo_cfg)
+                team_cfg = cns_config.load_team_config(repo_cfg)
+                local_email = cns_config._read_git_email(board_root)
                 is_created_for_self = (
                     not (created_by or "").strip()
                     or _author_matches_local(
@@ -5328,8 +5353,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
                 if is_created_for_self:
                     parsed_new = parse_card(path)
                     if not parsed_new.error:
-                        new_sha = eos_security.canonical_card_execution_hash(parsed_new.meta, parsed_new.body)
-                        eos_security.record_card_approval(
+                        new_sha = cns_security.canonical_card_execution_hash(parsed_new.meta, parsed_new.body)
+                        cns_security.record_card_approval(
                             board_root,
                             f"{epic.name}/{card_id}",
                             new_sha,
@@ -5445,7 +5470,7 @@ def set_front_matter(
                 fm_lines -= ml_end - (idx + 1)
                 end = fm_lines - 1
             else:
-                raise EosError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
+                raise CnsError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
         formatted = _format_fm_value(val)
         if idx is not None:
             if val is None:
@@ -5475,10 +5500,10 @@ WORKTREE_GUARD_ERROR_FROM = date(2026, 10, 21)
 
 
 def worktree_guard_mode(today: date | None = None) -> str:
-    env = os.environ.get(eos_config.WORKTREE_GUARD_ENV_VAR, "").strip().lower()
+    env = os.environ.get(cns_config.WORKTREE_GUARD_ENV_VAR, "").strip().lower()
     if env:
         if env not in ("warn", "error"):
-            raise EosError(f"{eos_config.WORKTREE_GUARD_ENV_VAR}={env!r}: use warn or error")
+            raise CnsError(f"{cns_config.WORKTREE_GUARD_ENV_VAR}={env!r}: use warn or error")
         return env
     return "error" if (today or now_et().date()) >= WORKTREE_GUARD_ERROR_FROM else "warn"
 
@@ -5490,17 +5515,17 @@ def _scripts_on_path() -> None:
 
 
 def card_worktree_path(epic: Epic, stored: str) -> Path:
-    """Resolve a card's stored worktree path via ``eos_worktree.validate_worktree_path``."""
+    """Resolve a card's stored worktree path via ``cns_worktree.validate_worktree_path``."""
     allowed_root = (epic.repo_root or epic.root).resolve()
     raw = str(stored or "").strip()
     if not raw:
         raise PathContainmentError("worktree path must not be empty")
     if raw.startswith("~"):
         raise PathContainmentError(f"worktree path {stored!r} escapes repository root {allowed_root}")
-    if eos_worktree.resolve_git_common_dir(allowed_root) is not None:
+    if cns_worktree.resolve_git_common_dir(allowed_root) is not None:
         try:
-            return eos_worktree.validate_worktree_path(allowed_root, raw)
-        except eos_worktree.WorktreeError as exc:
+            return cns_worktree.validate_worktree_path(allowed_root, raw)
+        except cns_worktree.WorktreeError as exc:
             raise PathContainmentError(
                 f"worktree path {stored!r} escapes or is outside repository root / registered worktree boundary ({allowed_root}): {exc}"
             ) from exc
@@ -5515,14 +5540,14 @@ def card_worktree_path(epic: Epic, stored: str) -> Path:
 
 def card_worktree_problems(epic: Epic, stored: str) -> list[str]:
     """Unfinished work in the worktree a card names (dirty, active git op, unmerged); [] when clean/merged."""
-    if epic.repo_root is None and not eos_config.worktree_enabled():
+    if epic.repo_root is None and not cns_config.worktree_enabled():
         return []
     resolved = card_worktree_path(epic, stored)
     primary = (epic.repo_root or epic.root).resolve()
-    if eos_worktree.resolve_git_common_dir(primary) is None:
+    if cns_worktree.resolve_git_common_dir(primary) is None:
         return []
-    cfg = eos_config.load_worktree_config(_effective_repo_config(primary))
-    res = eos_worktree.check_worktree(
+    cfg = cns_config.load_worktree_config(_effective_repo_config(primary))
+    res = cns_worktree.check_worktree(
         primary,
         resolved,
         target_branch=cfg.get("default_target"),
@@ -5571,22 +5596,22 @@ def detect_agent_session() -> tuple[str | None, str | None]:
     )
     if cursor_id:
         return "cursor", cursor_id
-    eos_id = os.environ.get("EOS_SESSION_ID", "").strip()
+    cns_id = os.environ.get("CNS_SESSION_ID", "").strip()
     if os.environ.get("TERM_PROGRAM", "").strip().lower() == "cursor":
-        return "cursor", eos_id or None
-    if eos_id:
-        return None, eos_id
+        return "cursor", cns_id or None
+    if cns_id:
+        return None, cns_id
     return None, None
 
 
 def _detect_session_context(explicit_session_id: str | None = None) -> str:
-    """Resolve normalized caller session ID from explicit override, EOS_SESSION_ID, or IDE env vars."""
+    """Resolve normalized caller session ID from explicit override, CNS_SESSION_ID, or IDE env vars."""
     explicit = str(explicit_session_id or "").strip()
     if explicit:
         return explicit
-    eos_sid = os.environ.get("EOS_SESSION_ID", "").strip()
-    if eos_sid:
-        return eos_sid
+    cns_sid = os.environ.get("CNS_SESSION_ID", "").strip()
+    if cns_sid:
+        return cns_sid
     _tool, auto_sid = detect_agent_session()
     return str(auto_sid or "").strip()
 
@@ -5623,30 +5648,30 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          skeptic_override_at: str | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
-        raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
+        raise CnsError(f"status {status!r} not in {', '.join(STATUSES)}")
     if not note.strip():
-        raise EosError("--note must not be empty")
+        raise CnsError("--note must not be empty")
     path = _confined_card_path(epic, card_id, require_on_disk=True)
     assert path is not None
     card = parse_card(path)
     if card.error:
-        raise EosError(f"{path.name}: {card.error}")
+        raise CnsError(f"{path.name}: {card.error}")
     was_moved_to = card.opt("moved_to") if card.status == "moved" else None
     if card.status == "moved" and status != "moved" and not reopen:
-        raise EosError(
+        raise CnsError(
             f"{card_id} is moved to {was_moved_to or '(no moved_to recorded)'}: it is closed here and the work lives there. "
             f"Put the note on {was_moved_to or 'the target card'} (or use status moved to add a note here, or --moved-to to retarget); "
             f"pass --reopen only to bring it back to this epic as {status}")
     if reopen and card.status != "moved":
-        raise EosError(f"--reopen is only for a card whose status is moved ({card_id} is {card.status})")
+        raise CnsError(f"--reopen is only for a card whose status is moved ({card_id} is {card.status})")
     if reopen and status == "moved":
-        raise EosError("--reopen goes with a new status other than moved")
+        raise CnsError("--reopen goes with a new status other than moved")
     if clear_agent and (agent or started):
-        raise EosError("--clear-agent cannot be combined with --agent or --started")
+        raise CnsError("--clear-agent cannot be combined with --agent or --started")
     if clear_worktree and (worktree or branch):
-        raise EosError("--clear-worktree cannot be combined with --worktree or --branch")
+        raise CnsError("--clear-worktree cannot be combined with --worktree or --branch")
     if accept_worktree is not None and not accept_worktree.strip():
-        raise EosError("--accept-worktree needs a reason")
+        raise CnsError("--accept-worktree needs a reason")
     guard_note = ""
     if status in ("done", "moved") and not clear_worktree:
         named = worktree or card.opt("worktree")
@@ -5656,7 +5681,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             if accept_worktree:
                 guard_note = f"; worktree guard accepted ({summary}): {accept_worktree.strip()}"
             elif worktree_guard_mode() == "error":
-                raise EosError(f"{card_id} cannot move to {status}: {summary}. Commit/merge the branch into target (check via `epic.py worktree check --path {named}`), then pass --clear-worktree; or pass --accept-worktree \"<reason>\" to accept the state")
+                raise CnsError(f"{card_id} cannot move to {status}: {summary}. Commit/merge the branch into target (check via `epic.py worktree check --path {named}`), then pass --clear-worktree; or pass --accept-worktree \"<reason>\" to accept the state")
             else:
                 guard_note = f"; WARNING worktree guard (warn mode, an error from {WORKTREE_GUARD_ERROR_FROM.isoformat()}): {summary}"
                 print(f"WARN: {card_id} moves to {status} with an unfinished worktree: {summary}. This becomes an error on "
@@ -5667,16 +5692,16 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         rr_mv = epic.repo_root or epic.root
         is_priv_mv = _is_private_epic_context(epic, rr_mv)
         if not target or not _effective_moved_to_re(rr_mv, include_local=is_priv_mv, epic_root=epic.root).match(target):
-            raise EosError("status moved needs --moved-to <EPIC_ID>/<card id> (for example EPIC_901_DPF/S2-04)")
+            raise CnsError("status moved needs --moved-to <EPIC_ID>/<card id> (for example EPIC_901_DPF/S2-04)")
         moved_to = target
     elif moved_to:
-        raise EosError("--moved-to only goes with status moved")
+        raise CnsError("--moved-to only goes with status moved")
     if clear_awaiting and (awaiting or question):
-        raise EosError("--clear-awaiting cannot be combined with --awaiting or --question")
+        raise CnsError("--clear-awaiting cannot be combined with --awaiting or --question")
     if awaiting and not (question or card.opt("question")):
-        raise EosError("--awaiting needs --question (the one question to put to them)")
+        raise CnsError("--awaiting needs --question (the one question to put to them)")
     if question and not (awaiting or card.opt("awaiting")):
-        raise EosError("--question needs --awaiting <who>")
+        raise CnsError("--question needs --awaiting <who>")
     old = card.status
     text = path.read_text(encoding="utf-8")
     lines = text.split("\n")
@@ -5684,7 +5709,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     stamp = now_et()
     for key in ("status", "updated"):
         if not any(re.match(rf"^{key}\s*:", lines[i]) for i in range(1, fm_lines - 1)):
-            raise EosError(f"{path.name}: front matter has no '{key}:' line")
+            raise CnsError(f"{path.name}: front matter has no '{key}:' line")
     updates: dict[str, Any] = {"status": status, "updated": stamp.strftime("%Y-%m-%d")}
     if status == "moved":
         updates["moved_to"] = moved_to
@@ -5710,7 +5735,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         if chat_title and chat_title.strip():
             updates["chat_title"] = chat_title.strip()
     if started and not DATE_RE.match(started):
-        raise EosError("--started must be 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM'")
+        raise CnsError("--started must be 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM'")
     if started or agent or worktree or branch:
         updates["started"] = started or stamp.strftime("%Y-%m-%d %H:%M")
     if clear_agent:
@@ -5826,7 +5851,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     if cross_model_attestation and str(cross_model_attestation).strip():
         att_clean = str(cross_model_attestation).strip().lower()
         if att_clean not in VALID_CROSS_MODEL_ATTESTATIONS:
-            raise EosError(
+            raise CnsError(
                 f"cross_model_attestation must be one of {', '.join(VALID_CROSS_MODEL_ATTESTATIONS)} (got {cross_model_attestation!r})"
             )
         updates["cross_model_attestation"] = att_clean
@@ -5895,7 +5920,7 @@ def _normalize_model_field_value(raw: str | None) -> str | None:
     clean = str(raw or "").strip()
     if not clean:
         return None
-    import eos_orchestrator as _eos_orch
+    import cns_orchestrator as _eos_orch
 
     norm = _eos_orch.normalize_model_family(clean)
     return norm if norm != "unknown" else clean
@@ -5924,7 +5949,7 @@ def record_card_auditor_metadata(
     if cross_model_attestation and str(cross_model_attestation).strip():
         att_clean = str(cross_model_attestation).strip().lower()
         if att_clean not in VALID_CROSS_MODEL_ATTESTATIONS:
-            raise EosError(
+            raise CnsError(
                 f"cross_model_attestation must be one of {', '.join(VALID_CROSS_MODEL_ATTESTATIONS)} (got {cross_model_attestation!r})"
             )
         updates["cross_model_attestation"] = att_clean
@@ -5955,14 +5980,14 @@ def _resolve_skeptic_actor_kind(
     if explicit_actor_kind is not None and str(explicit_actor_kind).strip():
         norm = str(explicit_actor_kind).strip().lower()
         if norm in ("human", "mandated_orchestrator", "worker_or_mcp"):
-            return norm, str(agent_arg or os.environ.get("EOS_AGENT_ID") or "").strip()
-        return "worker_or_mcp", str(agent_arg or os.environ.get("EOS_AGENT_ID") or "").strip()
-    if os.environ.get("EOS_MCP_CLIENT", "").strip().lower() in ("1", "true", "yes"):
-        return "worker_or_mcp", str(agent_arg or os.environ.get("EOS_AGENT_ID") or "mcp-client").strip()
-    env_kind = os.environ.get("EOS_ACTOR_KIND", "").strip().lower()
+            return norm, str(agent_arg or os.environ.get("CNS_AGENT_ID") or "").strip()
+        return "worker_or_mcp", str(agent_arg or os.environ.get("CNS_AGENT_ID") or "").strip()
+    if os.environ.get("CNS_MCP_CLIENT", "").strip().lower() in ("1", "true", "yes"):
+        return "worker_or_mcp", str(agent_arg or os.environ.get("CNS_AGENT_ID") or "mcp-client").strip()
+    env_kind = os.environ.get("CNS_ACTOR_KIND", "").strip().lower()
     if env_kind in ("worker", "worker_or_mcp", "mcp", "agent"):
-        return "worker_or_mcp", str(agent_arg or os.environ.get("EOS_AGENT_ID") or "agent").strip()
-    cand_agent = str(agent_arg or os.environ.get("EOS_AGENT_ID") or "").strip()
+        return "worker_or_mcp", str(agent_arg or os.environ.get("CNS_AGENT_ID") or "agent").strip()
+    cand_agent = str(agent_arg or os.environ.get("CNS_AGENT_ID") or "").strip()
     if cand_agent:
         leader_type = str(policy.get("leader_type") or "human").strip().lower()
         leader_id = str(policy.get("leader_id") or "").strip()
@@ -5998,7 +6023,7 @@ def _pre_mutation_skeptic_plan_for_done(
     """Evaluate Stream-Scoped Skeptic Policy & 3-Tier Override Gate BEFORE writing ``status: done``."""
     repo_root = target_epic.repo_root or target_epic.root
     try:
-        import eos_orchestrator as _eos_orch
+        import cns_orchestrator as _eos_orch
         eff_sk = _eos_orch.effective_skeptic_policy(repo_root, epic=target_epic, card=card)
     except Exception as exc:
         return {
@@ -6223,7 +6248,7 @@ def _post_skeptic_plan_side_effects(
             )
         add_card_comment_epic(target_epic, card_id, author=ov_by, message=msg)
         try:
-            import eos_mandates as _eos_mandates
+            import cns_mandates as _eos_mandates
 
             _eos_mandates.append_flight_recorder(
                 repo_root,
@@ -6277,7 +6302,7 @@ def _maybe_run_auto_skeptic_on_done(
         repo_cfg = _effective_repo_config(repo_root)
     except Exception:
         return None
-    import eos_orchestrator as _eos_orch
+    import cns_orchestrator as _eos_orch
 
     card_path = _confined_card_path(epic, card_id, require_on_disk=True, missing_ok=True)
     card_obj = parse_card(card_path) if card_path is not None else None
@@ -6449,9 +6474,9 @@ def _emit_wake_events_best_effort(
     if not freed_card and not unblocked_cards:
         return
     try:
-        import eos_board as _eos_board  # noqa: PLC0415
+        import cns_board as _eos_board  # noqa: PLC0415
 
-        epic_priv = bool(eos_config._is_private_epic_root(target_epic.root, repo_root=board_root))
+        epic_priv = bool(cns_config._is_private_epic_root(target_epic.root, repo_root=board_root))
         if freed_card:
             _eos_board.emit_card_event(
                 board_root,
@@ -6514,7 +6539,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             assert cpath is not None
             cur_card = parse_card(cpath)
             if cur_card.error:
-                raise EosError(f"{cpath.name}: {cur_card.error}")
+                raise CnsError(f"{cpath.name}: {cur_card.error}")
             prev_status_val = cur_card.status
             plan = _pre_mutation_skeptic_plan_for_done(
                 target_epic,
@@ -6665,8 +6690,8 @@ def _static_prefix(pattern: str) -> str:
 
 
 def _paths_overlap(a: str, b: str) -> bool:
-    """Delegate path/glob overlap detection to ``eos_board.paths_overlap``."""
-    import eos_board as _eos_board
+    """Delegate path/glob overlap detection to ``cns_board.paths_overlap``."""
+    import cns_board as _eos_board
 
     return _eos_board.paths_overlap(a, b)
 
@@ -6729,7 +6754,7 @@ def _resolve_shared_epic_root_cached(resolved_epic_root: str) -> str | None:
     except ValueError:
         return None
     candidate = primary_root / rel_epic
-    if (candidate / "_eos").is_dir():
+    if (candidate / "_cns").is_dir() or (candidate / "_eos").is_dir():
         return str(candidate)
     return None
 
@@ -6749,12 +6774,12 @@ resolve_shared_epic = resolve_shared_epic_for_claim
 
 
 def clear_path_caches() -> None:
-    """Clear cached path/spec resolutions in ``epic.py`` (and ``eos_board`` if loaded)."""
+    """Clear cached path/spec resolutions in ``epic.py`` (and ``cns_board`` if loaded)."""
     _resolve_shared_epic_root_cached.cache_clear()
     _find_epic_folder_cached.cache_clear()
     _spec_files.cache_clear()
-    if "eos_board" in sys.modules:
-        cb = getattr(sys.modules["eos_board"], "clear_caches", None)
+    if "cns_board" in sys.modules:
+        cb = getattr(sys.modules["cns_board"], "clear_caches", None)
         if callable(cb):
             cb()
 
@@ -6875,13 +6900,41 @@ def _git_modified_files(checkout_dir: Path | None) -> list[str]:
         if entry.startswith('"') and entry.endswith('"'):
             entry = entry[1:-1]
         norm = _normalize_owned_path(entry)
-        if norm and not norm.endswith("/.eos.lock") and "/_eos/" not in f"/{norm}":
+        if (
+            norm
+            and not norm.endswith("/.cns.lock")
+            and not norm.endswith("/.eos.lock")
+            and "/_cns/" not in f"/{norm}"
+            and "/_eos/" not in f"/{norm}"
+            and not norm.startswith(
+                (
+                    ".cns-local/",
+                    ".cns-board/",
+                    ".cns-site/",
+                    ".cns-chat/",
+                    ".eos-local/",
+                    ".eos-board/",
+                    ".eos-site/",
+                    ".eos-chat/",
+                )
+            )
+            and norm not in (
+                ".cns-local",
+                ".cns-board",
+                ".cns-site",
+                ".cns-chat",
+                ".eos-local",
+                ".eos-board",
+                ".eos-site",
+                ".eos-chat",
+            )
+        ):
             files.append(norm)
     return files
 
 
 def _effective_repo_config(repo_root: Path | None, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Resolve effective repository EOS config, preferring explicit ``PORTABLE_EOS_CONFIG`` or ``<repo>/eos/eos_repo_config.yaml``."""
+    """Resolve effective repository EOS config, preferring explicit ``PORTABLE_EOS_CONFIG`` or ``<repo>/eos/cns_repo_config.yaml``."""
     if cfg is not None:
         return cfg
     key, sig = _repo_config_cache_key_and_sig(repo_root)
@@ -6891,22 +6944,22 @@ def _effective_repo_config(repo_root: Path | None, cfg: dict[str, Any] | None = 
             return dict(hit[1])
 
     loaded_cfg: dict[str, Any] | None = None
-    if os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip():
-        loaded_cfg = eos_config.load_config()
+    if os.environ.get(cns_config.CONFIG_ENV_VAR, "").strip():
+        loaded_cfg = cns_config.load_config()
     elif repo_root is not None:
-        repo_cfg = Path(repo_root).expanduser().resolve() / "eos" / "eos_repo_config.yaml"
+        repo_cfg = Path(repo_root).expanduser().resolve() / "eos" / "cns_repo_config.yaml"
         if repo_cfg.is_file():
-            loaded = eos_config.yaml_safe_load(repo_cfg.read_text(encoding="utf-8"))
+            loaded = cns_config.yaml_safe_load(repo_cfg.read_text(encoding="utf-8"))
             if loaded is None:
                 loaded_cfg = {}
             elif not isinstance(loaded, dict):
-                raise eos_config.EosConfigError(
+                raise cns_config.SwarmCNSConfigError(
                     f"EOS repo config {repo_cfg} must be a YAML mapping, got {type(loaded).__name__}"
                 )
             else:
                 loaded_cfg = loaded
     if loaded_cfg is None:
-        loaded_cfg = eos_config.load_config()
+        loaded_cfg = cns_config.load_config()
 
     with _REPO_CONFIG_CACHE_LOCK:
         _REPO_CONFIG_CACHE[key] = (sig, dict(loaded_cfg))
@@ -6930,7 +6983,7 @@ def _author_matches_local(
         local_tokens.add(local_uid)
     if local_handle:
         local_tokens.add(local_handle)
-    member = eos_config.find_team_member(team_cfg, uid=local_uid, handle=local_handle)
+    member = cns_config.find_team_member(team_cfg, uid=local_uid, handle=local_handle)
     if member is not None:
         for tok in (
             member.get("uid"),
@@ -6943,7 +6996,7 @@ def _author_matches_local(
                 local_tokens.add(clean_tok)
     if local_git_email:
         clean_git = local_git_email.strip().lower()
-        email_owner = eos_config.find_team_member(team_cfg, email=clean_git) if team_cfg.get("members") else None
+        email_owner = cns_config.find_team_member(team_cfg, email=clean_git) if team_cfg.get("members") else None
         if email_owner is None or (
             member is not None
             and str(email_owner.get("uid") or "").strip().lower() == str(member.get("uid") or "").strip().lower()
@@ -6952,7 +7005,7 @@ def _author_matches_local(
     if norm_author in local_tokens:
         return True
     if "@" in norm_author and member is not None:
-        author_member = eos_config.find_team_member(team_cfg, email=norm_author)
+        author_member = cns_config.find_team_member(team_cfg, email=norm_author)
         if (
             author_member is not None
             and str(author_member.get("uid") or "").strip().lower() == str(member.get("uid") or "").strip().lower()
@@ -6999,10 +7052,10 @@ def _pause_blocks_local_claim(
         return False
     if ctrl.get("corrupted"):
         return True
-    if not eos_config.is_multi_user_mode(cfg):
+    if not cns_config.is_multi_user_mode(cfg):
         return True
 
-    team_cfg = eos_config.load_team_config(cfg)
+    team_cfg = cns_config.load_team_config(cfg)
     paused_by = str(ctrl.get("paused_by") or "").strip()
     src = str(ctrl.get("source") or ctrl.get("origin") or "").strip().lower()
     if src == "remote" or ctrl.get("remote") is True:
@@ -7018,7 +7071,7 @@ def _pause_blocks_local_claim(
     if not is_remote:
         return True
 
-    policy = local_policy if local_policy is not None else eos_config.load_local_policy(repo_root)
+    policy = local_policy if local_policy is not None else cns_config.load_local_policy(repo_root)
     if bool(policy.get("ignore_remote_pause", False)):
         return False
 
@@ -7028,8 +7081,8 @@ def _pause_blocks_local_claim(
         if paused_by.lower() == leader_id.lower():
             is_leader = True
         else:
-            leader_member = eos_config.find_team_member(team_cfg, handle=leader_id, uid=leader_id)
-            pauser_member = eos_config.find_team_member(team_cfg, handle=paused_by, uid=paused_by)
+            leader_member = cns_config.find_team_member(team_cfg, handle=leader_id, uid=leader_id)
+            pauser_member = cns_config.find_team_member(team_cfg, handle=paused_by, uid=paused_by)
             if leader_member is not None and pauser_member is not None:
                 is_leader = str(leader_member.get("uid") or "") == str(pauser_member.get("uid") or "")
             elif pauser_member is not None and str(pauser_member.get("role") or "").strip().lower() == "leader":
@@ -7052,7 +7105,7 @@ def approve_card(
 ) -> dict[str, Any]:
     """Compute canonical execution SHA-256 for ``card_id`` and record local approval in ``.eos-local/approvals.json``.
 
-    Raises ``eos_trust.DangerousCardError`` if the card touches protected paths or contains
+    Raises ``cns_trust.DangerousCardError`` if the card touches protected paths or contains
     high-risk patterns without the corresponding explicit ``allow_protected_paths`` or
     ``allow_high_risk`` flag.
     """
@@ -7063,28 +7116,28 @@ def approve_card(
     assert path is not None
     card = parse_card(path)
     if card.error:
-        raise EosError(f"{path.name}: {card.error}")
+        raise CnsError(f"{path.name}: {card.error}")
     card_uid = f"{target_epic.name}/{card.id}"
-    protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+    protected_hits, risk_hits = cns_trust.check_peer_card_safety(
         card.meta,
         card.body,
-        protected_paths=eos_config.get_protected_paths(cfg),
+        protected_paths=cns_config.get_protected_paths(cfg),
     )
     missing_prot = protected_hits if (protected_hits and not allow_protected_paths) else []
     missing_risk = risk_hits if (risk_hits and not allow_high_risk) else []
     if missing_prot or missing_risk:
-        raise eos_trust.DangerousCardError(
+        raise cns_trust.DangerousCardError(
             card_uid,
             protected_hits=missing_prot,
             risk_hits=missing_risk,
             epic_hint=target_epic.display(target_epic.root),
             card_id=card.id,
         )
-    local_id = eos_config.resolve_local_identity(repo_root, cfg)
+    local_id = cns_config.resolve_local_identity(repo_root, cfg)
     local_uid = str(local_id.get("uid") or "").strip()
     local_handle = str(local_id.get("handle") or "").strip()
-    canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-    rec = eos_security.record_card_approval(
+    canonical_sha = cns_security.canonical_card_execution_hash(card.meta, card.body)
+    rec = cns_security.record_card_approval(
         repo_root,
         card_uid,
         canonical_sha,
@@ -7094,7 +7147,7 @@ def approve_card(
         allow_high_risk=bool(allow_high_risk),
     )
     out = dict(rec)
-    out["approvals_path"] = str(eos_security.approvals_path(repo_root))
+    out["approvals_path"] = str(cns_security.approvals_path(repo_root))
     return out
 
 
@@ -7103,7 +7156,7 @@ def _rollback_claimed_card(target_epic: Epic, card_id: str, agent: str, pre_clai
     if pre_claim_text is None:
         return
     with epic_lock(target_epic):
-        if not eos_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
+        if not cns_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
             return
         path = target_epic.work / f"{card_id.strip()}.md"
         cur = parse_card(path)
@@ -7190,7 +7243,7 @@ def _count_active_local_claims(
         tok = str(raw_val or "").strip().lower()
         if tok:
             local_tokens.add(tok)
-    member = eos_config.find_team_member(
+    member = cns_config.find_team_member(
         team_cfg,
         uid=str(local_identity.get("uid") or ""),
         handle=str(local_identity.get("handle") or ""),
@@ -7216,7 +7269,7 @@ def _count_active_local_claims(
 
     ledger_actors: set[str] = set()
     try:
-        ledger = eos_device.load_usage_ledger(board_root)
+        ledger = cns_device.load_usage_ledger(board_root)
         for ev in ledger.get("events") or []:
             act = str(ev.get("actor") or "").strip().lower()
             if act:
@@ -7253,7 +7306,7 @@ def _sibling_card_is_in_progress(board_root: Path, other_uid: str) -> bool:
                 break
     if ep_dir is None:
         return True
-    card_file = ep_dir / "_eos" / "work" / f"{other_cid}.md"
+    card_file = cns_config.resolve_epic_meta_dir(ep_dir) / "work" / f"{other_cid}.md"
     if not card_file.is_file():
         return False
     parsed = parse_card(card_file)
@@ -7265,7 +7318,7 @@ def _sibling_card_is_in_progress(board_root: Path, other_uid: str) -> bool:
 def _profile_has_quota_cap(profile: dict[str, Any] | None) -> bool:
     if not isinstance(profile, dict):
         return False
-    return any(profile.get(k) is not None for k in eos_device.CONTRIBUTION_QUOTA_KEYS)
+    return any(profile.get(k) is not None for k in cns_device.CONTRIBUTION_QUOTA_KEYS)
 
 
 def _maybe_record_claim_usage(
@@ -7280,7 +7333,7 @@ def _maybe_record_claim_usage(
     if was_already_claimed:
         return
     if multi_user or _profile_has_quota_cap(device_profile):
-        eos_device.record_usage_event(
+        cns_device.record_usage_event(
             board_root,
             kind="claim",
             card_uid=card_uid,
@@ -7289,7 +7342,7 @@ def _maybe_record_claim_usage(
 
 
 _LIFECYCLE_MARKER_MODEL_ENV_VARS: tuple[str, ...] = (
-    "EOS_MODEL",
+    "CNS_MODEL",
     "ANTHROPIC_MODEL",
     "CLAUDE_MODEL",
     "OPENAI_MODEL",
@@ -7307,7 +7360,7 @@ def _lifecycle_marker_attribution(
     """Resolve the real card stage plus known ``tool``/``model``/``model_family`` for a lifecycle marker.
 
     Works for every IDE/agent tool: the card's recorded writer/session metadata wins, then
-    ``EOS_TOOL`` / ``EOS_MODEL`` (and vendor ``*_MODEL``) environment variables. Nothing is
+    ``CNS_TOOL`` / ``CNS_MODEL`` (and vendor ``*_MODEL``) environment variables. Nothing is
     guessed when neither source names a tool or model.
     """
     meta = card_meta if isinstance(card_meta, dict) else {}
@@ -7320,7 +7373,7 @@ def _lifecycle_marker_attribution(
         tail = str(card_uid or "").rsplit("/", 1)[-1].strip()
         m_stage = re.match(r"^([A-Za-z0-9]+)-", tail)
         eff_stage = m_stage.group(1).upper() if m_stage else ""
-    tool = _s("writer_tool") or _s("session_tool") or str(os.environ.get("EOS_TOOL") or "").strip()
+    tool = _s("writer_tool") or _s("session_tool") or str(os.environ.get("CNS_TOOL") or "").strip()
     model = _s("writer_model")
     if not model:
         for env_key in _LIFECYCLE_MARKER_MODEL_ENV_VARS:
@@ -7347,12 +7400,12 @@ def _record_lifecycle_usage_marker(
     Markers carry zero token/cost telemetry, so they are tagged ``cost_source='unattributed'``
     (never ``explicit`` $0) and keep the card's real stage and known tool/model attribution.
     """
-    has_ledger = eos_device.usage_ledger_path(board_root).is_file()
-    has_git = eos_worktree.resolve_git_common_dir(board_root) is not None
+    has_ledger = cns_device.usage_ledger_path(board_root).is_file()
+    has_git = cns_worktree.resolve_git_common_dir(board_root) is not None
     if not has_ledger and not has_git:
         return
     try:
-        import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+        import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
         attrib = _lifecycle_marker_attribution(card_uid, card_meta, stage)
         _eos_finops_parsers.record_explicit_usage(
@@ -7415,33 +7468,33 @@ def claim_card(
     - Refuses with ``CardClaimedError`` if another agent/IDE holds the card or overlapping paths
       (intra-epic, cross-epic, or board reservation), ``ConsentRequiredError`` in ``multi_user``
       mode if a peer-authored card lacks consent, ``CapacityExceededError`` if resources exceed
-      local device capacity, and ``EosError`` if paused/held/closed.
+      local device capacity, and ``CnsError`` if paused/held/closed.
     - Zero-nested-lock invariant: ``epic_lock`` is completely released before acquiring ``board_lock``.
     """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
-        raise EosError("--agent is required when claiming a card")
+        raise CnsError("--agent is required when claiming a card")
     if not note.strip():
-        raise EosError("--note must not be empty")
+        raise CnsError("--note must not be empty")
     if ack_precedence is not None and not ack_precedence.strip():
-        raise EosError("--ack-precedence requires a non-empty reason")
+        raise CnsError("--ack-precedence requires a non-empty reason")
     ack_reason = (ack_precedence or "").strip()
-    import eos_board as _eos_board
+    import cns_board as _eos_board
 
     target_epic = resolve_shared_epic_for_claim(epic)
     board_root = target_epic.repo_root or target_epic.root
     repo_cfg = _effective_repo_config(board_root)
-    has_git_repo = eos_worktree.resolve_git_common_dir(board_root) is not None
+    has_git_repo = cns_worktree.resolve_git_common_dir(board_root) is not None
     raw_wt_arg = str(worktree).strip() if worktree is not None else None
     bind_wt: str | None = None
     bind_branch: str | None = (str(branch).strip() or None) if branch is not None else None
     wants_spawn = False
     if raw_wt_arg is not None and raw_wt_arg.lower() == "auto":
         if not has_git_repo:
-            raise EosError("--worktree auto requires a git repository")
-        linked = eos_worktree.detect_current_linked_worktree(Path.cwd(), primary_root=board_root)
+            raise CnsError("--worktree auto requires a git repository")
+        linked = cns_worktree.detect_current_linked_worktree(Path.cwd(), primary_root=board_root)
         if linked is None and epic.repo_root is not None and target_epic.root.resolve() != epic.root.resolve():
-            linked = eos_worktree.detect_current_linked_worktree(epic.repo_root, primary_root=board_root)
+            linked = cns_worktree.detect_current_linked_worktree(epic.repo_root, primary_root=board_root)
         if linked is not None:
             bind_wt = str(linked["path"])
             bind_branch = bind_branch or linked.get("branch")
@@ -7450,24 +7503,24 @@ def claim_card(
     elif raw_wt_arg is not None:
         if has_git_repo:
             try:
-                validated_wt = eos_worktree.validate_worktree_path(board_root, raw_wt_arg)
-            except eos_worktree.WorktreeError as exc:
+                validated_wt = cns_worktree.validate_worktree_path(board_root, raw_wt_arg)
+            except cns_worktree.WorktreeError as exc:
                 raise PathContainmentError(str(exc)) from exc
             if validated_wt.is_dir():
                 try:
-                    binfo = eos_worktree.bind_worktree(board_root, validated_wt)
+                    binfo = cns_worktree.bind_worktree(board_root, validated_wt)
                     bind_wt = str(binfo["worktree"])
                     bind_branch = bind_branch or binfo.get("branch")
-                except eos_worktree.WorktreeError:
+                except cns_worktree.WorktreeError:
                     bind_wt = str(validated_wt)
             else:
                 bind_wt = str(validated_wt)
         else:
             bind_wt = raw_wt_arg
     elif has_git_repo:
-        linked = eos_worktree.detect_current_linked_worktree(Path.cwd(), primary_root=board_root)
+        linked = cns_worktree.detect_current_linked_worktree(Path.cwd(), primary_root=board_root)
         if linked is None and epic.repo_root is not None and target_epic.root.resolve() != epic.root.resolve():
-            linked = eos_worktree.detect_current_linked_worktree(epic.repo_root, primary_root=board_root)
+            linked = cns_worktree.detect_current_linked_worktree(epic.repo_root, primary_root=board_root)
         if linked is not None:
             bind_wt = str(linked["path"])
             bind_branch = bind_branch or linked.get("branch")
@@ -7477,9 +7530,9 @@ def claim_card(
     will_spawn = False
     claimed_epoch_val = 1
     claimed_card_uid = ""
-    multi_user = eos_config.is_multi_user_mode(repo_cfg)
-    team_cfg = eos_config.load_team_config(repo_cfg) if multi_user else {}
-    reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+    multi_user = cns_config.is_multi_user_mode(repo_cfg)
+    team_cfg = cns_config.load_team_config(repo_cfg) if multi_user else {}
+    reclaim_cfg = cns_config.load_reclaim_config(repo_cfg)
     if bool(reclaim_cfg.get("auto_reclaim_enabled")):
         sweep_stale_claims(target_epic, repo_root=board_root, dry_run=False)
 
@@ -7494,18 +7547,18 @@ def claim_card(
     is_sandboxed_now = False
     gate_actor_class = "solo"
     if multi_user:
-        local_identity = eos_config.resolve_local_identity(board_root, repo_cfg)
+        local_identity = cns_config.resolve_local_identity(board_root, repo_cfg)
         local_uid = str(local_identity.get("uid") or "").strip()
         local_handle = str(local_identity.get("handle") or "").strip()
-        local_policy = eos_config.load_local_policy(board_root)
-        trust_pol = eos_trust.load_local_trust_policy(board_root)
+        local_policy = cns_config.load_local_policy(board_root)
+        trust_pol = cns_trust.load_local_trust_policy(board_root)
         joined_mu = trust_pol.get("joined_multi_user") is True
         strict_authorship = joined_mu or bool(team_cfg.get("require_signed_board"))
         eff_actor = local_handle or local_uid or clean_agent
-        sandbox_req = eos_trust.is_sandbox_required_for_actor(
+        sandbox_req = cns_trust.is_sandbox_required_for_actor(
             board_root, team_cfg=team_cfg, actor_handle=eff_actor
         )
-        is_sandboxed_now = bool(eos_trust.detect_sandbox_environment()["is_sandboxed"])
+        is_sandboxed_now = bool(cns_trust.detect_sandbox_environment()["is_sandboxed"])
         if sandbox_req:
             gate_actor_class = "joiner_default"
         elif joined_mu or trust_pol.get("require_sandbox") is True:
@@ -7513,7 +7566,7 @@ def claim_card(
         else:
             gate_actor_class = "leader"
         if (
-            eos_trust.evaluate_zero_trust_claim_gate(
+            cns_trust.evaluate_zero_trust_claim_gate(
                 gate_actor_class,
                 is_sandboxed_now,
                 "local_author",
@@ -7523,7 +7576,7 @@ def claim_card(
             )
             == "deny_sandbox_required"
         ):
-            raise eos_trust.SandboxRequiredError(board_root, handle=eff_actor)
+            raise cns_trust.SandboxRequiredError(board_root, handle=eff_actor)
 
     was_already_claimed = False
     caller_sid = _detect_session_context(session_id)
@@ -7534,7 +7587,7 @@ def claim_card(
     repo_strict_locks = bool((repo_cfg.get("worktree") or {}).get("strict_path_locks")) if isinstance(repo_cfg.get("worktree"), dict) else False
     if not repo_strict_locks and isinstance(repo_cfg, dict):
         repo_strict_locks = bool(repo_cfg.get("strict_path_locks"))
-    enforce_across_worktrees = bool(strict_paths or repo_strict_locks or eos_config.strict_path_locks())
+    enforce_across_worktrees = bool(strict_paths or repo_strict_locks or cns_config.strict_path_locks())
     pre_claim_text: str | None = None
     card_uid = f"{target_epic.name}/{card_id}"
     approved_shas: set[str] = set()
@@ -7551,32 +7604,32 @@ def claim_card(
     has_device_cfg = (
         multi_user
         or bool(repo_quotas)
-        or eos_device.local_profile_path(board_root).is_file()
-        or eos_device.global_profile_path().is_file()
+        or cns_device.local_profile_path(board_root).is_file()
+        or cns_device.global_profile_path().is_file()
     )
-    if eos_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
+    if cns_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
         pre_card = parse_card(card_path)
         if not pre_card.error:
             if _has_resources(pre_card.resources) or _has_budget(pre_card.budget) or has_device_cfg:
-                device_profile = eos_device.load_effective_device_profile(
+                device_profile = cns_device.load_effective_device_profile(
                     board_root, allow_detect=False
                 )
             if multi_user:
-                pre_sha = eos_security.canonical_card_execution_hash(pre_card.meta, pre_card.body)
-                if eos_security.is_card_approved(board_root, card_uid, pre_sha, actor_uid=local_uid):
+                pre_sha = cns_security.canonical_card_execution_hash(pre_card.meta, pre_card.body)
+                if cns_security.is_card_approved(board_root, card_uid, pre_sha, actor_uid=local_uid):
                     approved_shas.add(pre_sha)
                 else:
-                    local_git_email = eos_config._read_git_email(board_root)
+                    local_git_email = cns_config._read_git_email(board_root)
                     pre_author = (pre_card.opt("created_by") or "").strip()
                     if not pre_author:
                         pre_author = _git_card_author(board_root, card_path)
                     author_by_sha[pre_sha] = pre_author
     elif has_device_cfg:
-        device_profile = eos_device.load_effective_device_profile(
+        device_profile = cns_device.load_effective_device_profile(
             board_root, allow_detect=False
         )
 
-    budget_exceeded_err: eos_device.CardBudgetExceededError | None = None
+    budget_exceeded_err: cns_device.CardBudgetExceededError | None = None
     budget_exceeded_eval: dict[str, Any] | None = None
     capability_preflight_park: dict[str, Any] | None = None
     updated_path: Path | None = None
@@ -7590,7 +7643,7 @@ def claim_card(
                 assert path is not None
                 card = parse_card(path)
                 if card.error:
-                    raise EosError(f"{path.name}: {card.error}")
+                    raise CnsError(f"{path.name}: {card.error}")
                 cur_epoch = card_claim_epoch(card)
                 if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
                     raise StaleClaimEpochError(
@@ -7600,7 +7653,7 @@ def claim_card(
                         holder=claimed_by(card),
                     )
                 if card.status in ("done", "moved", "dropped"):
-                    raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
+                    raise CnsError(f"{card_id} is closed ({card.status}) and cannot be claimed")
                 q_decision, q_info = _evaluate_card_quarantine_for_worker(
                     card,
                     epic_root=target_epic.root,
@@ -7617,9 +7670,9 @@ def claim_card(
                 if is_card_held(card):
                     reason = card.opt("hold_reason")
                     suffix = f" ({reason})" if reason else ""
-                    raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
+                    raise CnsError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
                 if bool(card.meta.get("human_wait_paused")) and not explicit_reclaim:
-                    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+                    import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
                     raise _eos_human_wait.HumanWaitStateError(
                         f"Cannot claim {card_id}: card is waiting_for_human "
@@ -7627,7 +7680,7 @@ def claim_card(
                     )
                 awaiting_val = card.opt("awaiting")
                 if awaiting_val and not (force or explicit_reclaim):
-                    raise EosError(
+                    raise CnsError(
                         f"Cannot claim {card_id}: card is awaiting {awaiting_val!r} "
                         f"({card.opt('awaiting_kind') or 'question'}). "
                         f"Resolve via `epic.py answer {card_id} --answer ...` or `epic.py resume-human {card_id}` first "
@@ -7691,7 +7744,7 @@ def claim_card(
                             try:
                                 _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
                             except _eos_board.BoardPausedError as exc:
-                                raise EosError(str(exc)) from exc
+                                raise CnsError(str(exc)) from exc
                         elif _pause_blocks_local_claim(
                             ctrl,
                             board_root,
@@ -7703,7 +7756,7 @@ def claim_card(
                             try:
                                 _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
                             except _eos_board.BoardPausedError as exc:
-                                raise EosError(str(exc)) from exc
+                                raise CnsError(str(exc)) from exc
                         else:
                             verify_pause_in_board = False
                             print(
@@ -7717,10 +7770,10 @@ def claim_card(
                     effective_note = f"{effective_note.strip()} [ack_precedence: {ack_reason}]"
 
                 if multi_user:
-                    canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
+                    canonical_sha = cns_security.canonical_card_execution_hash(card.meta, card.body)
                     has_basic_approval = (
                         canonical_sha in approved_shas
-                        or eos_security.is_card_approved(board_root, card_uid, canonical_sha, actor_uid=local_uid)
+                        or cns_security.is_card_approved(board_root, card_uid, canonical_sha, actor_uid=local_uid)
                     )
                     raw_author = (card.opt("created_by") or "").strip()
                     is_local_author = False
@@ -7749,15 +7802,15 @@ def claim_card(
                                     local_git_email=local_git_email,
                                 )
                     if not need_git_authors and not is_local_author:
-                        protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+                        protected_hits, risk_hits = cns_trust.check_peer_card_safety(
                             card.meta,
                             card.body,
-                            protected_paths=eos_config.get_protected_paths(repo_cfg),
+                            protected_paths=cns_config.get_protected_paths(repo_cfg),
                         )
                         has_danger = bool(protected_hits or risk_hits)
                         has_full_approval = bool(has_basic_approval) and (
                             not has_danger
-                            or eos_security.is_card_approved(
+                            or cns_security.is_card_approved(
                                 board_root,
                                 card_uid,
                                 canonical_sha,
@@ -7766,7 +7819,7 @@ def claim_card(
                                 require_high_risk_approval=bool(risk_hits),
                             )
                         )
-                        gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                        gate_decision = cns_trust.evaluate_zero_trust_claim_gate(
                             gate_actor_class,
                             is_sandboxed_now,
                             (
@@ -7781,7 +7834,7 @@ def claim_card(
                             "within_quota",
                         )
                         if gate_decision == "deny_dangerous_card":
-                            raise eos_trust.DangerousCardError(
+                            raise cns_trust.DangerousCardError(
                                 card_uid,
                                 protected_hits=protected_hits,
                                 risk_hits=risk_hits,
@@ -7791,10 +7844,10 @@ def claim_card(
                         if gate_decision == "deny_consent_required":
                             display_author = raw_author
                             if "@" in raw_author and team_cfg.get("members"):
-                                matched = eos_config.find_team_member(team_cfg, email=raw_author)
+                                matched = cns_config.find_team_member(team_cfg, email=raw_author)
                                 if matched is not None and matched.get("handle"):
                                     display_author = str(matched["handle"])
-                            existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
+                            existing_approvals = cns_security.load_local_approvals(board_root).get("approvals") or {}
                             if accept_remote_card and gate_actor_class in ("joiner_default", "joiner_opted_out"):
                                 reason = (
                                     "--accept-remote-card is disabled for joined multi-user collaborators; "
@@ -7806,7 +7859,7 @@ def claim_card(
                                     if card_uid in existing_approvals
                                     else "peer-authored card requires local approval"
                                 )
-                            raise eos_security.ConsentRequiredError(
+                            raise cns_security.ConsentRequiredError(
                                 card_id,
                                 card_uid=card_uid,
                                 canonical_sha=canonical_sha,
@@ -7822,7 +7875,7 @@ def claim_card(
                             )
 
                 if not need_git_authors and card.meta.get("requires_capabilities") and not was_already_claimed:
-                    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+                    import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
                     _env_kind = _eos_human_wait.detect_execution_env(board_root)
                     _cap_res = _eos_human_wait.check_card_capability_preflight(card.meta, env_kind=_env_kind)
@@ -7839,12 +7892,12 @@ def claim_card(
                     if device_profile is None:
                         need_profile_reload = True
                     else:
-                        fits, cap_reasons = eos_device.check_card_capacity(
+                        fits, cap_reasons = cns_device.check_card_capacity(
                             card.resources, device_profile
                         )
                         if not fits:
                             if not override_capacity:
-                                raise eos_device.CapacityExceededError(
+                                raise cns_device.CapacityExceededError(
                                     card_id,
                                     cap_reasons,
                                     required=card.resources if isinstance(card.resources, dict) else None,
@@ -7927,15 +7980,15 @@ def claim_card(
                                     if device_profile is None:
                                         need_profile_reload = True
                                         continue
-                                    fits_cand, _ = eos_device.check_card_capacity(cand.resources, device_profile)
+                                    fits_cand, _ = cns_device.check_card_capacity(cand.resources, device_profile)
                                     if not fits_cand:
                                         continue
                                 if multi_user:
                                     cand_uid = f"{target_epic.name}/{cand.id}"
-                                    cand_sha = eos_security.canonical_card_execution_hash(cand.meta, cand.body)
+                                    cand_sha = cns_security.canonical_card_execution_hash(cand.meta, cand.body)
                                     if not (
                                         cand_sha in approved_shas
-                                        or eos_security.is_card_approved(board_root, cand_uid, cand_sha, actor_uid=local_uid)
+                                        or cns_security.is_card_approved(board_root, cand_uid, cand_sha, actor_uid=local_uid)
                                     ):
                                         if strict_authorship:
                                             continue
@@ -7983,13 +8036,13 @@ def claim_card(
                             team_cfg=team_cfg,
                             current_epic_name=target_epic.name,
                         )
-                        quota_ok, quota_reasons = eos_device.check_contribution_quotas(
+                        quota_ok, quota_reasons = cns_device.check_contribution_quotas(
                             board_root,
                             device_profile,
                             active_local_claims=active_local_cnt,
                         )
                         if not quota_ok:
-                            q_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                            q_decision = cns_trust.evaluate_zero_trust_claim_gate(
                                 gate_actor_class,
                                 is_sandboxed_now,
                                 "local_author",
@@ -7998,11 +8051,11 @@ def claim_card(
                                 "exceeded_overridden" if override_quota else "exceeded",
                             )
                             if q_decision == "deny_quota_exceeded":
-                                raise eos_device.QuotaExceededError(
+                                raise cns_device.QuotaExceededError(
                                     card_id,
                                     quota_reasons,
                                     profile=device_profile,
-                                    usage=eos_device.summarize_rolling_24h_usage(board_root),
+                                    usage=cns_device.summarize_rolling_24h_usage(board_root),
                                 )
                             effective_note = (
                                 f"{effective_note.strip()} [quota override: {'; '.join(quota_reasons)}]"
@@ -8010,7 +8063,7 @@ def claim_card(
                     if not was_already_claimed and (_has_budget(card.budget) or device_profile is not None or repo_quotas):
                         card_yaml_tok = card.meta.get("tokens") if isinstance(card.meta.get("tokens"), int) and not isinstance(card.meta.get("tokens"), bool) else 0
                         card_yaml_cost = float(card.meta.get("cost_usd")) if isinstance(card.meta.get("cost_usd"), (int, float)) and not isinstance(card.meta.get("cost_usd"), bool) else 0.0
-                        budget_ok, budget_reasons, budget_eval = eos_device.check_card_budget(
+                        budget_ok, budget_reasons, budget_eval = cns_device.check_card_budget(
                             board_root,
                             card_uid,
                             card_budget=card.budget if isinstance(card.budget, dict) else None,
@@ -8027,7 +8080,7 @@ def claim_card(
                                 file=sys.stderr,
                             )
                         elif not budget_ok:
-                            b_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                            b_decision = cns_trust.evaluate_zero_trust_claim_gate(
                                 gate_actor_class,
                                 is_sandboxed_now,
                                 "local_author",
@@ -8037,7 +8090,7 @@ def claim_card(
                             )
                             if b_decision == "deny_quota_exceeded":
                                 budget_exceeded_eval = budget_eval
-                                budget_exceeded_err = eos_device.CardBudgetExceededError(
+                                budget_exceeded_err = cns_device.CardBudgetExceededError(
                                     card_id,
                                     budget_reasons,
                                     budget=budget_eval.get("limits"),
@@ -8051,7 +8104,7 @@ def claim_card(
                                 f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                             )
                     effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
-                    persona_chk = eos_security.check_persona_claim_permission(
+                    persona_chk = cns_security.check_persona_claim_permission(
                         clean_agent,
                         effective_owns,
                         repo_cfg,
@@ -8059,16 +8112,16 @@ def claim_card(
                         repo_root=board_root,
                     )
                     if not persona_chk["allowed"]:
-                        raise eos_security.PersonaPermissionError(persona_chk["reason"])
+                        raise cns_security.PersonaPermissionError(persona_chk["reason"])
                     if effective_owns:
-                        import eos_mandates as _eos_mandates  # noqa: PLC0415
+                        import cns_mandates as _eos_mandates  # noqa: PLC0415
 
                         const_hits = [
                             p for p in effective_owns
                             if _eos_mandates.is_constitutional_immutable_path(p, repo_root=board_root)
                         ]
                         if const_hits:
-                            raise eos_security.PersonaPermissionError(
+                            raise cns_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes constitutional/immutable path(s): {', '.join(const_hits)}"
                             )
                         l4_hits = [
@@ -8076,17 +8129,17 @@ def claim_card(
                             if _eos_mandates.classify_artifact_path(p, repo_root=board_root) == "L4"
                         ]
                         if l4_hits:
-                            raise eos_security.PersonaPermissionError(
+                            raise cns_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes locked policy path(s): {', '.join(l4_hits)}"
                             )
                         holdout_pats = tuple(
-                            dict.fromkeys((*eos_security.get_holdout_paths(repo_cfg), "tests/holdout/**", "holdout/**"))
+                            dict.fromkeys((*cns_security.get_holdout_paths(repo_cfg), "tests/holdout/**", "holdout/**"))
                         )
                         holdout_hits = [
-                            p for p in effective_owns if eos_security.matches_holdout_path(p, holdout_paths=holdout_pats)
+                            p for p in effective_owns if cns_security.matches_holdout_path(p, holdout_paths=holdout_pats)
                         ]
                         if holdout_hits:
-                            raise eos_security.PersonaPermissionError(
+                            raise cns_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes holdout path(s): {', '.join(holdout_hits)}"
                             )
                         card_yaml_owns = set(_normalize_owned_paths(card.lst("owns_paths")))
@@ -8115,7 +8168,7 @@ def claim_card(
                                 target_layer="L1",
                             )
                             if not env_chk.get("allowed", False):
-                                raise eos_security.PersonaPermissionError(
+                                raise cns_security.PersonaPermissionError(
                                     f"Cannot claim {card_id}: owns_paths blocked by governance envelope "
                                     f"(gate={env_chk.get('gate_decision')}, layer={env_chk.get('effective_target_layer')}, "
                                     f"actor_tier={env_chk.get('actor_tier')})"
@@ -8229,7 +8282,7 @@ def claim_card(
                                 file=sys.stderr,
                             )
                     if pending_consent_sha is not None:
-                        eos_security.record_card_approval(
+                        cns_security.record_card_approval(
                             board_root,
                             card_uid,
                             pending_consent_sha,
@@ -8245,19 +8298,19 @@ def claim_card(
                     )
                     eff_pid = owner_pid
                     if eff_pid is not None and (isinstance(eff_pid, bool) or not isinstance(eff_pid, int) or eff_pid <= 0):
-                        raise EosError("--owner-pid must be a positive integer")
+                        raise CnsError("--owner-pid must be a positive integer")
                     auto_tool_c, _auto_sid_c = detect_agent_session()
                     eff_w_tool = (session_tool or "").strip() or auto_tool_c or None
                     raw_w_model = str(model_family or "").strip() or None
                     eff_w_mf = _normalize_model_field_value(model_family)
                     if not eff_w_mf and eff_w_tool:
-                        import eos_orchestrator as _eos_orch
+                        import cns_orchestrator as _eos_orch
 
                         eff_w_mf = _eos_orch._tool_expected_model_family(eff_w_tool)
                     eff_att: str | None = None
                     if cross_model_attestation and str(cross_model_attestation).strip():
                         eff_att = str(cross_model_attestation).strip().lower()
-                    elif os.environ.get("EOS_DISPATCHER_ATTESTATION", "").strip().lower() == "dispatcher_observed":
+                    elif os.environ.get("CNS_DISPATCHER_ATTESTATION", "").strip().lower() == "dispatcher_observed":
                         eff_att = "dispatcher_observed"
                     elif eff_w_mf or eff_w_tool:
                         has_tr = any(p.is_file() for p in _local_transcript_candidates(caller_sid, eff_w_tool))
@@ -8291,21 +8344,21 @@ def claim_card(
                     break
             if need_git_authors:
                 if not local_git_email and multi_user:
-                    local_git_email = eos_config._read_git_email(board_root)
+                    local_git_email = cns_config._read_git_email(board_root)
                 for sha_val, cpath in need_git_authors:
                     if sha_val not in author_by_sha:
                         author_by_sha[sha_val] = _git_card_author(board_root, cpath)
             if need_profile_reload:
-                device_profile = eos_device.load_effective_device_profile(
+                device_profile = cns_device.load_effective_device_profile(
                     board_root, allow_detect=False
                 )
         if capability_preflight_park is None and budget_exceeded_err is None:
             assert updated_path is not None
 
             if will_spawn:
-                wt_cfg = eos_config.load_worktree_config(repo_cfg)
+                wt_cfg = cns_config.load_worktree_config(repo_cfg)
                 try:
-                    spawned = eos_worktree.spawn_worktree(
+                    spawned = cns_worktree.spawn_worktree(
                         board_root,
                         target_epic.name,
                         card_id,
@@ -8315,9 +8368,9 @@ def claim_card(
                         branch_prefix=wt_cfg.get("branch_prefix"),
                         sync_allowlist=True,
                     )
-                except eos_worktree.WorktreeError as exc:
+                except cns_worktree.WorktreeError as exc:
                     _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 effective_wt = str(spawned["worktree"])
                 bind_branch = str(spawned["branch"])
                 with epic_lock(target_epic):
@@ -8336,7 +8389,7 @@ def claim_card(
 
             if not was_already_claimed and pre_claim_text is not None:
                 try:
-                    import eos_proof as _eos_proof  # noqa: PLC0415
+                    import cns_proof as _eos_proof  # noqa: PLC0415
 
                     _eos_proof.pin_card_acceptance_sha256(
                         board_root,
@@ -8350,7 +8403,7 @@ def claim_card(
 
             if not was_already_claimed and has_git_repo:
                 try:
-                    import eos_rewind as _eos_rewind  # noqa: PLC0415
+                    import cns_rewind as _eos_rewind  # noqa: PLC0415
 
                     _eos_rewind.stamp_pre_claim_ref(
                         board_root,
@@ -8367,7 +8420,7 @@ def claim_card(
             board_cfg = (
                 dict(repo_cfg["board"])
                 if isinstance(repo_cfg.get("board"), dict)
-                else eos_config.board_config()
+                else cns_config.board_config()
             )
             try:
                 transport = _eos_board.load_transport(board_root, board_cfg)
@@ -8447,7 +8500,7 @@ def claim_card(
                         )
             except _eos_board.BoardPausedError as exc:
                 _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             except _eos_board.ReservationConflictError as exc:
                 _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
                 raise CardClaimedError(card_id, "another agent", str(exc)) from exc
@@ -8460,16 +8513,16 @@ def claim_card(
                     )
                 else:
                     _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-                    raise EosError(f"Failed to register claim presence for {card_id}: {exc}") from exc
-            except EosError:
+                    raise CnsError(f"Failed to register claim presence for {card_id}: {exc}") from exc
+            except CnsError:
                 _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
                 raise
             except Exception as exc:  # noqa: BLE001
                 _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-                raise EosError(f"Failed to register claim presence for {card_id}: {exc}") from exc
+                raise CnsError(f"Failed to register claim presence for {card_id}: {exc}") from exc
 
     if capability_preflight_park is not None:
-        import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+        import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
         park_kind = str(capability_preflight_park.get("recommended_awaiting_kind") or "manual_action")
         park_reason = str(capability_preflight_park.get("reason") or "Missing required desktop capability")
@@ -8555,7 +8608,7 @@ def _sync_auto_sentinel_best_effort(
     trigger: str = "checkpoint",
 ) -> None:
     try:
-        import eos_sentinel as _eos_sentinel  # noqa: PLC0415
+        import cns_sentinel as _eos_sentinel  # noqa: PLC0415
 
         _eos_sentinel.sync_epic_auto_sentinel(
             board_root,
@@ -8579,7 +8632,7 @@ def _check_review_contract_for_release(
     if not raw_rc:
         return
     if not isinstance(raw_rc, dict):
-        raise EosError(f"Cannot release {card.id} as done: invalid 'review_contract' (expected mapping).")
+        raise CnsError(f"Cannot release {card.id} as done: invalid 'review_contract' (expected mapping).")
 
     req_checks = [str(x).strip() for x in (raw_rc.get("required_checks") or []) if str(x).strip()]
     req_triage = bool(raw_rc.get("require_triage_receipt", False))
@@ -8644,7 +8697,7 @@ def _check_review_contract_for_release(
         errors_out.append("missing blocking-bug triage receipt ([AUTO-FIX] or [ASK])")
 
     if errors_out:
-        raise EosError(
+        raise CnsError(
             f"Cannot release {card.id} as done: review_contract unsatisfied ({'; '.join(errors_out)}). "
             "Record specialist check receipts and [AUTO-FIX]/[ASK] triage in card Evidence/Comments/History first."
         )
@@ -8682,7 +8735,7 @@ def release_card(
     Raises ``StaleClaimEpochError`` when ``expected_claim_epoch`` does not match ``claim_epoch``.
     """
     if status not in ("todo", "done", "blocked", "deferred"):
-        raise EosError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
+        raise CnsError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
     clean_agent = str(agent or "").strip() or None
     caller_sid = _detect_session_context(session_id)
     target_epic = resolve_shared_epic_for_claim(epic)
@@ -8701,7 +8754,7 @@ def release_card(
         assert path is not None
         card = parse_card(path)
         if card.error:
-            raise EosError(f"{path.name}: {card.error}")
+            raise CnsError(f"{path.name}: {card.error}")
         prev_status_rel = card.status
         card_priv_rel = str(card.opt("visibility") or "").strip().lower() == "private"
         holder = claimed_by(card)
@@ -8770,7 +8823,7 @@ def release_card(
         committed_branch_files = _git_branch_committed_files(check_dir, branch=card.opt("branch"))
         persona_modified = sorted(set(modified) | set(committed_branch_files))
         if persona_modified:
-            rel_persona_chk = eos_security.check_persona_claim_permission(
+            rel_persona_chk = cns_security.check_persona_claim_permission(
                 rel_agent,
                 persona_modified,
                 repo_cfg,
@@ -8778,10 +8831,10 @@ def release_card(
                 repo_root=check_dir or board_root,
             )
             if not rel_persona_chk["allowed"]:
-                raise eos_security.PersonaPermissionError(rel_persona_chk["reason"])
-        if status == "done" and eos_config.require_signed_commits(repo_cfg):
-            if eos_worktree.resolve_git_common_dir(board_root) is None:
-                raise EosError(f"security.require_signed_commits is true, but {board_root} has no git repository")
+                raise cns_security.PersonaPermissionError(rel_persona_chk["reason"])
+        if status == "done" and cns_config.require_signed_commits(repo_cfg):
+            if cns_worktree.resolve_git_common_dir(board_root) is None:
+                raise CnsError(f"security.require_signed_commits is true, but {board_root} has no git repository")
             sig_rev = card.opt("branch") or "HEAD"
             if check_dir is not None and not card.opt("branch"):
                 head_proc = subprocess.run(
@@ -8793,9 +8846,9 @@ def release_card(
                 )
                 if head_proc.returncode == 0 and head_proc.stdout.strip():
                     sig_rev = head_proc.stdout.strip()
-            sig_res = eos_worktree.verify_commit_signature(board_root, rev=sig_rev)
+            sig_res = cns_worktree.verify_commit_signature(board_root, rev=sig_rev)
             if not (sig_res.get("signed") and sig_res.get("valid")):
-                raise EosError(
+                raise CnsError(
                     f"Cannot release {card_id} as done: security.require_signed_commits is enabled and "
                     f"commit {sig_rev} failed signature verification ({sig_res.get('reason') or 'unsigned'})"
                 )
@@ -8809,7 +8862,7 @@ def release_card(
             _check_review_contract_for_release(target_epic, card, board_root=board_root, note=eff_note)
             if not (override_skeptic or skip_skeptic) and clean_sb is None:
                 try:
-                    import eos_orchestrator as _eos_orch_r
+                    import cns_orchestrator as _eos_orch_r
 
                     pol_r = _eos_orch_r.effective_policy(board_root)
                     sk_r = pol_r.get("skeptic") or {}
@@ -8916,10 +8969,10 @@ def release_card(
     # Zero-nested-lock invariant: release epic_lock before acquiring board_lock.
     if rel_agent:
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             board_root = target_epic.repo_root or target_epic.root
-            board_cfg = eos_config.board_config()
+            board_cfg = cns_config.board_config()
             transport = _eos_board.load_transport(board_root, board_cfg)
             _eos_board.record_presence(
                 board_root,
@@ -8972,7 +9025,7 @@ def release_card(
             card_meta=dict(card.meta),
         )
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             ep_cards_done, _ = load_cards(target_epic)
             w_cards_done = work_cards(ep_cards_done)
@@ -9778,9 +9831,15 @@ def _git_dirty_code_files(checkout_dir: Path | None) -> list[str]:
     files = _git_modified_files(checkout_dir)
     dirty: list[str] = []
     for raw in files:
-        norm = raw.replace("\\", "/").lstrip("./")
+        norm = raw.replace("\\", "/")
+        while norm.startswith("./"):
+            norm = norm[2:]
         if (
-            norm in (".eos-board", ".eos-local", "_eos")
+            norm in (".cns-board", ".cns-local", "_cns", ".eos-board", ".eos-local", "_eos")
+            or norm.startswith(".cns-board/")
+            or norm.startswith(".cns-local/")
+            or norm.startswith("_cns/")
+            or "/_cns/" in f"/{norm}"
             or norm.startswith(".eos-board/")
             or norm.startswith(".eos-local/")
             or norm.startswith("_eos/")
@@ -9804,7 +9863,7 @@ def assess_card_liveness(
     """Evaluate 4 liveness signals + downstream blockers + max_blocking_claim_minutes on a claimed card."""
     eff_root = repo_root or epic.repo_root or epic.root
     eff_cfg = cfg if cfg is not None else _effective_repo_config(eff_root)
-    reclaim_cfg = eos_config.load_reclaim_config(eff_cfg)
+    reclaim_cfg = cns_config.load_reclaim_config(eff_cfg)
     now_utc = (now or datetime.now(timezone.utc))
     if now_utc.tzinfo is None:
         now_utc = now_utc.replace(tzinfo=timezone.utc)
@@ -9866,7 +9925,7 @@ def assess_card_liveness(
     pres_map = presence_by_agent
     if pres_map is None:
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             pres_map = {
                 str(p.get("agent") or ""): p
@@ -9882,9 +9941,9 @@ def assess_card_liveness(
     pres_host = str(pres.get("host") or "").strip()
     pres_host_short = pres_host.split(".")[0].lower()
     is_remote = bool(pres_host and pres_host_short != local_host_short)
-    if not is_remote and eos_config.is_multi_user_mode(eff_cfg):
+    if not is_remote and cns_config.is_multi_user_mode(eff_cfg):
         pres_user = str(pres.get("user") or "").strip()
-        local_user = str(eos_config.resolve_local_identity(eff_root, eff_cfg).get("handle") or "").strip()
+        local_user = str(cns_config.resolve_local_identity(eff_root, eff_cfg).get("handle") or "").strip()
         if pres_user and local_user and pres_user.lower() != local_user.lower():
             is_remote = True
 
@@ -9962,7 +10021,7 @@ def assess_card_liveness(
 
     hw_exempt = False
     try:
-        import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+        import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
         hw_exempt = _eos_human_wait.is_human_wait_exempt_from_reclaim(
             eff_root, epic.name, card.id, card_meta=card
@@ -10113,7 +10172,7 @@ def reclaim_card(
 ) -> dict[str, Any]:
     """Reclaim a stalled, offline, or blocking-locked claimed card cleanly and bump ``claim_epoch``.
 
-    - Refuses with ``EosError`` if the card is healthy and ``force=False``.
+    - Refuses with ``CnsError`` if the card is healthy and ``force=False``.
     - Defaults to ``status: blocked`` when uncommitted local dirty files exist (``stalled_dirty``)
       unless overridden or configured via ``reclaim.local_dirty_action: todo``.
     - Automatically boosts ``priority`` to top-of-queue when returning a blocking card to ``todo``
@@ -10123,33 +10182,33 @@ def reclaim_card(
     actor = str(by_handle or "").strip()
     clean_reason = str(reason or "").strip()
     if not actor:
-        raise EosError("--by is required when reclaiming a card")
+        raise CnsError("--by is required when reclaiming a card")
     if not clean_reason:
-        raise EosError("--reason must not be empty")
+        raise CnsError("--reason must not be empty")
     if to_status is not None and to_status not in ("todo", "blocked"):
-        raise EosError(f"--to-status must be 'todo' or 'blocked' (got {to_status!r})")
+        raise CnsError(f"--to-status must be 'todo' or 'blocked' (got {to_status!r})")
 
-    import eos_board as _eos_board
+    import cns_board as _eos_board
 
     target_epic = resolve_shared_epic_for_claim(epic)
     board_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
     repo_cfg = _effective_repo_config(board_root)
-    if force and eos_config.is_multi_user_mode(repo_cfg):
-        team_cfg = eos_config.load_team_config(repo_cfg)
-        actor_member = eos_config.find_team_member(team_cfg, handle=actor, uid=actor)
+    if force and cns_config.is_multi_user_mode(repo_cfg):
+        team_cfg = cns_config.load_team_config(repo_cfg)
+        actor_member = cns_config.find_team_member(team_cfg, handle=actor, uid=actor)
         actor_role = str((actor_member or {}).get("role") or "unknown").strip().lower()
         leader_tok = str(team_cfg.get("leader") or "").strip().lower()
         is_leader_actor = (
-            eos_config.can_manage_team(actor_role)
+            cns_config.can_manage_team(actor_role)
             or (leader_tok and actor.lower() == leader_tok)
             or (actor_member is not None and leader_tok and str(actor_member.get("uid") or "").strip().lower() == leader_tok)
         )
         if not is_leader_actor:
-            raise EosError(
+            raise CnsError(
                 f"Only the team Leader can force-reclaim cards in multi_user mode "
                 f"(actor={actor!r}, role={actor_role!r})."
             )
-    reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+    reclaim_cfg = cns_config.load_reclaim_config(repo_cfg)
 
     try:
         pres_map = {
@@ -10177,11 +10236,11 @@ def reclaim_card(
         all_cards, _ = load_cards(target_epic)
         card = all_cards.get(card_id)
         if card is None:
-            raise EosError(f"no card {card_id} at {target_epic.display(target_epic.work / f'{card_id}.md')}")
+            raise CnsError(f"no card {card_id} at {target_epic.display(target_epic.work / f'{card_id}.md')}")
         if card.error:
-            raise EosError(f"{card_id}.md: {card.error}")
+            raise CnsError(f"{card_id}.md: {card.error}")
         if not is_card_claimed(card):
-            raise EosError(f"Card {card_id} is not claimed (status={card.status})")
+            raise CnsError(f"Card {card_id} is not claimed (status={card.status})")
 
         holder = claimed_by(card)
         card_wt = card.opt("worktree")
@@ -10209,7 +10268,7 @@ def reclaim_card(
             presence_by_agent=pres_map,
         )
         if liveness["status"] == "healthy" and not force:
-            raise EosError(
+            raise CnsError(
                 f"Cannot reclaim {card_id}: holder {holder or 'active worker'} appears healthy "
                 f"({liveness['reason']}). Pass --force to override."
             )
@@ -10227,7 +10286,7 @@ def reclaim_card(
         new_epoch = old_epoch + 1
         diffstat_one_line = ""
         try:
-            import eos_rewind as _eos_rewind  # noqa: PLC0415
+            import cns_rewind as _eos_rewind  # noqa: PLC0415
 
             eff_wt_for_ds = card_wt or str(board_root)
             ds_res = _eos_rewind.compute_secret_safe_diffstat(eff_wt_for_ds, base_ref="HEAD")
@@ -10260,7 +10319,7 @@ def reclaim_card(
     reclaim_diff_payload: dict[str, Any] | None = None
     if liveness.get("dirty") or liveness.get("status") == "stalled_dirty":
         try:
-            import eos_diff as _eos_diff
+            import cns_diff as _eos_diff
 
             eff_wt = card_wt or str(board_root)
             diff_meta = {
@@ -10292,7 +10351,7 @@ def reclaim_card(
         board_cfg = (
             dict(repo_cfg["board"])
             if isinstance(repo_cfg.get("board"), dict)
-            else eos_config.board_config()
+            else cns_config.board_config()
         )
         transport = _eos_board.load_transport(board_root, board_cfg)
         if holder:
@@ -10406,11 +10465,11 @@ def rewind_card(
     expected_claim_epoch: int | None = None,
 ) -> dict[str, Any]:
     """Fail-closed archive-before-reset card rewind with receipt invalidation and Negative Memory."""
-    import eos_board as _eos_board  # noqa: PLC0415
-    import eos_rewind as _eos_rewind  # noqa: PLC0415
+    import cns_board as _eos_board  # noqa: PLC0415
+    import cns_rewind as _eos_rewind  # noqa: PLC0415
 
     clean_reason = (reason or "").strip() or "manual rewind"
-    eff_actor = (actor or "").strip() or os.environ.get("EOS_AGENT", "").strip() or "operator"
+    eff_actor = (actor or "").strip() or os.environ.get("CNS_AGENT", "").strip() or "operator"
     target_epic = resolve_shared_epic_for_claim(epic)
     board_root = (target_epic.repo_root or target_epic.root).resolve()
     repo_cfg = _effective_repo_config(board_root)
@@ -10420,7 +10479,7 @@ def rewind_card(
         assert path is not None
         card = parse_card(path)
         if card.error:
-            raise EosError(f"{card_id}.md: {card.error}")
+            raise CnsError(f"{card_id}.md: {card.error}")
         old_status = card.status
         old_epoch = card_claim_epoch(card)
         if expected_claim_epoch is not None and old_epoch != int(expected_claim_epoch):
@@ -10437,7 +10496,7 @@ def rewind_card(
         card_meta_copy = dict(card.meta)
         pre_rewind_card_text = path.read_text(encoding="utf-8")
         pre_ref_sha = None
-        if eos_worktree.resolve_git_common_dir(board_root) is not None:
+        if cns_worktree.resolve_git_common_dir(board_root) is not None:
             pre_ref_sha = _eos_rewind.resolve_pre_claim_ref(
                 board_root, target_epic.name, card_id, epoch=eff_epoch
             )
@@ -10470,7 +10529,7 @@ def rewind_card(
         keep_worktree=keep_worktree,
     )
     if not rewind_res.get("ok"):
-        raise EosError(
+        raise CnsError(
             f"Cannot rewind {card_id}: {rewind_res.get('decision') or 'rewind gate blocked'}"
         )
 
@@ -10516,7 +10575,7 @@ def rewind_card(
                     atomic_write_text(cur_path, pre_rewind_card_text, encoding="utf-8")
         cur_card = parse_card(cur_path)
         if cur_card.error:
-            raise EosError(f"{card_id}.md: {cur_card.error}")
+            raise CnsError(f"{card_id}.md: {cur_card.error}")
         if card_claim_epoch(cur_card) != old_epoch:
             raise StaleClaimEpochError(
                 card_id,
@@ -10565,7 +10624,7 @@ def rewind_card(
         board_cfg = (
             dict(repo_cfg["board"])
             if isinstance(repo_cfg.get("board"), dict)
-            else eos_config.board_config()
+            else cns_config.board_config()
         )
         transport = _eos_board.load_transport(board_root, board_cfg)
         if holder:
@@ -10617,7 +10676,7 @@ def sweep_stale_claims(
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Inspect active claimed cards for stalls/long-locks and reclaim stalled ones when ``dry_run=False``."""
-    import eos_board as _eos_board
+    import cns_board as _eos_board
 
     target_epic = resolve_shared_epic_for_claim(epic)
     board_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
@@ -10669,7 +10728,7 @@ def sweep_stale_claims(
                 now=now,
             )
             reclaimed.append(res)
-        except EosError:
+        except CnsError:
             continue
     return reclaimed
 
@@ -10679,11 +10738,11 @@ def renumber_card(epic: Epic, old_id: str, new_id: str, *, note: str = "") -> di
     clean_old = str(old_id or "").strip()
     clean_new = str(new_id or "").strip()
     if not clean_old or not clean_new:
-        raise EosError("Both <old_id> and <new_id> must be non-empty")
+        raise CnsError("Both <old_id> and <new_id> must be non-empty")
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]*$", clean_new):
-        raise EosError(f"Invalid new card ID {clean_new!r}")
+        raise CnsError(f"Invalid new card ID {clean_new!r}")
     if clean_old == clean_new:
-        raise EosError(f"Old ID and new ID are identical ({clean_old})")
+        raise CnsError(f"Old ID and new ID are identical ({clean_old})")
 
     target_epic = resolve_shared_epic_for_claim(epic)
     updated_cards: list[str] = []
@@ -10693,17 +10752,17 @@ def renumber_card(epic: Epic, old_id: str, new_id: str, *, note: str = "") -> di
         old_path = target_epic.work / f"{clean_old}.md"
         new_path = target_epic.work / f"{clean_new}.md"
         if not old_path.is_file():
-            raise EosError(f"no card {clean_old} at {target_epic.display(old_path)}")
+            raise CnsError(f"no card {clean_old} at {target_epic.display(old_path)}")
         if new_path.exists():
-            raise EosError(f"target card ID {clean_new} already exists at {target_epic.display(new_path)}")
+            raise CnsError(f"target card ID {clean_new} already exists at {target_epic.display(new_path)}")
         reserved = _reserved_card_ids_unlocked(target_epic.repo_root or target_epic.root, target_epic.name)
         if clean_new in reserved:
-            raise EosError(f"target card ID {clean_new} is actively reserved on .eos-board/")
+            raise CnsError(f"target card ID {clean_new} is actively reserved on .eos-board/")
 
         all_cards, _ = load_cards(target_epic)
         old_card = all_cards.get(clean_old)
         if old_card is None or old_card.error:
-            raise EosError(f"{clean_old}.md could not be parsed cleanly")
+            raise CnsError(f"{clean_old}.md could not be parsed cleanly")
 
         # Update heading (`# OLD_ID — ...`) and front-matter `id:` + History line before atomic rename
         hist_msg = f"renumbered {clean_old} -> {clean_new}" + (f" ({note.strip()})" if note.strip() else "")
@@ -10810,7 +10869,7 @@ def _coerce_epic(epic_or_path: Epic | Path | str) -> Epic:
     if isinstance(epic_or_path, Epic):
         return epic_or_path
     p = Path(epic_or_path).expanduser().resolve()
-    if p.name == "_eos":
+    if p.name in ("_cns", "_eos"):
         p = p.parent
     return Epic(p)
 
@@ -10820,8 +10879,8 @@ def owner_inbox_path(epic: Epic) -> Path:
 
 
 def local_owner_inbox_path(repo_root: Path | str) -> Path:
-    """Return the gitignored local-only Owner Inbox path (``<repo_root>/.eos-local/owner_inbox.md``)."""
-    return Path(repo_root).expanduser().resolve() / ".eos-local" / "owner_inbox.md"
+    """Return the gitignored local-only Owner Inbox path (``<repo_root>/.cns-local/owner_inbox.md`` or ``.eos-local/...``)."""
+    return cns_config.resolve_repo_state_dir(repo_root, ".cns-local", ".eos-local") / "owner_inbox.md"
 
 
 _INBOX_EXTENDED_KEYS = ("approval", "scope", "approved_by", "approved_at", "superseded_by", "resolution_note")
@@ -10911,13 +10970,13 @@ def _author_rank_and_leader(
     team_cfg: dict[str, Any],
 ) -> tuple[int, bool]:
     leader_id = str(team_cfg.get("leader") or "").strip()
-    rank = eos_config.member_authority_rank(team_cfg, handle=author, uid=author) if author else -1
+    rank = cns_config.member_authority_rank(team_cfg, handle=author, uid=author) if author else -1
     is_leader = bool(
-        rank >= eos_config.ROLE_AUTHORITY_RANK.get("leader", 3)
+        rank >= cns_config.ROLE_AUTHORITY_RANK.get("leader", 3)
         or (leader_id and author.lower() == leader_id.lower())
     )
-    if is_leader and rank < eos_config.ROLE_AUTHORITY_RANK.get("leader", 3):
-        rank = eos_config.ROLE_AUTHORITY_RANK.get("leader", 3)
+    if is_leader and rank < cns_config.ROLE_AUTHORITY_RANK.get("leader", 3):
+        rank = cns_config.ROLE_AUTHORITY_RANK.get("leader", 3)
     return rank, is_leader
 
 
@@ -10944,15 +11003,15 @@ def load_effective_owner_inbox(
     epic_obj = _coerce_epic(epic_dir)
     eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (epic_obj.repo_root or epic_obj.root)
     eff_cfg = _effective_repo_config(eff_root, cfg)
-    if not eos_config.is_multi_user_mode(eff_cfg):
+    if not cns_config.is_multi_user_mode(eff_cfg):
         return load_owner_inbox(epic_obj)
 
-    local_id = eos_config.resolve_local_identity(eff_root, eff_cfg)
+    local_id = cns_config.resolve_local_identity(eff_root, eff_cfg)
     local_handle = str(local_id.get("handle") or "").strip()
-    team_cfg = eos_config.load_team_config(eff_cfg)
+    team_cfg = cns_config.load_team_config(eff_cfg)
     leader_id = str(team_cfg.get("leader") or "").strip()
-    leader_member = eos_config.find_team_member(team_cfg, handle=leader_id, uid=leader_id) if leader_id else None
-    policy = eos_config.load_local_policy(eff_root)
+    leader_member = cns_config.find_team_member(team_cfg, handle=leader_id, uid=leader_id) if leader_id else None
+    policy = cns_config.load_local_policy(eff_root)
     leader_inbox_opted_in = bool(
         policy.get("accept_leader_inbox")
         or policy.get("auto_approve_leader_inbox")
@@ -10975,13 +11034,13 @@ def load_effective_owner_inbox(
     for e in load_owner_inbox(epic_obj):
         item = dict(e)
         author = str(item.get("author") or "").strip()
-        tier = eos_security.compute_trust_tier(author or None, local_handle, team_cfg)
+        tier = cns_security.compute_trust_tier(author or None, local_handle, team_cfg)
         is_leader_author = False
         if author and leader_id:
             if author.lower() == leader_id.lower():
                 is_leader_author = True
             elif leader_member is not None:
-                author_member = eos_config.find_team_member(team_cfg, handle=author, uid=author)
+                author_member = cns_config.find_team_member(team_cfg, handle=author, uid=author)
                 if author_member is not None and author_member.get("uid") == leader_member.get("uid"):
                     is_leader_author = True
         raw_approval = str(item.get("approval") or "").strip().lower()
@@ -10989,9 +11048,9 @@ def load_effective_owner_inbox(
         approved_by_leader = False
         if approved_by:
             _, approver_is_leader = _author_rank_and_leader(approved_by, team_cfg)
-            approver_mem = eos_config.find_team_member(team_cfg, handle=approved_by, uid=approved_by)
+            approver_mem = cns_config.find_team_member(team_cfg, handle=approved_by, uid=approved_by)
             approver_role = str(approver_mem.get("role") or "") if approver_mem else ""
-            approved_by_leader = bool(approver_is_leader or eos_config.can_approve_moderation(approver_role))
+            approved_by_leader = bool(approver_is_leader or cns_config.can_approve_moderation(approver_role))
 
         item["source"] = "shared"
         item["trust_tier"] = tier
@@ -11083,17 +11142,17 @@ def append_owner_inbox(
     """
     clean_msg = " ".join(message.strip().splitlines())
     if not clean_msg:
-        raise EosError("Owner inbox message must not be empty")
+        raise CnsError("Owner inbox message must not be empty")
     clean_kind = re.sub(r"[^a-z0-9_-]+", "_", kind.strip().lower()) or "directive"
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
-    multi_user = eos_config.is_multi_user_mode(eff_cfg)
-    team_cfg = eos_config.load_team_config(eff_cfg) if multi_user else {}
+    multi_user = cns_config.is_multi_user_mode(eff_cfg)
+    team_cfg = cns_config.load_team_config(eff_cfg) if multi_user else {}
     use_local = bool(multi_user and not shared)
     resolved_author = (author or "").strip()
     if not resolved_author:
         if multi_user:
-            resolved_author = str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or OWNER_NAME
+            resolved_author = str(cns_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or OWNER_NAME
         else:
             resolved_author = OWNER_NAME
 
@@ -11205,7 +11264,7 @@ def append_owner_inbox(
     # Zero-nested-lock invariant: emit deduplicated escalation board message outside epic_lock.
     if conflict_alert is not None:
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             dedup_key = f"[conflict_held:{epic.name}:{conflict_alert['scope']}]"
             recent = _eos_board.read_messages(repo_root, kind="escalation", limit=50)
@@ -11235,17 +11294,17 @@ def append_owner_inbox(
 
 def _require_inbox_moderator(repo_root: Path, cfg: dict[str, Any], by: str | None) -> str:
     actor = str(by or "").strip()
-    if eos_config.is_multi_user_mode(cfg):
-        team_cfg = eos_config.load_team_config(cfg)
+    if cns_config.is_multi_user_mode(cfg):
+        team_cfg = cns_config.load_team_config(cfg)
         if not actor:
-            actor = str(eos_config.resolve_local_identity(repo_root, cfg).get("handle") or "").strip()
+            actor = str(cns_config.resolve_local_identity(repo_root, cfg).get("handle") or "").strip()
         if not actor:
-            raise EosError("--by <leader> is required for multi-user inbox moderation")
+            raise CnsError("--by <leader> is required for multi-user inbox moderation")
         rank, is_leader = _author_rank_and_leader(actor, team_cfg)
-        member = eos_config.find_team_member(team_cfg, handle=actor, uid=actor)
+        member = cns_config.find_team_member(team_cfg, handle=actor, uid=actor)
         role = str(member.get("role") or "") if member else ("leader" if is_leader else "")
-        if not (is_leader or eos_config.can_approve_moderation(role) or rank >= eos_config.ROLE_AUTHORITY_RANK.get("leader", 3)):
-            raise EosError(f"Only team leader may approve/resolve Owner Inbox conflicts ({actor} is not leader)")
+        if not (is_leader or cns_config.can_approve_moderation(role) or rank >= cns_config.ROLE_AUTHORITY_RANK.get("leader", 3)):
+            raise CnsError(f"Only team leader may approve/resolve Owner Inbox conflicts ({actor} is not leader)")
         return actor
     return actor or OWNER_NAME
 
@@ -11272,7 +11331,7 @@ def approve_owner_inbox(
                 found = e
                 break
         if found is None:
-            raise EosError(f"no owner inbox entry {entry_id} in {target_epic.display(owner_inbox_path(target_epic))}")
+            raise CnsError(f"no owner inbox entry {entry_id} in {target_epic.display(owner_inbox_path(target_epic))}")
         found["approval"] = "approved"
         found["approved_by"] = actor
         found["approved_at"] = now_et().strftime("%Y-%m-%d %H:%M ET")
@@ -11281,7 +11340,7 @@ def approve_owner_inbox(
         atomic_write_text(owner_inbox_path(target_epic), _render_owner_inbox(target_epic, entries), encoding="utf-8")
 
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         _eos_board.bump_queue_seq(eff_root, target_epic.name)
     except Exception:  # noqa: BLE001
@@ -11306,16 +11365,16 @@ def resolve_owner_inbox(
     clean_winner = str(winner_id or "").strip()
     clean_supersedes = [str(s).strip() for s in supersedes_ids if str(s).strip() and str(s).strip() != clean_winner]
     if not clean_winner:
-        raise EosError("--winner is required")
+        raise CnsError("--winner is required")
 
     with epic_lock(target_epic):
         entries = load_owner_inbox(target_epic)
         by_id = {e["id"]: e for e in entries}
         if clean_winner not in by_id:
-            raise EosError(f"no owner inbox entry {clean_winner} in {target_epic.display(owner_inbox_path(target_epic))}")
+            raise CnsError(f"no owner inbox entry {clean_winner} in {target_epic.display(owner_inbox_path(target_epic))}")
         for sid in clean_supersedes:
             if sid not in by_id:
-                raise EosError(f"no owner inbox entry {sid} in {target_epic.display(owner_inbox_path(target_epic))}")
+                raise CnsError(f"no owner inbox entry {sid} in {target_epic.display(owner_inbox_path(target_epic))}")
 
         stamp_txt = now_et().strftime("%Y-%m-%d %H:%M ET")
         winner = by_id[clean_winner]
@@ -11338,7 +11397,7 @@ def resolve_owner_inbox(
         atomic_write_text(owner_inbox_path(target_epic), _render_owner_inbox(target_epic, entries), encoding="utf-8")
 
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         _eos_board.bump_queue_seq(eff_root, target_epic.name)
     except Exception:  # noqa: BLE001
@@ -11356,7 +11415,7 @@ def ack_owner_inbox(
     """Mark a pending Owner Inbox entry as acknowledged (local or shared)."""
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
-    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    multi_user = cns_config.is_multi_user_mode(eff_cfg)
     with epic_lock(epic):
         if multi_user:
             local_path = local_owner_inbox_path(repo_root)
@@ -11388,7 +11447,7 @@ def ack_owner_inbox(
                 found = e
                 break
         if found is None:
-            raise EosError(f"no owner inbox entry {entry_id} in {epic.display(owner_inbox_path(epic))}")
+            raise CnsError(f"no owner inbox entry {entry_id} in {epic.display(owner_inbox_path(epic))}")
         found["status"] = "acked"
         found["acked_at"] = now_et().strftime("%Y-%m-%d %H:%M ET")
         found["acked_by"] = by.strip() or "coordinator"
@@ -11411,7 +11470,7 @@ def _mutate_card_front_matter_unlocked(
     assert path is not None
     card = parse_card(path)
     if card.error:
-        raise EosError(f"{path.name}: {card.error}")
+        raise CnsError(f"{path.name}: {card.error}")
     if not allow_if_claimed and is_card_claimed(card):
         raise CardClaimedError(card.id, claimed_by(card) or "active worker")
 
@@ -11481,7 +11540,7 @@ def _mutate_unclaimed_card_front_matter(
 def set_card_priority(epic: Epic, card_id: str, priority: int | None, *, note: str = "") -> Path:
     """Set or clear numeric priority on an unclaimed card (refuses claimed/in-progress cards)."""
     if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
-        raise EosError("priority must be an integer or None")
+        raise CnsError("priority must be an integer or None")
     desc = f"priority set to {priority}" if priority is not None else "priority cleared"
     if note.strip():
         desc += f". {note.strip()}"
@@ -11514,13 +11573,13 @@ def triage_card(
     spec_in = [str(x).strip() for x in (spec or []) if str(x).strip()]
     owns_in = _normalize_owned_paths(owns_paths)
     if not (clean_acc or spec_in or owns_in or mark_triaged):
-        raise EosError("triage needs --acceptance, --spec, --owns-paths, or --mark-triaged")
+        raise CnsError("triage needs --acceptance, --spec, --owns-paths, or --mark-triaged")
     with epic_lock(epic):
         path = _confined_card_path(epic, card_id, require_on_disk=True)
         assert path is not None
         card = parse_card(path)
         if card.error:
-            raise EosError(f"{path.name}: {card.error}")
+            raise CnsError(f"{path.name}: {card.error}")
         was_fast_filed = card.meta.get("fast_filed") is True
         updates: dict[str, Any] = {}
         parts: list[str] = []
@@ -11582,12 +11641,12 @@ def answer_card_awaiting(epic: Epic, card_id: str, answer: str, *, author: str |
     """Answer an ``awaiting`` question: records in OWNER_INBOX and clears awaiting/question if card is unclaimed."""
     clean = answer.strip()
     if not clean:
-        raise EosError("answer must not be empty")
+        raise CnsError("answer must not be empty")
     path = _confined_card_path(epic, card_id, require_on_disk=True)
     assert path is not None
     card = parse_card(path)
     if card.error:
-        raise EosError(f"{path.name}: {card.error}")
+        raise CnsError(f"{path.name}: {card.error}")
     inbox_entry = append_owner_inbox(
         epic,
         message=f"Answer on {card_id}: {clean}",
@@ -11618,7 +11677,7 @@ def wait_human_card(
     reminder_threshold_minutes: float = 15.0,
 ) -> dict[str, Any]:
     """Transition a card into ``waiting_for_human`` (`status: blocked`, `awaiting: owner`) safely without nested locks."""
-    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+    import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
     repo_root = epic.repo_root or epic.root
     target_epic = resolve_shared_epic(epic)
@@ -11626,7 +11685,7 @@ def wait_human_card(
     assert card_path is not None
     pre_card = parse_card(card_path)
     if pre_card.error:
-        raise EosError(f"{card_path.name}: {pre_card.error}")
+        raise CnsError(f"{card_path.name}: {pre_card.error}")
     if pre_card.status in ("done", "moved", "dropped"):
         raise _eos_human_wait.HumanWaitStateError(
             f"Cannot pause closed card {card_id} (status={pre_card.status})."
@@ -11703,7 +11762,7 @@ def resume_human_card(
     note: str = "",
 ) -> dict[str, Any]:
     """Human-only resume from ``waiting_for_human``; clears awaiting/hold/blocked and accumulates paused wall seconds."""
-    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+    import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
     repo_root = epic.repo_root or epic.root
     target_epic = resolve_shared_epic(epic)
@@ -11711,7 +11770,7 @@ def resume_human_card(
     assert card_path is not None
     pre_card = parse_card(card_path)
     if pre_card.error:
-        raise EosError(f"{card_path.name}: {pre_card.error}")
+        raise CnsError(f"{card_path.name}: {pre_card.error}")
     if pre_card.status in ("done", "moved", "dropped"):
         raise _eos_human_wait.HumanWaitStateError(
             f"Cannot resume closed card {card_id} (status={pre_card.status})."
@@ -11782,7 +11841,7 @@ def resume_human_card(
 
 def _resolve_loop_budget_zone(repo_root: Path, repo_cfg: dict[str, Any]) -> str:
     try:
-        band_info = eos_device.get_current_budget_band(repo_root, repo_config=repo_cfg)
+        band_info = cns_device.get_current_budget_band(repo_root, repo_config=repo_cfg)
         if isinstance(band_info, dict):
             if bool(band_info.get("kill_switch_active")) or bool(band_info.get("hard_cap_breached")):
                 return "red"
@@ -11804,7 +11863,7 @@ def evaluate_loop_card(
     force: bool = False,
 ) -> dict[str, Any]:
     """Deterministically evaluate a loop gate card carrying ``loop_contract`` metadata."""
-    import eos_blueprints as _eos_bp  # noqa: PLC0415
+    import cns_blueprints as _eos_bp  # noqa: PLC0415
 
     target_epic = resolve_shared_epic(epic)
     board_root = target_epic.repo_root or target_epic.root
@@ -11813,14 +11872,14 @@ def evaluate_loop_card(
     assert card_path is not None
     card = parse_card(card_path)
     if card.error:
-        raise EosError(f"{card_path.name}: {card.error}")
+        raise CnsError(f"{card_path.name}: {card.error}")
     if bool(card.meta.get("trashed")):
-        raise EosError(f"Card {card_id} is trashed and cannot be evaluated")
+        raise CnsError(f"Card {card_id} is trashed and cannot be evaluated")
     if card.status in ("done", "moved", "dropped"):
-        raise EosError(f"Card {card_id} is already in terminal status {card.status!r} and cannot be evaluated")
+        raise CnsError(f"Card {card_id} is already in terminal status {card.status!r} and cannot be evaluated")
     raw_lc = card.meta.get("loop_contract")
     if not isinstance(raw_lc, dict) or not raw_lc:
-        raise EosError(f"Card {card_id} has no structured loop_contract metadata to evaluate")
+        raise CnsError(f"Card {card_id} has no structured loop_contract metadata to evaluate")
 
     lc = dict(raw_lc)
     workflow_name = str(lc.get("workflow") or "").strip()
@@ -12288,35 +12347,35 @@ def add_card_comment_epic(
         str(author or "").strip().lstrip("@").replace(")", "").replace("\r", " ").replace("\n", " ").split()
     )
     if not clean_author:
-        raise EosError("comment author (--by) must not be empty")
+        raise CnsError("comment author (--by) must not be empty")
     clean_msg = " ".join(str(message or "").splitlines()).strip()
     if not clean_msg:
-        raise EosError("comment message (--message) must not be empty")
+        raise CnsError("comment message (--message) must not be empty")
 
     clean_cid = str(card_id or "").strip()
     target_epic = resolve_shared_epic_for_claim(epic)
     rr_comm = epic.repo_root or epic.root
     is_priv_comm = _is_private_epic_context(target_epic, rr_comm)
-    safe_existing = eos_config.is_safe_existing_card_id(clean_cid, work_dir=target_epic.work, require_on_disk=True)
+    safe_existing = cns_config.is_safe_existing_card_id(clean_cid, work_dir=target_epic.work, require_on_disk=True)
     valid_syntax = (
         bool(clean_cid)
         and not D_ID_RE.match(clean_cid)
         and bool(_effective_card_id_re(rr_comm, include_local=is_priv_comm, epic_root=target_epic.root).match(clean_cid))
     )
     if not safe_existing and not valid_syntax:
-        raise EosError(f"invalid card id {card_id!r}")
+        raise CnsError(f"invalid card id {card_id!r}")
     with epic_lock(target_epic):
         raw_path = target_epic.work / f"{clean_cid}.md"
         if raw_path.is_symlink():
-            raise EosError(f"refusing symlinked card path for {clean_cid!r}")
+            raise CnsError(f"refusing symlinked card path for {clean_cid!r}")
         path = raw_path.resolve()
         if not path.is_relative_to(target_epic.work.resolve()):
-            raise EosError(f"card path for {clean_cid!r} resolves outside epic work directory")
+            raise CnsError(f"card path for {clean_cid!r} resolves outside epic work directory")
         if not path.is_file():
-            raise EosError(f"no card {clean_cid} at {target_epic.display(path)}")
+            raise CnsError(f"no card {clean_cid} at {target_epic.display(path)}")
         card = parse_card(path)
         if card.error:
-            raise EosError(f"{path.name}: {card.error}")
+            raise CnsError(f"{path.name}: {card.error}")
 
         stamp = now_et()
         ts_str = stamp.strftime("%Y-%m-%d %H:%M ET")
@@ -12378,16 +12437,16 @@ def _format_claim_comments_lines(epic: Epic, card_path: Path) -> list[str]:
         return []
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
-    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    multi_user = cns_config.is_multi_user_mode(eff_cfg)
     local_id: dict[str, Any] = {}
     local_handle = ""
     team_cfg: dict[str, Any] = {}
     local_git_email = ""
     if multi_user:
-        local_id = eos_config.resolve_local_identity(repo_root, eff_cfg)
+        local_id = cns_config.resolve_local_identity(repo_root, eff_cfg)
         local_handle = str(local_id.get("handle") or "").strip()
-        team_cfg = eos_config.load_team_config(eff_cfg)
-        local_git_email = eos_config._read_git_email(repo_root)
+        team_cfg = cns_config.load_team_config(eff_cfg)
+        local_git_email = cns_config._read_git_email(repo_root)
 
     lines = [f"CARD COMMENTS ({len(comments)}):"]
     for crow in comments:
@@ -12396,10 +12455,10 @@ def _format_claim_comments_lines(epic: Epic, card_path: Path) -> list[str]:
         c_msg = str(crow.get("message") or "")
         c_tier = "local_self"
         if multi_user and not _author_matches_local(c_author, local_id, team_cfg, local_git_email=local_git_email):
-            c_tier = eos_security.compute_trust_tier(c_author or None, local_handle, team_cfg)
+            c_tier = cns_security.compute_trust_tier(c_author or None, local_handle, team_cfg)
         if c_tier != "local_self":
-            safe_author = eos_security.sanitize_untrusted_text(c_author) or "unknown"
-            fenced = eos_security.fence_untrusted(
+            safe_author = cns_security.sanitize_untrusted_text(c_author) or "unknown"
+            fenced = cns_security.fence_untrusted(
                 c_msg,
                 kind="peer_comment",
                 author=c_author,
@@ -12438,7 +12497,7 @@ def _default_release_fetcher(url: str, timeout: float = 5.0) -> dict[str, Any]:
         raw = resp.read().decode("utf-8")
     loaded = json.loads(raw)
     if not isinstance(loaded, dict):
-        raise EosError(f"unexpected response payload from {url}")
+        raise CnsError(f"unexpected response payload from {url}")
     return loaded
 
 
@@ -12453,15 +12512,15 @@ def check_for_upgrades(
     root = repo_root.expanduser().resolve() if repo_root is not None else _resolve_cli_repo_root(None)
     try:
         eff_cfg = _effective_repo_config(root, cfg=cfg)
-    except eos_config.EosConfigError:
+    except cns_config.SwarmCNSConfigError:
         eff_cfg = {}
-    updates_cfg = eos_config.load_updates_config(eff_cfg)
+    updates_cfg = cns_config.load_updates_config(eff_cfg)
     if not updates_cfg["check_enabled"] and not force_check:
         return {
             "checked": False,
             "check_enabled": False,
             "forced": False,
-            "current_version": EOS_VERSION,
+            "current_version": CNS_VERSION,
             "latest_version": None,
             "update_available": False,
             "upstream_repo": updates_cfg["upstream_repo"],
@@ -12474,11 +12533,11 @@ def check_for_upgrades(
     try:
         payload = active_fetcher(url, 5.0)
     except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError, ValueError) as exc:
-        raise EosError(f"upgrade-check failed querying {url}: {exc}") from exc
+        raise CnsError(f"upgrade-check failed querying {url}: {exc}") from exc
 
     tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
     latest_version = tag.lstrip("vV")
-    cur_t = _parse_semver_tuple(EOS_VERSION)
+    cur_t = _parse_semver_tuple(CNS_VERSION)
     lat_t = _parse_semver_tuple(latest_version)
     update_available = bool(cur_t is not None and lat_t is not None and lat_t > cur_t)
 
@@ -12489,7 +12548,7 @@ def check_for_upgrades(
         "checked": True,
         "check_enabled": bool(updates_cfg["check_enabled"]),
         "forced": bool(force_check),
-        "current_version": EOS_VERSION,
+        "current_version": CNS_VERSION,
         "latest_version": latest_version,
         "tag_name": tag,
         "html_url": str(payload.get("html_url") or ""),
@@ -12560,7 +12619,7 @@ def _format_active_banners(
     banners: list[str] = []
     board_root = repo_root if repo_root is not None else (epic.repo_root or epic.root)
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         ctrl = _eos_board.get_control_state(board_root)
         if ctrl.get("paused"):
@@ -12589,7 +12648,7 @@ def _format_active_banners(
 def _get_unread_coordinator_directives(epic: Epic) -> list[dict[str, Any]]:
     """Fail-open fetch of unread coordinator/active-epic directives from ``.eos-board/``."""
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         board_root = epic.repo_root or epic.root
         return _eos_board.unread_coordinator_directives(board_root, epic_id=epic.name)
@@ -12603,7 +12662,7 @@ def _format_unread_directive_banner_lines(epic: Epic) -> list[str]:
     if not directives:
         return []
     try:
-        import eos_board as _eos_board
+        import cns_board as _eos_board
 
         return _eos_board.format_unread_directive_banner(directives)
     except Exception:  # noqa: BLE001
@@ -12620,22 +12679,22 @@ def build_brief(
 ) -> str:
     cards, _ = load_cards(epic)
     if card_id not in cards:
-        raise EosError(f"no card {card_id} in {epic.display(epic.work)}")
+        raise CnsError(f"no card {card_id} in {epic.display(epic.work)}")
     card = cards[card_id]
     if card.error:
-        raise EosError(f"{card.path.name}: {card.error}")
+        raise CnsError(f"{card.path.name}: {card.error}")
     schema = validate_card_schema(card)
     if schema:
-        raise EosError("card fails validation; fix it before briefing:\n  " + "\n  ".join(schema))
+        raise CnsError("card fails validation; fix it before briefing:\n  " + "\n  ".join(schema))
     decisions, _ = load_decisions(epic)
     by_id = {d.id: d for d in decisions}
     missing = [d for d in card.lst("decisions") if d not in by_id]
     if missing:
-        raise EosError(f"{card_id} cites decisions not in DECISIONS.md: {', '.join(missing)}")
+        raise CnsError(f"{card_id} cites decisions not in DECISIONS.md: {', '.join(missing)}")
     epic_arg = epic.display(epic.root)
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
-    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    multi_user = cns_config.is_multi_user_mode(eff_cfg)
 
     card_author = (card.opt("created_by") or "").strip()
     card_tier = "local_self"
@@ -12645,32 +12704,32 @@ def build_brief(
     protected_paths: tuple[str, ...] = ()
     local_git_email = ""
     if multi_user:
-        local_id = eos_config.resolve_local_identity(repo_root, eff_cfg)
+        local_id = cns_config.resolve_local_identity(repo_root, eff_cfg)
         local_handle = str(local_id.get("handle") or "").strip()
-        team_cfg = eos_config.load_team_config(eff_cfg)
-        protected_paths = eos_config.get_protected_paths(eff_cfg)
-        local_git_email = eos_config._read_git_email(repo_root)
-        trust_pol_brief = eos_trust.load_local_trust_policy(repo_root)
+        team_cfg = cns_config.load_team_config(eff_cfg)
+        protected_paths = cns_config.get_protected_paths(eff_cfg)
+        local_git_email = cns_config._read_git_email(repo_root)
+        trust_pol_brief = cns_trust.load_local_trust_policy(repo_root)
         strict_brief = bool(
             trust_pol_brief.get("joined_multi_user") is True
             or bool(team_cfg.get("require_signed_board"))
         )
         local_uid_brief = str(local_id.get("uid") or "").strip()
         if strict_brief:
-            brief_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-            approved_brief = eos_security.is_card_approved(
+            brief_sha = cns_security.canonical_card_execution_hash(card.meta, card.body)
+            approved_brief = cns_security.is_card_approved(
                 repo_root, f"{epic.name}/{card.id}", brief_sha, actor_uid=local_uid_brief
             )
             if approved_brief and _author_matches_local(card_author, local_id, team_cfg, local_git_email=local_git_email):
                 card_tier = "local_self"
             else:
-                card_tier = eos_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
+                card_tier = cns_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
                 if card_tier == "local_self" and not approved_brief:
                     card_tier = "unverified_peer"
         elif _author_matches_local(card_author, local_id, team_cfg, local_git_email=local_git_email):
             card_tier = "local_self"
         else:
-            card_tier = eos_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
+            card_tier = cns_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
 
     eff_inbox_all = load_effective_owner_inbox(epic, repo_root=repo_root, cfg=eff_cfg)
     pending_inbox = [
@@ -12687,13 +12746,13 @@ def build_brief(
             if _author_matches_local(c_author, local_id, team_cfg, local_git_email=local_git_email):
                 c_tier = "local_self"
             else:
-                c_tier = eos_security.compute_trust_tier(c_author or None, local_handle, team_cfg)
+                c_tier = cns_security.compute_trust_tier(c_author or None, local_handle, team_cfg)
         comment_rows.append({**comm, "trust_tier": c_tier})
 
     security_warnings: list[str] = []
     if multi_user:
         if card_tier != "local_self":
-            for w in eos_security.scan_suspicious_content(
+            for w in cns_security.scan_suspicious_content(
                 f"{card.title}\n{card.body}",
                 paths=card.lst("owns_paths"),
                 protected_paths=protected_paths,
@@ -12704,7 +12763,7 @@ def build_brief(
         for entry in pending_inbox:
             entry_tier = str(entry.get("trust_tier") or "unverified_peer")
             if entry_tier != "local_self":
-                for w in eos_security.scan_suspicious_content(
+                for w in cns_security.scan_suspicious_content(
                     str(entry.get("message") or ""),
                     protected_paths=protected_paths,
                 ):
@@ -12713,7 +12772,7 @@ def build_brief(
                     )
         for crow in comment_rows:
             if crow["trust_tier"] != "local_self":
-                for w in eos_security.scan_suspicious_content(
+                for w in cns_security.scan_suspicious_content(
                     str(crow.get("message") or ""),
                     protected_paths=protected_paths,
                 ):
@@ -12721,7 +12780,7 @@ def build_brief(
                         f"Card {card.id} comment (author={crow.get('author') or 'unknown'}, trust_tier={crow['trust_tier']}): {w}"
                     )
 
-    display_title = eos_security.sanitize_untrusted_text(card.title) if card_tier != "local_self" else card.title
+    display_title = cns_security.sanitize_untrusted_text(card.title) if card_tier != "local_self" else card.title
     banners = _format_active_banners(epic, repo_root=repo_root, eff_inbox=eff_inbox_all)
     out = []
     if banners:
@@ -12744,12 +12803,12 @@ def build_brief(
             "",
         ]
         for w in security_warnings:
-            out.append(f"- **WARNING:** {eos_security.sanitize_untrusted_text(w)}")
+            out.append(f"- **WARNING:** {cns_security.sanitize_untrusted_text(w)}")
         out.append("")
     if is_card_held(card):
         reason = card.opt("hold_reason") or "owner hold active"
         if card_tier != "local_self":
-            reason = eos_security.sanitize_untrusted_text(reason)
+            reason = cns_security.sanitize_untrusted_text(reason)
         out += [f"> **HOLD ACTIVE:** Do NOT start this card until {OWNER_NAME} clears `hold: true` ({reason}).", ""]
 
     if pending_inbox:
@@ -12768,7 +12827,7 @@ def build_brief(
                     scope_lbl = f"card `{entry['card']}`" if entry.get("card") else "epic-wide"
                     entry_tier = str(entry.get("trust_tier") or "local_self")
                     if entry_tier != "local_self":
-                        fenced = eos_security.fence_untrusted(
+                        fenced = cns_security.fence_untrusted(
                             entry["message"],
                             kind="peer_content",
                             author=str(entry.get("author") or ""),
@@ -12783,7 +12842,7 @@ def build_brief(
                 for entry in proposal_ib:
                     scope_lbl = f"card `{entry['card']}`" if entry.get("card") else "epic-wide"
                     entry_tier = str(entry.get("trust_tier") or "unverified_peer")
-                    fenced = eos_security.fence_untrusted(
+                    fenced = cns_security.fence_untrusted(
                         entry["message"],
                         kind="peer_content",
                         author=str(entry.get("author") or ""),
@@ -12802,11 +12861,11 @@ def build_brief(
             if section:
                 out.extend([section.rstrip(), ""])
     try:
-        import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+        import cns_cross_repo as _eos_cross_repo  # noqa: PLC0415
 
         _rel_section = _eos_cross_repo.format_related_repos_brief_section(
             repo_root,
-            exclude_private=not eos_privacy.is_epic_in_private_stream(repo_root, epic.root),
+            exclude_private=not cns_privacy.is_epic_in_private_stream(repo_root, epic.root),
         )
         if _rel_section:
             out.extend([_rel_section.rstrip(), ""])
@@ -12814,7 +12873,7 @@ def build_brief(
         pass
     if not no_repo_map:
         try:
-            _rmap_block = eos_security.format_repo_map_brief_block(
+            _rmap_block = cns_security.format_repo_map_brief_block(
                 repo_root,
                 owns_paths=card.lst("owns_paths"),
                 trust_tier=card_tier,
@@ -12835,34 +12894,34 @@ def build_brief(
         if err:
             unresolved.append(f"{ref}: {err}")
     if unresolved:
-        raise EosError(f"{card_id} cites specs that do not resolve:\n  " + "\n  ".join(unresolved))
+        raise CnsError(f"{card_id} cites specs that do not resolve:\n  " + "\n  ".join(unresolved))
     for k in ("stage", "stream", "lane", "gate", "owner", "reviewer_model", "priority", "hold", "hold_reason"):
         val = card.meta.get(k)
         if k in ("reviewer_model", "priority", "hold", "hold_reason") and val in (None, False, ""):
             continue
-        cell_val = eos_security.sanitize_untrusted_text(str(val)) if (card_tier != "local_self" and val not in (None, "")) else val
+        cell_val = cns_security.sanitize_untrusted_text(str(val)) if (card_tier != "local_self" and val not in (None, "")) else val
         out.append(f"| {k} | {md_cell(cell_val if cell_val not in (None, '') else '—')} |")
     for k in ("persona", "ac_format", "team", "methodology"):
         val = card.meta.get(k)
         if val in (None, ""):
             continue
-        cell_val = eos_security.sanitize_untrusted_text(str(val)) if card_tier != "local_self" else val
+        cell_val = cns_security.sanitize_untrusted_text(str(val)) if card_tier != "local_self" else val
         out.append(f"| {k} | {md_cell(cell_val)} |")
     for k in ("spec", "evidence"):
         joined = "; ".join(card.lst(k)) or "—"
         if card_tier != "local_self":
-            joined = eos_security.sanitize_untrusted_text(joined)
+            joined = cns_security.sanitize_untrusted_text(joined)
         out.append(f"| {k} | {md_cell(joined)} |")
     if card.lst("related"):
         rel_joined = "; ".join(card.lst("related"))
         if card_tier != "local_self":
-            rel_joined = eos_security.sanitize_untrusted_text(rel_joined)
+            rel_joined = cns_security.sanitize_untrusted_text(rel_joined)
         out.append(f"| related | {md_cell(rel_joined)} |")
     lc_meta = card.meta.get("loop_contract")
     if isinstance(lc_meta, dict) and lc_meta:
         lc_txt = json.dumps(lc_meta, sort_keys=True, ensure_ascii=False)
         if card_tier != "local_self":
-            lc_txt = eos_security.sanitize_untrusted_text(lc_txt)
+            lc_txt = cns_security.sanitize_untrusted_text(lc_txt)
         out.append(f"| loop_contract | {md_cell(lc_txt)} |")
 
     persona_slug = str(card.opt("persona") or "").strip()
@@ -12876,28 +12935,28 @@ def build_brief(
                     break
         if persona_cfg is None:
             try:
-                import eos_blueprints as _eos_bp_brief  # noqa: PLC0415
+                import cns_blueprints as _eos_bp_brief  # noqa: PLC0415
 
                 if not _eos_bp_brief._is_human_team_member(persona_slug):
                     persona_cfg = _eos_bp_brief.load_persona_template(persona_slug, repo_root=repo_root)
             except Exception:  # noqa: BLE001
                 persona_cfg = None
         if persona_cfg is not None:
-            role_val = eos_security.sanitize_untrusted_text(str(persona_cfg.get("role") or persona_slug))
+            role_val = cns_security.sanitize_untrusted_text(str(persona_cfg.get("role") or persona_slug))
             can_edit = bool(persona_cfg.get("can_edit_code", False))
             awp = [
-                eos_security.sanitize_untrusted_text(str(x))
+                cns_security.sanitize_untrusted_text(str(x))
                 for x in (persona_cfg.get("allowed_write_paths") or [])
                 if str(x).strip()
             ]
             awp_str = ", ".join(f"`{p}`" for p in awp) if awp else "none (strictly read-only)"
             raw_guidance = str(persona_cfg.get("brief_guidance") or "").strip()
-            bounded_guidance = eos_security.sanitize_untrusted_text(raw_guidance)[:600].strip()
+            bounded_guidance = cns_security.sanitize_untrusted_text(raw_guidance)[:600].strip()
             out += [
                 "",
                 "## Persona Mandate & Write Scope",
                 "",
-                f"- Persona: `{eos_security.sanitize_untrusted_text(persona_slug)}` (role: `{role_val}`, `can_edit_code={str(can_edit).lower()}`)",
+                f"- Persona: `{cns_security.sanitize_untrusted_text(persona_slug)}` (role: `{role_val}`, `can_edit_code={str(can_edit).lower()}`)",
                 f"- Allowed write paths: {awp_str}",
             ]
             if bounded_guidance:
@@ -12914,9 +12973,9 @@ def build_brief(
             if multi_user:
                 dep_author = (dc.opt("created_by") or "").strip()
                 if not _author_matches_local(dep_author, local_id, team_cfg, local_git_email=local_git_email):
-                    dep_tier = eos_security.compute_trust_tier(dep_author or None, local_handle, team_cfg)
+                    dep_tier = cns_security.compute_trust_tier(dep_author or None, local_handle, team_cfg)
                     if dep_tier != "local_self":
-                        dep_title = eos_security.sanitize_untrusted_text(dep_title)
+                        dep_title = cns_security.sanitize_untrusted_text(dep_title)
             if dc.status == "moved":
                 eff = resolve_moved_to(epic, dc.opt("moved_to"), d).status
                 flag = "" if eff == "done" else " — NOT DONE: confirm with the orchestrator before relying on it"
@@ -12927,7 +12986,7 @@ def build_brief(
     body_for_brief = _strip_section(card.body, "Comments") if comment_rows else card.body
     demoted_body = demote_headings(body_for_brief, drop_title=True)
     if card_tier != "local_self":
-        card_block = eos_security.fence_untrusted(
+        card_block = cns_security.fence_untrusted(
             f"Title: {card.title}\n\n{demoted_body}",
             kind="card_content",
             author=card_author,
@@ -12938,7 +12997,7 @@ def build_brief(
     out += ["", "## The card (verbatim; headings demoted one level)", "", card_block, ""]
     if "## Prior Attempt Summary (Do Not Repeat)" not in card.body:
         try:
-            import eos_rewind as _eos_rewind  # noqa: PLC0415
+            import cns_rewind as _eos_rewind  # noqa: PLC0415
 
             local_attempts = _eos_rewind.load_card_attempts(
                 repo_root or epic.root, epic.name, card_id, include_patch=False
@@ -12965,8 +13024,8 @@ def build_brief(
             c_tier = str(crow.get("trust_tier") or "local_self")
             c_msg = str(crow.get("message") or "")
             if c_tier != "local_self":
-                safe_author = eos_security.sanitize_untrusted_text(c_author) or "unknown"
-                fenced = eos_security.fence_untrusted(
+                safe_author = cns_security.sanitize_untrusted_text(c_author) or "unknown"
+                fenced = cns_security.fence_untrusted(
                     c_msg,
                     kind="peer_comment",
                     author=c_author,
@@ -13007,7 +13066,7 @@ def build_brief(
         out += ["**WARNING: EPIC.md has no 'Standing rules' section. Ask the orchestrator for the epic's rules before starting.**", ""]
     out.append(_safety_footer().format(card_id=card.id, epic=epic_arg))
     try:
-        import eos_methodologies as _eos_methodologies  # noqa: PLC0415
+        import cns_methodologies as _eos_methodologies  # noqa: PLC0415
 
         sp_cfg = eff_cfg.get("skill_policy") if isinstance(eff_cfg.get("skill_policy"), dict) else {}
         cfg_include_homes = bool(sp_cfg.get("include_user_homes", False))
@@ -13026,11 +13085,11 @@ def build_brief(
         pass
     if not no_recall:
         try:
-            import eos_recall as _eos_recall  # noqa: PLC0415
+            import cns_recall as _eos_recall  # noqa: PLC0415
 
             is_priv_scope = bool(
-                eos_privacy.is_epic_in_private_stream(repo_root, epic.root)
-                or eos_privacy.card_matches_private_policy(
+                cns_privacy.is_epic_in_private_stream(repo_root, epic.root)
+                or cns_privacy.card_matches_private_policy(
                     visibility=card.opt("visibility"),
                     stream_id=card.opt("stream"),
                     tags=card.lst("tags"),
@@ -13156,12 +13215,12 @@ def worktree_state_lines(epic: Epic) -> list[str] | None:
         return None
     repo_root = target_epic.repo_root.resolve()
     repo_cfg = _effective_repo_config(repo_root)
-    wt_cfg = eos_config.load_worktree_config(repo_cfg)
-    if not (eos_config.worktree_enabled() or bool(wt_cfg.get("enabled"))):
+    wt_cfg = cns_config.load_worktree_config(repo_cfg)
+    if not (cns_config.worktree_enabled() or bool(wt_cfg.get("enabled"))):
         return None
-    if eos_worktree.resolve_git_common_dir(repo_root) is None:
+    if cns_worktree.resolve_git_common_dir(repo_root) is None:
         return None
-    trees = eos_worktree.discover_worktrees(repo_root, target_branch=wt_cfg.get("default_target"))
+    trees = cns_worktree.discover_worktrees(repo_root, target_branch=wt_cfg.get("default_target"))
     linked = [t for t in trees if t.get("is_linked")]
     dirty = [t for t in linked if t.get("is_dirty")]
     return [f"- Worktrees: {len(trees)} registered ({len(linked)} linked, {len(dirty)} dirty)"]
@@ -13280,13 +13339,13 @@ def update_state_text(text: str, auto: str) -> str:
     """STATE.md text with the content between the eos:auto markers replaced; everything else is untouched."""
     n_start, n_end = text.count(STATE_AUTO_START), text.count(STATE_AUTO_END)
     if n_start == 0 and n_end == 0:
-        raise EosError(f"no eos:auto markers; add a '{STATE_AUTO_START}' line and a '{STATE_AUTO_END}' line where the generated sections go "
-                       "(see scripts/eos_templates/STATE.md)")
+        raise CnsError(f"no eos:auto markers; add a '{STATE_AUTO_START}' line and a '{STATE_AUTO_END}' line where the generated sections go "
+                       "(see scripts/cns_templates/STATE.md)")
     if n_start != 1 or n_end != 1:
-        raise EosError(f"needs exactly one '{STATE_AUTO_START}' and one '{STATE_AUTO_END}' (found {n_start} and {n_end})")
+        raise CnsError(f"needs exactly one '{STATE_AUTO_START}' and one '{STATE_AUTO_END}' (found {n_start} and {n_end})")
     a, b = text.index(STATE_AUTO_START), text.index(STATE_AUTO_END)
     if b < a:
-        raise EosError(f"'{STATE_AUTO_END}' comes before '{STATE_AUTO_START}'")
+        raise CnsError(f"'{STATE_AUTO_END}' comes before '{STATE_AUTO_START}'")
     return text[: a + len(STATE_AUTO_START)] + "\n" + auto.strip("\n") + "\n" + text[b:]
 
 
@@ -13299,7 +13358,7 @@ def update_state(
 ) -> tuple[Path, bool]:
     path = epic.eos / "STATE.md"
     if not path.is_file():
-        raise EosError(f"{epic.display(path)} does not exist")
+        raise CnsError(f"{epic.display(path)} does not exist")
     if cards is None:
         cards, _ = load_cards(epic)
     try:
@@ -13307,13 +13366,13 @@ def update_state(
             path.read_text(encoding="utf-8"),
             render_state_auto(epic, cards, today, worktree_state_lines(epic), follow=follow),
         )
-    except EosError as exc:
-        raise EosError(f"{epic.display(path)}: {exc}") from exc
+    except CnsError as exc:
+        raise CnsError(f"{epic.display(path)}: {exc}") from exc
     return path, write_if_changed(path, new)
 
 
 # ---------------------------------------------------------------------------
-# init: bootstrap `_eos/` from scripts/eos_templates/
+# init: bootstrap `_eos/` from scripts/cns_templates/
 # ---------------------------------------------------------------------------
 
 FULL_TEMPLATES = ("EPIC.md", "DECISIONS.md", "PLAN.md", "STATE.md", "README.md")
@@ -13322,13 +13381,13 @@ FULL_TEMPLATES = ("EPIC.md", "DECISIONS.md", "PLAN.md", "STATE.md", "README.md")
 def _template(name: str, subs: dict[str, str]) -> str:
     path = TEMPLATES_DIR / name
     if not path.is_file():
-        raise EosError(f"template {path} is missing")
+        raise CnsError(f"template {path} is missing")
     text = path.read_text(encoding="utf-8")
     for k, v in subs.items():
         text = text.replace("{{" + k + "}}", v)
     left = sorted(set(re.findall(r"\{\{([A-Z_]+)\}\}", text)))
     if left:
-        raise EosError(f"template {name} has unfilled placeholders: {', '.join(left)}")
+        raise CnsError(f"template {name} has unfilled placeholders: {', '.join(left)}")
     return text
 
 
@@ -13340,31 +13399,33 @@ def init_epic(
     scope: str = "",
     team: str | None = None,
 ) -> list[Path]:
-    """Create `_eos/` in an epic folder from the templates. Refuses if `_eos/` exists; never overwrites. Returns the paths written."""
+    """Create ``_cns/`` in an epic folder from the templates. Refuses if ``_cns/`` or ``_eos/`` exists; never overwrites. Returns the paths written."""
     if not EPIC_ID_RE.match(epic_id):
-        raise EosError(f"--id {epic_id!r} is not an epic id like EPIC_912_XYZ (EPIC_<number>_<3 letters or digits>)")
+        raise CnsError(f"--id {epic_id!r} is not an epic id like EPIC_912_XYZ (EPIC_<number>_<3 letters or digits>)")
     clean_title = " ".join(str(title or "").splitlines()).strip()
     if not clean_title:
-        raise EosError("--title must not be empty")
+        raise CnsError("--title must not be empty")
     root = Path(folder).expanduser().resolve()
-    if not eos_config.folder_matches_epic_id(root, epic_id):
-        raise EosError(
+    if not cns_config.folder_matches_epic_id(root, epic_id):
+        raise CnsError(
             f"the epic folder is named {root.name!r} but --id is {epic_id}; "
-            f"name the folder {epic_id}_<DESCRIPTION> or configure allow_lowercase_folder in eos_repo_config.yaml"
+            f"name the folder {epic_id}_<DESCRIPTION> or configure allow_lowercase_folder in cns_repo_config.yaml"
         )
-    eos = root / "_eos"
-    if eos.exists():
-        raise EosError(f"{eos} already exists; init never overwrites. Edit the existing files, or add the missing ones by hand from scripts/eos_templates/")
+    eos = root / "_cns"
+    legacy_eos = root / "_eos"
+    if eos.exists() or legacy_eos.exists():
+        existing = eos if eos.exists() else legacy_eos
+        raise CnsError(f"{existing} already exists; init never overwrites. Edit the existing files, or add the missing ones by hand from framework/cns_templates/")
     stamp = now_et()
     repo = find_repo_root(root)
     clean_team: str | None = None
     if team is not None and str(team).strip():
-        import eos_blueprints as _eos_bp
+        import cns_blueprints as _eos_bp
 
         try:
             team_data = _eos_bp.load_team(str(team).strip(), repo_root=repo or root)
         except _eos_bp.BlueprintError as exc:
-            raise EosError(str(exc)) from exc
+            raise CnsError(str(exc)) from exc
         clean_team = str(team_data.get("name") or str(team).strip()).strip().lower()
     eff_tool = _epic_tool_for_path(root, repo_root=repo)
     scope_line = scope.strip() or f"{title.strip()} (replace with one line: what this epic is the authority for)"
@@ -13405,8 +13466,8 @@ def init_epic(
         atomic_write_text(  # the practised format: `# YYYY-MM-DD`, then `**HH:MM what happened (who).**` and bullets (README.md, "LOG format")
             log,
             f"# {subs['DATE']}\n\n"
-            f"**{subs['TIME']} `_eos/` created (orchestrator).**\n"
-            f"- `{eff_tool} init` bootstrapped `_eos/` for {epic_id}, {title.strip()}.\n",
+            f"**{subs['TIME']} `_cns/` created (orchestrator).**\n"
+            f"- `{eff_tool} init` bootstrapped `_cns/` for {epic_id}, {title.strip()}.\n",
             encoding="utf-8",
         )
         written.append(log)
@@ -13571,7 +13632,7 @@ def _resolve_input(epic: Epic, p: str) -> Path:
         for base in (Path.cwd(), epic.root, epic.eos):
             if (base / cand).exists():
                 return (base / cand).resolve()
-    raise EosError(f"path not found: {p} (tried as given, relative to the current directory, the epic folder and _eos/)")
+    raise CnsError(f"path not found: {p} (tried as given, relative to the current directory, the epic folder and _eos/)")
 
 
 def build_inventory(epic: Epic, sources: list[str]) -> dict[str, Any]:
@@ -13601,7 +13662,7 @@ def write_inventory(epic: Epic, sources: list[str]) -> tuple[Path, int]:
 def load_inventory(epic: Epic) -> dict[str, Any]:
     path = epic.migration / "SOURCE_INVENTORY.json"
     if not path.exists():
-        raise EosError(
+        raise CnsError(
             f"{epic.display(path)} not found; run: python3 {EPIC_TOOL} inventory --epic ... --sources ..."
         )
     return json.loads(path.read_text(encoding="utf-8"))
@@ -13615,7 +13676,7 @@ def check_destination(epic: Epic, dest: str, cards: dict[str, Card], decision_id
         epic.repo_root or epic.root,
         include_local=_is_private_epic_context(epic, epic.repo_root or epic.root),
         epic_root=epic.root,
-    ).match(d) or eos_config.is_safe_existing_card_id(d, work_dir=epic.work, require_on_disk=True):
+    ).match(d) or cns_config.is_safe_existing_card_id(d, work_dir=epic.work, require_on_disk=True):
         return None if d in cards else f"card {d} not in work/"
     if d.startswith("spec:"):
         doc, sec = parse_spec_ref(d[5:])
@@ -13768,7 +13829,7 @@ def fact_diff(epic: Epic, sources: list[str] | None, dests: list[str] | None) ->
     if not sources:
         sources = [str(epic.resolve_stored(s["path"])) for s in load_inventory(epic).get("sources", [])]
     if not sources:
-        raise EosError("no --sources given and no SOURCE_INVENTORY.json sources to fall back on")
+        raise CnsError("no --sources given and no SOURCE_INVENTORY.json sources to fall back on")
     src_paths = [_resolve_input(epic, s) for s in sources]
     dest_files = _dest_files(epic, dests or [str(epic.eos)])
 
@@ -14061,15 +14122,15 @@ def render_epic(
 def stamp_state_checkpoint(epic: Epic, now: datetime) -> str:
     """Write `now` (ET, 'YYYY-MM-DD HH:MM') into STATE.md's 'Last checkpoint:' line and return the previous stamp.
 
-    Raises EosError when STATE.md or the line is missing; nothing is created or guessed.
+    Raises CnsError when STATE.md or the line is missing; nothing is created or guessed.
     """
     path = epic.eos / "STATE.md"
     if not path.is_file():
-        raise EosError(f"{epic.display(path)} is missing; cannot stamp the checkpoint")
+        raise CnsError(f"{epic.display(path)} is missing; cannot stamp the checkpoint")
     text = path.read_text(encoding="utf-8")
     m = LAST_CHECKPOINT_RE.search(text)
     if not m:
-        raise EosError(f"{epic.display(path)} has no 'Last checkpoint: **YYYY-MM-DD HH:MM ET**' line to stamp; add it (see eos_templates/STATE.md)")
+        raise CnsError(f"{epic.display(path)} has no 'Last checkpoint: **YYYY-MM-DD HH:MM ET**' line to stamp; add it (see cns_templates/STATE.md)")
     if now.tzinfo is None:
         now = now.replace(tzinfo=ET)
     stamp = now.astimezone(ET).strftime("%Y-%m-%d %H:%M")
@@ -14103,7 +14164,7 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
         if repo_root is not None:
             import streams as _streams_mod
 
-            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
             resolved_cfg = repo_cfg if repo_cfg.is_file() else None
             cross_stale = _streams_mod.scan_repo_stale_evidence(
                 repo_root,
@@ -14124,7 +14185,7 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
     except Exception:
         pass
     try:
-        import eos_triggers as _eos_triggers
+        import cns_triggers as _eos_triggers
 
         trig_root = target_epic.repo_root or find_repo_root(target_epic.root) or target_epic.root
         trig_res = _eos_triggers.scan_repo_wake_triggers(
@@ -14179,7 +14240,7 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
         try:
             previous = stamp_state_checkpoint(epic, now)
             lines.append(f"STATE.md stamped: Last checkpoint {now.astimezone(ET).strftime('%Y-%m-%d %H:%M')} ET (was {previous} ET)")
-        except EosError as exc:
+        except CnsError as exc:
             stamp_ok = False
             lines.append(f"ERROR: {exc}")
     else:
@@ -14188,10 +14249,10 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
     lines.append("STATE.md freshness: " + ("OK" if fresh_ok else "FAIL") + " — " + fresh_msg)
     repo_root_ckpt = (epic.repo_root or epic.root).resolve()
     repo_cfg_ckpt = _effective_repo_config(repo_root_ckpt)
-    wt_cfg_ckpt = eos_config.load_worktree_config(repo_cfg_ckpt)
-    if eos_config.worktree_enabled() or bool(wt_cfg_ckpt.get("enabled")):
-        if eos_worktree.resolve_git_common_dir(repo_root_ckpt) is not None:
-            trees = eos_worktree.discover_worktrees(
+    wt_cfg_ckpt = cns_config.load_worktree_config(repo_cfg_ckpt)
+    if cns_config.worktree_enabled() or bool(wt_cfg_ckpt.get("enabled")):
+        if cns_worktree.resolve_git_common_dir(repo_root_ckpt) is not None:
+            trees = cns_worktree.discover_worktrees(
                 repo_root_ckpt, target_branch=wt_cfg_ckpt.get("default_target")
             )
             linked = [t for t in trees if t.get("is_linked")]
@@ -14211,7 +14272,7 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
             prop_tag = "[proposal] " if entry.get("approval") == "pending_proposal" else ""
             msg_txt = entry["message"]
             if entry.get("trust_tier", "local_self") != "local_self":
-                msg_txt = eos_security.sanitize_untrusted_text(msg_txt)
+                msg_txt = cns_security.sanitize_untrusted_text(msg_txt)
             lines.append(f"  {entry['id']} ({entry['kind']}) {prop_tag}{target}{msg_txt}")
     stale = stale_in_progress_cards(cards, now)
     if not stale:
@@ -14275,7 +14336,7 @@ def resolve_card_for_usage(
             candidates.append(ep)
 
     for ep in candidates:
-        if eos_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
+        if cns_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
             cpath = ep.work / f"{card_id.strip()}.md"
             card = parse_card(cpath)
             if not card.error:
@@ -14293,10 +14354,10 @@ def evaluate_repo_card_budget(
 ) -> tuple[Epic | None, Card | None, dict[str, Any]]:
     """Evaluate per-card budget for ``card_ref`` against card YAML, repo quotas, and local profile."""
     ep, card, card_uid, card_id = resolve_card_for_usage(repo_root, card_ref, epic_arg=epic_arg)
-    eff_profile = profile if profile is not None else eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+    eff_profile = profile if profile is not None else cns_device.load_effective_device_profile(repo_root, allow_detect=False)
     try:
         r_cfg = _effective_repo_config(repo_root)
-    except eos_config.EosConfigError:
+    except cns_config.SwarmCNSConfigError:
         r_cfg = {}
     repo_quotas = r_cfg.get("quotas") if isinstance(r_cfg.get("quotas"), dict) else None
     c_budget = card.budget if (card is not None and isinstance(card.budget, dict)) else None
@@ -14311,7 +14372,7 @@ def evaluate_repo_card_budget(
         if (card is not None and isinstance(card.meta.get("cost_usd"), (int, float)) and not isinstance(card.meta.get("cost_usd"), bool))
         else 0.0
     )
-    ev = eos_device.evaluate_card_budget(
+    ev = cns_device.evaluate_card_budget(
         repo_root,
         card_uid or card_ref,
         card_budget=c_budget,
@@ -14404,7 +14465,7 @@ def _auto_resolve_budget_escalations(
 
     if shared_changed:
         try:
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             _eos_board.bump_queue_seq(eff_root, target_epic.name)
         except Exception:  # noqa: BLE001
@@ -14428,7 +14489,7 @@ def wait_card(
     - ``2``: Card is closed (``done`` / ``moved`` / ``dropped``).
     - ``11``: Board transitioned to paused mid-wait (``STILL_PAUSED_TIMEOUT``).
     """
-    import eos_board as _eos_board  # noqa: PLC0415
+    import cns_board as _eos_board  # noqa: PLC0415
 
     target_epic = resolve_shared_epic_for_claim(epic)
     board_root = (
@@ -14477,7 +14538,7 @@ def wait_card(
 
     state, card_obj, unmet_deps = _eval_state()
     if state == "missing":
-        raise EosError(f"no card {card_id} at {target_epic.display(card_path)}")
+        raise CnsError(f"no card {card_id} at {target_epic.display(card_path)}")
     if state == "ready":
         assert card_obj is not None
         return (
@@ -14692,7 +14753,7 @@ def _emit_webhook_best_effort(
     if repo_root is None:
         return
     try:
-        import eos_webhooks as _eos_webhooks
+        import cns_webhooks as _eos_webhooks
 
         _eos_webhooks.dispatch_event(
             repo_root,
@@ -14716,25 +14777,25 @@ def _resolve_epic_and_card_for_diff(
     """Resolve ``card_ref`` (``CARD_ID`` or ``EPIC_ID/CARD_ID``) and optional ``epic_arg``."""
     raw = str(card_ref or "").strip()
     if not raw or "\x00" in raw or "\\" in raw or ".." in raw:
-        raise EosError(f"Invalid card ID {card_ref!r}")
+        raise CnsError(f"Invalid card ID {card_ref!r}")
     epic_hint = ""
     card_id = raw
     if "/" in raw:
         epic_hint, card_id = raw.split("/", 1)
         epic_hint = epic_hint.strip()
         card_id = card_id.strip()
-    if not card_id or "/" in card_id or not eos_config.is_safe_existing_card_id(card_id, require_on_disk=False):
-        raise EosError(f"Invalid card ID {card_ref!r}")
+    if not card_id or "/" in card_id or not cns_config.is_safe_existing_card_id(card_id, require_on_disk=False):
+        raise CnsError(f"Invalid card ID {card_ref!r}")
 
     eff_epic = str(epic_arg or "").strip() or epic_hint or None
     discovered: list[Epic] = []
     seen_roots: set[Path] = set()
-    if (repo_root / "_eos" / "work").is_dir():
+    if (repo_root / "_cns" / "work").is_dir() or (repo_root / "_eos" / "work").is_dir():
         try:
             root_ep = load_epic(repo_root)
             seen_roots.add(root_ep.root.resolve())
             discovered.append(root_ep)
-        except EosError:
+        except CnsError:
             pass
     for ep in _iter_repo_epics_for_board(repo_root):
         res_ep = ep.root.resolve()
@@ -14745,12 +14806,12 @@ def _resolve_epic_and_card_for_diff(
     target_epics: list[Epic] = []
     if eff_epic is not None:
         if "\x00" in eff_epic:
-            raise EosError("epic argument contains null byte")
+            raise CnsError("epic argument contains null byte")
         cand = Path(eff_epic).expanduser()
         resolved_cand = cand.resolve() if cand.is_absolute() else (repo_root / cand).resolve()
         if not resolved_cand.is_relative_to(repo_root.resolve()):
-            raise EosError(f"Epic path {eff_epic!r} resolves outside repository root {repo_root}")
-        if (resolved_cand / "_eos").is_dir() or (resolved_cand.name == "_eos" and resolved_cand.is_dir()):
+            raise CnsError(f"Epic path {eff_epic!r} resolves outside repository root {repo_root}")
+        if cns_config.has_epic_meta_dir(resolved_cand) or (resolved_cand.name in ("_cns", "_eos") and resolved_cand.is_dir()):
             target_epics = [load_epic(resolved_cand)]
         else:
             norm = eff_epic.rstrip("/")
@@ -14760,26 +14821,26 @@ def _resolve_epic_and_card_for_diff(
                 if ep.name == norm or ep.root.name == norm or ep.display(ep.root).rstrip("/") == norm
             ]
             if not target_epics:
-                raise EosError(f"Epic {eff_epic!r} not found under {repo_root}")
+                raise CnsError(f"Epic {eff_epic!r} not found under {repo_root}")
     else:
         target_epics = discovered
 
     matches: list[tuple[Epic, Card]] = []
     for ep in target_epics:
-        if eos_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
+        if cns_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
             cpath = ep.work / f"{card_id}.md"
             card = parse_card(cpath)
             if card.error:
-                raise EosError(f"{cpath.name}: {card.error}")
+                raise CnsError(f"{cpath.name}: {card.error}")
             matches.append((ep, card))
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
         ep_names = ", ".join(ep.name for ep, _c in matches[:8])
-        raise EosError(f"Multiple epics contain card {card_id!r}; specify --epic ({ep_names})")
+        raise CnsError(f"Multiple epics contain card {card_id!r}; specify --epic ({ep_names})")
     if not _effective_card_id_re(repo_root, include_local=True).match(card_id):
-        raise EosError(f"Invalid card ID {card_ref!r}")
-    raise EosError(f"Card {card_id!r} not found under {repo_root}")
+        raise CnsError(f"Invalid card ID {card_ref!r}")
+    raise CnsError(f"Card {card_id!r} not found under {repo_root}")
 
 
 def _explicit_autopilot_cap_usd(repo_cfg: dict[str, Any] | None) -> float | None:
@@ -14813,16 +14874,16 @@ def _resolve_autopilot_budget_cli(
     is_new_launch: bool = True,
 ) -> dict[str, Any]:
     """Compute clamped budget band & pacing decision using only framework modules."""
-    import eos_autopilot_kernel as _eos_kernel
+    import cns_autopilot_kernel as _eos_kernel
 
     try:
-        mp = eos_config.load_master_policy()
+        mp = cns_config.load_master_policy()
         mp_err = False
-    except eos_config.EosConfigError:
+    except cns_config.SwarmCNSConfigError:
         mp = {}
         mp_err = True
 
-    bp_cfg = eos_config.load_budget_pacing_config(repo_cfg, master_policy=mp)
+    bp_cfg = cns_config.load_budget_pacing_config(repo_cfg, master_policy=mp)
     eff_cap: float | None = None
     cap_candidates: list[float] = []
     if cap_usd is not None:
@@ -14836,7 +14897,7 @@ def _resolve_autopilot_budget_cli(
 
     if cap_candidates:
         try:
-            prof = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+            prof = cns_device.load_effective_device_profile(repo_root, allow_detect=False)
             raw_dev_cap = prof.get("max_daily_cost_usd")
             if raw_dev_cap is not None and not isinstance(raw_dev_cap, bool):
                 d_val = float(raw_dev_cap)
@@ -14859,7 +14920,7 @@ def _resolve_autopilot_budget_cli(
                         pass
         eff_cap = min(cap_candidates)
 
-    res = eos_device.get_current_budget_band(
+    res = cns_device.get_current_budget_band(
         repo_root,
         cap_usd=eff_cap,
         spent_usd=spent_usd,
@@ -14914,16 +14975,16 @@ def _filter_presence_for_privacy(
     """Filter or scrub active presence rows targeting private streams when ``exclude_private=True``."""
     if not exclude_private:
         return list(agents)
-    policy = eos_privacy.load_privacy_policy(repo_root)
+    policy = cns_privacy.load_privacy_policy(repo_root)
     priv_epics: set[str] = set()
     priv_prefixes: list[str] = []
-    for st in eos_privacy._load_all_configured_streams(repo_root):
-        if isinstance(st, dict) and eos_privacy._is_truthy(st.get("private")):
+    for st in cns_privacy._load_all_configured_streams(repo_root):
+        if isinstance(st, dict) and cns_privacy._is_truthy(st.get("private")):
             raw_p = str(st.get("path") or "").strip().replace("\\", "/").strip("/")
             if raw_p:
                 priv_prefixes.append(raw_p.lower())
     for ep in _iter_repo_epics_for_board(repo_root):
-        if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+        if cns_privacy.is_epic_in_private_stream(repo_root, ep.root):
             priv_epics.add(ep.name)
             priv_epics.add(ep.root.name)
         else:
@@ -14942,7 +15003,10 @@ def _filter_presence_for_privacy(
             return False
         if s in priv_epics or any(s.startswith(ep_id + "/") for ep_id in priv_epics):
             return True
-        low = s.replace("\\", "/").lstrip("./").lower()
+        low = s.replace("\\", "/")
+        while low.startswith("./"):
+            low = low[2:]
+        low = low.lower()
         if any(low == pref or low.startswith(pref + "/") for pref in priv_prefixes):
             return True
         if any(low == pp or low.startswith(pp.rstrip("/") + "/") for pp in priv_paths if pp):
@@ -14974,7 +15038,7 @@ def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
 
 def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
     """Discover all valid Epic objects inside ``repo_root`` (excluding _eos internals & .git)."""
-    import eos_board as _eos_board
+    import cns_board as _eos_board
 
     found: list[Epic] = []
     seen_roots: set[Path] = set()
@@ -14982,15 +15046,16 @@ def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
     for base in _eos_board._active_card_search_roots(repo_root.resolve()):
         for dirpath, dirnames, _ in os.walk(base, followlinks=False):
             cur = Path(dirpath)
-            if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+            meta_cand = cns_config.resolve_epic_meta_dir(cur)
+            if (meta_cand / "EPIC.md").is_file() and (meta_cand / "work").is_dir():
                 resolved = cur.resolve()
                 if resolved not in seen_roots:
                     seen_roots.add(resolved)
                     try:
                         found.append(load_epic(resolved))
-                    except EosError:
+                    except CnsError:
                         pass
-                dirnames[:] = sorted(d for d in dirnames if d not in skip and d != "_eos")
+                dirnames[:] = sorted(d for d in dirnames if d not in skip and d not in ("_cns", "_eos"))
                 continue
             dirnames[:] = sorted(d for d in dirnames if d not in skip)
     found.sort(key=lambda ep: str(ep.root))
@@ -14998,7 +15063,7 @@ def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
 
 
 def _rollback_sagas_dir(repo_root: Path) -> Path:
-    return repo_root / ".eos-local" / "rollback_sagas"
+    return cns_config.resolve_repo_state_dir(repo_root, ".cns-local", ".eos-local") / "rollback_sagas"
 
 
 def _write_eos_local_json_0600(path: Path, payload: dict[str, Any]) -> None:
@@ -15146,11 +15211,11 @@ def _collect_rollback_git_signals(
     card_to_epic: dict[str, Epic],
 ) -> tuple[dict[str, list[str]], dict[str, list[dict[str, Any]]], bool]:
     """Inspect merged commits on main and unrecorded human commits without mutating git."""
-    import eos_rewind as _eos_rewind  # noqa: PLC0415
+    import cns_rewind as _eos_rewind  # noqa: PLC0415
 
     merged_by_card: dict[str, list[str]] = {}
     human_by_card: dict[str, list[dict[str, Any]]] = {}
-    has_git = eos_worktree.resolve_git_common_dir(root) is not None
+    has_git = cns_worktree.resolve_git_common_dir(root) is not None
     if not has_git:
         return merged_by_card, human_by_card, False
 
@@ -15309,21 +15374,21 @@ def execute_decision_rollback(
     transport_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Execute the 6-step idempotent Causal Decision Rollback Saga (or Step 0 ``--dry-run`` preview)."""
-    import eos_autopilot_kernel as _eos_kernel  # noqa: PLC0415
-    import eos_board as _eos_board  # noqa: PLC0415
-    import eos_mandates as _eos_mandates  # noqa: PLC0415
-    import eos_remote_transport as _eos_remote_transport  # noqa: PLC0415
-    import eos_rewind as _eos_rewind  # noqa: PLC0415
+    import cns_autopilot_kernel as _eos_kernel  # noqa: PLC0415
+    import cns_board as _eos_board  # noqa: PLC0415
+    import cns_mandates as _eos_mandates  # noqa: PLC0415
+    import cns_remote_transport as _eos_remote_transport  # noqa: PLC0415
+    import cns_rewind as _eos_rewind  # noqa: PLC0415
 
     raw_root = Path(repo_root).expanduser().resolve()
-    root = eos_worktree.resolve_primary_repo_root(raw_root) if eos_worktree.resolve_git_common_dir(raw_root) else raw_root
+    root = cns_worktree.resolve_primary_repo_root(raw_root) if cns_worktree.resolve_git_common_dir(raw_root) else raw_root
     dec_id = str(decision_id or "").strip()
     if not dec_id:
-        raise EosError("decision_id must be non-empty")
+        raise CnsError("decision_id must be non-empty")
 
     dec_entry = _eos_mandates.get_decision(root, dec_id)
     if dec_entry is None and not resume:
-        raise EosError(f"Unknown decision {dec_id!r} in decision ledger")
+        raise CnsError(f"Unknown decision {dec_id!r} in decision ledger")
 
     epics = _iter_repo_epics_for_board(root)
     cards_by_id: dict[str, Card] = {}
@@ -15421,12 +15486,12 @@ def execute_decision_rollback(
                         saga_path = cp
                         break
         if saga is None:
-            raise EosError(f"No existing rollback saga found to resume for {dec_id}")
+            raise CnsError(f"No existing rollback saga found to resume for {dec_id}")
         rb_id = str(saga["saga_id"])
     else:
         clean_sha = str(confirm_sha or "").strip()
         if not clean_sha or clean_sha != plan["preview_sha256"]:
-            raise EosError(
+            raise CnsError(
                 f"TOCTOU confirm-sha mismatch for {dec_id} rollback: expected {plan['preview_sha256']}, got {clean_sha!r}. Run with --dry-run first."
             )
         rb_id = str(saga_id or f"RB-{re.sub(r'[^A-Za-z0-9]+', '-', dec_id).strip('-')}-{now_et().strftime('%Y%m%d%H%M%S')}")
@@ -15483,7 +15548,7 @@ def execute_decision_rollback(
     if 1 not in completed:
         ep_bump = _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_start:{dec_id}", actor=eff_actor)
         new_epoch = int(ep_bump["mandate_epoch"])
-        fence_path = root / ".eos-local" / "rollback_fence.json"
+        fence_path = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local") / "rollback_fence.json"
         with _eos_mandates.mandate_lock(root):
             _write_eos_local_json_0600(
                 fence_path,
@@ -15651,7 +15716,7 @@ def execute_decision_rollback(
                     )
                     saga["updated_at"] = datetime.now(timezone.utc).isoformat()
                     _write_eos_local_json_0600(saga_path, saga)
-                    raise EosError(saga["error"])
+                    raise CnsError(saga["error"])
             if revert_branch not in saga["compensating_revert_branches"]:
                 saga["compensating_revert_branches"].append(revert_branch)
             comp_epic = card_to_epic.get(merged_cards[0]) or primary_epic
@@ -15700,23 +15765,23 @@ def execute_decision_rollback(
             saga["warnings"].append(f"policy snapshot restore skipped: {exc}")
 
         if narrow_rule:
-            eos_dir = root / "eos"
-            mandates_file = eos_dir / "mandates.yaml"
-            if eos_dir.is_symlink() or mandates_file.is_symlink():
-                raise EosError(f"Refusing symlinked governance policy path: {mandates_file}")
+            cns_dir = root / "eos"
+            mandates_file = cns_dir / "mandates.yaml"
+            if cns_dir.is_symlink() or mandates_file.is_symlink():
+                raise CnsError(f"Refusing symlinked governance policy path: {mandates_file}")
             if mandates_file.exists():
                 resolved_root = root.resolve()
                 if not mandates_file.resolve().is_relative_to(resolved_root):
-                    raise EosError(f"mandates.yaml escapes repository root: {mandates_file}")
+                    raise CnsError(f"mandates.yaml escapes repository root: {mandates_file}")
                 flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                 try:
                     m_fd = os.open(str(mandates_file), flags)
                 except OSError as exc:
-                    raise EosError(f"Failed opening {mandates_file} safely: {exc}") from exc
+                    raise CnsError(f"Failed opening {mandates_file} safely: {exc}") from exc
                 try:
                     m_st = os.fstat(m_fd)
                     if not stat.S_ISREG(m_st.st_mode):
-                        raise EosError(f"mandates.yaml is not a regular file: {mandates_file}")
+                        raise CnsError(f"mandates.yaml is not a regular file: {mandates_file}")
                     chunks: list[bytes] = []
                     while True:
                         chunk = os.read(m_fd, 65536)
@@ -15727,7 +15792,7 @@ def execute_decision_rollback(
                 finally:
                     os.close(m_fd)
                 try:
-                    raw_pol = eos_config.yaml_safe_load(mandates_text) or {}
+                    raw_pol = cns_config.yaml_safe_load(mandates_text) or {}
                     if isinstance(raw_pol, dict):
                         if raw_pol.get("rules") is None:
                             raw_pol["rules"] = []
@@ -15854,7 +15919,7 @@ def execute_decision_rollback(
 
     # Step 6: Append D-YYYYMMDD-NN to DECISIONS.md, lock_rolled_back_decision, record_cooloff_event, clear fence
     if 6 not in completed:
-        fence_path = root / ".eos-local" / "rollback_fence.json"
+        fence_path = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local") / "rollback_fence.json"
         fence_cleared = False
         try:
             if primary_epic is not None and reversal_d_id:
@@ -16003,24 +16068,24 @@ def _resolve_epic_dir_for_new(repo_root: Path, epic_arg: str | Path) -> Path:
     """Resolve an epic path or epic ID/name for CLI ``new`` / ``card``."""
     raw = str(epic_arg).strip()
     cand = Path(raw).expanduser()
-    if cand.name == "_eos" and (cand / "EPIC.md").is_file():
+    if cand.name in ("_cns", "_eos") and (cand / "EPIC.md").is_file():
         return cand.parent.resolve()
-    if (cand / "_eos" / "EPIC.md").is_file():
+    if (cand / "_cns" / "EPIC.md").is_file() or (cand / "_eos" / "EPIC.md").is_file():
         return cand.resolve()
     rel_cand = (repo_root / raw).expanduser()
-    if rel_cand.name == "_eos" and (rel_cand / "EPIC.md").is_file():
+    if rel_cand.name in ("_cns", "_eos") and (rel_cand / "EPIC.md").is_file():
         return rel_cand.parent.resolve()
-    if (rel_cand / "_eos" / "EPIC.md").is_file():
+    if (rel_cand / "_cns" / "EPIC.md").is_file() or (rel_cand / "_eos" / "EPIC.md").is_file():
         return rel_cand.resolve()
     for ep_obj in _iter_repo_epics_for_board(repo_root):
         if ep_obj.name == raw or ep_obj.root.name == raw:
             return ep_obj.root.resolve()
-    for ps in eos_privacy.list_private_streams(repo_root):
+    for ps in cns_privacy.list_private_streams(repo_root):
         ep_rel = str(ps.get("epic_dir") or "").strip()
         if not ep_rel:
             continue
         ep_dir = (repo_root / ep_rel).resolve()
-        if (ep_dir / "_eos" / "EPIC.md").is_file() and (
+        if ((ep_dir / "_cns" / "EPIC.md").is_file() or (ep_dir / "_eos" / "EPIC.md").is_file()) and (
             ep_dir.name == raw or str(ps.get("id") or "").strip() == raw
         ):
             return ep_dir
@@ -16029,21 +16094,21 @@ def _resolve_epic_dir_for_new(repo_root: Path, epic_arg: str | Path) -> Path:
 
 def _verify_gitignored_private_epic(repo_root: Path, ep_dir: Path) -> None:
     """Fail closed if ``ep_dir`` is tracked/staged or not gitignored in a Git repo."""
-    is_git, tracked, staged = eos_privacy._git_tracked_and_staged_files(repo_root)
-    rel_ep = eos_privacy._rel_posix(ep_dir, repo_root)
+    is_git, tracked, staged = cns_privacy._git_tracked_and_staged_files(repo_root)
+    rel_ep = cns_privacy._rel_posix(ep_dir, repo_root)
     combined = tracked | staged
-    hits = eos_privacy._path_has_tracked_or_staged_files(rel_ep, combined)
+    hits = cns_privacy._path_has_tracked_or_staged_files(rel_ep, combined)
     if hits:
-        raise eos_privacy.PrivacyPolicyError(
+        raise cns_privacy.PrivacyPolicyError(
             f"Privacy guardrail blocked private stream {rel_ep!r}: tracked/staged files exist ({hits[0]}).",
             decision="block_private_staged_or_tracked",
             details={"epic_path": rel_ep, "tracked_or_staged": hits[:10]},
         )
     if is_git:
-        probe_rel = eos_privacy._rel_posix(ep_dir / "_eos" / "work" / ".privacy_probe.md", repo_root)
-        ignored = eos_privacy._git_check_ignored(repo_root, [rel_ep, probe_rel])
+        probe_rel = cns_privacy._rel_posix(cns_config.resolve_epic_meta_dir(ep_dir) / "work" / ".privacy_probe.md", repo_root)
+        ignored = cns_privacy._git_check_ignored(repo_root, [rel_ep, probe_rel])
         if rel_ep not in ignored or probe_rel not in ignored:
-            raise eos_privacy.PrivacyPolicyError(
+            raise cns_privacy.PrivacyPolicyError(
                 f"Privacy guardrail blocked private stream {rel_ep!r}: not covered by .gitignore (verified via git check-ignore).",
                 decision="block_private_not_gitignored",
                 details={"epic_path": rel_ep, "probe_path": probe_rel},
@@ -16057,15 +16122,15 @@ def _resolve_default_private_epic(
 ) -> tuple[Epic, str | None]:
     """Resolve the repo's default verified ``.gitignored`` private stream epic."""
     root = repo_root.resolve()
-    configured_streams = eos_privacy._load_all_configured_streams(root)
+    configured_streams = cns_privacy._load_all_configured_streams(root)
     if explicit_epic:
         ep_dir = _resolve_epic_dir_for_new(root, explicit_epic)
-        if eos_privacy.is_epic_in_private_stream(root, ep_dir):
+        if cns_privacy.is_epic_in_private_stream(root, ep_dir):
             _verify_gitignored_private_epic(root, ep_dir)
-            stream_obj = eos_privacy._resolve_stream_for_epic(ep_dir, root, configured_streams)
+            stream_obj = cns_privacy._resolve_stream_for_epic(ep_dir, root, configured_streams)
             return load_epic(ep_dir), (str(stream_obj.get("id") or "").strip() or None if stream_obj else None)
 
-    priv_streams = eos_privacy.list_private_streams(root)
+    priv_streams = cns_privacy.list_private_streams(root)
     safe_streams = [s for s in priv_streams if s.get("safe_destination") and s.get("epic_dir")]
     if safe_streams:
         def _priv_rank(s: dict[str, Any]) -> tuple[int, str]:
@@ -16082,11 +16147,12 @@ def _resolve_default_private_epic(
         return load_epic(ep_dir), (str(chosen.get("id") or "").strip() or None)
 
     # Check direct conventional private directories (.eos-local/private, internal/private/INBOX)
+    local_priv = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local") / "private"
     candidates: list[Path] = [
-        root / ".eos-local" / "private",
+        local_priv,
         root / "internal" / "private" / "INBOX",
     ]
-    for parent_dir in (root / ".eos-local" / "private", root / "internal" / "private"):
+    for parent_dir in (local_priv, root / "internal" / "private"):
         if parent_dir.is_dir() and not parent_dir.is_symlink():
             for child in sorted(parent_dir.iterdir()):
                 if child.is_dir() and not child.is_symlink():
@@ -16094,13 +16160,14 @@ def _resolve_default_private_epic(
 
     unignored_err: Exception | None = None
     for cand in candidates:
-        if cand.is_symlink() or not (cand / "_eos" / "EPIC.md").is_file():
+        meta_cand = cns_config.resolve_epic_meta_dir(cand)
+        if cand.is_symlink() or not (meta_cand / "EPIC.md").is_file():
             continue
         try:
             _verify_gitignored_private_epic(root, cand)
-            stream_obj = eos_privacy._resolve_stream_for_epic(cand, root, configured_streams)
+            stream_obj = cns_privacy._resolve_stream_for_epic(cand, root, configured_streams)
             return load_epic(cand), (str(stream_obj.get("id") or "").strip() or None if stream_obj else None)
-        except eos_privacy.PrivacyPolicyError as exc:
+        except cns_privacy.PrivacyPolicyError as exc:
             unignored_err = exc
 
     unignored_stream = next(
@@ -16108,7 +16175,7 @@ def _resolve_default_private_epic(
         None,
     )
     if unignored_stream is not None:
-        raise eos_privacy.PrivacyPolicyError(
+        raise cns_privacy.PrivacyPolicyError(
             f"Private stream {unignored_stream['epic_dir']!r} is NOT covered by .gitignore (verified via git check-ignore). "
             f"Add `{unignored_stream['epic_dir']}/` to `.gitignore` or move it under `.eos-local/private/`.",
             decision="block_private_not_gitignored",
@@ -16116,10 +16183,10 @@ def _resolve_default_private_epic(
         )
     if unignored_err is not None:
         raise unignored_err
-    raise EosError(
+    raise CnsError(
         "No verified .gitignored private stream found for `--private`. "
         "Initialize a private epic under `.eos-local/private/` or `internal/private/INBOX` "
-        "(listed with `private: true` in `.eos-local/eos_local_streams.yaml` or `eos/eos_local_streams.yaml` "
+        "(listed with `private: true` in `.eos-local/cns_local_streams.yaml` or `eos/cns_local_streams.yaml` "
         "and ignored by `.gitignore`), or pass `--epic <PRIVATE_EPIC_DIR>`."
     )
 
@@ -16140,7 +16207,7 @@ def _next_auto_card_id(
     eff_repo_root = repo_root or epic.repo_root or find_repo_root(epic.root)
     if eff_repo_root is None:
         for p_cand in (epic.root, *epic.root.parents):
-            if (p_cand / "eos" / "eos_repo_config.yaml").is_file() or (p_cand / "framework" / "eos_repo_config.yaml").is_file():
+            if (p_cand / "eos" / "cns_repo_config.yaml").is_file() or (p_cand / "framework" / "cns_repo_config.yaml").is_file():
                 eff_repo_root = p_cand
                 break
     repo_root = eff_repo_root or epic.root
@@ -16163,16 +16230,16 @@ def _next_auto_card_id(
     configured_prefix: str | None = None
     if not clean_prefix:
         try:
-            ep_fm = eos_config._read_epic_front_matter(epic.root)
-            configured_prefix = eos_config._try_valid_prefix(ep_fm.get("card_id_prefix"))
+            ep_fm = cns_config._read_epic_front_matter(epic.root)
+            configured_prefix = cns_config._try_valid_prefix(ep_fm.get("card_id_prefix"))
         except Exception:
             configured_prefix = None
         if not configured_prefix:
             try:
-                configured_streams = eos_privacy._load_all_configured_streams(repo_root)
-                stream_obj = eos_privacy._resolve_stream_for_epic(epic.root, repo_root, configured_streams)
+                configured_streams = cns_privacy._load_all_configured_streams(repo_root)
+                stream_obj = cns_privacy._resolve_stream_for_epic(epic.root, repo_root, configured_streams)
                 if stream_obj:
-                    ss = eos_config.resolve_stream_settings(stream_obj, repo_root=repo_root)
+                    ss = cns_config.resolve_stream_settings(stream_obj, repo_root=repo_root)
                     spfx = str(ss.get("card_id_prefix") or "").strip().upper()
                     if spfx:
                         configured_prefix = spfx
@@ -16208,7 +16275,7 @@ def _next_auto_card_id(
         eff_stage = prefix if prefix in eff_stages else "S1"
 
     if eff_stage not in eff_stages:
-        raise EosError(f"stage {eff_stage!r} not in {', '.join(pub_stages)}")
+        raise CnsError(f"stage {eff_stage!r} not in {', '.join(pub_stages)}")
 
     max_num = 0
     pad_width = 3 if prefix == "INB" else 2
@@ -16228,7 +16295,7 @@ def _next_auto_card_id(
         seq += 1
 
     if not eff_cid_re.match(cand):
-        raise EosError(
+        raise CnsError(
             f"Auto-generated card ID {cand!r} is not accepted by repo stage rules "
             f"(valid stage prefixes: {', '.join(pub_stages)})."
         )
@@ -16239,13 +16306,13 @@ def _parse_batch_json_input(raw_arg: str) -> tuple[list[dict[str, Any]], dict[st
     """Parse ``--batch-json`` from a JSON file path or inline JSON string."""
     txt = str(raw_arg or "").strip()
     if not txt:
-        raise EosError("--batch-json must not be empty")
+        raise CnsError("--batch-json must not be empty")
     meta_defaults: dict[str, Any] = {}
     if txt.startswith(("[", "{")):
         try:
             payload = json.loads(txt)
         except json.JSONDecodeError as exc:
-            raise EosError(f"Invalid JSON in --batch-json: {exc}") from exc
+            raise CnsError(f"Invalid JSON in --batch-json: {exc}") from exc
     else:
         cand_path = Path(txt[1:] if txt.startswith("@") else txt).expanduser()
         try:
@@ -16253,11 +16320,11 @@ def _parse_batch_json_input(raw_arg: str) -> tuple[list[dict[str, Any]], dict[st
         except OSError:
             is_file = False
         if not is_file:
-            raise EosError(f"--batch-json file not found: {cand_path}")
+            raise CnsError(f"--batch-json file not found: {cand_path}")
         try:
             payload = json.loads(cand_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
-            raise EosError(f"Invalid JSON in --batch-json file {cand_path}: {exc}") from exc
+            raise CnsError(f"Invalid JSON in --batch-json file {cand_path}: {exc}") from exc
 
     if isinstance(payload, dict) and isinstance(payload.get("cards"), list):
         meta_defaults = {k: v for k, v in payload.items() if k != "cards"}
@@ -16267,9 +16334,9 @@ def _parse_batch_json_input(raw_arg: str) -> tuple[list[dict[str, Any]], dict[st
     elif isinstance(payload, dict):
         items = [payload]
     else:
-        raise EosError("--batch-json must decode to a JSON array of card objects or {\"cards\": [...]}")
+        raise CnsError("--batch-json must decode to a JSON array of card objects or {\"cards\": [...]}")
     if not items or not all(isinstance(it, dict) for it in items):
-        raise EosError("--batch-json must contain at least one JSON card object")
+        raise CnsError("--batch-json must contain at least one JSON card object")
     return items, meta_defaults
 
 
@@ -16287,7 +16354,7 @@ def _suggest_related_card_ids(
     if not q or limit <= 0:
         return []
     try:
-        import eos_recall as _eos_recall
+        import cns_recall as _eos_recall
 
         res = _eos_recall.query_recall(
             repo_root,
@@ -16338,7 +16405,7 @@ def _resolve_new_command_repo_root(args: argparse.Namespace) -> Path:
             found = find_repo_root(resolved)
             if found is not None:
                 return found
-            return resolved.parent if resolved.name == "_eos" else resolved
+            return resolved.parent if resolved.name in ("_cns", "_eos") else resolved
     return _resolve_cli_repo_root(None)
 
 
@@ -16349,7 +16416,7 @@ def _epic_declared_status(epic: Epic) -> str:
         return ""
     try:
         fm_txt, _body, _n = split_front_matter(path.read_text(encoding="utf-8", errors="replace"))
-        meta = eos_config.yaml_safe_load(fm_txt or "") or {}
+        meta = cns_config.yaml_safe_load(fm_txt or "") or {}
     except Exception:  # noqa: BLE001 - unreadable front matter is never auto-routable
         return ""
     return str(meta.get("status") or "").strip().lower() if isinstance(meta, dict) else ""
@@ -16400,8 +16467,8 @@ def _resolve_auto_routed_epic(repo_root: Path) -> tuple[Epic, str | None, bool]:
         return active, None, False
     try:
         priv_epic, priv_stream = _resolve_default_private_epic(repo_root)
-    except EosError as exc:
-        raise EosError(
+    except CnsError as exc:
+        raise CnsError(
             "--epic was omitted and no active (status: active) epic or default private/triage stream exists "
             f"in {repo_root} (completed epics are never auto-selected). Pass --epic <EPIC_DIR> or --private. "
             f"Detail: {exc}"
@@ -16417,7 +16484,7 @@ def _cross_repo_source_name(target_repo_root: Path) -> str | None:
 
     def _primary(p: Path) -> Path:
         try:
-            import eos_worktree as _eos_wt  # noqa: PLC0415
+            import cns_worktree as _eos_wt  # noqa: PLC0415
 
             return Path(_eos_wt.resolve_primary_repo_root(p)).resolve()
         except Exception:  # noqa: BLE001 - fall back to the literal root
@@ -16451,7 +16518,7 @@ def _fast_file_stamps(
 
 def _handle_cli_new_command(args: argparse.Namespace) -> int:
     """Handle fast-path ``epic.py new`` / ``epic.py card`` (single or ``--batch-json``)."""
-    import eos_board as _eos_board_new
+    import cns_board as _eos_board_new
 
     t_start = time.monotonic()
     repo_root = _resolve_new_command_repo_root(args)
@@ -16459,27 +16526,27 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
     priv_vis = "local_private" if "local_private" in VALID_VISIBILITIES else "private"
     cli_vis = getattr(args, "visibility", None)
     if as_private and cli_vis and str(cli_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
-        raise EosError(f"--private cannot be combined with non-private --visibility {cli_vis!r}")
+        raise CnsError(f"--private cannot be combined with non-private --visibility {cli_vis!r}")
 
     new_ctrl = _eos_board_new.get_control_state(repo_root)
     if new_ctrl.get("paused"):
         new_cfg = _effective_repo_config(repo_root)
-        new_mu = eos_config.is_multi_user_mode(new_cfg)
+        new_mu = cns_config.is_multi_user_mode(new_cfg)
         blocks_new = (
             (not new_mu)
             or _pause_blocks_local_claim(
                 new_ctrl,
                 repo_root,
                 new_cfg,
-                eos_config.resolve_local_identity(repo_root, new_cfg),
-                local_policy=eos_config.load_local_policy(repo_root),
+                cns_config.resolve_local_identity(repo_root, new_cfg),
+                local_policy=cns_config.load_local_policy(repo_root),
             )
         )
         if blocks_new:
             try:
                 _eos_board_new.ensure_not_paused(repo_root, action=f"create card {args.id or 'auto'}")
             except _eos_board_new.BoardPausedError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
 
     batch_raw = getattr(args, "batch_json", None)
     if batch_raw is not None:
@@ -16546,7 +16613,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                     item_stream = auto_stream
                 eff_vis = raw_item.get("visibility") or cli_vis or priv_vis
                 if str(eff_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
-                    raise EosError(f"auto-routed private stream conflicts with non-private visibility {eff_vis!r}")
+                    raise CnsError(f"auto-routed private stream conflicts with non-private visibility {eff_vis!r}")
             else:
                 eff_vis = raw_item.get("visibility") if raw_item.get("visibility") is not None else cli_vis
         elif item_private:
@@ -16558,7 +16625,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 item_stream = default_priv_stream
             eff_vis = raw_item.get("visibility") or cli_vis or priv_vis
             if str(eff_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
-                raise EosError(f"--private conflicts with non-private visibility {eff_vis!r}")
+                raise CnsError(f"--private conflicts with non-private visibility {eff_vis!r}")
         else:
             target_epic = load_epic(_resolve_epic_dir_for_new(repo_root, item_epic_arg))
             eff_vis = raw_item.get("visibility") if raw_item.get("visibility") is not None else cli_vis
@@ -16569,7 +16636,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         tpl_name = raw_item.get("template") if raw_item.get("template") is not None else getattr(args, "template", None)
         tpl_data: dict[str, Any] | None = None
         if tpl_name:
-            import eos_blueprints as _eos_bp
+            import cns_blueprints as _eos_bp
 
             raw_vars = raw_item.get("vars")
             if isinstance(raw_vars, dict):
@@ -16585,13 +16652,13 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                     variables=tpl_vars,
                 )
             except _eos_bp.BlueprintError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
 
         eff_title = raw_item.get("title")
         if eff_title is None:
             eff_title = tpl_data["title"] if tpl_data else None
         if not eff_title or not str(eff_title).strip():
-            raise EosError(f"--title is required (item #{idx + 1}; or specify --template with a default title)")
+            raise CnsError(f"--title is required (item #{idx + 1}; or specify --template with a default title)")
 
         raw_cid = raw_item.get("id")
         want_auto_id = (
@@ -16601,7 +16668,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             or str(raw_cid).strip().lower() in ("", "auto")
         )
         if not want_auto_id and raw_cid is None:
-            raise EosError("card id is required (or pass --auto-id)")
+            raise CnsError("card id is required (or pass --auto-id)")
 
         raw_stage = raw_item.get("stage")
         if raw_stage is None and tpl_data:
@@ -16627,7 +16694,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 if item_private or getattr(args, "as_private", False):
                     eff_stage = "S1"
                 else:
-                    raise EosError("--stage is required (or pass --auto-id / --template with a default stage)")
+                    raise CnsError("--stage is required (or pass --auto-id / --template with a default stage)")
 
         eff_scope = raw_item.get("scope") if raw_item.get("scope") is not None else (tpl_data["scope"] if tpl_data else "")
         if not eff_scope and tpl_data:
@@ -16654,7 +16721,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         )
         stream_key_for_enr = str(item_stream or target_epic.name or "").strip()
         try:
-            stream_cfg_for_enr = eos_config.resolve_stream_settings(
+            stream_cfg_for_enr = cns_config.resolve_stream_settings(
                 stream_key_for_enr,
                 repo_root=eff_root,
             )
@@ -16665,7 +16732,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         want_no_enrich = bool(raw_item.get("no_enrich", getattr(args, "no_enrich", False)))
         want_force_enrich = bool(raw_item.get("enrich", getattr(args, "enrich", False)))
         want_auto_link = bool(raw_item.get("auto_link", getattr(args, "auto_link", False)))
-        enrichment_hint = eos_config.evaluate_card_enrichment_policy(
+        enrichment_hint = cns_config.evaluate_card_enrichment_policy(
             stream_cfg_for_enr,
             created_by=explicit_created_by,
             stage=eff_stage,
@@ -16697,7 +16764,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 suggested_related = [
                     rel_ref
                     for rel_ref in raw_suggested_related
-                    if not eos_privacy.check_priv06_references(
+                    if not cns_privacy.check_priv06_references(
                         eff_root,
                         card_path=probe_dest,
                         meta={"related": [rel_ref]},
@@ -16719,11 +16786,11 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                     "  Then <observable outcome>"
                 )
             else:
-                import eos_plan_gate as _eos_pg  # noqa: PLC0415
+                import cns_plan_gate as _eos_pg  # noqa: PLC0415
 
                 gh_chk = _eos_pg.has_valid_gherkin_ac(str(eff_acceptance))
                 if not gh_chk["ok"]:
-                    raise EosError(
+                    raise CnsError(
                         f"--ac-format gherkin requires Given/When/Then clauses in --acceptance "
                         f"(missing: {', '.join(gh_chk['missing'])})"
                     )
@@ -16830,7 +16897,7 @@ def _finish_fast_file(
         for ep_item in sorted(touched_epics.values(), key=lambda e: str(e.root)):
             try:
                 render_epic(ep_item)
-            except EosError:
+            except CnsError:
                 rendered_any = False
             rep = validate(ep_item, strict=True)
             validations[ep_item.name] = {
@@ -16878,7 +16945,7 @@ def _finish_fast_file(
 
 def _handle_cli_bug_command(args: argparse.Namespace) -> int:
     """Fast-path ``epic.py bug``: full parity with ``epic.py card`` (auto-route, --repo, --private, --batch-json, --json)."""
-    import eos_board as _eos_board_bug
+    import cns_board as _eos_board_bug
 
     t_start = time.monotonic()
     repo_root = _resolve_new_command_repo_root(args)
@@ -16886,27 +16953,27 @@ def _handle_cli_bug_command(args: argparse.Namespace) -> int:
     priv_vis = "local_private" if "local_private" in VALID_VISIBILITIES else "private"
     cli_vis = getattr(args, "visibility", None)
     if as_private and cli_vis and str(cli_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
-        raise EosError(f"--private cannot be combined with non-private --visibility {cli_vis!r}")
+        raise CnsError(f"--private cannot be combined with non-private --visibility {cli_vis!r}")
 
     eff_cfg = _effective_repo_config(repo_root)
     bug_ctrl = _eos_board_bug.get_control_state(repo_root)
     if bug_ctrl.get("paused"):
-        bug_mu = eos_config.is_multi_user_mode(eff_cfg)
+        bug_mu = cns_config.is_multi_user_mode(eff_cfg)
         blocks_bug = (
             (not bug_mu)
             or _pause_blocks_local_claim(
                 bug_ctrl,
                 repo_root,
                 eff_cfg,
-                eos_config.resolve_local_identity(repo_root, eff_cfg),
-                local_policy=eos_config.load_local_policy(repo_root),
+                cns_config.resolve_local_identity(repo_root, eff_cfg),
+                local_policy=cns_config.load_local_policy(repo_root),
             )
         )
         if blocks_bug:
             try:
                 _eos_board_bug.ensure_not_paused(repo_root, action=f"create bug {args.id or 'BUG'}")
             except _eos_board_bug.BoardPausedError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
 
     batch_raw = getattr(args, "batch_json", None)
     if batch_raw is not None:
@@ -16967,11 +17034,11 @@ def _handle_cli_bug_command(args: argparse.Namespace) -> int:
         if item_private:
             item_vis = item_vis or priv_vis
             if str(item_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
-                raise EosError(f"--private conflicts with non-private visibility {item_vis!r}")
+                raise CnsError(f"--private conflicts with non-private visibility {item_vis!r}")
 
         eff_title = raw_item.get("title")
         if not eff_title or not str(eff_title).strip():
-            raise EosError(f"--title is required (bug #{idx + 1})")
+            raise CnsError(f"--title is required (bug #{idx + 1})")
         eff_severity = str(_pick("severity", "P1") or "P1")
         eff_stage = str(_pick("stage", "BUG") or "BUG")
         eff_status = str(_pick("status", "todo") or "todo")
@@ -16985,14 +17052,14 @@ def _handle_cli_bug_command(args: argparse.Namespace) -> int:
         eff_suffix: str | bool | None = _pick("handle_suffix", None)
         if eff_suffix is True:
             eff_suffix = (
-                str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or True
-                if eos_config.is_multi_user_mode(eff_cfg)
+                str(cns_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or True
+                if cns_config.is_multi_user_mode(eff_cfg)
                 else None
             )
         probe_tags = list(dict.fromkeys(str(t).strip() for t in eff_tags if t and str(t).strip()))
         if not any(t.lower() == "bug" for t in probe_tags):
             probe_tags.insert(0, "bug")
-        privacy_probe = eos_privacy.enforce_card_write_privacy(
+        privacy_probe = cns_privacy.enforce_card_write_privacy(
             repo_root,
             epic_root=epic.root,
             card_id=item_id or "BUG-00",
@@ -17085,9 +17152,9 @@ def _handle_cli_privacy_posture_command(args: argparse.Namespace) -> int:
     repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
     set_val = getattr(args, "set_posture", None)
     if set_val is not None:
-        pin_fn = getattr(eos_privacy, "pin_repo_privacy_posture", None)
+        pin_fn = getattr(cns_privacy, "pin_repo_privacy_posture", None)
         if not callable(pin_fn):
-            raise EosError("eos_privacy.pin_repo_privacy_posture() is not available in this build.")
+            raise CnsError("cns_privacy.pin_repo_privacy_posture() is not available in this build.")
         res = pin_fn(
             repo_root,
             str(set_val).strip().lower(),
@@ -17095,16 +17162,16 @@ def _handle_cli_privacy_posture_command(args: argparse.Namespace) -> int:
             update_config=True,
         )
     else:
-        resolve_fn = getattr(eos_privacy, "resolve_repo_posture", None)
+        resolve_fn = getattr(cns_privacy, "resolve_repo_posture", None)
         if not callable(resolve_fn):
-            raise EosError("eos_privacy.resolve_repo_posture() is not available in this build.")
+            raise CnsError("cns_privacy.resolve_repo_posture() is not available in this build.")
         res = resolve_fn(repo_root)
         if isinstance(res, str):
             res = {"ok": True, "repo_posture": res}
     if getattr(args, "as_json", False):
         print(json.dumps(res, indent=2, default=str))
     else:
-        banner_fn = getattr(eos_privacy, "format_posture_banner", None)
+        banner_fn = getattr(cns_privacy, "format_posture_banner", None)
         if callable(banner_fn) and isinstance(res, dict):
             print(banner_fn(repo_root))
         elif isinstance(res, dict):
@@ -17118,9 +17185,9 @@ def _handle_cli_privacy_exception_command(args: argparse.Namespace) -> int:
     repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
     subcmd = args.exception_cmd
     if subcmd == "add":
-        add_fn = getattr(eos_privacy, "add_privacy_exception", None)
+        add_fn = getattr(cns_privacy, "add_privacy_exception", None)
         if not callable(add_fn):
-            raise EosError("eos_privacy.add_privacy_exception() is not available in this build.")
+            raise CnsError("cns_privacy.add_privacy_exception() is not available in this build.")
         is_tty = bool(sys.stdin is not None and callable(getattr(sys.stdin, "isatty", None)) and sys.stdin.isatty())
         caller_surface = "cli_tty" if is_tty else "cli_non_tty"
         res: Any = add_fn(
@@ -17133,17 +17200,17 @@ def _handle_cli_privacy_exception_command(args: argparse.Namespace) -> int:
             caller_surface=caller_surface,
         )
     elif subcmd == "list":
-        list_fn = getattr(eos_privacy, "list_privacy_exceptions", None)
+        list_fn = getattr(cns_privacy, "list_privacy_exceptions", None)
         if not callable(list_fn):
-            raise EosError("eos_privacy.list_privacy_exceptions() is not available in this build.")
+            raise CnsError("cns_privacy.list_privacy_exceptions() is not available in this build.")
         res = list_fn(
             repo_root,
             include_expired=bool(getattr(args, "include_expired", False)),
         )
     elif subcmd == "revoke":
-        rev_fn = getattr(eos_privacy, "revoke_privacy_exception", None)
+        rev_fn = getattr(cns_privacy, "revoke_privacy_exception", None)
         if not callable(rev_fn):
-            raise EosError("eos_privacy.revoke_privacy_exception() is not available in this build.")
+            raise CnsError("cns_privacy.revoke_privacy_exception() is not available in this build.")
         revoked = rev_fn(repo_root, args.exception_id)
         res = (
             {"ok": bool(revoked), "revoked": bool(revoked), "exception_id": args.exception_id}
@@ -17175,12 +17242,12 @@ def _handle_cli_audit_public_command(args: argparse.Namespace) -> int:
 
     repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
     try:
-        _eos_pub_audit = importlib.import_module("eos_publish_audit")
+        _eos_pub_audit = importlib.import_module("cns_publish_audit")
     except ModuleNotFoundError as exc:
-        raise EosError("eos_publish_audit module is not installed in this runtime.") from exc
+        raise CnsError("cns_publish_audit module is not installed in this runtime.") from exc
     run_fn = getattr(_eos_pub_audit, "run_publish_audit", None)
     if not callable(run_fn):
-        raise EosError("eos_publish_audit.run_publish_audit() is not available in this build.")
+        raise CnsError("cns_publish_audit.run_publish_audit() is not available in this build.")
     kwargs: dict[str, Any] = {}
     if getattr(args, "max_blobs", None) is not None:
         kwargs["max_blobs"] = int(args.max_blobs)
@@ -17211,17 +17278,220 @@ def _handle_cli_audit_public_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_repo_migration(repo_root: Path | str, *, dry_run: bool = True) -> dict[str, Any]:
+    """Safely and idempotently migrate a repository's legacy EOS layout to SwarmCNS v2.0.0.
+
+    Migrates (dry-run by default; pass ``dry_run=False`` to execute):
+      - ``.eos-local/``, ``.eos-board/``, ``.eos-site/``, ``.eos-chat/``, ``.eos-public/`` -> ``.cns-*``
+      - ``eos/`` runtime directory (when not the SwarmCNS source repo itself) -> ``cns/``
+      - ``eos_repo_config.yaml`` -> ``cns_repo_config.yaml`` (and updates ``tool_path`` if pointing to ``eos/epic.py``)
+      - ``eos_local_streams.yaml`` -> ``cns_local_streams.yaml``
+      - ``specs/EOS_HOME.md`` -> ``specs/CNS_HOME.md``
+      - epic ``_eos/`` folders -> ``_cns/`` (and ``.eos.lock`` -> ``.cns.lock``)
+      - ``.gitignore`` entries for ``.cns-*`` (preserving legacy ``.eos-*`` entries)
+
+    Never overwrites existing canonical files/directories; records conflicts instead.
+    """
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise PathContainmentError(f"Refusing symlinked repository root: {raw_root}")
+    root = raw_root.resolve()
+    if not root.is_dir():
+        raise CnsError(f"Repository root does not exist: {root}")
+
+    actions: list[dict[str, str]] = []
+    conflicts: list[dict[str, str]] = []
+
+    def _safe_child(rel_path: str) -> Path:
+        cand = root / rel_path
+        if cand.is_symlink():
+            raise PathContainmentError(f"Refusing symlinked path during migration: {cand}")
+        if cand.exists() and not cand.resolve().is_relative_to(root):
+            raise PathContainmentError(f"Migration path escapes repository root: {cand}")
+        return cand
+
+    def _plan_rename(src_rel: str, dst_rel: str, kind: str) -> bool:
+        src = _safe_child(src_rel)
+        dst = _safe_child(dst_rel)
+        if not src.exists():
+            return False
+        if dst.exists():
+            conflicts.append({"kind": kind, "source": src_rel, "target": dst_rel})
+            return False
+        status = "planned"
+        if not dry_run:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+            status = "applied"
+        actions.append({"kind": kind, "source": src_rel, "target": dst_rel, "status": status})
+        return True
+
+    # 1. Local/runtime state directories
+    for old_dir, new_dir in (
+        (".eos-local", ".cns-local"),
+        (".eos-board", ".cns-board"),
+        (".eos-site", ".cns-site"),
+        (".eos-chat", ".cns-chat"),
+        (".eos-public", ".cns-public"),
+    ):
+        _plan_rename(old_dir, new_dir, "state_dir")
+
+    # 2. Vendored eos/ runtime dir (only in consumer repos, not source repo with framework/epic.py)
+    is_source_repo = (root / "framework" / "epic.py").is_file()
+    eos_dir = _safe_child("eos")
+    mg_dir = _safe_child("cns")
+    if not is_source_repo and eos_dir.is_dir() and (
+        (eos_dir / "epic.py").is_file()
+        or (eos_dir / "cns_repo_config.yaml").is_file()
+        or (eos_dir / "eos_repo_config.yaml").is_file()
+    ):
+        _plan_rename("eos", "cns", "runtime_dir")
+
+    # 3. Config & local streams files (inside whichever tool/local dir is present)
+    effective_tool_dir = "cns" if ((mg_dir.exists() if not dry_run else (mg_dir.exists() or (not is_source_repo and eos_dir.is_dir())))) else "eos"
+    check_tool_rel = "cns" if (root / "cns").is_dir() else ("eos" if (root / "eos").is_dir() else None)
+    if check_tool_rel is not None:
+        _plan_rename(f"{check_tool_rel}/eos_repo_config.yaml", f"{check_tool_rel}/cns_repo_config.yaml", "config_file")
+        _plan_rename(f"{check_tool_rel}/eos_local_streams.yaml", f"{check_tool_rel}/cns_local_streams.yaml", "local_streams")
+
+    local_rel = ".cns-local" if (root / ".cns-local").is_dir() else (".eos-local" if (root / ".eos-local").is_dir() else None)
+    if local_rel is not None:
+        _plan_rename(f"{local_rel}/eos_local_streams.yaml", f"{local_rel}/cns_local_streams.yaml", "local_streams")
+
+    # Update tool_path inside cns_repo_config.yaml (or eos_repo_config.yaml in dry-run) when migrated to cns/
+    cfg_rel_to_check: str | None = None
+    if (root / "cns" / "cns_repo_config.yaml").is_file():
+        cfg_rel_to_check = "cns/cns_repo_config.yaml"
+    elif dry_run and (root / "cns" / "eos_repo_config.yaml").is_file():
+        cfg_rel_to_check = "cns/eos_repo_config.yaml"
+    elif not is_source_repo and effective_tool_dir == "cns":
+        if (root / "eos" / "cns_repo_config.yaml").is_file():
+            cfg_rel_to_check = "eos/cns_repo_config.yaml"
+        elif dry_run and (root / "eos" / "eos_repo_config.yaml").is_file():
+            cfg_rel_to_check = "eos/eos_repo_config.yaml"
+    if cfg_rel_to_check is not None:
+        cfg_p = root / cfg_rel_to_check
+        if cfg_p.is_file() and not cfg_p.is_symlink():
+            raw_cfg = cfg_p.read_text(encoding="utf-8", errors="replace")
+            updated_cfg = re.sub(
+                r"^(\s*tool_path\s*:\s*)([\"']?)eos/epic\.py\2(\s*)$",
+                r"\1\2cns/epic.py\2\3",
+                raw_cfg,
+                flags=re.MULTILINE,
+            )
+            if updated_cfg != raw_cfg:
+                st = "planned"
+                if not dry_run:
+                    atomic_write_text(cfg_p, updated_cfg, encoding="utf-8")
+                    st = "applied"
+                actions.append({
+                    "kind": "config_tool_path",
+                    "source": cfg_rel_to_check,
+                    "target": "cns/cns_repo_config.yaml (tool_path: cns/epic.py)",
+                    "status": st,
+                })
+
+    # 4. Home doc
+    _plan_rename("specs/EOS_HOME.md", "specs/CNS_HOME.md", "home_doc")
+
+    # 5. Epic _eos/ directories -> _cns/
+    scan_bases = [root]
+    for sub_name in ("specs", "internal", ".cns-local", ".eos-local"):
+        sb = root / sub_name
+        if sb.is_dir() and not sb.is_symlink():
+            scan_bases.append(sb)
+    seen_epic_roots: set[Path] = set()
+    skip_walk = {".git", "node_modules", ".venv", "venv", "__pycache__", "examples"}
+    for base in scan_bases:
+        if base == root:
+            # Check repo root directly without full recursive walk of arbitrary code dirs
+            cand_meta = root / "_eos"
+            if cand_meta.is_dir() and not cand_meta.is_symlink():
+                seen_epic_roots.add(root)
+                if _plan_rename("_eos", "_cns", "epic_dir"):
+                    if dry_run:
+                        if (cand_meta / ".eos.lock").exists():
+                            actions.append({"kind": "lock_file", "source": "_eos/.eos.lock", "target": "_cns/.cns.lock", "status": "planned"})
+                    else:
+                        _plan_rename("_cns/.eos.lock", "_cns/.cns.lock", "lock_file")
+            elif (root / "_cns").is_dir() and not (root / "_cns").is_symlink():
+                _plan_rename("_cns/.eos.lock", "_cns/.cns.lock", "lock_file")
+            continue
+        for dirpath, dirnames, _ in os.walk(base, followlinks=False):
+            cur = Path(dirpath)
+            if cur.is_symlink():
+                dirnames[:] = []
+                continue
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_walk and d not in ("_eos", "_cns"))
+            if (cur / "_eos").is_dir() and not (cur / "_eos").is_symlink() and cur.resolve() not in seen_epic_roots:
+                seen_epic_roots.add(cur.resolve())
+                rel_cur = cur.relative_to(root).as_posix()
+                src_r = f"{rel_cur}/_eos"
+                dst_r = f"{rel_cur}/_cns"
+                if _plan_rename(src_r, dst_r, "epic_dir"):
+                    if dry_run:
+                        if (cur / "_eos" / ".eos.lock").exists():
+                            actions.append({"kind": "lock_file", "source": f"{src_r}/.eos.lock", "target": f"{dst_r}/.cns.lock", "status": "planned"})
+                    else:
+                        _plan_rename(f"{dst_r}/.eos.lock", f"{dst_r}/.cns.lock", "lock_file")
+            elif (cur / "_cns").is_dir() and not (cur / "_cns").is_symlink():
+                rel_cur = cur.relative_to(root).as_posix()
+                _plan_rename(f"{rel_cur}/_cns/.eos.lock", f"{rel_cur}/_cns/.cns.lock", "lock_file")
+
+    # 6. .gitignore canonical entries
+    gi_path = root / ".gitignore"
+    if not gi_path.is_symlink():
+        existing_gi = gi_path.read_text(encoding="utf-8") if gi_path.is_file() else ""
+        existing_lines = {ln.strip() for ln in existing_gi.splitlines() if ln.strip()}
+        needed_gi = [
+            ".cns-site/",
+            ".cns-chat/",
+            ".cns-board/",
+            ".cns-local/",
+            "**/.cns.lock",
+            "cns/cns_local_streams.yaml",
+        ]
+        missing_gi = [e for e in needed_gi if e not in existing_lines]
+        if missing_gi:
+            st = "planned"
+            if not dry_run:
+                prefix = existing_gi
+                if prefix and not prefix.endswith("\n"):
+                    prefix += "\n"
+                if prefix and not prefix.endswith("\n\n"):
+                    prefix += "\n"
+                atomic_write_text(gi_path, prefix + "# SwarmCNS v2.0.0 local runtime\n" + "\n".join(missing_gi) + "\n", encoding="utf-8")
+                st = "applied"
+            actions.append({
+                "kind": "gitignore",
+                "source": ".gitignore",
+                "target": ", ".join(missing_gi),
+                "status": st,
+            })
+
+    return {
+        "ok": True,
+        "repo_root": str(root),
+        "dry_run": bool(dry_run),
+        "applied": bool(not dry_run and actions),
+        "already_migrated": len(actions) == 0 and len(conflicts) == 0,
+        "actions": actions,
+        "conflicts": conflicts,
+        "applied_count": sum(1 for a in actions if a["status"] == "applied"),
+    }
+
+
 def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
+    common.add_argument("--epic", required=True, help="epic folder (the one containing _cns/ or _eos/), or the _cns/ / _eos/ folder itself")
     p = _EosArgumentParser(
-        prog="epic.py",
-        description="Epic Operating System tool (EOS contract).",
+        prog="cns",
+        description="SwarmCNS™ (CNS) CLI — the Central Nervous System for AI agents and swarms (Git-native coordination, verification, and MCP server).",
         epilog=_EOS_CLI_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("--version", action="version", version=f"EOS {EOS_VERSION}")
-    p.add_argument("--repo", dest="top_repo", type=Path, default=None, help="optional repository root (usable before subcommand, e.g. `eos --repo <path> <cmd>`)")
+    p.add_argument("--version", action="version", version=f"SwarmCNS {CNS_VERSION}")
+    p.add_argument("--repo", dest="top_repo", type=Path, default=None, help="optional repository root (usable before subcommand, e.g. `cns --repo <path> <cmd>`)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def _add_repo_init_flags(sp: argparse.ArgumentParser) -> None:
@@ -17231,7 +17501,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp.add_argument("--trial", action="store_true", help="run onboarding on a local sibling clone (`../<repo>-eos-trial`) leaving the original repo untouched")
         sp.add_argument("--uninstall", action="store_true", help="reversibly remove EOS markers and EOS runtime files while keeping specs/ intact")
         sp.add_argument("--scan-todos", dest="scan_todos", action="store_true", help="opt-in bounded scan of source TODO/FIXME comments (secret-redacted)")
-        sp.add_argument("--cross-model", dest="cross_model", action="store_true", default=None, help="enable Cross-Model Writer != Auditor QA in generated eos_repo_config.yaml")
+        sp.add_argument("--cross-model", dest="cross_model", action="store_true", default=None, help="enable Cross-Model Writer != Auditor QA in generated cns_repo_config.yaml")
         sp.add_argument("--no-cross-model", dest="cross_model", action="store_false", help="keep Cross-Model Writer != Auditor QA disabled in generated config")
         sp.add_argument("--no-open", dest="no_open", action="store_true", help="do not auto-open the local EOS Dashboard in a browser after init")
         sp.add_argument("--allow-non-git", dest="allow_non_git", action="store_true", help="allow repo onboarding outside a Git repository")
@@ -17250,12 +17520,21 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ini.add_argument("--team", default=None, help="optional named agent team slug (attaches team in EPIC.md or enables team personas during repo init)")
     _add_repo_init_flags(ini)
 
-    ini_ep = sub.add_parser("init-epic", parents=[common], help="bootstrap _eos/ for a new or resumed epic")
+    ini_ep = sub.add_parser("init-epic", parents=[common], help="bootstrap _cns/ for a new or resumed epic")
     ini_ep.add_argument("--id", required=True, help="epic id, for example EPIC_912_XYZ (the folder must be named EPIC_912_XYZ_<DESCRIPTION>)")
     ini_ep.add_argument("--title", required=True)
     ini_ep.add_argument("--scope", default="", help="one line for the EPIC.md front matter 'scope' (default: the title, to be replaced)")
     ini_ep.add_argument("--light", action="store_true", help="small epic: EPIC.md, DECISIONS.md, STATE.md and work/ only (no PLAN.md, LOG/, generated/, README.md)")
     ini_ep.add_argument("--team", default=None, help="optional named agent team slug to attach in EPIC.md front matter")
+
+    mig = sub.add_parser(
+        "migrate",
+        help="migrate a repository's legacy _eos/ / eos_repo_config.yaml / specs/EOS_HOME.md / .eos-* layout to SwarmCNS v2.0.0 (_cns/ / .cns-*)",
+    )
+    mig.add_argument("--repo", type=Path, default=None, help="repository root to migrate (defaults to owning repo or cwd)")
+    mig.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview planned migrations without modifying files (default)")
+    mig.add_argument("--apply", dest="apply", action="store_true", help="execute planned migrations in-place (idempotent and non-destructive)")
+    mig.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     onb = sub.add_parser("onboard", help="10-second Repo X-Ray and reversible repository onboarding")
     _add_repo_init_flags(onb)
@@ -17533,7 +17812,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_add.add_argument("--title", required=True, help="intake item title")
     it_add.add_argument("--body", default="", help="intake body text (sanitized and untrusted-fenced)")
     it_add.add_argument("--html-body", dest="html_body", default=None, help="optional raw HTML body (stripped safely)")
-    it_add.add_argument("--source-channel", dest="source_channel", default="cli", choices=eos_intake.VALID_INTAKE_CHANNELS, help="intake channel (default: cli)")
+    it_add.add_argument("--source-channel", dest="source_channel", default="cli", choices=cns_intake.VALID_INTAKE_CHANNELS, help="intake channel (default: cli)")
     it_add.add_argument("--sender", default="", help="optional sender handle or email")
     it_add.add_argument("--source-ref", dest="source_ref", default="", help="optional external reference or message ID")
     it_add.add_argument("--suggested-stream", dest="suggested_stream", default=None, help="optional suggested target stream")
@@ -17592,9 +17871,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_rs.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     it_cf = it_sub.add_parser("init-cloudflare", help="print offline Cloudflare Email Routing -> EOS Inbox Worker setup checklist")
-    it_cf.add_argument("--domain", default="epicos.dev", help="email routing domain (default: epicos.dev)")
+    it_cf.add_argument("--domain", default="swarmcns.ai", help="email routing domain (default: swarmcns.ai)")
     it_cf.add_argument("--slug", default="eos", help="repo slug for scoped intake alias (default: eos)")
-    it_cf.add_argument("--support", default="support@epicos.dev", help="support email address (default: support@epicos.dev)")
+    it_cf.add_argument("--support", default="support@swarmcns.ai", help="support email address (default: support@swarmcns.ai)")
     it_cf.add_argument("--zone-id", dest="zone_id", default=None, help="optional Cloudflare zone_id for live status check")
     it_cf.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     it_cf.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -17610,7 +17889,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_loc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     it_w = it_sub.add_parser("watch-email", help="inspect/run email bridge watcher or install launchd email-watcher service")
-    it_w.add_argument("--install-launchd", dest="install_launchd", action="store_true", help="install macOS launchd plist for dev.epicos.email-watcher")
+    it_w.add_argument("--install-launchd", dest="install_launchd", action="store_true", help="install macOS launchd plist for ai.swarmcns.email-watcher")
     it_w.add_argument("--once", action="store_true", help="run a single lockfile-guarded email poll tick")
     it_w.add_argument("--loop", action="store_true", help="run continuous email polling loop with exponential backoff")
     it_w.add_argument("--interval", type=float, default=60.0, help="poll interval in seconds when --loop is set (default: 60)")
@@ -17643,7 +17922,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_hb.add_argument("--note", default="", help="optional short status note")
     bd_hb.add_argument("--session-id", help="override auto-detected conversation/session ID")
     bd_hb.add_argument("--repo", type=Path, default=None, help="repository root")
-    import eos_board as _eos_board_mod  # noqa: PLC0415
+    import cns_board as _eos_board_mod  # noqa: PLC0415
 
     bd_post = bd_sub.add_parser("post", help="post a cross-session coordination message to another IDE/session, live epic swarm, or @all")
     bd_post.add_argument("--from", dest="from_agent", required=True, help="sender agent/coordinator identifier")
@@ -17828,7 +18107,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     si_build = si_sub.add_parser("build", help="render a self-contained static HTML dashboard and snapshot.json")
     si_build.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
-    si_build.add_argument("--out", type=Path, default=Path(".eos-site"), help="output directory for index.html and snapshot.json (default: .eos-site)")
+    si_build.add_argument("--out", type=Path, default=Path(".cns-site"), help="output directory for index.html and snapshot.json (default: .cns-site)")
     si_build.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
     si_build.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
 
@@ -17844,18 +18123,29 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     si_serve.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
 
     si_pub = si_sub.add_parser("export-public", help="export allowlist-only zero-PII public-status.json (and optional embed widget)")
-    si_pub.add_argument("--out", type=Path, default=Path(".eos-public"), help="output directory for public-status.json (default: .eos-public)")
-    si_pub.add_argument("--with-embed", dest="with_embed", action="store_true", help="also emit zero-CDN eos-widget.js and embed.html")
+    si_pub.add_argument("--out", type=Path, default=Path(".cns-public"), help="output directory for public-status.json (default: .cns-public)")
+    si_pub.add_argument("--with-embed", dest="with_embed", action="store_true", help="also emit zero-CDN cns-widget.js and embed.html")
     si_pub.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
     si_pub.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
     si_pub.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     si_snap = si_sub.add_parser("export-snapshot", help="export a Dashboard snapshot JSON (opt-in --include-private; strictly excluded by default)")
-    si_snap.add_argument("--out", type=Path, default=Path(".eos-site/snapshot.json"), help="output JSON path or directory (default: .eos-site/snapshot.json)")
+    si_snap.add_argument("--out", type=Path, default=Path(".cns-site/snapshot.json"), help="output JSON path or directory (default: .cns-site/snapshot.json)")
     si_snap.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
     si_snap.add_argument("--include-private", dest="include_private", action="store_true", default=False, help="opt-in: include private: true streams in snapshot (default: false)")
     si_snap.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
     si_snap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ui_p = sub.add_parser("ui", help="launch the live interactive SwarmCNS Dashboard on localhost (shortcut for 'site serve --writable')")
+    ui_p.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
+    ui_p.add_argument("--repos", nargs="+", type=Path, default=None, help="multiple repository roots to serve in Portfolio mode")
+    ui_p.add_argument("--host", default="127.0.0.1", help="loopback bind host (default: 127.0.0.1)")
+    ui_p.add_argument("--port", type=int, default=8765, help="port to listen on (default: 8765)")
+    ui_p.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
+    ui_p.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
+    ui_p.add_argument("--writable-repos", nargs="+", default=None, help="explicit list of repo_ids or paths allowed to write in multi-repo mode")
+    ui_p.add_argument("--read-only", action="store_true", help="serve the Dashboard read-only instead of --writable")
+    ui_p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
 
     dev = sub.add_parser("device", help="detect or show local device capacity profile (~/.eos/device_profile.json)")
     dev_sub = dev.add_subparsers(dest="device_cmd", required=True)
@@ -18092,7 +18382,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     uc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     uc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    import eos_mcp as _eos_mcp_cli
+    import cns_mcp as _eos_mcp_cli
 
     mcp = sub.add_parser("mcp", help="run or configure the zero-dependency local MCP JSON-RPC 2.0 stdio or loopback HTTP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)
@@ -18133,20 +18423,20 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     )
     mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
 
-    fac = sub.add_parser("factory", help="export, plan, or atomically apply declarative eos_factory.yaml into eos/eos_repo_config.yaml")
+    fac = sub.add_parser("factory", help="export, plan, or atomically apply declarative cns_factory.yaml into eos/cns_repo_config.yaml")
     fac_sub = fac.add_subparsers(dest="factory_cmd", required=True)
-    fac_exp = fac_sub.add_parser("export", help="export current eos/eos_repo_config.yaml to eos_factory.yaml schema")
+    fac_exp = fac_sub.add_parser("export", help="export current eos/cns_repo_config.yaml to cns_factory.yaml schema")
     fac_exp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     fac_exp.add_argument("--output", type=Path, default=None, help="optional output YAML file path")
     fac_exp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    fac_pln = fac_sub.add_parser("plan", help="validate eos_factory.yaml, expand lifecycle_packs, and preview config diff")
+    fac_pln = fac_sub.add_parser("plan", help="validate cns_factory.yaml, expand lifecycle_packs, and preview config diff")
     fac_pln.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    fac_pln.add_argument("--file", type=Path, default=None, help="optional path to eos_factory.yaml")
+    fac_pln.add_argument("--file", type=Path, default=None, help="optional path to cns_factory.yaml")
     fac_pln.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    fac_app = fac_sub.add_parser("apply", help="compile eos_factory.yaml atomically into eos/eos_repo_config.yaml")
+    fac_app = fac_sub.add_parser("apply", help="compile cns_factory.yaml atomically into eos/cns_repo_config.yaml")
     fac_app.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    fac_app.add_argument("--file", type=Path, default=None, help="optional path to eos_factory.yaml")
-    fac_app.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview plan without writing eos/eos_repo_config.yaml")
+    fac_app.add_argument("--file", type=Path, default=None, help="optional path to cns_factory.yaml")
+    fac_app.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview plan without writing eos/cns_repo_config.yaml")
     fac_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     cr = sub.add_parser(
@@ -18296,7 +18586,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bp_apply.add_argument("name", help="blueprint slug")
     bp_apply.add_argument("--var", dest="bp_vars", action="append", default=[], help="blueprint variable KEY=VALUE (repeatable)")
     bp_apply.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview cards and DAG without writing files")
-    bp_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this blueprint in eos/eos_repo_config.yaml")
+    bp_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this blueprint in eos/cns_repo_config.yaml")
     bp_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     wf = sub.add_parser("workflow", help="list, inspect, plan, or atomically apply composable YAML workflows")
@@ -18323,7 +18613,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     wf_apply.add_argument("--max-depth", dest="max_depth", type=int, default=4, help="maximum nested workflow expansion depth (<= 6)")
     wf_apply.add_argument("--team", dest="team", default=None, help="optional named agent team slug override for this workflow")
     wf_apply.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview expanded cards and DAG without writing files")
-    wf_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this workflow in eos/eos_repo_config.yaml")
+    wf_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this workflow in eos/cns_repo_config.yaml")
     wf_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     tpl = sub.add_parser("template", help="list or inspect pure-YAML card templates")
@@ -18388,7 +18678,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     orch_sk.add_argument("--solo", action="store_true", help="run Skeptic QA in solo mode even when orchestrator.enabled is false")
     orch_sk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    import eos_webhooks as _eos_webhooks
+    import cns_webhooks as _eos_webhooks
 
     nt = sub.add_parser("notify", help="inspect and dispatch local-only outbound signed webhooks (.eos-local/webhooks.yaml)")
     nt_sub = nt.add_subparsers(dest="notify_cmd", required=True)
@@ -19006,8 +19296,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prg_p.add_argument("--actor", default="human", help="actor handle (strictly human-only; default: human)")
     prg_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    import eos_service as _eos_service_cli  # noqa: PLC0415
-    import eos_email_cos as _eos_email_cos_cli  # noqa: PLC0415
+    import cns_service as _eos_service_cli  # noqa: PLC0415
+    import cns_email_cos as _eos_email_cos_cli  # noqa: PLC0415
 
     _eos_service_cli.register_service_cli(sub)
     _eos_email_cos_cli.register_email_cos_cli(sub)
@@ -19083,15 +19373,15 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_sub = prs.add_subparsers(dest="personas_cmd", required=True)
     prs_imp = prs_sub.add_parser(
         "import",
-        help="import a .claude/agents/*.md persona into eos/eos_repo_config.yaml with zero-trust checks",
+        help="import a .claude/agents/*.md persona into eos/cns_repo_config.yaml with zero-trust checks",
     )
     prs_imp.add_argument("path", type=Path, help="path to .claude/agents/<name>.md file")
     prs_imp.add_argument("--name", default=None, help="optional persona key override")
     prs_imp.add_argument("--role", default=None, help="optional EOS role override")
-    prs_imp.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate and preview without writing eos_repo_config.yaml")
+    prs_imp.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate and preview without writing cns_repo_config.yaml")
     prs_imp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_imp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    prs_ls = prs_sub.add_parser("list", help="list configured personas in eos_repo_config.yaml")
+    prs_ls = prs_sub.add_parser("list", help="list configured personas in cns_repo_config.yaml")
     prs_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     prs_cat = prs_sub.add_parser("catalog", help="list built-in and repo-local optional specialist personas")
@@ -19101,17 +19391,17 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_sh.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, product_designer)")
     prs_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    prs_en = prs_sub.add_parser("enable", help="enable one or all optional specialist personas in eos/eos_repo_config.yaml")
+    prs_en = prs_sub.add_parser("enable", help="enable one or all optional specialist personas in eos/cns_repo_config.yaml")
     prs_en.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, breakthrough_strategist, product_designer) or 'all'")
     prs_en.add_argument("--model-profile", dest="model_profile", default=None, help="optional explicit model router profile override")
     prs_en.add_argument("--research-access", dest="research_access", choices=("local_only", "related_repos", "web_and_apis"), default=None, help="optional research_access scope override (for researcher persona)")
-    prs_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview persona config without writing eos_repo_config.yaml")
+    prs_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview persona config without writing cns_repo_config.yaml")
     prs_en.add_argument("--force", action="store_true", help="overwrite an existing configured persona entry")
     prs_en.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_en.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    prs_dis = prs_sub.add_parser("disable", help="disable an enabled persona in eos/eos_repo_config.yaml")
-    prs_dis.add_argument("name", help="persona slug to remove from eos/eos_repo_config.yaml")
-    prs_dis.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview removal without writing eos_repo_config.yaml")
+    prs_dis = prs_sub.add_parser("disable", help="disable an enabled persona in eos/cns_repo_config.yaml")
+    prs_dis.add_argument("name", help="persona slug to remove from eos/cns_repo_config.yaml")
+    prs_dis.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview removal without writing cns_repo_config.yaml")
     prs_dis.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_dis.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -19127,9 +19417,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tms_sh.add_argument("name", help="team slug (e.g. core_delivery, research_lab, product_discovery, program_governance, design_studio)")
     tms_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     tms_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    tms_en = tms_sub.add_parser("enable", help="enable a Named Agent Team's catalog persona members in eos/eos_repo_config.yaml")
+    tms_en = tms_sub.add_parser("enable", help="enable a Named Agent Team's catalog persona members in eos/cns_repo_config.yaml")
     tms_en.add_argument("name", help="team slug (e.g. core_delivery, research_lab, design_studio)")
-    tms_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview team persona enablement without writing eos_repo_config.yaml")
+    tms_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview team persona enablement without writing cns_repo_config.yaml")
     tms_en.add_argument("--force", action="store_true", help="overwrite existing configured persona entries")
     tms_en.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     tms_en.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -19328,7 +19618,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     dg_p.add_argument("--lessons", action="store_true", help="extract merged-PR & rewind negative-memory lessons only")
     dg_p.add_argument("--days", type=int, default=7, help="lookback window in days (1..365; default: 7)")
     dg_p.add_argument("--include-private", dest="include_private", action="store_true", help="include private epics/streams (default: excluded per PRIV-06)")
-    dg_p.add_argument("--summarize", action="store_true", help="optionally summarize via eos_llm_router summarizer_and_digest if configured")
+    dg_p.add_argument("--summarize", action="store_true", help="optionally summarize via cns_llm_router summarizer_and_digest if configured")
     dg_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     dg_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -19410,11 +19700,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
-        for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
+        for _mod_name, _mod in cns_config.module_hooks_by_name(repo_root=_pre_repo_root):
             reg = getattr(_mod, "register_cli", None)
             if callable(reg):
                 reg(sub, common)
-    except eos_config.EosConfigError:
+    except cns_config.SwarmCNSConfigError:
         pass
     return p
 
@@ -19435,9 +19725,14 @@ def _prescan_repo_root(argv: list[str] | None) -> Path | None:
         if val:
             cand = Path(val).expanduser().resolve()
             for parent in (cand, *cand.parents):
-                if (parent / "eos" / "eos_repo_config.yaml").is_file() or (parent / "framework" / "eos_repo_config.yaml").is_file():
+                if (
+                    (parent / "cns" / "cns_repo_config.yaml").is_file()
+                    or (parent / "eos" / "cns_repo_config.yaml").is_file()
+                    or (parent / "eos" / "eos_repo_config.yaml").is_file()
+                    or (parent / "framework" / "cns_repo_config.yaml").is_file()
+                ):
                     return parent
-    if not os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip():
+    if not cns_config.get_env(cns_config.CONFIG_ENV_VAR, cns_config.LEGACY_CONFIG_ENV_VAR):
         cwd_repo = find_repo_root(Path.cwd().resolve())
         if cwd_repo is not None:
             return cwd_repo
@@ -19456,8 +19751,27 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "init-epic":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope, team=getattr(args, "team", None))
             root = Path(args.epic).expanduser().resolve()
-            print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
-            print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
+            meta_dir = cns_config.resolve_epic_meta_dir(root)
+            print(f"created {meta_dir} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(meta_dir).as_posix() for p in written)))
+            print("next: edit EPIC.md (scope, standing rules), then `cns new` for each work item, `cns validate`, and `cns render`.")
+            return 0
+        if args.cmd == "migrate":
+            if getattr(args, "dry_run", False) and getattr(args, "apply", False):
+                raise CnsError("Pass either --dry-run or --apply, not both")
+            mig_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            mig_res = run_repo_migration(mig_repo, dry_run=not bool(getattr(args, "apply", False)))
+            if getattr(args, "as_json", False):
+                print(json.dumps(mig_res, indent=2))
+            else:
+                tag = " (dry-run)" if mig_res.get("dry_run") else ""
+                if mig_res.get("already_migrated"):
+                    print(f"migrate{tag}: {mig_repo} already uses SwarmCNS v2.0.0 layout (0 pending changes).")
+                else:
+                    print(f"migrate{tag}: {len(mig_res['actions'])} migration step(s) in {mig_repo}:")
+                    for act in mig_res["actions"]:
+                        print(f"  - [{act['kind']}] {act['source']} -> {act['target']} ({act['status']})")
+                for conf in mig_res.get("conflicts") or []:
+                    print(f"  ! conflict preserved: {conf['source']} and {conf['target']} both exist", file=sys.stderr)
             return 0
         if args.cmd in ("init", "onboard", "xray"):
             if args.cmd == "init" and (args.id is not None or args.title is not None or args.epic is not None):
@@ -19476,20 +19790,21 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 written = init_epic(args.epic, args.id, args.title, args.light, args.scope, team=getattr(args, "team", None))
                 root = Path(args.epic).expanduser().resolve()
-                print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
-                print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
+                meta_dir = cns_config.resolve_epic_meta_dir(root)
+                print(f"created {meta_dir} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(meta_dir).as_posix() for p in written)))
+                print("next: edit EPIC.md (scope, standing rules), then `cns new` for each work item, `cns validate`, and `cns render`.")
                 return 0
-            import eos_init as _eos_init
+            import cns_init as _eos_init
 
             target_root = (args.repo if getattr(args, "repo", None) is not None else Path.cwd()).expanduser().resolve()
             init_team = getattr(args, "team", None)
             if init_team is not None and str(init_team).strip() and not getattr(args, "uninstall", False):
-                import eos_blueprints as _eos_bp
+                import cns_blueprints as _eos_bp
 
                 try:
                     _eos_bp.load_team(str(init_team).strip(), repo_root=target_root)
                 except _eos_bp.BlueprintError as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
             eff_dry_run = bool(getattr(args, "dry_run", False))
             if args.cmd == "xray" and not getattr(args, "yes", False) and not getattr(args, "uninstall", False):
                 eff_dry_run = True
@@ -19514,7 +19829,7 @@ def main(argv: list[str] | None = None) -> int:
                 and str(init_team).strip()
                 and not getattr(args, "uninstall", False)
             ):
-                import eos_blueprints as _eos_bp
+                import cns_blueprints as _eos_bp
 
                 try:
                     res["team"] = _eos_bp.enable_team(
@@ -19523,7 +19838,7 @@ def main(argv: list[str] | None = None) -> int:
                         dry_run=eff_dry_run,
                     )
                 except _eos_bp.BlueprintError as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
             if getattr(args, "as_json", False):
                 print(json.dumps(res, indent=2, default=str))
             else:
@@ -19532,7 +19847,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"error: {res['error']}", file=sys.stderr)
             return int(res.get("exit_code", 0 if res.get("ok") else 1))
         if args.cmd == "replay":
-            import eos_replay as _eos_replay
+            import cns_replay as _eos_replay
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.all_epics or not args.epic:
@@ -19572,18 +19887,18 @@ def main(argv: list[str] | None = None) -> int:
             if not args.dry_run:
                 out_target = args.out
                 if out_target is None and args.svg_out is None and not args.as_json:
-                    out_target = repo_root / ".eos-site" / f"replay.{primary_fmt}"
+                    out_target = cns_config.resolve_repo_state_dir(repo_root, ".cns-site", ".eos-site") / f"replay.{primary_fmt}"
                 if out_target is not None:
                     out_p = out_target.expanduser()
                     if out_p.is_symlink():
-                        raise EosError(f"Refusing to write replay output through symlink: {out_p}")
+                        raise CnsError(f"Refusing to write replay output through symlink: {out_p}")
                     out_p.parent.mkdir(parents=True, exist_ok=True)
                     atomic_write_text(out_p, primary_text, encoding="utf-8")
                     written_paths.append(str(out_p))
                 if args.svg_out is not None and svg_text is not None:
                     svg_p = args.svg_out.expanduser()
                     if svg_p.is_symlink():
-                        raise EosError(f"Refusing to write replay SVG through symlink: {svg_p}")
+                        raise CnsError(f"Refusing to write replay SVG through symlink: {svg_p}")
                     svg_p.parent.mkdir(parents=True, exist_ok=True)
                     atomic_write_text(svg_p, svg_text, encoding="utf-8")
                     written_paths.append(str(svg_p))
@@ -19619,7 +19934,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 0
         if args.cmd == "notify":
-            import eos_webhooks as _eos_webhooks
+            import cns_webhooks as _eos_webhooks
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.notify_cmd == "status":
@@ -19654,7 +19969,7 @@ def main(argv: list[str] | None = None) -> int:
             def _notify_actor(rroot: Path) -> str | None:
                 try:
                     n_cfg = _effective_repo_config(rroot)
-                    return str(eos_config.resolve_local_identity(rroot, n_cfg).get("handle") or "").strip() or None
+                    return str(cns_config.resolve_local_identity(rroot, n_cfg).get("handle") or "").strip() or None
                 except Exception:
                     return None
 
@@ -19703,7 +20018,7 @@ def main(argv: list[str] | None = None) -> int:
                             epic_val = ep_obj.name
                             if getattr(args, "repo", None) is None and ep_obj.repo_root is not None:
                                 repo_root = ep_obj.repo_root
-                        except EosError:
+                        except CnsError:
                             pass
                 res = _eos_webhooks.dispatch_event(
                     repo_root,
@@ -19720,7 +20035,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0 if res.get("ok") else 1
             return 2
         if args.cmd == "sentinel":
-            import eos_sentinel as _eos_sentinel
+            import cns_sentinel as _eos_sentinel
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.sentinel_cmd == "set":
@@ -19799,7 +20114,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "blueprint":
-            import eos_blueprints as _eos_bp
+            import cns_blueprints as _eos_bp
 
             try:
                 if args.blueprint_cmd == "list":
@@ -19852,10 +20167,10 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"applied blueprint {res['blueprint']!r} to {res['epic']}: created {', '.join(res['created_ids'])}")
                     return 0
             except _eos_bp.BlueprintError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
         if args.cmd == "workflow":
-            import eos_blueprints as _eos_bp
+            import cns_blueprints as _eos_bp
 
             try:
                 if args.workflow_cmd == "list":
@@ -19983,10 +20298,10 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"applied workflow {res['workflow']!r} to {res['epic']}: created {', '.join(res['created_ids'])}")
                     return 0
             except _eos_bp.BlueprintError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
         if args.cmd == "template":
-            import eos_blueprints as _eos_bp
+            import cns_blueprints as _eos_bp
 
             try:
                 if args.template_cmd == "list":
@@ -19999,10 +20314,10 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"{t['name']}\t[{t['stage']}]\t{t['description']}")
                     return 0
             except _eos_bp.BlueprintError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
         if args.cmd == "showcase":
-            import eos_showcase as _eos_sc
+            import cns_showcase as _eos_sc
 
             try:
                 if args.showcase_cmd == "build":
@@ -20021,10 +20336,10 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"built UI Highlight Deck ({res['slide_count']} slides) -> {res['out']}")
                     return 0
             except _eos_sc.ShowcaseError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
         if args.cmd == "check-rules":
-            import eos_rules_lint as _eos_rules_lint
+            import cns_rules_lint as _eos_rules_lint
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             report = _eos_rules_lint.lint_repo_rules(
@@ -20040,7 +20355,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0 if report["strict_ok"] else 1
             return 0 if report["ok"] else 1
         if args.cmd == "doctor":
-            import eos_doctor as _eos_doctor
+            import cns_doctor as _eos_doctor
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if (
@@ -20056,7 +20371,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.as_json:
                     print(json.dumps(report, indent=2))
                 else:
-                    print(f"Acknowledged EOS v{report['installed_version']} -> {report['watermark_path']}")
+                    print(f"Acknowledged SwarmCNS v{report['installed_version']} -> {report['watermark_path']}")
                 return 0
             report = _eos_doctor.run_doctor(
                 repo_root,
@@ -20081,17 +20396,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(_eos_doctor.format_doctor_report(report))
                 if args.ack:
-                    print(f"Acknowledged EOS v{report['installed_version']} -> {report['watermark_path']}")
+                    print(f"Acknowledged SwarmCNS v{report['installed_version']} -> {report['watermark_path']}")
             if args.strict:
                 return 0 if report["clean"] else 1
             return 0 if report["ok"] else 1
         if args.cmd == "check-privacy":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
-            report = eos_privacy.check_privacy(repo_root, strict=bool(args.strict))
+            report = cns_privacy.check_privacy(repo_root, strict=bool(args.strict))
             if args.as_json:
                 print(json.dumps(report, indent=2))
             else:
-                print(eos_privacy.format_privacy_report(report))
+                print(cns_privacy.format_privacy_report(report))
             return 0 if report["ok"] else 1
         if args.cmd == "privacy":
             if args.privacy_cmd == "install-hook":
@@ -20100,7 +20415,7 @@ def main(argv: list[str] | None = None) -> int:
                     want_pc, want_pp = True, True
                 else:
                     want_pc, want_pp = bool(args.pre_commit), bool(args.pre_push)
-                res = eos_privacy.install_privacy_hooks(repo_root, pre_commit=want_pc, pre_push=want_pp)
+                res = cns_privacy.install_privacy_hooks(repo_root, pre_commit=want_pc, pre_push=want_pp)
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -20138,7 +20453,7 @@ def main(argv: list[str] | None = None) -> int:
                     if target_ep_arg:
                         ep_obj = load_epic(
                             Path(target_ep_arg).expanduser()
-                            if (Path(target_ep_arg).expanduser() / "_eos").is_dir()
+                            if cns_config.has_epic_meta_dir(Path(target_ep_arg).expanduser())
                             else next(
                                 (
                                     e.root
@@ -20159,13 +20474,13 @@ def main(argv: list[str] | None = None) -> int:
                     if len(matches) == 1:
                         card_target = matches[0]
                     elif len(matches) > 1:
-                        raise EosError(
+                        raise CnsError(
                             f"Multiple cards match {raw_card!r}; pass --epic or full card path"
                         )
                     else:
-                        raise EosError(f"Card {raw_card!r} not found under {repo_root}")
+                        raise CnsError(f"Card {raw_card!r} not found under {repo_root}")
 
-                res = eos_privacy.move_card_to_private_stream(
+                res = cns_privacy.move_card_to_private_stream(
                     repo_root,
                     card_path=card_target,
                     target_stream_id=args.to_stream,
@@ -20179,7 +20494,7 @@ def main(argv: list[str] | None = None) -> int:
                     if (
                         ep_cand not in seen_ep_roots
                         and ep_cand.is_relative_to(repo_root.resolve())
-                        and (ep_cand / "_eos" / "EPIC.md").is_file()
+                        and (cns_config.resolve_epic_meta_dir(ep_cand) / "EPIC.md").is_file()
                     ):
                         seen_ep_roots.add(ep_cand)
                         epics_to_render.append(load_epic(ep_cand))
@@ -20206,7 +20521,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "audit-public":
             return _handle_cli_audit_public_command(args)
         if args.cmd == "orchestrator":
-            import eos_orchestrator as _eos_orch
+            import cns_orchestrator as _eos_orch
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.orchestrator_cmd == "status":
@@ -20306,7 +20621,7 @@ def main(argv: list[str] | None = None) -> int:
                 elif not res.get("enabled"):
                     print(
                         "skeptic: disabled in solo mode (pass --solo, set skeptic.enabled: true / skeptic.auto_on_done: true, "
-                        "or enable orchestrator.enabled: true in eos/eos_repo_config.yaml)"
+                        "or enable orchestrator.enabled: true in eos/cns_repo_config.yaml)"
                     )
                 else:
                     print(
@@ -20318,12 +20633,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "mcp":
-            import eos_mcp as _eos_mcp
+            import cns_mcp as _eos_mcp
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.mcp_cmd == "serve":
                 if getattr(args, "transport", "stdio") == "http":
-                    import eos_mcp_http as _eos_mcp_http  # noqa: PLC0415
+                    import cns_mcp_http as _eos_mcp_http  # noqa: PLC0415
 
                     return _eos_mcp_http.serve_mcp_http(
                         repo_root,
@@ -20352,21 +20667,21 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "device":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.device_cmd == "detect":
-                profile = eos_device.detect_device_profile(repo_root, check_docker=True)
-                saved_path = eos_device.save_device_profile(profile)
+                profile = cns_device.detect_device_profile(repo_root, check_docker=True)
+                saved_path = cns_device.save_device_profile(profile)
                 if args.as_json:
                     print(json.dumps(profile, indent=2))
                 else:
-                    print(eos_device.format_device_profile(profile))
+                    print(cns_device.format_device_profile(profile))
                     print(f"Saved device profile to {saved_path}")
                 return 0
             if args.device_cmd == "show":
-                profile = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+                profile = cns_device.load_effective_device_profile(repo_root, allow_detect=False)
                 if args.as_json:
                     print(json.dumps(profile, indent=2))
                 else:
-                    print(eos_device.format_device_profile(profile))
-                    local_override = eos_device.local_profile_path(repo_root)
+                    print(cns_device.format_device_profile(profile))
+                    local_override = cns_device.local_profile_path(repo_root)
                     if local_override.is_file():
                         print(f"(local override active: {local_override})")
                 return 0
@@ -20394,7 +20709,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {res['upgrade_command']}")
             return 0
         if args.cmd == "check-pr":
-            import eos_proof as _eos_proof
+            import cns_proof as _eos_proof
 
             card_ids = [part.strip() for part in str(args.cards or "").split(",") if part.strip()] if args.cards else None
             diff_text = sys.stdin.read() if getattr(args, "stdin", False) else None
@@ -20468,7 +20783,7 @@ def main(argv: list[str] | None = None) -> int:
                     for miss in bf["missing_evidence"]:
                         print(f"  WARN: {miss['uid']} has missing evidence path(s) skipped during backfill: {', '.join(miss['missing'])}")
                 return 0
-            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
             resolved_cfg = repo_cfg if repo_cfg.is_file() else None
             unhashed_warnings: list[dict[str, Any]] = []
             stale_items = _streams_mod.scan_repo_stale_evidence(
@@ -20482,7 +20797,7 @@ def main(argv: list[str] | None = None) -> int:
                 warnings_out=unhashed_warnings,
                 epic_mod=sys.modules[__name__],
             )
-            import eos_backlog as _eos_backlog
+            import cns_backlog as _eos_backlog
 
             backlog_report = _eos_backlog.audit_backlog_reconciliation(
                 repo_root,
@@ -20547,7 +20862,7 @@ def main(argv: list[str] | None = None) -> int:
                     print("OK: 0 cross-epic backlog reconciliation errors or shipped-overlap warnings.")
             return 1 if (args.strict and (stale_items or backlog_errors)) else 0
         if args.cmd == "board":
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             script_dir = Path(__file__).resolve().parent
             script_repo = find_repo_root(script_dir)
@@ -20561,7 +20876,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 b_repo = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
             eff_cfg_b = _effective_repo_config(b_repo)
-            board_cfg = dict(eos_config.board_config())
+            board_cfg = dict(cns_config.board_config())
             if isinstance(eff_cfg_b.get("board"), dict):
                 board_cfg.update(eff_cfg_b["board"])
             ttl = int(board_cfg.get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
@@ -20725,7 +21040,7 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 if args.board_cmd == "archive":
                     if not args.confirm:
-                        raise EosError("Refusing to archive & clear active board without --confirm (nothing was modified).")
+                        raise CnsError("Refusing to archive & clear active board without --confirm (nothing was modified).")
                     res = _eos_board.archive_board(
                         b_repo,
                         reason=args.reason,
@@ -20753,7 +21068,7 @@ def main(argv: list[str] | None = None) -> int:
                         if eff_wake_rel and not eff_wake_msg:
                             eff_agent = "watcher"
                         else:
-                            raise EosError("--agent is required for board watch")
+                            raise CnsError("--agent is required for board watch")
                     watch_card_id = getattr(args, "card_opt", None) or getattr(args, "card_id", None)
                     eff_timeout = (
                         float(args.timeout)
@@ -20975,9 +21290,9 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"{it.get('id')}\t[{it.get('approval_state')}]\t{it.get('from_user') or it.get('from_agent')}\t{it.get('message', '')}")
                     return 0
                 if args.board_cmd == "approve":
-                    b_cfg_path = b_repo / "eos" / "eos_repo_config.yaml"
-                    b_cfg = eos_config.load_repo_config(b_cfg_path if b_cfg_path.is_file() else None)
-                    by_handle = args.by or eos_config.resolve_local_identity(b_repo, b_cfg)["handle"]
+                    b_cfg_path = b_repo / "eos" / "cns_repo_config.yaml"
+                    b_cfg = cns_config.load_repo_config(b_cfg_path if b_cfg_path.is_file() else None)
+                    by_handle = args.by or cns_config.resolve_local_identity(b_repo, b_cfg)["handle"]
                     res = _eos_board.approve_moderation_item(
                         b_repo,
                         args.item_id,
@@ -20990,9 +21305,9 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"approved {args.item_id} by {by_handle}")
                     return 0
                 if args.board_cmd == "reject":
-                    b_cfg_path = b_repo / "eos" / "eos_repo_config.yaml"
-                    b_cfg = eos_config.load_repo_config(b_cfg_path if b_cfg_path.is_file() else None)
-                    by_handle = args.by or eos_config.resolve_local_identity(b_repo, b_cfg)["handle"]
+                    b_cfg_path = b_repo / "eos" / "cns_repo_config.yaml"
+                    b_cfg = cns_config.load_repo_config(b_cfg_path if b_cfg_path.is_file() else None)
+                    by_handle = args.by or cns_config.resolve_local_identity(b_repo, b_cfg)["handle"]
                     res = _eos_board.reject_moderation_item(
                         b_repo,
                         args.item_id,
@@ -21005,10 +21320,10 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"rejected {args.item_id} by {by_handle}")
                     return 0
             except (_eos_board.BoardPolicyError, _eos_board.InviteError, ValueError, RuntimeError, PermissionError) as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
         if args.cmd == "team":
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             t_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
             try:
@@ -21049,7 +21364,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.ssh_pub is not None:
                         pub_p = args.ssh_pub.expanduser()
                         if not pub_p.is_file():
-                            raise EosError(f"SSH public key file not found: {pub_p}")
+                            raise CnsError(f"SSH public key file not found: {pub_p}")
                         ssh_pub_text = pub_p.read_text(encoding="utf-8", errors="replace").strip()
                     res = _eos_board.redeem_invite(
                         t_repo,
@@ -21085,13 +21400,13 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 if args.team_cmd == "kick":
                     t_cfg = _effective_repo_config(t_repo)
-                    team_cfg = eos_config.load_team_config(t_cfg)
+                    team_cfg = cns_config.load_team_config(t_cfg)
                     by_actor = args.by
                     if not by_actor:
-                        by_actor = str(eos_config.resolve_local_identity(t_repo, t_cfg).get("handle") or "").strip() or None
+                        by_actor = str(cns_config.resolve_local_identity(t_repo, t_cfg).get("handle") or "").strip() or None
 
                     # Collect tokens identifying the kicked handle/uid BEFORE revoking presence
-                    team_mem = eos_config.find_team_member(team_cfg, handle=args.handle) or eos_config.find_team_member(
+                    team_mem = cns_config.find_team_member(team_cfg, handle=args.handle) or cns_config.find_team_member(
                         team_cfg, uid=args.handle
                     )
                     kick_tokens = {args.handle.strip().lower()}
@@ -21180,7 +21495,7 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"GitHub collaborator access settings: {res['github_access_url']}")
                     return 0
                 if args.team_cmd == "apply":
-                    import eos_community as _eos_comm
+                    import cns_community as _eos_comm
 
                     if args.request_challenge:
                         chal = _eos_comm.issue_application_challenge(
@@ -21201,7 +21516,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.issue_file is not None:
                         ip = args.issue_file.expanduser()
                         if not ip.is_file():
-                            raise EosError(f"Application issue file not found: {ip}")
+                            raise CnsError(f"Application issue file not found: {ip}")
                         issue_raw = ip.read_text(encoding="utf-8", errors="replace")
 
                     ssh_pub_val = str(args.ssh_pub or "").strip()
@@ -21240,7 +21555,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
                 if args.team_cmd == "applications":
-                    import eos_community as _eos_comm
+                    import cns_community as _eos_comm
 
                     rows = _eos_comm.list_applications(t_repo, status=args.status)
                     if args.as_json:
@@ -21252,7 +21567,7 @@ def main(argv: list[str] | None = None) -> int:
                             print(app_row["fenced_summary"])
                     return 0
                 if args.team_cmd == "accept-application":
-                    import eos_community as _eos_comm
+                    import cns_community as _eos_comm
 
                     res = _eos_comm.accept_application(
                         t_repo,
@@ -21268,7 +21583,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(res["welcome_message"])
                     return 0
                 if args.team_cmd == "decline-application":
-                    import eos_community as _eos_comm
+                    import cns_community as _eos_comm
 
                     res = _eos_comm.decline_application(
                         t_repo,
@@ -21282,7 +21597,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(res["decline_message"])
                     return 0
                 if args.team_cmd == "leave":
-                    import eos_community as _eos_comm
+                    import cns_community as _eos_comm
 
                     res = _eos_comm.leave_team(
                         t_repo,
@@ -21299,10 +21614,14 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
             except (_eos_board.BoardPolicyError, _eos_board.InviteError, ValueError, RuntimeError, PermissionError) as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
-        if args.cmd == "site":
-            import eos_site
+        if args.cmd in ("site", "ui"):
+            import cns_site
+
+            if args.cmd == "ui":
+                args.site_cmd = "serve"
+                args.writable = not getattr(args, "read_only", False)
 
             script_dir = Path(__file__).resolve().parent
             script_repo = find_repo_root(script_dir)
@@ -21316,9 +21635,9 @@ def main(argv: list[str] | None = None) -> int:
                 repo_root = script_repo
             else:
                 repo_root = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
-            env_cfg = os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip()
-            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
-            default_cfg = eos_config.config_path().resolve()
+            env_cfg = os.environ.get(cns_config.CONFIG_ENV_VAR, "").strip()
+            repo_cfg = repo_root / "eos" / "cns_repo_config.yaml"
+            default_cfg = cns_config.config_path().resolve()
             if env_cfg:
                 cfg_file: Path | None = Path(env_cfg).expanduser().resolve()
             elif repo_cfg.is_file():
@@ -21331,7 +21650,7 @@ def main(argv: list[str] | None = None) -> int:
             extra_cfg = args.streams_config.expanduser().resolve() if args.streams_config else None
             if args.site_cmd == "build":
                 out_dir = args.out if args.out.is_absolute() else (repo_root / args.out)
-                res = eos_site.build_site(
+                res = cns_site.build_site(
                     repo_root,
                     out_dir,
                     config_path=resolved_cfg,
@@ -21347,7 +21666,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
             if args.site_cmd == "serve":
-                eos_site.serve_site(
+                cns_site.serve_site(
                     repo_root,
                     host=args.host,
                     port=args.port,
@@ -21364,7 +21683,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.site_cmd == "export-public":
                 out_dir = args.out if args.out.is_absolute() else (repo_root / args.out)
                 try:
-                    res = eos_site.export_public_progress(
+                    res = cns_site.export_public_progress(
                         repo_root,
                         out_dir,
                         with_embed=args.with_embed,
@@ -21372,8 +21691,8 @@ def main(argv: list[str] | None = None) -> int:
                         extra_streams_path=extra_cfg,
                         epic_mod=sys.modules[__name__],
                     )
-                except eos_site.PublicExportHygieneError as exc:
-                    raise EosError(str(exc)) from exc
+                except cns_site.PublicExportHygieneError as exc:
+                    raise CnsError(str(exc)) from exc
                 out_summary = {
                     "status_path": str(res["status_path"]),
                     "widget_path": str(res["widget_path"]) if res.get("widget_path") else None,
@@ -21395,10 +21714,10 @@ def main(argv: list[str] | None = None) -> int:
                 raw_out = args.out if args.out.is_absolute() else (repo_root / args.out)
                 out_file = raw_out if raw_out.suffix.lower() == ".json" else (raw_out / "snapshot.json")
                 if out_file.is_symlink():
-                    raise EosError(f"Refusing to write snapshot through symlink: {out_file}")
+                    raise CnsError(f"Refusing to write snapshot through symlink: {out_file}")
                 out_file.parent.mkdir(parents=True, exist_ok=True)
                 include_priv = bool(getattr(args, "include_private", False))
-                snap = eos_site.site_snapshot(
+                snap = cns_site.site_snapshot(
                     repo_root,
                     config_path=resolved_cfg,
                     extra_streams_path=extra_cfg,
@@ -21426,7 +21745,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if args.cmd == "verify-repo":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
-            report = eos_trust.verify_repo_security(repo_root)
+            report = cns_trust.verify_repo_security(repo_root)
             clean_ok = bool(report.get("ok")) and (not args.strict or not report.get("warnings"))
             if args.as_json:
                 payload = dict(report)
@@ -21442,7 +21761,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 if report.get("origin_url"):
                     print(f"  origin:       {report['origin_url']}")
-                print(f"  official_eos: {report.get('official_eos_url', eos_trust.OFFICIAL_SOURCE_URL)}")
+                print(f"  official_eos: {report.get('official_eos_url', cns_trust.OFFICIAL_SOURCE_URL)}")
                 for finding in crit_list:
                     print(f"  CRITICAL: {finding}")
                 for warn in warn_list:
@@ -21468,10 +21787,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.trust_cmd == "status":
-                sec_report = eos_trust.verify_repo_security(repo_root)
-                pol = eos_trust.load_local_trust_policy(repo_root)
-                sandbox_env = eos_trust.detect_sandbox_environment()
-                approvals_data = eos_security.load_local_approvals(repo_root)
+                sec_report = cns_trust.verify_repo_security(repo_root)
+                pol = cns_trust.load_local_trust_policy(repo_root)
+                sandbox_env = cns_trust.detect_sandbox_environment()
+                approvals_data = cns_security.load_local_approvals(repo_root)
                 approved_count = len(approvals_data.get("approvals") or {})
                 policy_summary = {
                     "joined_multi_user": bool(pol.get("joined_multi_user", False)),
@@ -21508,44 +21827,44 @@ def main(argv: list[str] | None = None) -> int:
                         file=sys.stderr,
                     )
                     return 2
-                pol = eos_trust.update_local_trust_policy(
+                pol = cns_trust.update_local_trust_policy(
                     repo_root,
                     allow_unsandboxed=True,
                     require_sandbox=False,
                 )
                 if args.as_json:
-                    print(json.dumps({"repo_root": str(repo_root), "policy_path": str(eos_trust.local_policy_path(repo_root)), "policy": pol}, indent=2))
+                    print(json.dumps({"repo_root": str(repo_root), "policy_path": str(cns_trust.local_policy_path(repo_root)), "policy": pol}, indent=2))
                 else:
                     print(
                         f"WARN: bare-metal sandbox opt-out active (allow_unsandboxed=True, require_sandbox=False) "
-                        f"-> {eos_trust.local_policy_path(repo_root)}"
+                        f"-> {cns_trust.local_policy_path(repo_root)}"
                     )
                 return 0
             if args.trust_cmd == "require-sandbox":
-                pol = eos_trust.update_local_trust_policy(
+                pol = cns_trust.update_local_trust_policy(
                     repo_root,
                     allow_unsandboxed=False,
                     require_sandbox=True,
                 )
                 if args.as_json:
-                    print(json.dumps({"repo_root": str(repo_root), "policy_path": str(eos_trust.local_policy_path(repo_root)), "policy": pol}, indent=2))
+                    print(json.dumps({"repo_root": str(repo_root), "policy_path": str(cns_trust.local_policy_path(repo_root)), "policy": pol}, indent=2))
                 else:
                     print(
                         f"sandbox required (allow_unsandboxed=False, require_sandbox=True) "
-                        f"-> {eos_trust.local_policy_path(repo_root)}"
+                        f"-> {cns_trust.local_policy_path(repo_root)}"
                     )
                 return 0
             return 2
         if args.cmd == "usage":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.usage_cmd == "show":
-                summary = eos_device.summarize_rolling_24h_usage(repo_root)
-                ledger = eos_device.load_usage_ledger(repo_root)
-                profile = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
-                quotas = {k: profile.get(k) for k in eos_device.CONTRIBUTION_QUOTA_KEYS}
+                summary = cns_device.summarize_rolling_24h_usage(repo_root)
+                ledger = cns_device.load_usage_ledger(repo_root)
+                profile = cns_device.load_effective_device_profile(repo_root, allow_detect=False)
+                quotas = {k: profile.get(k) for k in cns_device.CONTRIBUTION_QUOTA_KEYS}
                 payload: dict[str, Any] = {
                     "repo_root": str(repo_root),
-                    "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
+                    "ledger_path": str(cns_device.usage_ledger_path(repo_root)),
                     "claims_24h": summary["claims_24h"],
                     "tokens_24h": summary["tokens_24h"],
                     "cost_usd_24h": summary["cost_usd_24h"],
@@ -21587,13 +21906,13 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  on_exceed:    {card_budget_eval['effective_on_exceed']}")
                 return 0
             if args.usage_cmd == "record":
-                import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+                import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
                 actor_name = ""
                 try:
                     u_cfg = _effective_repo_config(repo_root)
-                    actor_name = str(eos_config.resolve_local_identity(repo_root, u_cfg).get("handle") or "").strip()
-                except eos_config.EosConfigError:
+                    actor_name = str(cns_config.resolve_local_identity(repo_root, u_cfg).get("handle") or "").strip()
+                except cns_config.SwarmCNSConfigError:
                     actor_name = ""
                 raw_card_ref = str(args.card or "").strip()
                 target_ep, target_card, canonical_uid, resolved_cid = (
@@ -21607,7 +21926,7 @@ def main(argv: list[str] | None = None) -> int:
                 raw_tok = getattr(args, "tokens", None)
                 acus_arg = float(getattr(args, "acus", 0.0) or 0.0)
                 if raw_tok is None and in_tok == 0 and out_tok == 0 and cache_tok == 0 and acus_arg <= 0.0:
-                    raise EosError("--tokens, --input-tokens/--output-tokens/--cache-read-tokens, or --acus is required")
+                    raise CnsError("--tokens, --input-tokens/--output-tokens/--cache-read-tokens, or --acus is required")
                 tool_arg = str(getattr(args, "tool", "") or "").strip()
                 model_arg = str(getattr(args, "model", "") or "").strip()
                 cost_arg = getattr(args, "cost_usd", None)
@@ -21637,8 +21956,8 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     ev = rec_res["event"]
                 except ValueError as exc:
-                    raise EosError(str(exc)) from exc
-                summary = eos_device.summarize_rolling_24h_usage(repo_root)
+                    raise CnsError(str(exc)) from exc
+                summary = cns_device.summarize_rolling_24h_usage(repo_root)
                 card_budget_eval = None
                 escalation_item = None
                 if raw_card_ref:
@@ -21674,7 +21993,7 @@ def main(argv: list[str] | None = None) -> int:
                                 "on_exceed": str(card_budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
                             },
                         )
-                        raise eos_device.CardBudgetExceededError(
+                        raise cns_device.CardBudgetExceededError(
                             resolved_cid or raw_card_ref,
                             list(card_budget_eval.get("exceeded_reasons") or []),
                             budget=card_budget_eval.get("limits"),
@@ -21684,7 +22003,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                 payload = {
                     "repo_root": str(repo_root),
-                    "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
+                    "ledger_path": str(cns_device.usage_ledger_path(repo_root)),
                     "event": ev,
                     "cost_source": rec_res.get("cost_source"),
                     "billing_mode": rec_res.get("billing_mode"),
@@ -21704,11 +22023,11 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0
             if args.usage_cmd == "reset":
-                res = eos_device.reset_usage_ledger(repo_root)
+                res = cns_device.reset_usage_ledger(repo_root)
                 payload = {
                     "ok": True,
                     "repo_root": str(repo_root),
-                    "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
+                    "ledger_path": str(cns_device.usage_ledger_path(repo_root)),
                     **res,
                 }
                 if args.as_json:
@@ -21717,9 +22036,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"reset usage ledger -> {payload['ledger_path']}")
                 return 0
             if args.usage_cmd == "ingest":
-                import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+                import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
-                primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+                primary_root = cns_worktree.resolve_primary_repo_root(repo_root)
                 tools_sel = _eos_finops_parsers.SUPPORTED_INGEST_TOOLS if args.tool == "all" else (args.tool,)
                 scope_roots = [repo_root] if Path(repo_root).resolve() != Path(primary_root).resolve() else []
                 ing_res = _eos_finops_parsers.ingest_local_sessions(
@@ -21742,15 +22061,15 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0
             if args.usage_cmd == "leaderboard":
-                import eos_finops as _eos_finops  # noqa: PLC0415
+                import cns_finops as _eos_finops  # noqa: PLC0415
 
-                primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+                primary_root = cns_worktree.resolve_primary_repo_root(repo_root)
                 epic_filt = getattr(args, "epic", None)
                 if epic_filt:
                     cand_ep = Path(str(epic_filt))
-                    if (cand_ep / "_eos").is_dir():
+                    if cns_config.has_epic_meta_dir(cand_ep):
                         epic_filt = cand_ep.resolve().name
-                    elif cand_ep.name == "_eos":
+                    elif cand_ep.name in ("_cns", "_eos"):
                         epic_filt = cand_ep.resolve().parent.name
                 share_mode = bool(getattr(args, "share_card", False))
                 lb = _eos_finops.compute_finops_leaderboard(
@@ -21788,9 +22107,9 @@ def main(argv: list[str] | None = None) -> int:
                         )
                 return 0
             if args.usage_cmd == "otlp-listen":
-                import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+                import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
-                primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+                primary_root = cns_worktree.resolve_primary_repo_root(repo_root)
                 try:
                     _eos_finops_parsers.run_otlp_receiver(
                         primary_root,
@@ -21801,11 +22120,11 @@ def main(argv: list[str] | None = None) -> int:
                         serve=True,
                     )
                 except ValueError as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 return 0
             return 2
         if args.cmd == "promote":
-            import eos_backlog as _eos_backlog
+            import cns_backlog as _eos_backlog
 
             explicit_repo = getattr(args, "repo", None) or getattr(args, "top_repo", None)
             if explicit_repo is not None:
@@ -21844,14 +22163,14 @@ def main(argv: list[str] | None = None) -> int:
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             try:
                 if args.sandbox_cmd == "status":
-                    st = eos_sandbox.sandbox_status(repo_root)
+                    st = cns_sandbox.sandbox_status(repo_root)
                     if args.as_json:
                         print(json.dumps(st, indent=2))
                     else:
-                        print(eos_sandbox.format_sandbox_status(st))
+                        print(cns_sandbox.format_sandbox_status(st))
                     return 0
                 if args.sandbox_cmd == "init-devcontainer":
-                    res = eos_sandbox.write_safe_devcontainer(repo_root)
+                    res = cns_sandbox.write_safe_devcontainer(repo_root)
                     if args.as_json:
                         print(json.dumps(res, indent=2))
                     else:
@@ -21861,7 +22180,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
                 if args.sandbox_cmd == "shell":
-                    rc = eos_sandbox.run_in_sandbox(
+                    rc = cns_sandbox.run_in_sandbox(
                         repo_root,
                         None,
                         interactive=not args.as_json,
@@ -21876,8 +22195,8 @@ def main(argv: list[str] | None = None) -> int:
                     if cmd_parts and cmd_parts[0] == "--":
                         cmd_parts = cmd_parts[1:]
                     if not cmd_parts:
-                        raise EosError("command is required for `sandbox run`")
-                    rc = eos_sandbox.run_in_sandbox(
+                        raise CnsError("command is required for `sandbox run`")
+                    rc = cns_sandbox.run_in_sandbox(
                         repo_root,
                         cmd_parts,
                         interactive=False,
@@ -21891,7 +22210,7 @@ def main(argv: list[str] | None = None) -> int:
                     cmd_parts = list(args.cmd_args or [])
                     if cmd_parts and cmd_parts[0] == "--":
                         cmd_parts = cmd_parts[1:]
-                    res = eos_sandbox.run_reviewer_sandbox(
+                    res = cns_sandbox.run_reviewer_sandbox(
                         repo_root,
                         cmd_parts or None,
                         backend=args.backend,
@@ -21900,15 +22219,15 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps(res, indent=2))
                     else:
-                        print(eos_sandbox.format_reviewer_sandbox_result(res))
+                        print(cns_sandbox.format_reviewer_sandbox_result(res))
                     return int(res.get("returncode", 0))
             except (ValueError, FileNotFoundError, NotADirectoryError, OSError) as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             return 2
         if args.cmd == "top":
-            import eos_top as _eos_top  # noqa: PLC0415
+            import cns_top as _eos_top  # noqa: PLC0415
 
-            top_repo = eos_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(getattr(args, "repo", None)))
+            top_repo = cns_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(getattr(args, "repo", None)))
             return int(
                 _eos_top.run_top_cli(
                     top_repo,
@@ -21926,7 +22245,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         if args.cmd == "recall":
-            import eos_recall as _eos_recall  # noqa: PLC0415
+            import cns_recall as _eos_recall  # noqa: PLC0415
 
             if getattr(args, "repo", None) is not None:
                 rc_repo = _resolve_cli_repo_root(args.repo)
@@ -21942,7 +22261,7 @@ def main(argv: list[str] | None = None) -> int:
             epic_filt = getattr(args, "epic", None)
             if epic_filt:
                 cand_ef = Path(str(epic_filt)).expanduser()
-                if cand_ef.exists() and ((cand_ef / "_eos").is_dir() or cand_ef.name == "_eos"):
+                if cand_ef.exists() and (cns_config.has_epic_meta_dir(cand_ef) or cand_ef.name in ("_cns", "_eos")):
                     epic_filt = load_epic(cand_ef).name
             try:
                 rc_kwargs: dict[str, Any] = {
@@ -21956,23 +22275,23 @@ def main(argv: list[str] | None = None) -> int:
                     rc_kwargs["graph_weight"] = float(args.graph_weight)
                 rc_res = _eos_recall.query_recall(rc_repo, args.query, **rc_kwargs)
             except _eos_recall.RecallError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             if args.as_json:
                 print(json.dumps(rc_res, indent=2))
             else:
                 print(_eos_recall.format_recall_text(rc_res))
             return 0
         if args.cmd in ("find", "search", "cards"):
-            import eos_recall as _eos_recall  # noqa: PLC0415
-            import eos_privacy as _eos_privacy_find  # noqa: PLC0415
+            import cns_recall as _eos_recall  # noqa: PLC0415
+            import cns_privacy as _eos_privacy_find  # noqa: PLC0415
 
             fd_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
             if not fd_repo.is_dir():
-                raise EosError(f"--repo {fd_repo} is not a directory")
+                raise CnsError(f"--repo {fd_repo} is not a directory")
             fd_epic = getattr(args, "epic", None)
             if fd_epic:
                 cand_fe = Path(str(fd_epic)).expanduser()
-                if cand_fe.exists() and ((cand_fe / "_eos").is_dir() or cand_fe.name == "_eos"):
+                if cand_fe.exists() and (cns_config.has_epic_meta_dir(cand_fe) or cand_fe.name in ("_cns", "_eos")):
                     fd_epic = load_epic(cand_fe).name
             try:
                 if getattr(args, "epics", False) or getattr(args, "all_epics", False):
@@ -22002,14 +22321,14 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     fd_text = _eos_recall.format_card_search_text(fd_res)
             except (_eos_recall.RecallError, _eos_privacy_find.PrivacyPolicyError, ValueError) as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             if args.as_json:
                 print(json.dumps(fd_res, indent=2))
             else:
                 print(fd_text)
             return 0
         if args.cmd == "bakeoff":
-            import eos_bakeoff as _eos_bakeoff  # noqa: PLC0415
+            import cns_bakeoff as _eos_bakeoff  # noqa: PLC0415
 
             if getattr(args, "repo", None) is not None:
                 bo_repo = _resolve_cli_repo_root(args.repo)
@@ -22023,7 +22342,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 bo_repo = _resolve_cli_repo_root(None)
 
-            import eos_site as _eos_site  # noqa: PLC0415
+            import cns_site as _eos_site  # noqa: PLC0415
 
             try:
                 if args.bakeoff_cmd == "compare":
@@ -22051,7 +22370,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     return 2
             except (_eos_bakeoff.BakeoffError, _eos_site.PublicExportHygieneError) as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
 
             if getattr(args, "svg_out", None) is not None:
                 svg_p = Path(args.svg_out).expanduser()
@@ -22075,10 +22394,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "sim-lab":
             try:
-                import eos_sim as _eos_sim  # noqa: PLC0415
+                import cns_sim as _eos_sim  # noqa: PLC0415
             except ImportError as exc:
-                raise EosError(
-                    f"eos_sim module is not installed or unavailable ({exc}); ensure framework/eos_sim.py is present."
+                raise CnsError(
+                    f"cns_sim module is not installed or unavailable ({exc}); ensure framework/cns_sim.py is present."
                 ) from exc
             try:
                 if getattr(args, "emit_template", None) is not None:
@@ -22091,14 +22410,14 @@ def main(argv: list[str] | None = None) -> int:
                 eff_suite = str(getattr(args, "suite", "core") or "core")
                 sim_res = _eos_sim.run_sim_lab() if eff_suite == "core" else _eos_sim.run_sim_lab(suite=eff_suite)
             except (ValueError, OSError) as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             if args.as_json:
                 print(json.dumps(sim_res, indent=2))
             else:
                 print(_eos_sim.format_sim_lab_report(sim_res))
             return 0 if bool(sim_res.get("all_passed")) else 1
         if args.cmd == "acp":
-            import eos_acp as _eos_acp
+            import cns_acp as _eos_acp
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.acp_cmd == "serve":
@@ -22110,7 +22429,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 2
         if args.cmd == "reflex":
-            import eos_reflex as _eos_reflex
+            import cns_reflex as _eos_reflex
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.reflex_cmd == "status":
@@ -22144,8 +22463,8 @@ def main(argv: list[str] | None = None) -> int:
                     cand_ep = Path(raw_ep).expanduser()
                     if not cand_ep.is_absolute():
                         cand_ep = (repo_root / cand_ep).resolve()
-                    if (cand_ep / "_eos").is_dir() or (cand_ep.name == "_eos" and cand_ep.is_dir()):
-                        epic_dir_arg = cand_ep.parent if cand_ep.name == "_eos" else cand_ep
+                    if cns_config.has_epic_meta_dir(cand_ep) or (cand_ep.name in ("_cns", "_eos") and cand_ep.is_dir()):
+                        epic_dir_arg = cand_ep.parent if cand_ep.name in ("_cns", "_eos") else cand_ep
                     else:
                         found_ep = find_epic_folder(repo_root, raw_ep)
                         epic_dir_arg = found_ep if found_ep is not None else raw_ep
@@ -22153,7 +22472,7 @@ def main(argv: list[str] | None = None) -> int:
                 if not eff_band:
                     try:
                         repo_cfg = _effective_repo_config(repo_root)
-                    except eos_config.EosConfigError:
+                    except cns_config.SwarmCNSConfigError:
                         repo_cfg = {}
                     band_info = _resolve_autopilot_budget_cli(
                         repo_root,
@@ -22185,7 +22504,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     res = _eos_reflex.reset_reflex_state(repo_root)
                 except _eos_reflex.ReflexError as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -22200,7 +22519,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.event_json is not None:
                     ev_p = Path(args.event_json).expanduser().resolve()
                     if not ev_p.is_file():
-                        raise EosError(f"Reflex event JSON file not found: {ev_p}")
+                        raise CnsError(f"Reflex event JSON file not found: {ev_p}")
                     ev_raw = json.loads(ev_p.read_text(encoding="utf-8"))
                     events_list = list(ev_raw) if isinstance(ev_raw, list) else [ev_raw]
                 target_eps = [resolve_shared_epic(load_epic(args.epic))] if args.epic else _iter_repo_epics_for_board(repo_root)
@@ -22246,7 +22565,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "skills":
-            import eos_skills as _eos_skills
+            import cns_skills as _eos_skills
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.skills_cmd == "list":
@@ -22268,7 +22587,7 @@ def main(argv: list[str] | None = None) -> int:
                         limit=args.limit,
                     )
                 except (_eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 payload = {
                     "ok": bool(ver.get("ok", True)),
                     "repo_root": str(repo_root),
@@ -22298,7 +22617,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.skills_cmd == "observe":
                 raw_content = args.content_flag if args.content_flag is not None else args.content
                 if raw_content is None or not str(raw_content).strip():
-                    raise EosError("Observation content is required (pass positional content or --content)")
+                    raise CnsError("Observation content is required (pass positional content or --content)")
                 try:
                     entry = _eos_skills.record_observation(
                         repo_root,
@@ -22314,7 +22633,7 @@ def main(argv: list[str] | None = None) -> int:
                         is_private=bool(args.is_private),
                     )
                 except (_eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(entry, indent=2))
                 else:
@@ -22337,7 +22656,7 @@ def main(argv: list[str] | None = None) -> int:
                         bakeoff_report_id=args.bakeoff_report_id,
                     )
                 except (_eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(admitted, indent=2))
                 else:
@@ -22369,7 +22688,7 @@ def main(argv: list[str] | None = None) -> int:
                         revoked_by=revoker,
                     )
                 except (_eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(revoked, indent=2))
                 else:
@@ -22399,8 +22718,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 1 if (args.strict and not cb_res["budget_ok"]) else 0
             if args.skills_cmd == "catalog":
                 if args.catalog_cmd == "list":
-                    rc_cfg = eos_config.load_repo_config(repo_root=repo_root)
-                    sk_cfg = eos_config.load_skills_catalog_config(rc_cfg)
+                    rc_cfg = cns_config.load_repo_config(repo_root=repo_root)
+                    sk_cfg = cns_config.load_skills_catalog_config(rc_cfg)
                     try:
                         props = _eos_skills.list_external_skill_proposals(
                             repo_root,
@@ -22409,7 +22728,7 @@ def main(argv: list[str] | None = None) -> int:
                             limit=50,
                         )
                     except (_eos_skills.SkillsError, ValueError) as exc:
-                        raise EosError(str(exc)) from exc
+                        raise CnsError(str(exc)) from exc
                     payload = {
                         "ok": True,
                         "repo_root": str(repo_root),
@@ -22436,7 +22755,7 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"  * {pr['proposal_id']} [{pr['status']}] {pr['repo']}:{pr['skill_path']}")
                     return 0
                 if args.catalog_cmd == "search":
-                    import eos_remote_transport as _eos_rt
+                    import cns_remote_transport as _eos_rt
 
                     try:
                         res = _eos_rt.search_external_skill_catalog(
@@ -22447,7 +22766,7 @@ def main(argv: list[str] | None = None) -> int:
                             limit=int(args.limit),
                         )
                     except (_eos_rt.RemoteTransportError, ValueError) as exc:
-                        raise EosError(str(exc)) from exc
+                        raise CnsError(str(exc)) from exc
                     if args.as_json:
                         print(json.dumps(res, indent=2))
                     else:
@@ -22462,7 +22781,7 @@ def main(argv: list[str] | None = None) -> int:
                             )
                     return 0
             if args.skills_cmd == "propose":
-                import eos_remote_transport as _eos_rt
+                import cns_remote_transport as _eos_rt
 
                 try:
                     bundle = _eos_rt.fetch_external_skill_bundle(
@@ -22479,7 +22798,7 @@ def main(argv: list[str] | None = None) -> int:
                         is_private=bool(args.is_private),
                     )
                 except (_eos_rt.RemoteTransportError, _eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(prop, indent=2))
                 else:
@@ -22501,7 +22820,7 @@ def main(argv: list[str] | None = None) -> int:
                         reason=args.reason,
                     )
                 except (_eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -22523,7 +22842,7 @@ def main(argv: list[str] | None = None) -> int:
                         reason=args.reason,
                     )
                 except (_eos_skills.SkillsError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -22531,7 +22850,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "guard":
-            import eos_guard as _eos_guard
+            import cns_guard as _eos_guard
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.guard_cmd == "check-cmd":
@@ -22582,13 +22901,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "models":
-            import eos_llm_router as _eos_llm_router
+            import cns_llm_router as _eos_llm_router
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.models_cmd == "status":
                 surf = str(getattr(args, "surface", "") or "").strip() or None
                 if surf and surf not in _eos_llm_router.ALL_TASK_SURFACES:
-                    raise EosError(f"Unknown surface {surf!r}")
+                    raise CnsError(f"Unknown surface {surf!r}")
                 res = _eos_llm_router.summarize_models_status(repo_root, surface=surf)
                 if args.as_json:
                     print(json.dumps(res, indent=2))
@@ -22628,7 +22947,7 @@ def main(argv: list[str] | None = None) -> int:
                 prof_arg = str(getattr(args, "profile", "") or "").strip()
                 if surf_arg or prof_arg:
                     if not surf_arg or not prof_arg:
-                        raise EosError("Provide both --surface and --profile when binding a surface")
+                        raise CnsError("Provide both --surface and --profile when binding a surface")
                     fbs = [x.strip() for x in str(getattr(args, "fallbacks", "") or "").split(",") if x.strip()]
                     payload["surfaces"] = {surf_arg: {"profile": prof_arg, "fallbacks": fbs}}
                 caps_update: dict[str, Any] = {}
@@ -22644,7 +22963,7 @@ def main(argv: list[str] | None = None) -> int:
                     merged_caps.update(caps_update)
                     payload["caps"] = merged_caps
                 if not payload:
-                    raise EosError("Specify --preset, --surface/--profile, --allow-escalation, or cap flags")
+                    raise CnsError("Specify --preset, --surface/--profile, --allow-escalation, or cap flags")
                 res = _eos_llm_router.save_models_config(repo_root, payload)
                 if args.as_json:
                     print(
@@ -22694,7 +23013,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "personas":
-            import eos_security as _eos_security
+            import cns_security as _eos_security
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.personas_cmd == "import":
@@ -22710,7 +23029,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                         return 2
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -22724,7 +23043,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  WARNING: {w}", file=sys.stderr)
                 return 0
             if args.personas_cmd == "list":
-                cfg = eos_config.load_repo_config(repo_root=repo_root)
+                cfg = cns_config.load_repo_config(repo_root=repo_root)
                 raw_personas = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
                 if args.as_json:
                     print(json.dumps({"ok": True, "repo_root": str(repo_root), "personas": raw_personas}, indent=2))
@@ -22742,10 +23061,10 @@ def main(argv: list[str] | None = None) -> int:
                             )
                 return 0
             if args.personas_cmd == "catalog":
-                import eos_blueprints as _eos_bp  # noqa: PLC0415
+                import cns_blueprints as _eos_bp  # noqa: PLC0415
 
                 items = _eos_bp.list_persona_templates(repo_root=repo_root)
-                cfg = eos_config.load_repo_config(repo_root=repo_root)
+                cfg = cns_config.load_repo_config(repo_root=repo_root)
                 enabled_map = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
                 enriched_items = [{**it, "enabled": it["name"] in enabled_map} for it in items]
                 if args.as_json:
@@ -22756,10 +23075,10 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  {it['name']} [{flag}] ({it['role']}, can_edit_code={it['can_edit_code']}): {it['description']}")
                 return 0
             if args.personas_cmd == "show":
-                import eos_blueprints as _eos_bp  # noqa: PLC0415
+                import cns_blueprints as _eos_bp  # noqa: PLC0415
 
                 clean_slug = str(args.name or "").strip().lower()
-                cfg = eos_config.load_repo_config(repo_root=repo_root)
+                cfg = cns_config.load_repo_config(repo_root=repo_root)
                 enabled_map = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
                 active_cfg = enabled_map.get(clean_slug) if isinstance(enabled_map.get(clean_slug), dict) else None
                 tpl_data: dict[str, Any] | None = None
@@ -22775,7 +23094,7 @@ def main(argv: list[str] | None = None) -> int:
                         if args.as_json:
                             print(json.dumps({"ok": False, "error": msg}, indent=2))
                             return 2
-                        raise EosError(msg)
+                        raise CnsError(msg)
                 payload = {
                     "ok": True,
                     "name": clean_slug,
@@ -22799,7 +23118,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  brief_guidance: {str(info['brief_guidance']).strip()}")
                 return 0
             if args.personas_cmd == "enable":
-                import eos_blueprints as _eos_bp  # noqa: PLC0415
+                import cns_blueprints as _eos_bp  # noqa: PLC0415
 
                 try:
                     res = _eos_bp.enable_persona_template(
@@ -22814,7 +23133,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                         return 2
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -22824,24 +23143,24 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.personas_cmd == "disable":
                 clean_slug = str(args.name or "").strip().lower()
-                eos_dir = repo_root / "eos"
-                cfg_path = eos_dir / "eos_repo_config.yaml"
-                if eos_dir.is_symlink() or cfg_path.is_symlink():
-                    raise EosError("Refusing symlinked eos directory or eos_repo_config.yaml")
+                cns_dir = repo_root / "eos"
+                cfg_path = cns_dir / "cns_repo_config.yaml"
+                if cns_dir.is_symlink() or cfg_path.is_symlink():
+                    raise CnsError("Refusing symlinked eos directory or cns_repo_config.yaml")
                 existing_cfg: dict[str, Any] = {}
                 if cfg_path.is_file():
-                    loaded = eos_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+                    loaded = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
                     if isinstance(loaded, dict):
                         existing_cfg = loaded
                 raw_personas = existing_cfg.get("personas")
                 personas_map: dict[str, Any] = dict(raw_personas) if isinstance(raw_personas, dict) else {}
                 matched_key = next((k for k in personas_map if str(k).strip().lower() == clean_slug), None)
                 if matched_key is None:
-                    msg = f"Persona {clean_slug!r} is not currently enabled in eos/eos_repo_config.yaml"
+                    msg = f"Persona {clean_slug!r} is not currently enabled in eos/cns_repo_config.yaml"
                     if args.as_json:
                         print(json.dumps({"ok": False, "error": msg}, indent=2))
                         return 2
-                    raise EosError(msg)
+                    raise CnsError(msg)
                 dry_run = bool(getattr(args, "dry_run", False))
                 if not dry_run:
                     personas_map.pop(matched_key, None)
@@ -22849,9 +23168,9 @@ def main(argv: list[str] | None = None) -> int:
                         existing_cfg["personas"] = personas_map
                     else:
                         existing_cfg.pop("personas", None)
-                    eos_dir.mkdir(parents=True, exist_ok=True)
-                    eos_config._atomic_write_yaml_mapping(cfg_path, existing_cfg)
-                    eos_config._CONFIG = None
+                    cns_dir.mkdir(parents=True, exist_ok=True)
+                    cns_config._atomic_write_yaml_mapping(cfg_path, existing_cfg)
+                    cns_config._CONFIG = None
                 res_dis = {
                     "ok": True,
                     "dry_run": dry_run,
@@ -22866,7 +23185,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "panel":
-            import eos_blueprints as _eos_bp  # noqa: PLC0415
+            import cns_blueprints as _eos_bp  # noqa: PLC0415
 
             panel_formats = (
                 "open_dialectic",
@@ -22920,14 +23239,14 @@ def main(argv: list[str] | None = None) -> int:
                         min_r = max(1, int(r_a.strip()))
                         max_r = max(min_r, int(r_b.strip()))
                     except ValueError as exc:
-                        raise EosError(f"Invalid --rounds {raw_r!r}: expected N or MIN-MAX") from exc
+                        raise CnsError(f"Invalid --rounds {raw_r!r}: expected N or MIN-MAX") from exc
                     p_vars["min_rounds"] = str(min_r)
                     p_vars["max_rounds"] = str(max_r)
                 else:
                     try:
                         max_r = max(1, int(raw_r))
                     except ValueError as exc:
-                        raise EosError(f"Invalid --rounds {raw_r!r}: expected integer or MIN-MAX") from exc
+                        raise CnsError(f"Invalid --rounds {raw_r!r}: expected integer or MIN-MAX") from exc
                     p_vars["min_rounds"] = str(min(3, max_r))
                     p_vars["max_rounds"] = str(max_r)
 
@@ -22960,7 +23279,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     return 2
             except _eos_bp.BlueprintError as exc:
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
 
             res["panel_type"] = str(args.panel_type)
             res["panel_format"] = str(args.panel_format)
@@ -22979,7 +23298,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
             return 0
         if args.cmd == "methodology":
-            import eos_methodologies as _eos_methodologies  # noqa: PLC0415
+            import cns_methodologies as _eos_methodologies  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.methodology_cmd == "list":
@@ -23005,17 +23324,17 @@ def main(argv: list[str] | None = None) -> int:
                 card_meta: dict[str, Any] | None = None
                 if getattr(args, "card_id", None):
                     if not getattr(args, "epic", None):
-                        raise EosError("--epic is required when passing --card to methodology recommend")
+                        raise CnsError("--epic is required when passing --card to methodology recommend")
                     ep_m = load_epic(_resolve_epic_dir_for_new(repo_root, args.epic))
                     cards_m, _ = load_cards(ep_m)
                     if args.card_id not in cards_m:
-                        raise EosError(f"Card {args.card_id!r} not found in {ep_m.name}")
+                        raise CnsError(f"Card {args.card_id!r} not found in {ep_m.name}")
                     c_obj = cards_m[args.card_id]
                     card_meta = dict(c_obj.meta)
                     if not query_str:
                         query_str = f"{c_obj.id} {c_obj.title}"
                 elif not query_str:
-                    raise EosError("Provide a <query> string or --epic + --card")
+                    raise CnsError("Provide a <query> string or --epic + --card")
                 recs = _eos_methodologies.recommend_methodologies(
                     repo_root,
                     query_str,
@@ -23031,7 +23350,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "teams":
-            import eos_blueprints as _eos_bp  # noqa: PLC0415
+            import cns_blueprints as _eos_bp  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.teams_cmd == "list":
@@ -23041,7 +23360,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                         return 2
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps({"ok": True, "repo_root": str(repo_root), "teams": teams}, indent=2))
                 else:
@@ -23062,7 +23381,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                         return 2
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 clean_team = {k: v for k, v in team_data.items() if not k.startswith("_")}
                 clean_team["source"] = str(team_data.get("_source") or "builtin")
                 if args.as_json:
@@ -23091,7 +23410,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                         return 2
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -23106,7 +23425,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "backlog":
-            import eos_hygiene as _eos_hygiene  # noqa: PLC0415
+            import cns_hygiene as _eos_hygiene  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.backlog_cmd == "hygiene":
@@ -23129,14 +23448,14 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "bulk":
-            import eos_bulk as _eos_bulk  # noqa: PLC0415
+            import cns_bulk as _eos_bulk  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             def _parse_kv_pairs(raw_list: list[str], flag_name: str) -> list[tuple[str, str]]:
                 pairs: list[tuple[str, str]] = []
                 for entry in raw_list or []:
                     if "=" not in entry:
-                        raise EosError(f"{flag_name} requires OLD=NEW syntax (got {entry!r})")
+                        raise CnsError(f"{flag_name} requires OLD=NEW syntax (got {entry!r})")
                     old_v, new_v = entry.split("=", 1)
                     pairs.append((old_v, new_v))
                 return pairs
@@ -23171,18 +23490,18 @@ def main(argv: list[str] | None = None) -> int:
                     note=str(args.note or ""),
                     apply=bool(args.apply),
                 )
-            except (ValueError, EosError) as exc:
+            except (ValueError, CnsError) as exc:
                 if args.as_json:
                     print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                     return 2
-                raise EosError(str(exc)) from exc
+                raise CnsError(str(exc)) from exc
             if args.as_json:
                 print(json.dumps(res, indent=2))
             else:
                 print(_eos_bulk.format_bulk_report(res))
             return 0 if res.get("ok", True) else 2
         if args.cmd == "lease":
-            import eos_remote_leases as _eos_leases  # noqa: PLC0415
+            import cns_remote_leases as _eos_leases  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             raw_id = str(args.id or "").strip()
@@ -23191,12 +23510,12 @@ def main(argv: list[str] | None = None) -> int:
             if "/" in raw_id and not epic_arg:
                 epic_arg, card_arg = raw_id.rsplit("/", 1)
             if not epic_arg:
-                raise EosError("--epic (or <EPIC_ID>/<CARD_ID>) is required for `epic.py lease`")
+                raise CnsError("--epic (or <EPIC_ID>/<CARD_ID>) is required for `epic.py lease`")
             clean_epic_arg = str(epic_arg).strip().replace("\\", "/").rstrip("/")
             if clean_epic_arg and not clean_epic_arg.startswith("~") and ".." not in clean_epic_arg.split("/"):
                 if "/" in clean_epic_arg:
                     ep_path = Path(clean_epic_arg)
-                    clean_epic_arg = ep_path.parent.name if (ep_path.name == "_eos" and ep_path.parent.name) else ep_path.name
+                    clean_epic_arg = ep_path.parent.name if (ep_path.name in ("_cns", "_eos") and ep_path.parent.name) else ep_path.name
             epic_arg = clean_epic_arg
             opt_remote_kwargs: dict[str, Any] = {}
             if getattr(args, "remote", None) is not None:
@@ -23285,7 +23604,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"lease {args.lease_cmd} {res['ref']}: ok={res.get('ok')} decision={res.get('decision')} token={res.get('fencing_token')}")
             return EXIT_OK if res.get("ok", True) else EXIT_ERROR
         if args.cmd == "plan-gate":
-            import eos_plan_gate as _eos_plan_gate  # noqa: PLC0415
+            import cns_plan_gate as _eos_plan_gate  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             raw_id = str(getattr(args, "id", None) or "").strip() or None
@@ -23360,7 +23679,7 @@ def main(argv: list[str] | None = None) -> int:
                 return int(exc.exit_code)
             return EXIT_POLICY_BLOCK
         if args.cmd == "qa-gate":
-            import eos_plan_gate as _eos_plan_gate  # noqa: PLC0415
+            import cns_plan_gate as _eos_plan_gate  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             raw_id = str(getattr(args, "id", None) or "").strip() or None
@@ -23415,7 +23734,7 @@ def main(argv: list[str] | None = None) -> int:
                 return int(exc.exit_code)
             return EXIT_POLICY_BLOCK
         if args.cmd == "digest":
-            import eos_digest as _eos_digest  # noqa: PLC0415
+            import cns_digest as _eos_digest  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             exclude_priv = not bool(getattr(args, "include_private", False))
@@ -23440,7 +23759,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "deps":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.deps_cmd == "list":
-                import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+                import cns_cross_repo as _eos_cross_repo  # noqa: PLC0415
 
                 cat = _eos_cross_repo.load_related_repos_catalog(
                     repo_root,
@@ -23456,12 +23775,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(sec or "No related_repos configured.")
                 return EXIT_OK if not cat.get("errors") else EXIT_POLICY_BLOCK
             if args.deps_cmd == "check":
-                import eos_deps as _eos_deps  # noqa: PLC0415
+                import cns_deps as _eos_deps  # noqa: PLC0415
 
                 reg_fn = None
                 adv_fn = None
                 if bool(getattr(args, "check_latest", False)) or bool(getattr(args, "check_advisories", False)):
-                    import eos_remote_transport as _rt  # noqa: PLC0415
+                    import cns_remote_transport as _rt  # noqa: PLC0415
 
                     if bool(getattr(args, "check_latest", False)):
                         reg_fn = lambda eco, pkg: _rt.fetch_registry_latest_version(eco, pkg, repo_root=repo_root)
@@ -23482,7 +23801,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(_eos_deps.format_dependency_check_report(rep))
                 return EXIT_OK if rep.get("ok") else EXIT_POLICY_BLOCK
         if args.cmd == "kill-switch":
-            import eos_board as _eos_board
+            import cns_board as _eos_board
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.kill_switch_cmd == "status":
@@ -23501,8 +23820,8 @@ def main(argv: list[str] | None = None) -> int:
             if not eff_actor:
                 try:
                     ks_cfg = _effective_repo_config(repo_root)
-                    eff_actor = str(eos_config.resolve_local_identity(repo_root, ks_cfg).get("handle") or "").strip()
-                except eos_config.EosConfigError:
+                    eff_actor = str(cns_config.resolve_local_identity(repo_root, ks_cfg).get("handle") or "").strip()
+                except cns_config.SwarmCNSConfigError:
                     eff_actor = ""
                 if not eff_actor:
                     eff_actor = "operator"
@@ -23516,7 +23835,7 @@ def main(argv: list[str] | None = None) -> int:
                         terminate_processes=bool(args.terminate_processes),
                     )
                 except (_eos_board.BoardPolicyError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -23535,7 +23854,7 @@ def main(argv: list[str] | None = None) -> int:
                         reason=args.reason,
                     )
                 except (_eos_board.BoardPolicyError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -23543,13 +23862,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "autopilot":
-            import eos_autopilot_kernel as _eos_kernel
-            import eos_board as _eos_board
+            import cns_autopilot_kernel as _eos_kernel
+            import cns_board as _eos_board
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             try:
                 repo_cfg = _effective_repo_config(repo_root)
-            except eos_config.EosConfigError:
+            except cns_config.SwarmCNSConfigError:
                 repo_cfg = {}
             excl_priv = bool(getattr(args, "exclude_private", False))
 
@@ -23563,7 +23882,7 @@ def main(argv: list[str] | None = None) -> int:
                         is_new_launch=bool(getattr(args, "is_new_launch", True)),
                     )
                 except ValueError as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 payload = {
                     "ok": True,
                     "repo_root": str(repo_root),
@@ -23592,7 +23911,7 @@ def main(argv: list[str] | None = None) -> int:
                         exclude_private=excl_priv,
                     )
                 except (_eos_kernel.AutopilotKernelError, ValueError) as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 payload = {
                     "ok": True,
                     "repo_root": str(repo_root),
@@ -23614,14 +23933,14 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.autopilot_cmd == "status":
                 try:
-                    mp = eos_config.load_master_policy()
+                    mp = cns_config.load_master_policy()
                     policy_err = None
-                except eos_config.EosConfigError as exc:
+                except cns_config.SwarmCNSConfigError as exc:
                     mp = {}
                     policy_err = str(exc)
-                ap_cfg = eos_config.load_autopilot_config(repo_cfg, master_policy=mp)
-                rx_cfg = eos_config.load_reflex_config(repo_cfg, master_policy=mp)
-                bp_cfg = eos_config.load_budget_pacing_config(repo_cfg, master_policy=mp)
+                ap_cfg = cns_config.load_autopilot_config(repo_cfg, master_policy=mp)
+                rx_cfg = cns_config.load_reflex_config(repo_cfg, master_policy=mp)
+                bp_cfg = cns_config.load_budget_pacing_config(repo_cfg, master_policy=mp)
                 prof_name = str(getattr(args, "profile", None) or ap_cfg.get("profile") or _eos_kernel.DEFAULT_CAPABILITY_PROFILE)
                 try:
                     prof = _eos_kernel.load_capability_profile(
@@ -23632,7 +23951,7 @@ def main(argv: list[str] | None = None) -> int:
                         strict_permissions=False,
                     ).to_dict()
                 except _eos_kernel.AutopilotPolicyError as exc:
-                    raise EosError(str(exc)) from exc
+                    raise CnsError(str(exc)) from exc
                 ks_state = _eos_board.get_kill_switch_state(repo_root)
                 ctrl_state = _eos_board.get_control_state(repo_root)
                 budget_info = _resolve_autopilot_budget_cli(
@@ -23654,7 +23973,7 @@ def main(argv: list[str] | None = None) -> int:
                     "ok": policy_err is None,
                     "repo_root": str(repo_root),
                     "exclude_private": excl_priv,
-                    "module_enabled": "autopilot" in eos_config.enabled_modules(config=repo_cfg),
+                    "module_enabled": "autopilot" in cns_config.enabled_modules(config=repo_cfg),
                     "enabled": bool(ap_cfg["enabled"]),
                     "autopilot_config": ap_cfg,
                     "reflex_config": rx_cfg,
@@ -23689,7 +24008,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0 if payload["ok"] else 1
             if args.autopilot_cmd == "freeze":
-                import eos_mandates as _eos_mandates  # noqa: PLC0415
+                import cns_mandates as _eos_mandates  # noqa: PLC0415
 
                 res = _eos_mandates.freeze_autopilot(repo_root, reason=args.reason, actor=args.actor)
                 epoch = _eos_mandates.get_mandate_epoch(repo_root)
@@ -23705,7 +24024,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"AUTOPILOT FROZEN by {args.actor}: {args.reason}")
                 return 0
             if args.autopilot_cmd == "unfreeze":
-                import eos_mandates as _eos_mandates  # noqa: PLC0415
+                import cns_mandates as _eos_mandates  # noqa: PLC0415
 
                 res = _eos_mandates.unfreeze_autopilot(repo_root, reason=args.reason, actor=args.actor)
                 if args.as_json:
@@ -23714,7 +24033,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"AUTOPILOT UNFROZEN by {args.actor}: {args.reason}")
                 return 0
             if args.autopilot_cmd == "canary-unlock":
-                import eos_mandates as _eos_mandates  # noqa: PLC0415
+                import cns_mandates as _eos_mandates  # noqa: PLC0415
 
                 res = _eos_mandates.unlock_canary(repo_root, actor=args.actor, reason=args.reason)
                 if args.as_json:
@@ -23734,8 +24053,8 @@ def main(argv: list[str] | None = None) -> int:
                 if gcmd != "decide":
                     args.decide_cmd = gcmd
         if args.cmd == "mandate":
-            import eos_blueprints as _eos_blueprints  # noqa: PLC0415
-            import eos_mandates as _eos_mandates  # noqa: PLC0415
+            import cns_blueprints as _eos_blueprints  # noqa: PLC0415
+            import cns_mandates as _eos_mandates  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.mandate_cmd == "show":
@@ -23754,10 +24073,10 @@ def main(argv: list[str] | None = None) -> int:
                 if pol_path.is_file():
                     loaded = yaml.safe_load(pol_path.read_text(encoding="utf-8"))
                     if not isinstance(loaded, dict):
-                        raise EosError(f"Policy YAML {pol_path} must be a mapping")
+                        raise CnsError(f"Policy YAML {pol_path} must be a mapping")
                     pol_dict = loaded
                 elif args.file:
-                    raise EosError(f"Policy file not found: {pol_path}")
+                    raise CnsError(f"Policy file not found: {pol_path}")
                 res = _eos_mandates.lint_policy(pol_dict, repo_root=repo_root)
                 if args.as_json:
                     print(json.dumps(res, indent=2))
@@ -23774,14 +24093,14 @@ def main(argv: list[str] | None = None) -> int:
                     if isinstance(loaded, dict):
                         pol_dict = loaded
                 elif args.file:
-                    raise EosError(f"Policy file not found: {pol_path}")
+                    raise CnsError(f"Policy file not found: {pol_path}")
                 scen_path = Path(args.scenarios).expanduser().resolve()
                 if not scen_path.is_file():
-                    raise EosError(f"Scenarios file not found: {scen_path}")
+                    raise CnsError(f"Scenarios file not found: {scen_path}")
                 scen_data = json.loads(scen_path.read_text(encoding="utf-8"))
                 scenarios = scen_data.get("scenarios", scen_data) if isinstance(scen_data, dict) else scen_data
                 if not isinstance(scenarios, list):
-                    raise EosError("Scenarios JSON must be a list of scenario mappings")
+                    raise CnsError("Scenarios JSON must be a list of scenario mappings")
                 res = _eos_mandates.simulate_policy(pol_dict, scenarios, repo_root=repo_root)
                 if args.as_json:
                     print(json.dumps(res, indent=2))
@@ -23794,7 +24113,7 @@ def main(argv: list[str] | None = None) -> int:
                 if raw_scope.startswith("{"):
                     parsed_sc = json.loads(raw_scope)
                     if not isinstance(parsed_sc, dict):
-                        raise EosError("--scope JSON must be an object")
+                        raise CnsError("--scope JSON must be an object")
                     scope_obj = parsed_sc
                 elif "=" in raw_scope:
                     sk, sv = raw_scope.split("=", 1)
@@ -23818,7 +24137,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.mandate_cmd == "activate":
                 pol_path = Path(args.file).expanduser().resolve()
                 if not pol_path.is_file():
-                    raise EosError(f"Policy file not found: {pol_path}")
+                    raise CnsError(f"Policy file not found: {pol_path}")
                 pol_text = pol_path.read_text(encoding="utf-8")
                 res = _eos_mandates.activate_policy(
                     repo_root,
@@ -23900,8 +24219,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "decide":
-            import eos_board as _eos_board  # noqa: PLC0415
-            import eos_mandates as _eos_mandates  # noqa: PLC0415
+            import cns_board as _eos_board  # noqa: PLC0415
+            import cns_mandates as _eos_mandates  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.decide_cmd == "list":
@@ -23965,9 +24284,9 @@ def main(argv: list[str] | None = None) -> int:
                 dec_obj = res.get("decision") if isinstance(res.get("decision"), dict) else res
                 affected_cards = list((dec_obj or {}).get("blocked_cards") or [])
                 pre_ref = ""
-                if eos_worktree.resolve_git_common_dir(repo_root) is not None:
+                if cns_worktree.resolve_git_common_dir(repo_root) is not None:
                     try:
-                        ref_info = eos_worktree.stamp_pre_decision_ref(repo_root, args.id)
+                        ref_info = cns_worktree.stamp_pre_decision_ref(repo_root, args.id)
                         pre_ref = str(ref_info.get("ref") or ref_info.get("ref_name") or "")
                     except Exception:  # noqa: BLE001 — fail-soft on unborn HEAD
                         pre_ref = ""
@@ -24036,7 +24355,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "knowledge":
-            import eos_v19_gates as _eos_v19_gates  # noqa: PLC0415
+            import cns_v19_gates as _eos_v19_gates  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             target_epics = [resolve_shared_epic(load_epic(args.epic))] if args.epic else _iter_repo_epics_for_board(repo_root)
@@ -24048,7 +24367,7 @@ def main(argv: list[str] | None = None) -> int:
                     if not cobj.error:
                         all_cards_map[cid] = cobj
                         card_epic_map[cid] = ep
-            hooks_map = dict(eos_config.module_hooks_by_name(repo_root=repo_root))
+            hooks_map = dict(cns_config.module_hooks_by_name(repo_root=repo_root))
             th_mod = hooks_map.get("theory")
             if args.knowledge_cmd == "check":
                 expired_cards: list[dict[str, Any]] = []
@@ -24085,7 +24404,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.knowledge_cmd == "impact":
                 src = args.id
                 if src not in all_cards_map:
-                    raise EosError(f"Card {src!r} not found")
+                    raise CnsError(f"Card {src!r} not found")
                 visited: set[str] = set()
                 queue = [src]
                 impacted: list[str] = []
@@ -24120,11 +24439,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.knowledge_cmd == "flag":
                 cid = args.id
                 if cid not in all_cards_map:
-                    raise EosError(f"Card {cid!r} not found")
+                    raise CnsError(f"Card {cid!r} not found")
                 ep = card_epic_map[cid]
                 cobj = all_cards_map[cid]
                 if args.classification == "superseded" and not args.superseded_by and not args.confirm:
-                    raise EosError(
+                    raise CnsError(
                         f"Marking {cid} as superseded requires --superseded-by <CARD_ID> or --confirm"
                     )
                 schema_errs = validate_card_schema(cobj, repo_root=repo_root)
@@ -24139,7 +24458,7 @@ def main(argv: list[str] | None = None) -> int:
                     schema_valid=(not cobj.error and not schema_errs),
                 )
                 if gate_dec != "allow_knowledge_curation":
-                    raise EosError(f"Knowledge curation action denied by gate for {cid} ({gate_dec})")
+                    raise CnsError(f"Knowledge curation action denied by gate for {cid} ({gate_dec})")
                 _update_card_meta_in_epic(
                     ep,
                     cid,
@@ -24161,22 +24480,22 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "worktree":
-            import eos_board as _eos_board  # noqa: PLC0415
+            import cns_board as _eos_board  # noqa: PLC0415
 
             if getattr(args, "repo", None) is not None:
-                wt_repo = eos_worktree.resolve_primary_repo_root(Path(args.repo).expanduser().resolve())
+                wt_repo = cns_worktree.resolve_primary_repo_root(Path(args.repo).expanduser().resolve())
             elif getattr(args, "epic", None):
                 ep_tmp_wt = resolve_shared_epic(load_epic(args.epic))
-                wt_repo = eos_worktree.resolve_primary_repo_root(ep_tmp_wt.repo_root or ep_tmp_wt.root)
+                wt_repo = cns_worktree.resolve_primary_repo_root(ep_tmp_wt.repo_root or ep_tmp_wt.root)
             else:
-                wt_repo = eos_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(None))
+                wt_repo = cns_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(None))
             _warn_git_index_lock_preflight(wt_repo)
             cwd_res = Path.cwd().resolve()
             if cwd_res != wt_repo.resolve():
                 _warn_git_index_lock_preflight(cwd_res)
-            wt_cfg = eos_config.load_worktree_config(_effective_repo_config(wt_repo))
+            wt_cfg = cns_config.load_worktree_config(_effective_repo_config(wt_repo))
             if args.worktree_cmd == "list":
-                trees = eos_worktree.discover_worktrees(wt_repo, target_branch=wt_cfg.get("default_target"))
+                trees = cns_worktree.discover_worktrees(wt_repo, target_branch=wt_cfg.get("default_target"))
                 if args.as_json:
                     print(json.dumps({"repo_root": str(wt_repo), "count": len(trees), "worktrees": trees}, indent=2))
                 else:
@@ -24193,12 +24512,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.worktree_cmd == "spawn":
                 ep_sp = resolve_shared_epic(load_epic(args.epic))
-                sp_repo = eos_worktree.resolve_primary_repo_root(ep_sp.repo_root or wt_repo)
+                sp_repo = cns_worktree.resolve_primary_repo_root(ep_sp.repo_root or wt_repo)
                 sp_card = parse_card(ep_sp.work / f"{args.id}.md")
                 if sp_card.error or not (ep_sp.work / f"{args.id}.md").is_file():
-                    raise EosError(f"no valid card {args.id} in {ep_sp.name}")
+                    raise CnsError(f"no valid card {args.id} in {ep_sp.name}")
                 eff_epoch = int(args.epoch) if args.epoch is not None else max(1, card_claim_epoch(sp_card))
-                sp_res = eos_worktree.spawn_worktree(
+                sp_res = cns_worktree.spawn_worktree(
                     sp_repo,
                     ep_sp.name,
                     args.id,
@@ -24235,21 +24554,21 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.worktree_cmd == "bind":
                 ep_bd = resolve_shared_epic(load_epic(args.epic))
-                bd_repo = eos_worktree.resolve_primary_repo_root(ep_bd.repo_root or wt_repo)
+                bd_repo = cns_worktree.resolve_primary_repo_root(ep_bd.repo_root or wt_repo)
                 raw_path_arg = str(getattr(args, "path", "auto") or "auto").strip()
                 if raw_path_arg.lower() == "auto":
-                    binfo = eos_worktree.bind_current_worktree(Path.cwd(), repo_root=bd_repo)
+                    binfo = cns_worktree.bind_current_worktree(Path.cwd(), repo_root=bd_repo)
                     if binfo is None:
-                        raise EosError("Not inside a linked git worktree; pass an explicit <path> to bind.")
+                        raise CnsError("Not inside a linked git worktree; pass an explicit <path> to bind.")
                 else:
-                    binfo = eos_worktree.bind_worktree(bd_repo, raw_path_arg)
+                    binfo = cns_worktree.bind_worktree(bd_repo, raw_path_arg)
                 with epic_lock(ep_bd):
                     cpath = ep_bd.work / f"{args.id}.md"
                     if not cpath.is_file():
-                        raise EosError(f"no card {args.id} at {ep_bd.display(cpath)}")
+                        raise CnsError(f"no card {args.id} at {ep_bd.display(cpath)}")
                     bd_card = parse_card(cpath)
                     if bd_card.error:
-                        raise EosError(f"{cpath.name}: {bd_card.error}")
+                        raise CnsError(f"{cpath.name}: {bd_card.error}")
                     raw_txt = cpath.read_text(encoding="utf-8")
                     lines_wt = raw_txt.split("\n")
                     _fm_wt, _b_wt, fm_lines_wt = split_front_matter(raw_txt)
@@ -24280,11 +24599,11 @@ def main(argv: list[str] | None = None) -> int:
                     ep_ck = resolve_shared_epic(load_epic(args.epic))
                     ck_card = parse_card(ep_ck.work / f"{args.card}.md")
                     if ck_card.error or not (ep_ck.work / f"{args.card}.md").is_file():
-                        raise EosError(f"no valid card {args.card} in {ep_ck.name}")
+                        raise CnsError(f"no valid card {args.card} in {ep_ck.name}")
                     chk_path = ck_card.opt("worktree") or (ep_ck.repo_root or wt_repo)
                 if chk_path is None:
                     chk_path = Path.cwd().resolve()
-                ck_res = eos_worktree.check_worktree(
+                ck_res = cns_worktree.check_worktree(
                     wt_repo,
                     chk_path,
                     target_branch=wt_cfg.get("default_target"),
@@ -24325,7 +24644,7 @@ def main(argv: list[str] | None = None) -> int:
                 ]
                 eff_confirm = bool(getattr(args, "confirm", False))
                 eff_dry_run = bool(getattr(args, "dry_run", False)) or not eff_confirm
-                gc_res = eos_worktree.gc_worktrees(
+                gc_res = cns_worktree.gc_worktrees(
                     wt_repo,
                     card_statuses=card_statuses or None,
                     active_presence_worktrees=active_wts,
@@ -24346,7 +24665,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "diff":
-            import eos_diff as _eos_diff
+            import cns_diff as _eos_diff
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if getattr(args, "epic", None) and getattr(args, "repo", None) is None:
@@ -24365,7 +24684,7 @@ def main(argv: list[str] | None = None) -> int:
             holder = claimed_by(card_diff)
             if holder and "host" not in diff_meta and "remote" not in diff_meta:
                 try:
-                    import eos_board as _eos_board
+                    import cns_board as _eos_board
 
                     for p in _eos_board.list_presence(diff_repo, include_inactive=True):
                         if isinstance(p, dict) and str(p.get("agent") or "") == holder and p.get("host"):
@@ -24387,7 +24706,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "intake":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.intake_cmd == "add":
-                res = eos_intake.create_intake_drop(
+                res = cns_intake.create_intake_drop(
                     repo_root,
                     title=args.title,
                     body=args.body,
@@ -24420,7 +24739,7 @@ def main(argv: list[str] | None = None) -> int:
                         config_path=args.config,
                     )
                 else:
-                    res = eos_intake.sync_email_inbox(
+                    res = cns_intake.sync_email_inbox(
                         repo_root,
                         from_json=args.from_json,
                         from_eml=args.from_eml,
@@ -24448,8 +24767,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.intake_cmd == "triage":
                 if args.action == "promote":
                     if not args.to_epic:
-                        raise EosError("--to-epic is required when --action promote is used")
-                    res = eos_intake.promote_intake_card(
+                        raise CnsError("--to-epic is required when --action promote is used")
+                    res = cns_intake.promote_intake_card(
                         repo_root,
                         card_id=args.id,
                         to_epic=args.to_epic,
@@ -24465,8 +24784,8 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 if args.action == "route":
                     if not args.to_stream:
-                        raise EosError("--to-stream is required when --action route is used")
-                    res = eos_intake.route_intake_card(
+                        raise CnsError("--to-stream is required when --action route is used")
+                    res = cns_intake.route_intake_card(
                         repo_root,
                         card_id=args.id,
                         to_stream=args.to_stream,
@@ -24481,8 +24800,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args.action == "drop":
                     rationale = (args.reason or args.note or "").strip()
                     if not rationale:
-                        raise EosError("--reason is required when --action drop is used")
-                    res = eos_intake.drop_intake_card(
+                        raise CnsError("--reason is required when --action drop is used")
+                    res = cns_intake.drop_intake_card(
                         repo_root,
                         card_id=args.id,
                         rationale=rationale,
@@ -24493,16 +24812,16 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"dropped {res['card_id']}: {res['rationale']}")
                     return 0
             if args.intake_cmd == "sync-github":
-                hooks_map = dict(eos_config.module_hooks_by_name(repo_root=repo_root))
+                hooks_map = dict(cns_config.module_hooks_by_name(repo_root=repo_root))
                 gh_mod = hooks_map.get("github_bridge")
                 if gh_mod is None:
-                    raise EosError("Optional module 'github_bridge' must be enabled in eos_repo_config.yaml to run `intake sync-github`")
+                    raise CnsError("Optional module 'github_bridge' must be enabled in cns_repo_config.yaml to run `intake sync-github`")
                 if args.use_stdin:
                     raw_ev = json.loads(sys.stdin.read() or "[]")
                 elif args.event_json is not None:
                     ep_json = Path(args.event_json).expanduser().resolve()
                     if not ep_json.is_file():
-                        raise EosError(f"GitHub event JSON not found: {ep_json}")
+                        raise CnsError(f"GitHub event JSON not found: {ep_json}")
                     raw_ev = json.loads(ep_json.read_text(encoding="utf-8"))
                 else:
                     raw_ev = []
@@ -24525,7 +24844,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0
             if args.intake_cmd == "reply-draft":
-                res = eos_intake.draft_intake_reply(
+                res = cns_intake.draft_intake_reply(
                     repo_root,
                     args.id,
                     summary=args.summary,
@@ -24537,7 +24856,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"drafted reply {res.get('draft_id')} for {args.id} (toctou_hash={res.get('toctou_hash')})")
                 return 0
             if args.intake_cmd == "reply-send":
-                res = eos_intake.send_intake_reply(
+                res = cns_intake.send_intake_reply(
                     repo_root,
                     args.draft_id,
                     toctou_hash=args.toctou_hash,
@@ -24551,7 +24870,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"intake reply-send {args.draft_id}: status={res.get('status')} (dry_run={bool(args.dry_run)})")
                 return 0
             if args.intake_cmd == "init-cloudflare":
-                import eos_remote_transport as _eos_remote_transport  # noqa: PLC0415
+                import cns_remote_transport as _eos_remote_transport  # noqa: PLC0415
 
                 res = _eos_remote_transport.build_cloudflare_worker_setup_summary(
                     domain=args.domain,
@@ -24569,7 +24888,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(res.get("summary_markdown") or "")
                 return 0
             if args.intake_cmd == "init-local":
-                import eos_email_cos as _eos_email_cos  # noqa: PLC0415
+                import cns_email_cos as _eos_email_cos  # noqa: PLC0415
 
                 owner_list: list[str] = []
                 for item in args.owner_emails:
@@ -24594,7 +24913,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0
             if args.intake_cmd == "watch-email":
-                import eos_email_cos as _eos_email_cos  # noqa: PLC0415
+                import cns_email_cos as _eos_email_cos  # noqa: PLC0415
 
                 if getattr(args, "install_launchd", False):
                     res = _eos_email_cos.install_launchd_services(
@@ -24624,7 +24943,7 @@ def main(argv: list[str] | None = None) -> int:
                             stdin_text=stdin_text,
                         )
                     else:
-                        res = eos_intake.sync_email_inbox(
+                        res = cns_intake.sync_email_inbox(
                             repo_root,
                             from_json=args.from_json,
                             from_eml=args.from_eml,
@@ -24651,28 +24970,28 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "service":
-            import eos_service as _eos_service  # noqa: PLC0415
+            import cns_service as _eos_service  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             return _eos_service.run_service_cli(args, repo_root)
         if args.cmd == "mail":
-            import eos_email_cos as _eos_email_cos  # noqa: PLC0415
+            import cns_email_cos as _eos_email_cos  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             return _eos_email_cos.run_email_cos_cli(args, repo_root)
         if args.cmd == "factory":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.factory_cmd == "export":
-                doc = eos_factory.export_factory_yaml(repo_root, output_path=args.output)
+                doc = cns_factory.export_factory_yaml(repo_root, output_path=args.output)
                 if args.as_json:
                     print(json.dumps(doc, indent=2))
                 elif args.output is not None:
-                    print(f"exported eos_factory.yaml -> {args.output}")
+                    print(f"exported cns_factory.yaml -> {args.output}")
                 else:
                     sys.stdout.write(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
                 return 0
             if args.factory_cmd == "plan":
-                plan = eos_factory.plan_factory_apply(repo_root, factory_path=args.file)
+                plan = cns_factory.plan_factory_apply(repo_root, factory_path=args.file)
                 if args.as_json:
                     print(json.dumps(plan, indent=2))
                 else:
@@ -24684,7 +25003,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(plan["diff_summary"])
                 return 0 if plan.get("allowed") else 1
             if args.factory_cmd == "apply":
-                res = eos_factory.apply_factory_yaml(
+                res = cns_factory.apply_factory_yaml(
                     repo_root,
                     factory_path=args.file,
                     dry_run=bool(args.dry_run),
@@ -24716,7 +25035,7 @@ def main(argv: list[str] | None = None) -> int:
                 raw_wc_id = tail_cid.strip()
             if wc_epic_arg:
                 ep_cand = Path(str(wc_epic_arg)).expanduser()
-                if (ep_cand / "_eos").is_dir() or (ep_cand.name == "_eos" and ep_cand.is_dir()):
+                if cns_config.has_epic_meta_dir(ep_cand) or (ep_cand.name in ("_cns", "_eos") and ep_cand.is_dir()):
                     wc_epic = load_epic(ep_cand)
                 else:
                     matched_ep = next(
@@ -24731,7 +25050,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 wc_matches: list[Epic] = []
                 cand_epics = list(_iter_repo_epics_for_board(wc_repo))
-                if (wc_repo / "_eos" / "work").is_dir():
+                if (wc_repo / "_cns" / "work").is_dir() or (wc_repo / "_eos" / "work").is_dir():
                     try:
                         root_ep = load_epic(wc_repo)
                         if all(e.root.resolve() != root_ep.root.resolve() for e in cand_epics):
@@ -24744,9 +25063,9 @@ def main(argv: list[str] | None = None) -> int:
                 if len(wc_matches) == 1:
                     wc_epic = wc_matches[0]
                 elif len(wc_matches) > 1:
-                    raise EosError(f"Multiple epics contain card {raw_wc_id!r}; pass --epic")
+                    raise CnsError(f"Multiple epics contain card {raw_wc_id!r}; pass --epic")
                 else:
-                    raise EosError(f"Card {raw_wc_id!r} not found under {wc_repo}")
+                    raise CnsError(f"Card {raw_wc_id!r} not found under {wc_repo}")
             wc_rc, wc_payload = wait_card(
                 wc_epic,
                 raw_wc_id,
@@ -24766,14 +25085,14 @@ def main(argv: list[str] | None = None) -> int:
             raw_wh_id = str(getattr(args, "id", None) or "").strip()
             is_status_check = bool(getattr(args, "check_status", False)) or raw_wh_id.lower() in ("status", "check")
             if is_status_check:
-                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+                import cns_human_wait as _eos_human_wait  # noqa: PLC0415
 
                 wh_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
                 active = _eos_human_wait.list_active_human_waits(wh_repo)
                 epic_filter = str(getattr(args, "epic", None) or "").strip()
                 if epic_filter:
                     ep_name = Path(epic_filter).name if Path(epic_filter).exists() else epic_filter
-                    if ep_name == "_eos":
+                    if ep_name in ("_cns", "_eos"):
                         ep_name = Path(epic_filter).parent.name
                     active = [w for w in active if str(w.get("epic_id") or "") == ep_name]
                 if raw_wh_id and raw_wh_id.lower() not in ("status", "check"):
@@ -24854,9 +25173,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(cline)
             # Auto-quiet peer surfacing: prints ONLY when >=2 sessions are active or direct unread messages exist
             try:
-                import eos_board as _eos_board
+                import cns_board as _eos_board
 
-                ttl = int(eos_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
+                ttl = int(cns_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
                 summary = _eos_board.active_peer_summary(shared_epic.repo_root or shared_epic.root, for_agent=args.agent, ttl_seconds=ttl)
                 for bline in _eos_board.format_peer_banner(summary):
                     print(bline)
@@ -24869,7 +25188,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.from_file is not None:
                 src_path = args.from_file.expanduser().resolve()
                 if not src_path.is_file():
-                    raise EosError(f"Snapshot input file not found: {src_path}")
+                    raise CnsError(f"Snapshot input file not found: {src_path}")
                 raw_bytes = src_path.read_bytes()
                 eff_source = args.source or str(args.from_file)
             else:
@@ -24915,7 +25234,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 if unread_dirs:
                     try:
-                        import eos_board as _eos_board
+                        import cns_board as _eos_board
 
                         for dline in _eos_board.format_unread_directive_banner(unread_dirs):
                             print(dline)
@@ -24944,7 +25263,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"released {args.id} → {args.status} ({shared_epic.display(path)})")
             try:
-                import eos_board as _eos_board
+                import cns_board as _eos_board
 
                 for pline in _eos_board.format_pause_banner(_eos_board.get_control_state(shared_epic.repo_root or shared_epic.root)):
                     print(pline)
@@ -25015,9 +25334,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "agents":
             card = parse_card(epic.work / f"{args.id}.md") if (epic.work / f"{args.id}.md").is_file() else None
             if card is None:
-                raise EosError(f"no card {args.id} at {epic.display(epic.work / f'{args.id}.md')}")
+                raise CnsError(f"no card {args.id} at {epic.display(epic.work / f'{args.id}.md')}")
             if card.error:
-                raise EosError(f"{args.id}: {card.error}")
+                raise CnsError(f"{args.id}: {card.error}")
             ids = agent_ids_in_history(card)
             now = card.opt("agent")
             for ident in ids:
@@ -25028,14 +25347,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "ready":
             repo_root = epic.repo_root or epic.root
             repo_cfg = _effective_repo_config(repo_root)
-            reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+            reclaim_cfg = cns_config.load_reclaim_config(repo_cfg)
             if bool(reclaim_cfg.get("auto_reclaim_enabled")):
                 sweep_stale_claims(epic, repo_root=repo_root, dry_run=False)
             eff_inbox_ready = load_effective_owner_inbox(epic, repo_root=repo_root, cfg=repo_cfg)
             banners = _format_active_banners(epic, repo_root=repo_root, eff_inbox=eff_inbox_ready)
             if not args.as_json:
                 try:
-                    import eos_doctor as _eos_doctor
+                    import cns_doctor as _eos_doctor
 
                     _pu_notice = _eos_doctor.check_post_upgrade_notice(repo_root)
                     if _pu_notice:
@@ -25046,9 +25365,9 @@ def main(argv: list[str] | None = None) -> int:
                 for banner in banners:
                     print(banner)
                 try:
-                    import eos_board as _eos_board
+                    import cns_board as _eos_board
 
-                    ttl = int(eos_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
+                    ttl = int(cns_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
                     summary = _eos_board.active_peer_summary(repo_root, ttl_seconds=ttl)
                     for bline in _eos_board.format_peer_banner(summary):
                         print(bline)
@@ -25062,7 +25381,7 @@ def main(argv: list[str] | None = None) -> int:
                         prop_tag = "[PROPOSAL] " if entry.get("approval") == "pending_proposal" else ""
                         msg_txt = entry["message"]
                         if entry.get("trust_tier", "local_self") != "local_self":
-                            msg_txt = eos_security.fence_untrusted(
+                            msg_txt = cns_security.fence_untrusted(
                                 msg_txt,
                                 kind="peer_content",
                                 author=str(entry.get("author") or ""),
@@ -25077,7 +25396,7 @@ def main(argv: list[str] | None = None) -> int:
                 if c.status == "todo" and not is_ledger_card(c) and not is_card_held(c)
             )
             profile = (
-                eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+                cns_device.load_effective_device_profile(repo_root, allow_detect=False)
                 if needs_profile
                 else None
             )
@@ -25094,7 +25413,7 @@ def main(argv: list[str] | None = None) -> int:
             rows: list[tuple[Card, bool, list[str]]] = []
             for c in rc:
                 if _has_resources(c.resources) and profile is not None and not args.fit_local:
-                    fits, reasons = eos_device.check_card_capacity(c.resources, profile)
+                    fits, reasons = cns_device.check_card_capacity(c.resources, profile)
                 else:
                     fits, reasons = True, []
                 rows.append((c, fits, reasons))
@@ -25112,7 +25431,7 @@ def main(argv: list[str] | None = None) -> int:
             woken_candidates: list[dict[str, Any]] = []
             if any(c.meta.get("wake_on") for c in valid_cards.values()):
                 try:
-                    import eos_triggers as _eos_triggers
+                    import cns_triggers as _eos_triggers
 
                     trig_res = _eos_triggers.scan_repo_wake_triggers(
                         repo_root,
@@ -25190,7 +25509,7 @@ def main(argv: list[str] | None = None) -> int:
                         src_tag = f"[{e['source']}:{e.get('approval', 'approved')}] "
                     msg_txt = e["message"]
                     if e.get("trust_tier", "local_self") != "local_self":
-                        msg_txt = eos_security.sanitize_untrusted_text(msg_txt)
+                        msg_txt = cns_security.sanitize_untrusted_text(msg_txt)
                     print(f"{e['id']}\t{e['status']}\t({e['kind']})\t{src_tag}{target}{msg_txt}")
                 if not entries:
                     print("(no owner inbox entries)")
@@ -25272,7 +25591,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"reclaimed {r['card_id']} -> {r['new_status']} (epoch={r['claim_epoch']}){bstr}")
                 return 0
             if not args.id:
-                raise EosError("card ID is required unless --check-stalls or --sweep is passed")
+                raise CnsError("card ID is required unless --check-stalls or --sweep is passed")
             res = reclaim_card(
                 epic,
                 args.id,
@@ -25285,7 +25604,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             diff_payload: dict[str, Any] | None = None
             if getattr(args, "show_diff", False):
-                import eos_diff as _eos_diff
+                import cns_diff as _eos_diff
 
                 diff_repo = epic.repo_root or epic.root
                 reclaimed_card = parse_card(epic.work / f"{args.id}.md")
@@ -25386,7 +25705,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "wait-human":
             raw_wh_id = str(getattr(args, "id", None) or "").strip()
             if not raw_wh_id or not getattr(args, "kind", None) or not getattr(args, "reason", None):
-                raise EosError("wait-human requires <id>, --kind, and --reason (or --status / --check)")
+                raise CnsError("wait-human requires <id>, --kind, and --reason (or --status / --check)")
             res = wait_human_card(
                 epic,
                 raw_wh_id,
@@ -25416,7 +25735,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 0
         if args.cmd in ("archive", "unarchive", "trash", "restore", "purge"):
-            import eos_card_lifecycle as _eos_card_lifecycle  # noqa: PLC0415
+            import cns_card_lifecycle as _eos_card_lifecycle  # noqa: PLC0415
 
             lc_root = epic.repo_root or epic.root
             if args.cmd == "archive":
@@ -25455,19 +25774,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     except (
-        EosError,
-        eos_config.EosConfigError,
-        eos_factory.FactoryError,
-        eos_intake.IntakeError,
-        eos_worktree.WorktreeError,
-        eos_device.CapacityExceededError,
-        eos_device.QuotaExceededError,
-        eos_security.ConsentRequiredError,
-        eos_security.PersonaPermissionError,
-        eos_trust.DangerousCardError,
-        eos_trust.SandboxRequiredError,
-        eos_trust.TamperedRepoError,
-        eos_privacy.PrivacyPolicyError,
+        CnsError,
+        cns_config.SwarmCNSConfigError,
+        cns_factory.FactoryError,
+        cns_intake.IntakeError,
+        cns_worktree.WorktreeError,
+        cns_device.CapacityExceededError,
+        cns_device.QuotaExceededError,
+        cns_security.ConsentRequiredError,
+        cns_security.PersonaPermissionError,
+        cns_trust.DangerousCardError,
+        cns_trust.SandboxRequiredError,
+        cns_trust.TamperedRepoError,
+        cns_privacy.PrivacyPolicyError,
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

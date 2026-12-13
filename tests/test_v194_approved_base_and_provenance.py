@@ -17,11 +17,11 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_proof  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_proof  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 
@@ -31,13 +31,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     epic_mod.clear_repo_config_cache()
     return fake_home
@@ -69,7 +69,7 @@ def _init_repo(
     )
     installer.install(repo, modules=["github_bridge"], with_starter=False)
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data.setdefault("worktree", {})["enabled"] = False
     cfg_data.setdefault("validate", {})["worktree_check"] = False
@@ -169,9 +169,9 @@ def test_pr_branch_cannot_weaken_protected_paths_or_pr_proof_rules(tmp_path: Pat
     repo, ep_dir = _init_repo(tmp_path, "weaken_repo", config_patch=base_cfg_patch)
     base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    # Create PR branch from base, then weaken eos/eos_repo_config.yaml on the PR branch
+    # Create PR branch from base, then weaken eos/cns_repo_config.yaml on the PR branch
     _git(repo, "checkout", "-qb", "pr-weaken")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     weak_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     weak_cfg["security"]["protected_paths"] = ["eos/**"]  # drops secrets_vault/** and .github/**
     weak_cfg["holdout"]["paths"] = []  # drops holdouts/**
@@ -204,7 +204,7 @@ def test_pr_branch_cannot_weaken_protected_paths_or_pr_proof_rules(tmp_path: Pat
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "weaken config and touch secrets_vault")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -232,7 +232,7 @@ def test_pr_branch_cannot_weaken_protected_paths_or_pr_proof_rules(tmp_path: Pat
     assert "Base Policy Weakening Attempted" in res["markdown"]
 
     # Even with diff_paths scoped strictly to src/app.py, same-model audit still fails base require_cross_model=True
-    res_cm = eos_proof.run_pr_proof_check(
+    res_cm = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -261,7 +261,7 @@ def test_pr_branch_cannot_weaken_protected_paths_or_pr_proof_rules(tmp_path: Pat
         acceptance="- [x] Claimed without verify",
         extra_meta={"writer_model_family": "claude", "auditor_model_family": "gemini"},
     )
-    res_unverified = eos_proof.run_pr_proof_check(
+    res_unverified = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-02"],
@@ -300,7 +300,7 @@ def test_pr_branch_weakening_holdout_and_numeric_ceilings_and_merge_base(tmp_pat
 
     # Back on PR branch: raise max_changed_lines and delete holdout.paths, plus exceed 5 lines
     _git(repo, "checkout", "-q", "pr-ceil")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     weak_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     weak_cfg["holdout"]["paths"] = []
     weak_cfg["pr_proof"]["max_changed_lines"] = 500
@@ -318,7 +318,7 @@ def test_pr_branch_weakening_holdout_and_numeric_ceilings_and_merge_base(tmp_pat
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "pr exceeds base max_changed_lines")
 
-    res = eos_proof.run_pr_proof_check(
+    res = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -358,7 +358,7 @@ def test_pr_branch_tightening_respected_and_clean_unchanged_passes(tmp_path: Pat
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "clean verified PR")
 
-    res_clean = eos_proof.run_pr_proof_check(
+    res_clean = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -376,9 +376,9 @@ def test_pr_branch_tightening_respected_and_clean_unchanged_passes(tmp_path: Pat
     assert res_clean["merge_confidence"]["level"] in ("HIGH", "MEDIUM")
 
     # (b) PR branch that TIGHTENS policy (enables strict_scope, lowers max_changed_files to 1, adds protected_path)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     tight_cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    tight_cfg["security"]["protected_paths"] = [*eos_config.get_protected_paths(tight_cfg), "src/critical.py"]
+    tight_cfg["security"]["protected_paths"] = [*cns_config.get_protected_paths(tight_cfg), "src/critical.py"]
     tight_cfg["pr_proof"]["strict_scope"] = True
     tight_cfg["pr_proof"]["max_changed_files"] = 1
     cfg_path.write_text(yaml.safe_dump(tight_cfg, sort_keys=False), encoding="utf-8")
@@ -386,7 +386,7 @@ def test_pr_branch_tightening_respected_and_clean_unchanged_passes(tmp_path: Pat
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "tighten policy on PR branch")
 
-    res_tight = eos_proof.run_pr_proof_check(
+    res_tight = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -405,7 +405,7 @@ def test_pr_branch_tightening_respected_and_clean_unchanged_passes(tmp_path: Pat
     assert res_tight["exit_code"] == 1
 
     # Also verify candidate-added protected_paths entry ("src/critical.py") is enforced
-    res_tight_prot = eos_proof.run_pr_proof_check(
+    res_tight_prot = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -426,7 +426,7 @@ def test_malformed_base_yaml_fails_closed_and_no_base_preserves_compat(tmp_path:
     _git(repo, "commit", "-qm", "clean card commit")
 
     # Without base -> working_tree backward compatibility
-    res_no_base = eos_proof.run_pr_proof_check(
+    res_no_base = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -440,16 +440,16 @@ def test_malformed_base_yaml_fails_closed_and_no_base_preserves_compat(tmp_path:
 
     # Commit malformed YAML at base branch BEFORE PR branch forks -> merge-base is malformed -> must fail closed!
     _git(repo, "checkout", "-q", "main")
-    (repo / "eos" / "eos_repo_config.yaml").write_text("pr_proof: [unclosed\n", encoding="utf-8")
-    _git(repo, "add", "eos/eos_repo_config.yaml")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("pr_proof: [unclosed\n", encoding="utf-8")
+    _git(repo, "add", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-qm", "malformed base config")
 
     _git(repo, "checkout", "-qb", "pr-after-bad-base")
-    (repo / "eos" / "eos_repo_config.yaml").write_text("version: 1\npr_proof: {}\n", encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("version: 1\npr_proof: {}\n", encoding="utf-8")
     (repo / "src" / "app.py").write_text("def hello():\n    return 'v2-fixed'\n", encoding="utf-8")
-    _git(repo, "add", "eos/eos_repo_config.yaml", "src/app.py")
+    _git(repo, "add", "eos/cns_repo_config.yaml", "src/app.py")
     _git(repo, "commit", "-qm", "pr commit after malformed base")
-    res_bad_yaml = eos_proof.run_pr_proof_check(
+    res_bad_yaml = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -494,7 +494,7 @@ def test_publish_pypi_workflow_has_sha_pinned_attest_build_provenance() -> None:
     # Verify DOC-13 workflow hygiene check passes with zero findings on publish-pypi.yml
     doc13_findings = [
         f
-        for f in eos_doctor._scan_github_workflow_hygiene(ROOT)
+        for f in cns_doctor._scan_github_workflow_hygiene(ROOT)
         if f.get("path") == ".github/workflows/publish-pypi.yml"
     ]
     assert doc13_findings == [], doc13_findings
@@ -513,7 +513,7 @@ def test_private_card_with_public_ref_validates_with_zero_errors(tmp_path: Path)
         gitignore.read_text(encoding="utf-8") + "internal/private/\n",
         encoding="utf-8",
     )
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     cfg_data["streams"] = [
         {
@@ -549,7 +549,7 @@ def test_private_card_with_public_ref_validates_with_zero_errors(tmp_path: Path)
     rep = epic_mod.validate(epic_mod.load_epic(priv_ep_dir))
     assert rep.errors == [], rep.errors
 
-    assert eos_privacy.check_priv06_references(repo, card_path=card_path) == []
+    assert cns_privacy.check_priv06_references(repo, card_path=card_path) == []
 
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join([str(FRAMEWORK), env.get("PYTHONPATH", "")]).strip(os.pathsep)

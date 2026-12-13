@@ -18,11 +18,11 @@ for _p in (FRAMEWORK, ROOT / "scripts"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 EPIC_PY = str(FRAMEWORK / "epic.py")
@@ -46,7 +46,7 @@ def _run_cli(
     env_override: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
-    env.setdefault("EOS_VERIFY_ALLOW_SOLO", "1")
+    env.setdefault("CNS_VERIFY_ALLOW_SOLO", "1")
     if env_override:
         env.update(env_override)
     return subprocess.run(
@@ -71,15 +71,16 @@ def _setup_repo(
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
     (repo / ".gitignore").write_text(
+        ".cns-local/\n.cns-board/\n.cns-site/\n**/.cns.lock\n"
         ".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n",
         encoding="utf-8",
     )
     cfg_dir = repo / "eos"
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    base_cfg = (FRAMEWORK / "eos_repo_config.yaml").read_text(encoding="utf-8")
+    base_cfg = (FRAMEWORK / "cns_repo_config.yaml").read_text(encoding="utf-8")
     if extra_config:
         base_cfg = base_cfg.rstrip() + "\n" + extra_config.lstrip() + "\n"
-    (cfg_dir / "eos_repo_config.yaml").write_text(base_cfg, encoding="utf-8")
+    (cfg_dir / "cns_repo_config.yaml").write_text(base_cfg, encoding="utf-8")
     (repo / "src").mkdir(exist_ok=True)
     (repo / "src" / "app.py").write_text("def hello():\n    return 'v1'\n", encoding="utf-8")
 
@@ -118,13 +119,13 @@ def test_card_worktree_path_and_orchestrator_allow_sibling_reject_outside(tmp_pa
     ep = epic_mod.load_epic(ep_dir)
 
     assert epic_mod.card_worktree_path(ep, str(sib)) == sib
-    assert eos_orchestrator._validate_worktree_path(repo, str(sib)) == sib
+    assert cns_orchestrator._validate_worktree_path(repo, str(sib)) == sib
 
     outside = tmp_path / "arbitrary_outside"
     outside.mkdir()
     with pytest.raises(epic_mod.PathContainmentError, match=r"(?:outside|escapes) repository root"):
         epic_mod.card_worktree_path(ep, str(outside))
-    assert eos_orchestrator._validate_worktree_path(repo, str(outside)) is None
+    assert cns_orchestrator._validate_worktree_path(repo, str(outside)) is None
 
     _git(repo, "worktree", "remove", "--force", str(sib))
 
@@ -134,23 +135,23 @@ def test_primary_checkout_routing_from_linked_worktree(tmp_path: Path) -> None:
     linked = (tmp_path / "linked_routing_repo-wt-ide").resolve()
     _git(repo, "worktree", "add", str(linked), "-b", "feat/ide-s1-01")
 
-    # 1. Claim from inside linked worktree -> auto-binds worktree+branch, writes to primary _eos/, stamps pre-claim ref
+    # 1. Claim from inside linked worktree -> auto-binds worktree+branch, writes to primary _cns/, stamps pre-claim ref
     r_claim = _run_cli(linked, "claim", "S1-01", "--agent", "codex-wt", "--epic", "specs/EPIC_001_TST")
     assert r_claim.returncode == 0, r_claim.stderr
-    primary_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
-    linked_card = epic_mod.parse_card(linked / "specs" / "EPIC_001_TST" / "_eos" / "work" / "S1-01.md")
+    primary_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
+    linked_card = epic_mod.parse_card(linked / "specs" / "EPIC_001_TST" / "_cns" / "work" / "S1-01.md")
     assert primary_card.status == "in_progress"
     assert primary_card.opt("agent") == "codex-wt"
     assert Path(primary_card.opt("worktree")).resolve() == linked
     assert primary_card.opt("branch") == "feat/ide-s1-01"
     assert linked_card.status == "todo"
-    assert eos_rewind.resolve_pre_claim_ref(repo, "EPIC_001_TST", "S1-01", epoch=1) is not None
+    assert cns_rewind.resolve_pre_claim_ref(repo, "EPIC_001_TST", "S1-01", epoch=1) is not None
 
-    # 2. status from linked worktree mutates primary _eos/ only
+    # 2. status from linked worktree mutates primary _cns/ only
     r_st = _run_cli(linked, "status", "S1-01", "in_progress", "--note", "from linked wt", "--epic", "specs/EPIC_001_TST")
     assert r_st.returncode == 0, r_st.stderr
-    assert "from linked wt" in (ep_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
-    assert "from linked wt" not in (linked / "specs" / "EPIC_001_TST" / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    assert "from linked wt" in (ep_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    assert "from linked wt" not in (linked / "specs" / "EPIC_001_TST" / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
 
     # 3. verify executes in linked worktree cwd while writing receipt to primary _eos/
     cwd_probe = "import os, pathlib; pathlib.Path('.wt_probe').write_text(os.getcwd())"
@@ -164,7 +165,7 @@ def test_primary_checkout_routing_from_linked_worktree(tmp_path: Path) -> None:
     # Failing verify records rework_verify_fail lifecycle event in primary ledger
     r_vfail = _run_cli(linked, "verify", "S1-01", "--epic", "specs/EPIC_001_TST", "--", sys.executable, "-c", "import sys; sys.exit(2)")
     assert r_vfail.returncode == 2
-    ledger = eos_device.load_usage_ledger(repo)
+    ledger = cns_device.load_usage_ledger(repo)
     assert any(ev.get("attempt_outcome") == "rework_verify_fail" for ev in ledger.get("events") or [])
 
     # 4. checkpoint and validate from linked worktree operate on primary _eos/
@@ -176,8 +177,8 @@ def test_primary_checkout_routing_from_linked_worktree(tmp_path: Path) -> None:
     # 5. release --status done from linked worktree releases primary card and records verified_done
     r_rel = _run_cli(linked, "release", "S1-01", "--agent", "codex-wt", "--status", "done", "--epic", "specs/EPIC_001_TST")
     assert r_rel.returncode == 0, r_rel.stderr
-    assert epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md").status == "done"
-    ledger_after = eos_device.load_usage_ledger(repo)
+    assert epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md").status == "done"
+    ledger_after = cns_device.load_usage_ledger(repo)
     assert any(ev.get("attempt_outcome") == "verified_done" for ev in ledger_after.get("events") or [])
 
     _git(repo, "worktree", "remove", "--force", str(linked))
@@ -192,13 +193,13 @@ def test_claim_worktree_spawn_allowlist_and_squash_release_gate(tmp_path: Path) 
     _git(repo, "add", ".gitignore")
     _git(repo, "commit", "-qm", "ignore .env.local")
     (repo / ".env.local").write_text("APP_ENV=local\n", encoding="utf-8")
-    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
-    (repo / ".eos-local" / "worktree_env_allowlist").write_text(".env.local\n", encoding="utf-8")
+    (repo / ".cns-local").mkdir(parents=True, exist_ok=True)
+    (repo / ".cns-local" / "worktree_env_allowlist").write_text(".env.local\n", encoding="utf-8")
 
     # claim --worktree from primary checkout spawns sibling worktree + syncs allowlist
     r_cl = _run_cli(repo, "claim", "S1-01", "--agent", "coder-1", "--worktree", "--epic", str(ep_dir))
     assert r_cl.returncode == 0, r_cl.stderr
-    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     wt_path = Path(card.opt("worktree")).resolve()
     branch_name = card.opt("branch")
     assert wt_path.is_dir()
@@ -224,7 +225,7 @@ def test_claim_worktree_spawn_allowlist_and_squash_release_gate(tmp_path: Path) 
     _git(repo, "commit", "-qm", "squash merge S1-01")
     r_rel_ok = _run_cli(repo, "release", "S1-01", "--agent", "coder-1", "--status", "done", "--epic", str(ep_dir))
     assert r_rel_ok.returncode == 0, r_rel_ok.stderr
-    assert epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md").status == "done"
+    assert epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md").status == "done"
 
     # --accept-worktree override allows dirty/unmerged release with recorded reason
     wt2 = (tmp_path / "spawn_gate_repo-wt-s1-02").resolve()
@@ -245,7 +246,7 @@ def test_claim_worktree_spawn_allowlist_and_squash_release_gate(tmp_path: Path) 
         str(ep_dir),
     )
     assert r_acc.returncode == 0, r_acc.stderr
-    assert "intentionally keeping wip branch" in (ep_dir / "_eos" / "work" / "S1-02.md").read_text(encoding="utf-8")
+    assert "intentionally keeping wip branch" in (ep_dir / "_cns" / "work" / "S1-02.md").read_text(encoding="utf-8")
 
     _git(repo, "worktree", "remove", "--force", str(wt_path))
     _git(repo, "worktree", "remove", "--force", str(wt2))
@@ -300,7 +301,7 @@ def test_worktree_subcommands_list_spawn_bind_check_gc(tmp_path: Path) -> None:
     _git(repo, "worktree", "add", str(wt2), "-b", "feat/bind-s1-02")
     r_bd = _run_cli(wt2, "worktree", "bind", "S1-02", "auto", "--epic", "specs/EPIC_001_TST", "--json")
     assert r_bd.returncode == 0, r_bd.stderr
-    assert Path(epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-02.md").opt("worktree")).resolve() == wt2
+    assert Path(epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-02.md").opt("worktree")).resolve() == wt2
     _git(repo, "worktree", "remove", "--force", str(wt2))
 
 
@@ -308,7 +309,7 @@ def test_rewind_roundtrip_and_private_isolation_and_secret_safe_diffstat(tmp_pat
     repo, ep_dir = _setup_repo(tmp_path, "rewind_repo")
     # Claim S1-01 with sibling worktree
     assert _run_cli(repo, "claim", "S1-01", "--agent", "worker-1", "--worktree", "--epic", str(ep_dir)).returncode == 0
-    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     wt1 = Path(card.opt("worktree")).resolve()
 
     # Write tracked change + untracked secret .env + failing verify log + fake stale evidence_hashes
@@ -348,8 +349,8 @@ def test_rewind_roundtrip_and_private_isolation_and_secret_safe_diffstat(tmp_pat
     assert "'v1'" in (wt1 / "src" / "app.py").read_text(encoding="utf-8")
 
     # Card markdown updated cleanly, validate --strict passes, ZERO secret values or .env filename in History/card
-    card_txt = (ep_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
-    rw_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    card_txt = (ep_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    rw_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     assert rw_card.status == "todo"
     assert rw_card.opt("agent") is None
     assert rw_card.opt("started") is None
@@ -366,12 +367,12 @@ def test_rewind_roundtrip_and_private_isolation_and_secret_safe_diffstat(tmp_pat
 
     r_val = _run_cli(repo, "validate", "--strict", "--epic", str(ep_dir))
     assert r_val.returncode == 0, r_val.stdout + r_val.stderr
-    ledger = eos_device.load_usage_ledger(repo)
+    ledger = cns_device.load_usage_ledger(repo)
     assert any(ev.get("attempt_outcome") == "rework_rewind" for ev in ledger.get("events") or [])
 
     # Private card test: Negative Memory must NOT leak into committed card markdown, only local attempts + brief
     ep = epic_mod.load_epic(ep_dir)
-    c2_path = ep_dir / "_eos" / "work" / "S1-02.md"
+    c2_path = ep_dir / "_cns" / "work" / "S1-02.md"
     c2_txt = c2_path.read_text(encoding="utf-8")
     lines2 = c2_txt.splitlines()
     _fm2, _b2, fm_end2 = epic_mod.split_front_matter(c2_txt)
@@ -401,7 +402,7 @@ def test_rewind_roundtrip_and_private_isolation_and_secret_safe_diffstat(tmp_pat
 def test_reclaim_appends_count_only_diffstat_without_filenames(tmp_path: Path) -> None:
     repo, ep_dir = _setup_repo(tmp_path, "reclaim_ds_repo")
     assert _run_cli(repo, "claim", "S1-01", "--agent", "stalled-bot", "--worktree", "--epic", str(ep_dir)).returncode == 0
-    wt1 = Path(epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md").opt("worktree")).resolve()
+    wt1 = Path(epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md").opt("worktree")).resolve()
     (wt1 / "src" / "app.py").write_text("edited line\n", encoding="utf-8")
     (wt1 / ".env").write_text("SECRET_TOKEN=xyz\n", encoding="utf-8")
 
@@ -424,12 +425,12 @@ def test_reclaim_appends_count_only_diffstat_without_filenames(tmp_path: Path) -
     assert ".env" not in rec["diffstat"]
     assert "src/app.py" not in rec["diffstat"]
 
-    card_txt = (ep_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    card_txt = (ep_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
     hist_line = [ln for ln in card_txt.splitlines() if "reclaimed by owner" in ln][-1]
     assert "diffstat:" in hist_line
     assert ".env" not in hist_line
     assert "src/app.py" not in hist_line
-    ledger = eos_device.load_usage_ledger(repo)
+    ledger = cns_device.load_usage_ledger(repo)
     assert any(ev.get("attempt_outcome") == "rework_reclaim" for ev in ledger.get("events") or [])
 
     _git(repo, "worktree", "remove", "--force", str(wt1))
@@ -519,7 +520,7 @@ def test_opt_in_require_signed_commits_release_validate_and_check_pr(tmp_path: P
     assert json.loads(r_gh_fail.stdout)["signed_commits"]["ok"] is False
 
     # Unsigned commit touching DECISIONS.md causes validate --strict to fail closed
-    dec_path = ep_dir / "_eos" / "DECISIONS.md"
+    dec_path = ep_dir / "_cns" / "DECISIONS.md"
     dec_txt = dec_path.read_text(encoding="utf-8") + "\n## D-20261208-01 — Unsigned change\n\n- **Date/time (ET):** 2026-12-08 10:00\n- **By:** Tester\n- **Decision:** Test signed decisions.\n- **Verbatim:** > \"Signed only.\"\n- **Rationale:** Testing.\n- **Supersedes:** none\n- **Source:** test\n"
     dec_path.write_text(dec_txt, encoding="utf-8")
     assert _run_cli(repo, "render", "--epic", str(ep_dir)).returncode == 0
@@ -781,6 +782,6 @@ def test_rewind_primary_reset_preserves_uncommitted_claim_epoch(tmp_path: Path) 
     assert rw["claim_epoch"] == 2
     assert rw["rewound_at_epoch"] == 1
     assert "return 'v1'" in (repo / "src" / "app.py").read_text(encoding="utf-8")
-    c = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    c = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     assert c.status == "todo"
     assert epic_mod.card_claim_epoch(c) == 2

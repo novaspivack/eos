@@ -2,8 +2,8 @@
 
 1. Per-Card Budget Breach -> Raise -> Reclaim lifecycle (solo & multi-user) + orchestrator watchdog.
 2. 3-tier ``push_policy`` standard (``no_push``, ``push_on_release``, narrowed ``push_on_complete``),
-   ``eos_remote_transport`` fail-closed enforcement, ``RL-10`` contradiction linter, and
-   ``eos_guard`` advisory push warnings.
+   ``cns_remote_transport`` fail-closed enforcement, ``RL-10`` contradiction linter, and
+   ``cns_guard`` advisory push warnings.
 3. $0 Wake-on-Release (``card_freed`` / ``card_unblocked`` in ``.eos-board/events.jsonl``,
    ``epic.py wait-card``, and ``epic.py board watch --wake-on-release``) with zero unread
    coordinator directive pollution and privacy-safe metadata.
@@ -28,13 +28,13 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_guard  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_remote_transport as ert  # noqa: E402
-import eos_rules_lint  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_guard  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_remote_transport as ert  # noqa: E402
+import cns_rules_lint  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -62,27 +62,27 @@ def _init_repo_with_epic(
     _git(repo, "config", "user.email", "owner@example.com")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "schema_version: 1\nrepo_id: test-s103\n" + repo_cfg_extra,
         encoding="utf-8",
     )
 
     ep_root = (repo / ".eos-local" / "private" / epic_id) if private_epic else (repo / "specs" / epic_id)
-    eos_dir = ep_root / "_eos"
-    work_dir = eos_dir / "work"
+    cns_dir = ep_root / "_eos"
+    work_dir = cns_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     vis_line = "visibility: private\nprivate: true\n" if private_epic else ""
-    (eos_dir / "EPIC.md").write_text(
+    (cns_dir / "EPIC.md").write_text(
         f"---\nid: {epic_id}\ntitle: Test Epic\nstatus: active\nowner: owner\n{vis_line}"
         f"scope: S1-03 test epic\nsupersedes: []\nsuperseded_by: []\n"
         f"tracked_by:\n  - _eos/STATE.md\nopen_items: []\n---\n\n# Test Epic\n",
         encoding="utf-8",
     )
-    (eos_dir / "STATE.md").write_text(
+    (cns_dir / "STATE.md").write_text(
         "# STATE\n\n<!-- eos:auto:start -->\n<!-- eos:auto:end -->\n",
         encoding="utf-8",
     )
-    (eos_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
+    (cns_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
 
     for c in cards:
         cid = c["id"]
@@ -130,7 +130,7 @@ def _init_repo_with_epic(
             encoding="utf-8",
         )
 
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml")
     if not private_epic:
         _git(repo, "add", "specs")
     _git(repo, "commit", "-q", "-m", "initial fixture")
@@ -146,8 +146,8 @@ def _init_repo_with_epic(
 def test_budget_breach_raise_keeps_escalation_open_until_reclaim_resolves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, multi_user: bool
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
     extra_cfg = ""
     if multi_user:
         extra_cfg = (
@@ -176,9 +176,9 @@ def test_budget_breach_raise_keeps_escalation_open_until_reclaim_resolves(
         epic_mod.approve_card(ep, "S1-01")
 
     # 1. Initial claim fails on budget breach and opens deduplicated [Budget Escalation]
-    with pytest.raises(eos_device.CardBudgetExceededError):
+    with pytest.raises(cns_device.CardBudgetExceededError):
         epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="attempt 1")
-    with pytest.raises(eos_device.CardBudgetExceededError):
+    with pytest.raises(cns_device.CardBudgetExceededError):
         epic_mod.claim_card(ep, "S1-01", agent="worker-2", note="attempt 2")
 
     inbox_after_breach = epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
@@ -189,7 +189,7 @@ def test_budget_breach_raise_keeps_escalation_open_until_reclaim_resolves(
     assert len(budget_items) == 1
     assert budget_items[0]["status"] == "pending"
     if multi_user:
-        assert (repo / ".eos-local" / "owner_inbox.md").is_file()
+        assert (cns_config.resolve_repo_state_dir(repo, ".cns-local") / "owner_inbox.md").is_file()
 
     # 2. Raise the card's budget -> [Budget Escalation] remains visibly open until re-claimed
     card_path = ep.work / "S1-01.md"
@@ -224,8 +224,8 @@ def test_budget_breach_raise_keeps_escalation_open_until_reclaim_resolves(
 def test_multi_user_non_budget_approved_directive_still_blocks_and_pause_preserves_escalation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
     repo, ep_root = _init_repo_with_epic(
         tmp_path,
         repo_cfg_extra=(
@@ -251,15 +251,15 @@ def test_multi_user_non_budget_approved_directive_still_blocks_and_pause_preserv
     epic_mod.approve_card(ep, "S1-01")
     epic_mod.approve_card(ep, "S1-02")
 
-    with pytest.raises(eos_device.CardBudgetExceededError):
+    with pytest.raises(cns_device.CardBudgetExceededError):
         epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="breach")
 
     # Raise budget, then pause board -> claim fails, [Budget Escalation] stays pending
     cp = ep.work / "S1-01.md"
     cp.write_text(cp.read_text(encoding="utf-8").replace("max_tokens: 100", "max_tokens: 500"), encoding="utf-8")
     epic_mod.approve_card(ep, "S1-01")
-    eos_board.pause_board(repo, message="hold all claims", by="owner")
-    with pytest.raises(epic_mod.EosError):
+    cns_board.pause_board(repo, message="hold all claims", by="owner")
+    with pytest.raises(epic_mod.CnsError):
         epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="while paused")
     esc_now = [
         e for e in epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
@@ -268,7 +268,7 @@ def test_multi_user_non_budget_approved_directive_still_blocks_and_pause_preserv
     assert esc_now[0]["status"] == "pending"
 
     # Unrelated approved card directive still blocks claim_card on S1-02
-    eos_board.resume_board(repo, by="owner")
+    cns_board.resume_board(repo, by="owner")
     epic_mod.append_owner_inbox(ep, message="Wait for schema signoff", kind="directive", card_id="S1-02", author="owner")
     with pytest.raises(epic_mod.QueuePrecedenceError):
         epic_mod.claim_card(ep, "S1-02", agent="worker-1", note="should block")
@@ -277,8 +277,8 @@ def test_multi_user_non_budget_approved_directive_still_blocks_and_pause_preserv
 def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
     # Anchor now_utc +2h ahead of real wall-clock so escalate_card_budget_breach() (stamped at real now)
     # is always >30m old regardless of when the test suite runs.
     now_utc = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2)
@@ -329,7 +329,7 @@ def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
         actor="eos-budget-guard",
     )
     # Emit a fresh card_unblocked event 5m ago for S1-04 and a stale one 90m ago for S1-02
-    eos_board.emit_card_event(
+    cns_board.emit_card_event(
         repo,
         event="card_unblocked",
         epic=ep.name,
@@ -339,7 +339,7 @@ def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
         source="release",
     )
     # Backdate S1-02's event to 90m ago and add S1-04's event 5m ago
-    ev_path = eos_board._events_path(eos_board.board_dir(repo))
+    ev_path = cns_board._events_path(cns_board.board_dir(repo))
     rows = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     rows[0]["ts"] = (now_utc - timedelta(minutes=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows.append(
@@ -361,7 +361,7 @@ def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
 
     # 1. Autopilot is OFF -> S1-02 (newly_unblocked_unclaimed) and S1-03 (raised_budget_unclaimed) fire;
     #    S1-04 (5m < 30m) does NOT fire.
-    tick = eos_orchestrator.orchestrator_tick(repo, apply=True, now=now_utc)
+    tick = cns_orchestrator.orchestrator_tick(repo, apply=True, now=now_utc)
     alerts = tick["signals"]["unclaimed_watchdog_alerts"]
     by_cid = {a["card_id"]: a for a in alerts}
     assert tick["signals"]["unclaimed_watchdog_alerts_count"] == 2
@@ -371,9 +371,9 @@ def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
     assert any(act["action"] == "unclaimed_card_watchdog" for act in tick["actions"])
 
     # 2. Autopilot ON -> watchdog suppresses unclaimed alerts
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
     cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "autopilot:\n  enabled: true\n", encoding="utf-8")
-    tick_ap = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now_utc)
+    tick_ap = cns_orchestrator.orchestrator_tick(repo, apply=False, now=now_utc)
     assert tick_ap["signals"]["unclaimed_watchdog_alerts_count"] == 0
 
 
@@ -394,8 +394,8 @@ def _anchor_repo(
     card_updated: str | None = None,
     now_utc: datetime | None = None,
 ) -> tuple[Path, Any, datetime]:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
     now = now_utc or (datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2))
     upd = card_updated or _et_minutes_ago(now, 600)
     extra = "orchestrator:\n  enabled: true\n" + minutes_line + anchor_line
@@ -452,7 +452,10 @@ def _escalate_and_ack(
 def _set_acked_at(repo: Path, ep: Any, when: datetime) -> None:
     stamp = when.astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
     hit = False
-    for path in (epic_mod.owner_inbox_path(ep), repo / ".eos-local" / "owner_inbox.md"):
+    for path in (
+        epic_mod.owner_inbox_path(ep),
+        cns_config.resolve_repo_state_dir(repo, ".cns-local") / "owner_inbox.md",
+    ):
         if not path.is_file():
             continue
         txt = path.read_text(encoding="utf-8")
@@ -465,14 +468,17 @@ def _set_acked_at(repo: Path, ep: Any, when: datetime) -> None:
 
 def _backdate_escalation_created(repo: Path, ep: Any, now: datetime, minutes_ago: float) -> None:
     stamp = (now - timedelta(minutes=minutes_ago)).astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
-    for path in (epic_mod.owner_inbox_path(ep), repo / ".eos-local" / "owner_inbox.md"):
+    for path in (
+        epic_mod.owner_inbox_path(ep),
+        cns_config.resolve_repo_state_dir(repo, ".cns-local") / "owner_inbox.md",
+    ):
         if path.is_file():
             txt = path.read_text(encoding="utf-8")
             path.write_text(re.sub(r"(\*\*Created:\*\*\s*)(.+)", lambda m: m.group(1) + stamp, txt), encoding="utf-8")
 
 
 def _raised_alerts(repo: Path, now: datetime) -> list[dict[str, Any]]:
-    tick = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now)
+    tick = cns_orchestrator.orchestrator_tick(repo, apply=False, now=now)
     return [a for a in tick["signals"]["unclaimed_watchdog_alerts"] if a["reason"] == "raised_budget_unclaimed"]
 
 
@@ -497,7 +503,7 @@ def test_acked_budget_escalation_starts_clock_at_acked_at(
     assert a["idle_minutes"] == pytest.approx(45.0, abs=1.0)
     assert a["since"] == (now - timedelta(minutes=45)).strftime("%Y-%m-%dT%H:%M:00Z")
     if multi_user:
-        assert (repo / ".eos-local" / "owner_inbox.md").is_file()
+        assert (cns_config.resolve_repo_state_dir(repo, ".cns-local") / "owner_inbox.md").is_file()
 
 
 def test_acked_clock_below_threshold_does_not_fire_and_uses_ack_not_creation(
@@ -539,25 +545,25 @@ def test_escalation_anchor_mode_ignores_acked_entries(tmp_path: Path, monkeypatc
     repo, ep, now = _anchor_repo(tmp_path, monkeypatch, anchor_line="  unclaimed_watchdog_anchor: escalation\n")
     _escalate_and_ack(repo, ep, acked_minutes_ago=90, now=now)
     assert _raised_alerts(repo, now) == []
-    cfg = eos_config.load_orchestrator_config(epic_mod._effective_repo_config(repo))
+    cfg = cns_config.load_orchestrator_config(epic_mod._effective_repo_config(repo))
     assert cfg["unclaimed_watchdog_anchor"] == "escalation"
 
 
 def test_anchor_config_default_nested_and_validation() -> None:
-    assert eos_config.load_orchestrator_config({})["unclaimed_watchdog_anchor"] == "ack"
-    assert eos_config.load_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": " Escalation "}})[
+    assert cns_config.load_orchestrator_config({})["unclaimed_watchdog_anchor"] == "ack"
+    assert cns_config.load_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": " Escalation "}})[
         "unclaimed_watchdog_anchor"
     ] == "escalation"
-    assert eos_config.load_orchestrator_config(
+    assert cns_config.load_orchestrator_config(
         {"orchestrator": {"unclaimed_watchdog": {"enabled": True, "anchor": "escalation"}}}
     )["unclaimed_watchdog_anchor"] == "escalation"
-    assert eos_config.load_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "bogus"}})[
+    assert cns_config.load_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "bogus"}})[
         "unclaimed_watchdog_anchor"
     ] == "ack"
-    assert eos_config.validate_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "ack"}}) == []
-    errs = eos_config.validate_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "bogus"}})
+    assert cns_config.validate_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "ack"}}) == []
+    errs = cns_config.validate_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "bogus"}})
     assert any("unclaimed_watchdog_anchor" in e for e in errs)
-    errs = eos_config.validate_orchestrator_config(
+    errs = cns_config.validate_orchestrator_config(
         {"orchestrator": {"unclaimed_watchdog": {"anchor": "nope"}}}
     )
     assert any("unclaimed_watchdog.anchor" in e for e in errs)
@@ -594,8 +600,8 @@ def test_watch_stops_after_claim_release_close_or_reblock(tmp_path: Path, monkey
     _patch_card(ep, "S1-03", f"started: \"{_et_minutes_ago(now, 300)}\"\n", "")
 
     # (d) claim released after the ack leaves a card_freed event -> stop
-    eos_board.emit_card_event(repo, event="card_freed", epic=ep.name, card_id="S1-03", status="todo", claim_epoch=1)
-    ev_path = eos_board._events_path(eos_board.board_dir(repo))
+    cns_board.emit_card_event(repo, event="card_freed", epic=ep.name, card_id="S1-03", status="todo", claim_epoch=1)
+    ev_path = cns_board._events_path(cns_board.board_dir(repo))
     rows = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     rows[-1]["ts"] = (now - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     ev_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
@@ -627,42 +633,42 @@ def test_acked_watchdog_respects_autopilot_and_zero_tax_default(
     repo, ep, now = _anchor_repo(tmp_path, monkeypatch)
     _escalate_and_ack(repo, ep, acked_minutes_ago=90, now=now)
     assert len(_raised_alerts(repo, now)) == 1
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
     original = cfg_p.read_text(encoding="utf-8")
     cfg_p.write_text(original + "autopilot:\n  enabled: true\n", encoding="utf-8")
     assert _raised_alerts(repo, now) == []
     cfg_p.write_text(original.replace("  unclaimed_watchdog_minutes: 30\n", ""), encoding="utf-8")
-    tick = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now)
+    tick = cns_orchestrator.orchestrator_tick(repo, apply=False, now=now)
     assert tick["signals"]["unclaimed_watchdog_alerts_count"] == 0
 
 
 # ---------------------------------------------------------------------------
-# 2. No Auto-Push Policy Standard (IDE-34) + RL-10 + eos_guard
+# 2. No Auto-Push Policy Standard (IDE-34) + RL-10 + cns_guard
 # ---------------------------------------------------------------------------
 
 
 def test_push_policy_three_tier_config_and_remote_transport_fail_closed(tmp_path: Path) -> None:
-    assert eos_config.VALID_PUSH_POLICIES == ("no_push", "push_on_release", "push_on_complete")
-    assert eos_config.DEFAULT_PUSH_POLICY == "no_push"
-    assert eos_config.resolve_push_policy({}) == "no_push"
-    assert eos_config.resolve_push_policy({"push_policy": "push_on_release"}) == "push_on_release"
-    assert eos_config.resolve_push_policy(
+    assert cns_config.VALID_PUSH_POLICIES == ("no_push", "push_on_release", "push_on_complete")
+    assert cns_config.DEFAULT_PUSH_POLICY == "no_push"
+    assert cns_config.resolve_push_policy({}) == "no_push"
+    assert cns_config.resolve_push_policy({"push_policy": "push_on_release"}) == "push_on_release"
+    assert cns_config.resolve_push_policy(
         {"push_policy": "push_on_complete"},
         master_policy={"push_policy": "push_on_release"},
     ) == "push_on_release"
 
-    assert eos_config.validate_push_policy_config({"push_policy": "no_push"}) == []
-    assert eos_config.validate_push_policy_config({"push_policy": "push_on_release"}) == []
-    assert eos_config.validate_push_policy_config({"push_policy": "push_on_complete"}) == []
-    assert eos_config.validate_push_policy_config({"push_policy": "yolo_push"}) != []
+    assert cns_config.validate_push_policy_config({"push_policy": "no_push"}) == []
+    assert cns_config.validate_push_policy_config({"push_policy": "push_on_release"}) == []
+    assert cns_config.validate_push_policy_config({"push_policy": "push_on_complete"}) == []
+    assert cns_config.validate_push_policy_config({"push_policy": "yolo_push"}) != []
 
-    assert eos_config.push_policy_allows_autonomous_push("no_push") is False
-    assert eos_config.push_policy_allows_autonomous_push("push_on_release") is False
-    assert eos_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="worker", at_exit_gate=True) is False
-    assert eos_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="orchestrator", at_exit_gate=False) is False
-    assert eos_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="orchestrator", at_exit_gate=True) is True
+    assert cns_config.push_policy_allows_autonomous_push("no_push") is False
+    assert cns_config.push_policy_allows_autonomous_push("push_on_release") is False
+    assert cns_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="worker", at_exit_gate=True) is False
+    assert cns_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="orchestrator", at_exit_gate=False) is False
+    assert cns_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="orchestrator", at_exit_gate=True) is True
 
-    # eos_remote_transport.evaluate_auto_pr_gate preserves 8-arg legacy compatibility and enforces 3-tier push_policy
+    # cns_remote_transport.evaluate_auto_pr_gate preserves 8-arg legacy compatibility and enforces 3-tier push_policy
     assert ert.evaluate_auto_pr_gate(True, True, True, True, True, True, True, True) == "allow_draft_pr"
     assert ert.evaluate_auto_pr_gate(
         True, True, True, True, True, True, True, True, push_policy="push_on_release"
@@ -724,7 +730,7 @@ def test_push_policy_three_tier_config_and_remote_transport_fail_closed(tmp_path
     with pytest.raises(ert.RemoteTransportPushError) as pr_exc:
         ert.open_autopilot_pr(
             repo,
-            owner_repo="novaspivack/eos",
+            owner_repo="swarmcns/swarmcns",
             branch="eos/autopilot/test-branch",
             base_branch="main",
             title="Test",
@@ -743,7 +749,7 @@ def test_rl10_detects_auto_push_contradictions_without_doc_false_positives(tmp_p
     # 1. Valid-pass prose explaining push_policy & prohibitive rules -> zero RL-10 findings
     (repo / "AGENTS.md").write_text(
         "# Repo Rules\n\n"
-        "Follow `eos/EOS_AGENT_RULES.md`.\n"
+        "Follow `eos/CNS_AGENT_RULES.md`.\n"
         "- Under `push_policy: push_on_release`, create local commits and never auto-push.\n"
         "- Replaces the old \"push after every verified unit\" default.\n"
         "- `push_policy: push_on_complete` restricts pushes to an orchestrator at exit gate.\n"
@@ -751,19 +757,19 @@ def test_rl10_detects_auto_push_contradictions_without_doc_false_positives(tmp_p
         "\n```markdown\nAuto-push every verified unit to origin/main.\n```\n",
         encoding="utf-8",
     )
-    clean_rep = eos_rules_lint.lint_repo_rules(repo)
+    clean_rep = cns_rules_lint.lint_repo_rules(repo)
     assert clean_rep["strict_ok"] is True
     assert not any(f["code"] == "RL-10" for f in clean_rep["findings"])
 
     # 2. Positive detection: repo rule directing auto-push under push_on_release / no_push
     (repo / "AGENTS.md").write_text(
         "# Bad Rules\n\n"
-        "Follow `eos/EOS_AGENT_RULES.md`.\n"
+        "Follow `eos/CNS_AGENT_RULES.md`.\n"
         "- Auto-push every verified unit to origin/main.\n"
         "- Always run `git push origin main` after tests pass.\n",
         encoding="utf-8",
     )
-    bad_rep = eos_rules_lint.lint_repo_rules(repo)
+    bad_rep = cns_rules_lint.lint_repo_rules(repo)
     rl10_findings = [f for f in bad_rep["findings"] if f["code"] == "RL-10"]
     assert len(rl10_findings) == 2
     assert all(f["layer"] == "L3_repo_contract" for f in rl10_findings)
@@ -776,23 +782,23 @@ def test_rl10_detects_auto_push_contradictions_without_doc_false_positives(tmp_p
         "# Global\n- Commit and push after every verified change.\n",
         encoding="utf-8",
     )
-    (repo / "AGENTS.md").write_text("Follow `eos/EOS_AGENT_RULES.md`.\n", encoding="utf-8")
-    glob_rep = eos_rules_lint.lint_repo_rules(repo, include_global=True, global_home=fake_home)
+    (repo / "AGENTS.md").write_text("Follow `eos/CNS_AGENT_RULES.md`.\n", encoding="utf-8")
+    glob_rep = cns_rules_lint.lint_repo_rules(repo, include_global=True, global_home=fake_home)
     glob_rl10 = [f for f in glob_rep["findings"] if f["code"] == "RL-10"]
     assert len(glob_rl10) == 1
     assert glob_rl10[0]["layer"] == "L4_personal"
 
     # 4. Under push_policy: push_on_complete, RL-10 does not trigger on exit-gate rules
-    txt_rep = eos_rules_lint.lint_rule_text(
+    txt_rep = cns_rules_lint.lint_rule_text(
         "- Orchestrator pushes at epic exit gate.\n",
         push_policy="push_on_complete",
     )
     assert not any(f["code"] == "RL-10" for f in txt_rep["findings"])
 
 
-def test_eos_guard_advisory_warning_on_git_push(tmp_path: Path) -> None:
+def test_cns_guard_advisory_warning_on_git_push(tmp_path: Path) -> None:
     repo_no, _ = _init_repo_with_epic(tmp_path / "r_no", repo_cfg_extra="push_policy: no_push\n")
-    res_no = eos_guard.check_command_safety(repo_no, "git push origin main")
+    res_no = cns_guard.check_command_safety(repo_no, "git push origin main")
     assert res_no["decision"] == "allow"
     assert res_no["allowed"] is True
     assert res_no["push_policy"] == "no_push"
@@ -801,19 +807,19 @@ def test_eos_guard_advisory_warning_on_git_push(tmp_path: Path) -> None:
     assert any("push_policy='no_push'" in r for r in res_no["reasons"])
 
     repo_rel, _ = _init_repo_with_epic(tmp_path / "r_rel", repo_cfg_extra="push_policy: push_on_release\n")
-    res_rel = eos_guard.check_command_safety(repo_rel, "git push origin feature/x")
+    res_rel = cns_guard.check_command_safety(repo_rel, "git push origin feature/x")
     assert res_rel["decision"] == "allow"
     assert res_rel["push_policy"] == "push_on_release"
     assert "push_policy_advisory" in res_rel["matched_rules"]
     assert len(res_rel["warnings"]) == 1
 
     # Explicit human approval or push_on_complete suppresses autonomous-push advisory
-    res_human = eos_guard.check_command_safety(repo_no, "git push origin main", explicit_human_approval=True)
+    res_human = cns_guard.check_command_safety(repo_no, "git push origin main", explicit_human_approval=True)
     assert res_human["warnings"] == []
     assert "push_policy_advisory" not in res_human["matched_rules"]
 
     repo_comp, _ = _init_repo_with_epic(tmp_path / "r_comp", repo_cfg_extra="push_policy: push_on_complete\n")
-    res_comp = eos_guard.check_command_safety(repo_comp, "git push origin main")
+    res_comp = cns_guard.check_command_safety(repo_comp, "git push origin main")
     assert res_comp["warnings"] == []
     assert "push_policy_advisory" not in res_comp["matched_rules"]
 
@@ -826,8 +832,8 @@ def test_eos_guard_advisory_warning_on_git_push(tmp_path: Path) -> None:
 def test_wake_on_release_events_privacy_and_zero_coordinator_unread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
     repo, ep_root = _init_repo_with_epic(
         tmp_path,
         cards=(
@@ -841,7 +847,7 @@ def test_wake_on_release_events_privacy_and_zero_coordinator_unread(
     epic_mod.claim_card(ep, "S1-01", agent="w1", note="working")
     epic_mod.release_card(ep, "S1-01", status="todo", agent="w1", note="yielded")
 
-    events = eos_board.read_board_events(repo)
+    events = cns_board.read_board_events(repo)
     assert len(events) == 1
     ev1 = events[0]
     assert ev1["event"] == "card_freed"
@@ -861,14 +867,14 @@ def test_wake_on_release_events_privacy_and_zero_coordinator_unread(
     # 2. Claim S1-01 again, then force-reclaim -> emits card_freed (source="reclaim")
     epic_mod.claim_card(ep, "S1-01", agent="w2", note="reclaimed target")
     epic_mod.reclaim_card(ep, "S1-01", by_handle="coordinator", reason="stalled test", force=True)
-    events = eos_board.read_board_events(repo)
+    events = cns_board.read_board_events(repo)
     assert events[-1]["event"] == "card_freed"
     assert events[-1]["source"] == "reclaim"
 
     # 3. Complete S1-01 -> emits card_unblocked for downstream S1-02
     epic_mod.claim_card(ep, "S1-01", agent="w3", note="finish S1-01")
     epic_mod.release_card(ep, "S1-01", status="done", agent="w3", note="verified; pytest passed")
-    events = eos_board.read_board_events(repo)
+    events = cns_board.read_board_events(repo)
     assert events[-1]["event"] == "card_unblocked"
     assert events[-1]["card_id"] == "S1-02"
     assert events[-1]["trigger_card_id"] == "S1-01"
@@ -887,22 +893,22 @@ def test_wake_on_release_events_privacy_and_zero_coordinator_unread(
     priv_ep = epic_mod.load_epic(priv_ep_root)
     epic_mod.claim_card(priv_ep, "S1-01", agent="w-priv", note="work")
     epic_mod.release_card(priv_ep, "S1-01", status="done", agent="w-priv", note="done; pytest passed")
-    priv_evs = eos_board.read_board_events(priv_repo)
+    priv_evs = cns_board.read_board_events(priv_repo)
     assert priv_evs and priv_evs[-1]["private"] is True
     raw_priv = json.dumps(priv_evs)
     assert "Confidential M&A Plan" not in raw_priv
     assert "internal/private/ma.md" not in raw_priv
 
     # 5. Strictly separated from messages.jsonl: coordinator unread messages remain 0
-    unread_for_coord = eos_board.read_messages(repo, for_agent="coordinator", unread_only=True)
+    unread_for_coord = cns_board.read_messages(repo, for_agent="coordinator", unread_only=True)
     assert unread_for_coord == []
 
 
 def test_wait_card_and_board_watch_wake_on_release_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
-    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
     repo, ep_root = _init_repo_with_epic(
         tmp_path,
         cards=(
@@ -961,8 +967,8 @@ def test_wait_card_and_board_watch_wake_on_release_cli(
         "board", "watch", "S1-02", "--wake-on-release", "--repo", str(repo),
         "--timeout", "0.2", "--poll-interval", "0.02", "--json",
     ])
-    assert rc_bw == eos_board.EXIT_CARD_RELEASED == 14
+    assert rc_bw == cns_board.EXIT_CARD_RELEASED == 14
     bw_out = json.loads(capsys.readouterr().out)
     assert bw_out["status"] == "CARD_RELEASED"
     assert bw_out["card_id"] == "S1-02"
-    assert eos_board.read_messages(repo, for_agent="coordinator", unread_only=True) == []
+    assert cns_board.read_messages(repo, for_agent="coordinator", unread_only=True) == []

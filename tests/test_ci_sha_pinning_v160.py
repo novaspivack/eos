@@ -15,12 +15,23 @@ ELAN_PINNED_URL_RE = re.compile(
 )
 HEX64_RE = re.compile(r"\b[0-9a-f]{64}\b")
 
-EXPECTED_SELF_V1_REFS: dict[str, set[str]] = {
-    ".github/workflows/eos-pr-proof-reusable.yml": {
-        "novaspivack/eos/actions/eos-proof-check@v1",
+EXPECTED_SELF_V2_REFS: dict[str, set[str]] = {
+    ".github/workflows/cns-pr-proof-reusable.yml": {
+        "swarmcns/swarmcns/actions/cns-proof-check@v2",
     },
-    "examples/ci/eos-pr-proof.yml": {
-        "novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1",
+    "actions/eos-proof-check/action.yml": {
+        "swarmcns/swarmcns/actions/cns-proof-check@v2",
+    },
+    "examples/ci/cns-pr-proof.yml": {
+        "swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v2",
+    },
+}
+ALLOWED_LOCAL_SHIM_REFS: dict[str, set[str]] = {
+    ".github/workflows/eos-pr-proof-reusable.yml": {
+        "./.github/workflows/cns-pr-proof-reusable.yml",
+    },
+    ".github/workflows/cns-pr-proof.yml": {
+        "./actions/cns-proof-check",
     },
 }
 
@@ -55,7 +66,7 @@ def test_all_workflows_and_actions_pin_third_party_uses_to_40_char_shas() -> Non
     yaml_files = _iter_ci_yaml_files()
     assert yaml_files, "Expected CI workflow and action YAML files"
 
-    observed_self_v1: dict[str, set[str]] = {}
+    observed_self_v2: dict[str, set[str]] = {}
 
     for path in yaml_files:
         rel = path.relative_to(ROOT).as_posix()
@@ -64,19 +75,21 @@ def test_all_workflows_and_actions_pin_third_party_uses_to_40_char_shas() -> Non
 
         uses_refs = _collect_uses_refs(doc)
         for ref in uses_refs:
-            if ref.startswith("novaspivack/eos/"):
-                observed_self_v1.setdefault(rel, set()).add(ref)
-                assert ref.endswith("@v1"), (
-                    f"First-party self-ref in {rel} must use floating @v1 tag: {ref!r}"
+            if ref.startswith("swarmcns/swarmcns/"):
+                observed_self_v2.setdefault(rel, set()).add(ref)
+                assert ref.endswith("@v2"), (
+                    f"First-party self-ref in {rel} must use floating @v2 tag: {ref!r}"
                 )
+            elif ref in ALLOWED_LOCAL_SHIM_REFS.get(rel, set()):
+                assert (ROOT / ref[2:]).exists(), f"Missing local workflow/action target {ref!r} in {rel}"
             else:
                 assert SHA40_USES_RE.fullmatch(ref), (
                     f"Unpinned third-party uses ref in {rel}: {ref!r} (expected 40-char hex SHA)"
                 )
 
-    for rel, expected_refs in EXPECTED_SELF_V1_REFS.items():
-        assert observed_self_v1.get(rel) == expected_refs, (
-            f"Expected intact first-party @v1 self-refs in {rel}: {expected_refs}, got {observed_self_v1.get(rel)}"
+    for rel, expected_refs in EXPECTED_SELF_V2_REFS.items():
+        assert observed_self_v2.get(rel) == expected_refs, (
+            f"Expected intact first-party @v2 self-refs in {rel}: {expected_refs}, got {observed_self_v2.get(rel)}"
         )
 
 

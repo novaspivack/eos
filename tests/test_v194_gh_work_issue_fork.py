@@ -15,10 +15,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-if str(FRAMEWORK) not in sys.path:
-    sys.path.insert(0, str(FRAMEWORK))
+SCRIPTS = ROOT / "scripts"
+for p in (ROOT, FRAMEWORK, SCRIPTS):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
 
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
@@ -43,7 +43,7 @@ def _init_repo_with_holdouts(tmp_path: Path, name: str = "fork_holdout_repo") ->
     (repo / ".gitignore").write_text(".eos-local/\ninternal/\n", encoding="utf-8")
     installer.install(repo, modules=("github_bridge",))
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data["holdout"] = {"paths": ["holdouts/**", "evals/secret_dir"]}
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
@@ -116,7 +116,7 @@ def test_work_issue_fork_blocks_holdout_paths_and_protected_paths(tmp_path: Path
 
 def test_fork_coordinator_workflow_blocks_holdout_paths_in_issue_and_pr_jobs(tmp_path: Path) -> None:
     repo, ep_dir = _init_repo_with_holdouts(tmp_path, "wf_holdout_repo")
-    wf_path = ROOT / "examples" / "ci" / "eos-fork-coordinator.yml"
+    wf_path = ROOT / "examples" / "ci" / "cns-fork-coordinator.yml"
     doc = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
 
     # 1. Stage 1a: fork-issue-claim rejects issue targeting holdout path

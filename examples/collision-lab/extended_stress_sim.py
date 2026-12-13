@@ -27,9 +27,9 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_config  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_rewind  # noqa: E402
+import cns_config  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_rewind  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -101,7 +101,7 @@ def run_extended_stress_lab(*, agents: int = 12, python_executable: str | None =
         _git(repo, "config", "commit.gpgsign", "false")
 
         (repo / "eos").mkdir(parents=True, exist_ok=True)
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             "\n".join(
                 [
                     "repo_id: eos-extended-collision-lab",
@@ -157,8 +157,8 @@ def run_extended_stress_lab(*, agents: int = 12, python_executable: str | None =
             env["HOME"] = str(tmp_root / f"home_{idx:02d}")
             Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
             env["PYTHONPATH"] = os.pathsep.join([str(FRAMEWORK_DIR), *(p for p in sys.path if p)])
-            env["EOS_AGENT"] = agent
-            env[eos_config.CONFIG_ENV_VAR] = str(repo / "eos" / "eos_repo_config.yaml")
+            env["CNS_AGENT"] = agent
+            env[cns_config.CONFIG_ENV_VAR] = str(repo / "eos" / "cns_repo_config.yaml")
             proc = subprocess.Popen(
                 [
                     py_exe,
@@ -215,14 +215,14 @@ def run_extended_stress_lab(*, agents: int = 12, python_executable: str | None =
             f"STALL = 1\nTOKEN = '{secret_canary}'\n",
             encoding="utf-8",
         )
-        diff_res = eos_diff.collect_card_dirty_diff(
+        diff_res = cns_diff.collect_card_dirty_diff(
             repo,
             epic_id="EPIC_001_EXT",
             card_id="S2-01",
             card_meta=s2_card.meta,
         )
-        diff_text = eos_diff.format_dirty_diff_text(diff_res)
-        diff_redacted_ok = secret_canary not in diff_text and eos_diff.REDACTED_SECRET_MARKER in diff_text
+        diff_text = cns_diff.format_dirty_diff_text(diff_res)
+        diff_redacted_ok = secret_canary not in diff_text and cns_diff.REDACTED_SECRET_MARKER in diff_text
 
         rw_res = epic_mod.rewind_card(
             ep,
@@ -234,7 +234,7 @@ def run_extended_stress_lab(*, agents: int = 12, python_executable: str | None =
         )
         rewind_ok = bool(rw_res.get("ok") and rw_res.get("archived") and rw_res.get("reset"))
         s2_after = epic_mod.parse_card(ep.work / "S2-01.md")
-        neg_mem_ok = eos_rewind.NEGATIVE_MEMORY_HEADING in (ep.work / "S2-01.md").read_text(encoding="utf-8")
+        neg_mem_ok = cns_rewind.NEGATIVE_MEMORY_HEADING in (ep.work / "S2-01.md").read_text(encoding="utf-8")
         epic_mod.claim_card(ep, "S2-01", agent="fresh-worker", expected_claim_epoch=2, session_id="sess-fresh-2")
         reclaim_epoch_ok = epic_mod.card_claim_epoch(epic_mod.parse_card(ep.work / "S2-01.md")) == 3
 

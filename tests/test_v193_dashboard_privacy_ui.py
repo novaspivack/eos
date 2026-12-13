@@ -27,10 +27,10 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -102,11 +102,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -126,7 +126,7 @@ def _init_git_repo(tmp_path: Path, name: str = "privacy-ui-repo") -> Path:
     _git(repo, "remote", "add", "origin", f"https://github.com/example/{name}.git")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump({"repo_id": name, "site": {"title": name}}, sort_keys=False),
         encoding="utf-8",
     )
@@ -135,13 +135,13 @@ def _init_git_repo(tmp_path: Path, name: str = "privacy-ui-repo") -> Path:
     epic_mod.init_epic(epic_dir, "EPIC_001_PRV", "Privacy UI Epic", light=True)
     ep = epic_mod.load_epic(epic_dir)
     epic_mod.new_card(ep, "S1-01", "Tracked Sample Card", "S1")
-    secret_card = epic_dir / "_eos" / "work" / "S1-02.md"
+    secret_card = epic_dir / "_cns" / "work" / "S1-02.md"
     secret_card.write_text(
         "---\nid: S1-02\ntitle: Secret Leak Card\nstage: S1\nstatus: todo\n---\n\n"
         + "token=" + "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz12345\n",
         encoding="utf-8",
     )
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md", "specs/EPIC_001_PRV/_eos/work/S1-01.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md", "specs/EPIC_001_PRV/_cns/work/S1-01.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -538,15 +538,15 @@ function createDomSandbox(opts = {}) {
 
 def test_node_privacy_settings_live_writable_backend_roundtrip(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
-    wr_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    wr_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
         # Pre-seed a clean snapshot and exercise Node app.js bridged directly to wr_srv via _dispatch_site-like JSON payloads
-        snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+        snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
         _, initial_posture = _dispatch_site(wr_srv, "GET", "/api/privacy/posture")
         assert initial_posture["ok"] is True
 
         # Switch posture to private_team via backend
-        hdrs = {"X-EOS-CSRF": wr_srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_srv.cns_csrf_token}
         st_pin, pinned_payload = _dispatch_site(
             wr_srv, "POST", "/api/privacy/posture", body_json={"repo_posture": "private_team"}, headers=hdrs
         )
@@ -557,7 +557,7 @@ def test_node_privacy_settings_live_writable_backend_roundtrip(tmp_path: Path) -
             wr_srv,
             "POST",
             "/api/privacy/exception",
-            body_json={"rel_path": "specs/EPIC_001_PRV/_eos/work/S1-02.md", "rule_code": "PRIV-02", "reason": "bad"},
+            body_json={"rel_path": "specs/EPIC_001_PRV/_cns/work/S1-02.md", "rule_code": "PRIV-02", "reason": "bad"},
             headers=hdrs,
         )
         assert st_l0 == 400 and l0_payload["error"] == "deny_hard_never_commit"
@@ -568,7 +568,7 @@ def test_node_privacy_settings_live_writable_backend_roundtrip(tmp_path: Path) -
             "POST",
             "/api/privacy/exception",
             body_json={
-                "rel_path": "specs/EPIC_001_PRV/_eos/work/S1-01.md",
+                "rel_path": "specs/EPIC_001_PRV/_cns/work/S1-01.md",
                 "rule_code": "PRIV-02",
                 "reason": "Public design summary approved",
                 "expires_at": "2027-01-31T00:00:00Z",
@@ -602,7 +602,7 @@ const okPayload = {json.dumps(ok_payload)};
 const afterGrant = {json.dumps(after_grant)};
 const revPayload = {json.dumps(rev_payload)};
 const afterRevoke = {json.dumps(after_revoke)};
-const csrfToken = {json.dumps(wr_srv.eos_csrf_token)};
+const csrfToken = {json.dumps(wr_srv.cns_csrf_token)};
 
 const byId = new Map();
 const makeEl = (tag, props = {{}}) => {{
@@ -705,13 +705,13 @@ const sandbox = {{
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => currentPrivacyState }};
     }}
     if (url === "/api/privacy/posture" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       assert.strictEqual(bodyObj.repo_posture, "private_team");
       currentPrivacyState = pinnedPayload;
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => pinnedPayload }};
     }}
     if (url === "/api/privacy/exception" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       if (bodyObj.rel_path.includes("S1-02.md")) {{
         return {{ ok: false, status: 400, headers: {{ get: () => null }}, json: async () => l0Payload }};
       }}
@@ -719,7 +719,7 @@ const sandbox = {{
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => okPayload }};
     }}
     if (url === "/api/privacy/exception-revoke" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       currentPrivacyState = afterRevoke;
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => revPayload }};
     }}
@@ -745,7 +745,7 @@ const app = sandbox.module.exports;
 
   // Attempt Layer-0 secret exemption -> localized Layer-0 denial message rendered
   const errRes = await app.addPrivacyException(
-    {{ rel_path: "specs/EPIC_001_PRV/_eos/work/S1-02.md", rule_code: "PRIV-02", reason: "bad" }},
+    {{ rel_path: "specs/EPIC_001_PRV/_cns/work/S1-02.md", rule_code: "PRIV-02", reason: "bad" }},
     byId.get("privacyExcStatus"),
     byId.get("privacyExcSubmitBtn")
   );
@@ -756,7 +756,7 @@ const app = sandbox.module.exports;
 
   // Valid exception -> list updates with dir="ltr" rel_path and sha256 prefix + Revoke button
   const okRes = await app.addPrivacyException(
-    {{ rel_path: "specs/EPIC_001_PRV/_eos/work/S1-01.md", rule_code: "PRIV-02", reason: "Public design summary approved", expires_at: "2027-01-31T00:00:00Z" }},
+    {{ rel_path: "specs/EPIC_001_PRV/_cns/work/S1-01.md", rule_code: "PRIV-02", reason: "Public design summary approved", expires_at: "2027-01-31T00:00:00Z" }},
     byId.get("privacyExcStatus"),
     byId.get("privacyExcSubmitBtn")
   );
@@ -764,7 +764,7 @@ const app = sandbox.module.exports;
   assert.strictEqual(byId.get("privacyExceptionsList").children.length, 1);
   const excRow = byId.get("privacyExceptionsList").children[0];
   const metaChildren = excRow.children[0].children[0].children;
-  assert.strictEqual(metaChildren[0].textContent, "specs/EPIC_001_PRV/_eos/work/S1-01.md");
+  assert.strictEqual(metaChildren[0].textContent, "specs/EPIC_001_PRV/_cns/work/S1-01.md");
   assert.strictEqual(metaChildren[0].getAttribute("dir"), "ltr");
   assert.strictEqual(metaChildren[2].getAttribute("dir"), "ltr");
   assert(metaChildren[2].textContent.startsWith("sha256:"));

@@ -1,9 +1,9 @@
 """Comprehensive S2-07 integration & unit shakeout tests for:
-- Cross-platform OS background service installers (`eos_service.py`: macOS/Linux/Windows)
-- Strictly opt-in background service consent (`eos_init.py`)
-- Hardened Email-to-CoS & outbound engine (`eos_email_cos.py`)
-- Hardened Streamable-HTTP MCP (`eos_mcp_http.py`)
-- Hardened Archive/Trash lifecycle & reference integrity (`eos_card_lifecycle.py`)
+- Cross-platform OS background service installers (`cns_service.py`: macOS/Linux/Windows)
+- Strictly opt-in background service consent (`cns_init.py`)
+- Hardened Email-to-CoS & outbound engine (`cns_email_cos.py`)
+- Hardened Streamable-HTTP MCP (`cns_mcp_http.py`)
+- Hardened Archive/Trash lifecycle & reference integrity (`cns_card_lifecycle.py`)
 - Background Services & Auto-Start handbook validation
 """
 
@@ -29,11 +29,11 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_card_lifecycle  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_init  # noqa: E402
-import eos_mcp_http  # noqa: E402
-import eos_service  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_init  # noqa: E402
+import cns_mcp_http  # noqa: E402
+import cns_service  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -57,7 +57,7 @@ def _init_git_repo(tmp_path: Path, name: str = "repo") -> Path:
     (repo / "README.md").write_text("# Shakeout Test Repo\n", encoding="utf-8")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-site/\n.eos-board/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: shakeout-test\n"
         "streams:\n"
         "  - id: inbox\n"
@@ -125,16 +125,16 @@ def _write_card(
 
 
 # ---------------------------------------------------------------------------
-# 1. Cross-Platform Background Service Installer (`eos_service.py`)
+# 1. Cross-Platform Background Service Installer (`cns_service.py`)
 # ---------------------------------------------------------------------------
 
 
-def test_eos_service_render_macos_linux_windows_deterministic_and_valid(tmp_path: Path) -> None:
+def test_cns_service_render_macos_linux_windows_deterministic_and_valid(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "svc_repo")
     (repo / "eos" / "epic.py").write_text("# stub\n", encoding="utf-8")
 
     # 1. macOS launchd: KeepAlive ONLY for long-running services; StartInterval for periodic watchers
-    mac = eos_service.render_service_configs(
+    mac = cns_service.render_service_configs(
         repo,
         os_name="macos",
         services=("watcher", "reflex", "dashboard", "mcp_http"),
@@ -151,7 +151,7 @@ def test_eos_service_render_macos_linux_windows_deterministic_and_valid(tmp_path
     by_svc_mac = {s["service"]: s for s in mac["services"]}
 
     watcher_plist = plistlib.loads(by_svc_mac["watcher"]["content"].encode("utf-8"))
-    assert watcher_plist["Label"] == "dev.epicos.watcher"
+    assert watcher_plist["Label"] == "ai.swarmcns.watcher"
     assert watcher_plist["RunAtLoad"] is True
     assert watcher_plist["KeepAlive"] is False
     assert watcher_plist["StartInterval"] == 45
@@ -174,7 +174,7 @@ def test_eos_service_render_macos_linux_windows_deterministic_and_valid(tmp_path
     assert "owner_readonly" in mcp_plist["ProgramArguments"]
 
     # 2. Linux systemd --user: .service + .timer with Persistent=true + linger guidance
-    lin = eos_service.render_service_configs(
+    lin = cns_service.render_service_configs(
         repo,
         os_name="linux",
         services=("watcher", "reflex", "dashboard"),
@@ -193,7 +193,7 @@ def test_eos_service_render_macos_linux_windows_deterministic_and_valid(tmp_path
     assert "Restart=on-failure" in by_svc_lin["dashboard"]["content"]
 
     # 3. Windows Task Scheduler XML: valid XML, AtLogon, StartWhenAvailable, LeastPrivilege
-    win = eos_service.render_service_configs(
+    win = cns_service.render_service_configs(
         repo,
         os_name="windows",
         services=("watcher", "reflex", "dashboard", "mcp_http"),
@@ -209,7 +209,7 @@ def test_eos_service_render_macos_linux_windows_deterministic_and_valid(tmp_path
         assert "<LogonTrigger>" in item["content"]
 
 
-def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
+def test_cns_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _init_git_repo(tmp_path, "svc_lifecycle_repo")
@@ -220,8 +220,8 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
     global_eos.write_text("#!/bin/sh\n", encoding="utf-8")
 
     # Package / wheel mode resolves global eos binary cleanly without repo epic.py
-    monkeypatch.setenv("EOS_PACKAGE_INSTALL", "1")
-    pkg_render = eos_service.render_service_configs(
+    monkeypatch.setenv("CNS_PACKAGE_INSTALL", "1")
+    pkg_render = cns_service.render_service_configs(
         repo,
         os_name="macos",
         services=("watcher",),
@@ -229,10 +229,10 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
         home_dir=fake_home,
     )
     assert pkg_render["services"][0]["program_arguments"][0] == str(global_eos)
-    monkeypatch.delenv("EOS_PACKAGE_INSTALL", raising=False)
+    monkeypatch.delenv("CNS_PACKAGE_INSTALL", raising=False)
 
     # Ephemeral uv/pipx path never leaks into clean PATH
-    clean_path = eos_service.build_clean_service_path(
+    clean_path = cns_service.build_clean_service_path(
         "/tmp/uv/archive-v0/bin/python3",
         os_name="macos",
         home_dir=fake_home,
@@ -247,7 +247,7 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
         calls.append(list(argv))
         return argparse.Namespace(returncode=0, stdout="Linger=yes\n", stderr="")
 
-    dry = eos_service.install_services(
+    dry = cns_service.install_services(
         repo,
         os_name="linux",
         services=("watcher", "dashboard"),
@@ -260,7 +260,7 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
     assert calls == []
 
     # Live install into isolated target_dir with mocked runner
-    inst = eos_service.install_services(
+    inst = cns_service.install_services(
         repo,
         os_name="linux",
         services=("watcher", "dashboard"),
@@ -275,7 +275,7 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
     assert any(cmd[:4] == ["systemctl", "--user", "enable", "--now"] for cmd in calls)
 
     # Status query
-    st = eos_service.service_status(
+    st = cns_service.service_status(
         repo,
         os_name="linux",
         services=("watcher", "dashboard"),
@@ -286,7 +286,7 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
     assert all(s["installed"] and s["runtime_active"] for s in st["services"])
 
     # Uninstall removes only EOS unit files cleanly
-    un = eos_service.uninstall_services(
+    un = cns_service.uninstall_services(
         repo,
         os_name="linux",
         services=("watcher", "dashboard"),
@@ -299,36 +299,36 @@ def test_eos_service_install_status_uninstall_dry_run_and_wheel_entrypoint(
     # Symlink refusal on target_dir
     sym_dir = tmp_path / "sym_units"
     sym_dir.symlink_to(tmp_path)
-    with pytest.raises(eos_service.ServiceSecurityError):
-        eos_service.render_service_configs(repo, os_name="macos", target_dir=sym_dir)
+    with pytest.raises(cns_service.ServiceSecurityError):
+        cns_service.render_service_configs(repo, os_name="macos", target_dir=sym_dir)
 
     # CLI helper smoke (register_service_cli + run_service_cli)
     top_p = argparse.ArgumentParser()
     sub_p = top_p.add_subparsers(dest="cmd", required=True)
-    eos_service.register_service_cli(sub_p)
+    cns_service.register_service_cli(sub_p)
     ns = top_p.parse_args(["service", "render", "--os", "windows", "--services", "watcher", "--json"])
-    assert eos_service.run_service_cli(ns, repo) == 0
+    assert cns_service.run_service_cli(ns, repo) == 0
 
 
 # ---------------------------------------------------------------------------
-# 2. Strictly Opt-In Service Consent in `eos_init.py`
+# 2. Strictly Opt-In Service Consent in `cns_init.py`
 # ---------------------------------------------------------------------------
 
 
-def test_eos_init_strict_opt_in_services_consent_default_n(tmp_path: Path) -> None:
+def test_cns_init_strict_opt_in_services_consent_default_n(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
 
     # 1. Non-interactive --yes NEVER installs OS services unless install_services=True
     repo_yes = _init_git_repo(tmp_path, "init_yes_repo")
-    res_yes = eos_init.run_repo_init(repo_yes, yes=True, no_open=True, home_dir=home, is_tty=False)
+    res_yes = cns_init.run_repo_init(repo_yes, yes=True, no_open=True, home_dir=home, is_tty=False)
     assert res_yes["ok"] is True
     assert res_yes["install_services"] is False
     assert res_yes["services_result"] is None
 
     # 2. Explicit --dry-run + install_services=True previews with zero writes
     repo_dry = _init_git_repo(tmp_path, "init_dry_svc")
-    res_dry = eos_init.run_repo_init(
+    res_dry = cns_init.run_repo_init(
         repo_dry,
         dry_run=True,
         install_services=True,
@@ -352,7 +352,7 @@ def test_eos_init_strict_opt_in_services_consent_default_n(tmp_path: Path) -> No
         return next(answers_no)
 
     svc_dir_no = tmp_path / "svc_no"
-    res_tty_no = eos_init.run_repo_init(
+    res_tty_no = cns_init.run_repo_init(
         repo_tty_no,
         no_open=True,
         home_dir=home,
@@ -370,7 +370,7 @@ def test_eos_init_strict_opt_in_services_consent_default_n(tmp_path: Path) -> No
     repo_tty_yes = _init_git_repo(tmp_path, "init_tty_yes")
     answers_yes = iter(["n", "Y", "y"])
     svc_dir_yes = tmp_path / "svc_yes"
-    res_tty_yes = eos_init.run_repo_init(
+    res_tty_yes = cns_init.run_repo_init(
         repo_tty_yes,
         no_open=True,
         home_dir=home,
@@ -382,13 +382,13 @@ def test_eos_init_strict_opt_in_services_consent_default_n(tmp_path: Path) -> No
     assert res_tty_yes["ok"] is True
     assert res_tty_yes["install_services"] is True
     assert res_tty_yes["services_result"]["installed"] is True
-    assert (svc_dir_yes / "dev.epicos.watcher.plist").is_file()
-    summary_txt = eos_init.format_init_summary(res_tty_yes)
+    assert (svc_dir_yes / "ai.swarmcns.watcher.plist").is_file()
+    summary_txt = cns_init.format_init_summary(res_tty_yes)
     assert "Services:" in summary_txt
 
 
 # ---------------------------------------------------------------------------
-# 3. Hardened Email-to-CoS (`eos_email_cos.py`)
+# 3. Hardened Email-to-CoS (`cns_email_cos.py`)
 # ---------------------------------------------------------------------------
 
 
@@ -396,18 +396,18 @@ def test_email_cos_rfc2047_gmail_oauth2_refresh_and_cloudflare_scoping(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _init_git_repo(tmp_path, "email_backends_repo")
-    eos_email_cos.init_local_email_bridge(
+    cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@novaspivack.com"],
-        inbox_address="cos@epicos.dev",
+        inbox_address="cos@swarmcns.ai",
         backend="gmail",
     )
 
     # 1. Cloudflare without CLOUDFLARE_ACCOUNT_ID or endpoint_url fails loudly
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf_test_tok_123456")
-    with pytest.raises(eos_email_cos.EmailCosConfigError, match="CLOUDFLARE_ACCOUNT_ID"):
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_email_cos.EmailCosConfigError, match="CLOUDFLARE_ACCOUNT_ID"):
+        cns_email_cos.send_outbound_email(
             repo,
             {"to": ["owner@novaspivack.com"], "subject": "CF Test", "body": "Body", "backend": "cloudflare"},
             actor="agent",
@@ -422,7 +422,7 @@ def test_email_cos_rfc2047_gmail_oauth2_refresh_and_cloudflare_scoping(
         cf_calls.append({"url": url, "json_body": json_body, "headers": headers})
         return {"status": 200, "json": {"success": True, "result": {"id": "cf-msg-1"}}}
 
-    cf_res = eos_email_cos.send_outbound_email(
+    cf_res = cns_email_cos.send_outbound_email(
         repo,
         {"to": ["owner@novaspivack.com"], "subject": "CF Scoped", "body": "Hello CF", "backend": "cloudflare"},
         actor="agent",
@@ -446,7 +446,7 @@ def test_email_cos_rfc2047_gmail_oauth2_refresh_and_cloudflare_scoping(
             return {"status": 200, "json": {"access_token": "ya29.refreshed_access_token_xyz"}}
         return {"status": 200, "json": {"id": "gm-msg-1"}}
 
-    gm_res = eos_email_cos.send_outbound_email(
+    gm_res = cns_email_cos.send_outbound_email(
         repo,
         {
             "to": ["owner@novaspivack.com"],
@@ -477,10 +477,10 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
     _write_card(ep, "S1-01", status="todo")
     _write_card(ep, "S1-02", status="blocked", awaiting_decision="DEC-001")
 
-    eos_email_cos.init_local_email_bridge(
+    cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@novaspivack.com"],
-        inbox_address="cos@epicos.dev",
+        inbox_address="cos@swarmcns.ai",
         backend="resend",
         pull_command_argv=["python3", "-c", "print('[]')"],
     )
@@ -488,11 +488,11 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
     # 1. Quoted-reply stripping
     quoted = (
         "What is ready in the queue?\n\n"
-        "On Wed, Dec 9, 2026 at 10:00 AM EOS <cos@epicos.dev> wrote:\n"
+        "On Wed, Dec 9, 2026 at 10:00 AM EOS <cos@swarmcns.ai> wrote:\n"
         "> Previous report line 1\n"
         "> Previous report line 2\n"
     )
-    assert eos_email_cos.strip_quoted_reply_text(quoted) == "What is ready in the queue?"
+    assert cns_email_cos.strip_quoted_reply_text(quoted) == "What is ready in the queue?"
 
     # 2. Bounce / DSN / null-sender / OOF loop prevention
     bounce_cases = [
@@ -520,13 +520,13 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
     for idx, (expected_dec, b_msg) in enumerate(bounce_cases):
         b_msg["message_id"] = f"<bounce-{idx}@example.com>"
         b_msg["authentication_results"] = "mx.google.com; spf=pass; dkim=pass; dmarc=pass"
-        q_res = eos_email_cos.process_owner_email_cos(repo, b_msg, now_ts=1_700_020_000.0 + idx)
+        q_res = cns_email_cos.process_owner_email_cos(repo, b_msg, now_ts=1_700_020_000.0 + idx)
         assert q_res["authorized"] is False
         assert q_res["quarantined"] is True
         assert q_res["decision"] == expected_dec
 
     # Even if a bounce address were explicitly placed in owner_emails, loop guard still quarantines it!
-    md_loop = eos_email_cos.process_owner_email_cos(
+    md_loop = cns_email_cos.process_owner_email_cos(
         repo,
         {
             "from": "mailer-daemon@novaspivack.com",
@@ -542,7 +542,7 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
     assert md_loop["decision"] == "quarantine_to_inbox_loop_detected"
 
     # 3. Default CoS handler real Q&A + RFC-2047 decode + quoted reply strip + case-insensitive MID dedup
-    res_q = eos_email_cos.process_owner_email_cos(
+    res_q = cns_email_cos.process_owner_email_cos(
         repo,
         {
             "from": "owner@novaspivack.com",
@@ -558,7 +558,7 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
     assert res_q["cos_result"]["intent"] == "ready_queue"
 
     # Same message ID in lowercase is caught as replay
-    replay = eos_email_cos.process_owner_email_cos(
+    replay = cns_email_cos.process_owner_email_cos(
         repo,
         {
             "from": "owner@novaspivack.com",
@@ -584,7 +584,7 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
         }
         for i in range(4)
     ]
-    batch = eos_email_cos.process_owner_email_batch(repo, burst_msgs, max_burst=2, now_ts=1_700_020_200.0)
+    batch = cns_email_cos.process_owner_email_batch(repo, burst_msgs, max_burst=2, now_ts=1_700_020_200.0)
     assert batch["total_received"] == 4
     assert batch["processed"] == 2
     assert batch["deferred"] == 2
@@ -618,7 +618,7 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
         stop_ev.set()
         return argparse.Namespace(returncode=0, stdout=pulled_payload, stderr="")
 
-    loop_res = eos_email_cos.run_email_watcher_loop(
+    loop_res = cns_email_cos.run_email_watcher_loop(
         repo,
         interval_seconds=1.0,
         max_iterations=3,
@@ -635,24 +635,24 @@ def test_email_cos_quoted_reply_bounce_loop_batch_and_watcher_loop(tmp_path: Pat
     # 6. CLI helpers (register_email_cos_cli + run_email_cos_cli)
     top_p = argparse.ArgumentParser()
     sub_p = top_p.add_subparsers(dest="cmd", required=True)
-    eos_email_cos.register_email_cos_cli(sub_p)
+    cns_email_cos.register_email_cos_cli(sub_p)
     ns_draft = top_p.parse_args(
         ["mail", "draft-outbound", "--to", "owner@novaspivack.com", "--subject", "CLI", "--body", "Hi", "--json"]
     )
-    assert eos_email_cos.run_email_cos_cli(ns_draft, repo) == 0
+    assert cns_email_cos.run_email_cos_cli(ns_draft, repo) == 0
 
 
 # ---------------------------------------------------------------------------
-# 4. Hardened Streamable-HTTP MCP (`eos_mcp_http.py`)
+# 4. Hardened Streamable-HTTP MCP (`cns_mcp_http.py`)
 # ---------------------------------------------------------------------------
 
 
 def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "mcp_http_repo")
-    tok_info = eos_mcp_http.ensure_mcp_http_token(repo, label="primary", profile="owner_readonly")
+    tok_info = cns_mcp_http.ensure_mcp_http_token(repo, label="primary", profile="owner_readonly")
     raw_tok = str(tok_info["token"])
     fp = str(tok_info["fingerprint"])
-    sessions = eos_mcp_http.McpHttpSessionStore()
+    sessions = cns_mcp_http.McpHttpSessionStore()
 
     # 1. Initialize negotiates 2025-06-18 and returns Mcp-Session-Id
     init_body = json.dumps(
@@ -663,7 +663,7 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
         }
     ).encode("utf-8")
-    init_res = eos_mcp_http.process_mcp_http_request(
+    init_res = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_tok}",
@@ -677,7 +677,7 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
     assert init_res["headers"]["MCP-Protocol-Version"] == "2025-06-18"
 
     # 2. Unsupported MCP-Protocol-Version header -> 400
-    bad_proto = eos_mcp_http.process_mcp_http_request(
+    bad_proto = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_tok}",
@@ -690,7 +690,7 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
     assert bad_proto["status_code"] == 400
 
     # 3. Unknown Mcp-Session-Id -> 404
-    bad_sid = eos_mcp_http.process_mcp_http_request(
+    bad_sid = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_tok}",
@@ -702,7 +702,7 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
     assert bad_sid["status_code"] == 404
 
     # 4. JSON-RPC batch array + notification omission + rate-limit fairness
-    limiter = eos_mcp_http.McpHttpRateLimiter(max_requests=3, window_seconds=60.0)
+    limiter = cns_mcp_http.McpHttpRateLimiter(max_requests=3, window_seconds=60.0)
     batch_body = json.dumps(
         [
             {"jsonrpc": "2.0", "id": 10, "method": "ping"},
@@ -710,7 +710,7 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
             {"jsonrpc": "2.0", "id": 11, "method": "tools/list", "params": {}},
         ]
     ).encode("utf-8")
-    batch_res = eos_mcp_http.process_mcp_http_request(
+    batch_res = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_tok}",
@@ -725,7 +725,7 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
     assert limiter.remaining(fp) == 0
 
     # Next batch/request hits 429 cleanly without partial consumption
-    over_batch = eos_mcp_http.process_mcp_http_request(
+    over_batch = cns_mcp_http.process_mcp_http_request(
         repo,
         host="127.0.0.1",
         auth_header=f"Bearer {raw_tok}",
@@ -736,39 +736,39 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
     assert over_batch["status_code"] == 429
 
     # Empty batch [] -> 400; malformed JSON-RPC missing jsonrpc="2.0" -> 400; oversized body -> 413
-    empty_b = eos_mcp_http.process_mcp_http_request(
+    empty_b = cns_mcp_http.process_mcp_http_request(
         repo, host="127.0.0.1", auth_header=f"Bearer {raw_tok}", body_bytes=b"[]", profile="owner_readonly"
     )
     assert empty_b["status_code"] == 400
-    no_ver = eos_mcp_http.process_mcp_http_request(
+    no_ver = cns_mcp_http.process_mcp_http_request(
         repo, host="127.0.0.1", auth_header=f"Bearer {raw_tok}", body_bytes=b'{"id":1,"method":"ping"}', profile="owner_readonly"
     )
     assert no_ver["status_code"] == 400
 
     # 5. rotate_bearer_token & revoke_mcp_http_token
-    rot = eos_mcp_http.rotate_bearer_token(repo, label="primary")
+    rot = cns_mcp_http.rotate_bearer_token(repo, label="primary")
     assert rot["rotated"] is True
     assert rot["profile"] == "owner_readonly"
     new_tok = str(rot["token"])
-    assert eos_mcp_http.verify_mcp_http_bearer(repo, raw_tok, expected_profile="owner_readonly")["matched"] is False
-    assert eos_mcp_http.verify_mcp_http_bearer(repo, new_tok, expected_profile="owner_readonly")["valid"] is True
+    assert cns_mcp_http.verify_mcp_http_bearer(repo, raw_tok, expected_profile="owner_readonly")["matched"] is False
+    assert cns_mcp_http.verify_mcp_http_bearer(repo, new_tok, expected_profile="owner_readonly")["valid"] is True
 
-    rev = eos_mcp_http.revoke_mcp_http_token(repo, label="primary")
+    rev = cns_mcp_http.revoke_mcp_http_token(repo, label="primary")
     assert rev["revoked"] is True
-    assert eos_mcp_http.verify_mcp_http_bearer(repo, new_tok, expected_profile="owner_readonly")["matched"] is False
+    assert cns_mcp_http.verify_mcp_http_bearer(repo, new_tok, expected_profile="owner_readonly")["matched"] is False
 
     # 6. Audit log rotation + secret redaction (0o600 preserved)
     for idx in range(12):
-        p = eos_mcp_http.append_mcp_http_audit(
+        p = cns_mcp_http.append_mcp_http_audit(
             repo,
             token_fingerprint=fp,
             profile="owner_readonly",
             method="tools/call",
-            tool_name="eos_overview",
+            tool_name="cns_overview",
             status_code=200,
             latency_ms=1.5,
             decision="allow_mcp_http",
-            raw_secret_to_scrub="eos_mcp_supersecret_value_1234",
+            raw_secret_to_scrub="cns_mcp_supersecret_value_1234",
             max_bytes=220,
             max_backups=2,
         )
@@ -785,21 +785,21 @@ def test_mcp_http_sessions_protocol_2025_06_18_batches_rotation_and_audit(tmp_pa
         + f"{len(part2):x}\r\n".encode("ascii") + part2 + b"\r\n"
         + b"0\r\n\r\n"
     )
-    parsed_chunk = eos_mcp_http._read_chunked_body(io.BytesIO(chunked_bytes), max_bytes=1024)
+    parsed_chunk = cns_mcp_http._read_chunked_body(io.BytesIO(chunked_bytes), max_bytes=1024)
     assert json.loads(parsed_chunk.decode("utf-8")) == {"jsonrpc": "2.0", "id": 1, "method": "ping"}
-    with pytest.raises(eos_mcp_http._ChunkedPayloadTooLarge):
-        eos_mcp_http._read_chunked_body(io.BytesIO(chunked_bytes), max_bytes=10)
+    with pytest.raises(cns_mcp_http._ChunkedPayloadTooLarge):
+        cns_mcp_http._read_chunked_body(io.BytesIO(chunked_bytes), max_bytes=10)
 
 
 def test_mcp_http_concurrent_thread_stress(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "mcp_stress_repo")
-    tok = str(eos_mcp_http.ensure_mcp_http_token(repo, label="stress", profile="readonly")["token"])
-    limiter = eos_mcp_http.McpHttpRateLimiter(max_requests=100, window_seconds=60.0)
-    sessions = eos_mcp_http.McpHttpSessionStore()
+    tok = str(cns_mcp_http.ensure_mcp_http_token(repo, label="stress", profile="readonly")["token"])
+    limiter = cns_mcp_http.McpHttpRateLimiter(max_requests=100, window_seconds=60.0)
+    sessions = cns_mcp_http.McpHttpSessionStore()
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode("utf-8")
 
     def _one(_i: int) -> int:
-        r = eos_mcp_http.process_mcp_http_request(
+        r = cns_mcp_http.process_mcp_http_request(
             repo,
             host="127.0.0.1",
             auth_header=f"Bearer {tok}",
@@ -817,7 +817,7 @@ def test_mcp_http_concurrent_thread_stress(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. Hardened Archive/Trash Reference Integrity & Human-Only Purge (`eos_card_lifecycle.py`)
+# 5. Hardened Archive/Trash Reference Integrity & Human-Only Purge (`cns_card_lifecycle.py`)
 # ---------------------------------------------------------------------------
 
 
@@ -836,60 +836,60 @@ def test_card_lifecycle_depends_on_moved_to_promoted_from_multi_restore_and_purg
     _write_card(ep2, "S1-01", status="todo", promoted_from="EPIC_001_SRC/S1-MOV")
 
     # 1. Archiving or trashing S1-01 is blocked because S1-02 depends_on S1-01
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_dep:
-        eos_card_lifecycle.archive_card(repo, ep1, "S1-01")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_dep:
+        cns_card_lifecycle.archive_card(repo, ep1, "S1-01")
     assert exc_dep.value.decision == "deny_reference_integrity"
-    assert (ep1 / "_eos" / "work" / "S1-01.md").is_file()
+    assert (ep1 / "_cns" / "work" / "S1-01.md").is_file()
 
     # 2. Archiving/trashing S1-MOV or EPIC_002_DST/S1-01 is blocked to protect validate --strict / stale --strict
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_mov:
-        eos_card_lifecycle.trash_card(repo, ep1, "S1-MOV")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_mov:
+        cns_card_lifecycle.trash_card(repo, ep1, "S1-MOV")
     assert exc_mov.value.decision == "deny_reference_integrity"
 
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_pf:
-        eos_card_lifecycle.archive_card(repo, ep2, "S1-01")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_pf:
+        cns_card_lifecycle.archive_card(repo, ep2, "S1-01")
     assert exc_pf.value.decision == "deny_reference_integrity"
 
     # 3. Independent cards (S1-03, S1-04) archive/trash cleanly and keep `epic.validate(..., strict=True)` passing!
-    eos_card_lifecycle.archive_card(repo, ep1, "S1-03", actor="human", reason="Done & independent")
-    eos_card_lifecycle.trash_card(repo, ep1, "S1-04", actor="human", reason="Obsolete")
+    cns_card_lifecycle.archive_card(repo, ep1, "S1-03", actor="human", reason="Done & independent")
+    cns_card_lifecycle.trash_card(repo, ep1, "S1-04", actor="human", reason="Obsolete")
 
     ep1_loaded = epic_mod.load_epic(ep1)
     rep1 = epic_mod.validate(ep1_loaded, strict=True)
     assert rep1.ok is True, rep1.errors
 
     # 4. Multi-select Trash restore (`restore_trashed_cards`)
-    eos_card_lifecycle.trash_card(repo, ep1, "S1-03", actor="human", reason="Move to trash")
-    rest_all = eos_card_lifecycle.restore_trashed_cards(
+    cns_card_lifecycle.trash_card(repo, ep1, "S1-03", actor="human", reason="Move to trash")
+    rest_all = cns_card_lifecycle.restore_trashed_cards(
         repo, ep1, ["S1-03", "S1-04"], actor="human", reason="Bulk restore"
     )
     assert rest_all["ok"] is True
     assert rest_all["restored_ids"] == ["S1-03", "S1-04"]
-    assert (ep1 / "_eos" / "work" / "S1-03.md").is_file()
-    assert (ep1 / "_eos" / "work" / "S1-04.md").is_file()
+    assert (ep1 / "_cns" / "work" / "S1-03.md").is_file()
+    assert (ep1 / "_cns" / "work" / "S1-04.md").is_file()
 
-    summary = eos_card_lifecycle.get_lifecycle_summary(repo, ep1)
+    summary = cns_card_lifecycle.get_lifecycle_summary(repo, ep1)
     assert summary["trash_count"] == 0
     assert "S1-03" in summary["work_ids"]
 
     # 5. Non-bypassable human-only purge edge cases: empty actor, None actor, non-bool confirm_purge
-    eos_card_lifecycle.trash_card(repo, ep1, "S1-04", actor="human", reason="Ready for purge test")
+    cns_card_lifecycle.trash_card(repo, ep1, "S1-04", actor="human", reason="Ready for purge test")
     for bad_actor in ("", "   ", None, "bot", "cos-agent"):
-        with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_act:
-            eos_card_lifecycle.purge_trashed_cards(
+        with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_act:
+            cns_card_lifecycle.purge_trashed_cards(
                 repo, ep1, ["S1-04"], actor=bad_actor, confirm_purge=True  # type: ignore[arg-type]
             )
         assert exc_act.value.decision == "deny_purge_human_only"
 
     for bad_confirm in (False, "true", 1, "yes"):
-        with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_conf:
-            eos_card_lifecycle.purge_trashed_cards(
+        with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_conf:
+            cns_card_lifecycle.purge_trashed_cards(
                 repo, ep1, ["S1-04"], actor="human", confirm_purge=bad_confirm  # type: ignore[arg-type]
             )
         assert exc_conf.value.decision == "deny_purge_requires_confirm"
 
-    assert (ep1 / "_eos" / "trash" / "S1-04.md").is_file()
-    ok_purge = eos_card_lifecycle.purge_trashed_cards(repo, ep1, ["S1-04"], actor="human", confirm_purge=True)
+    assert (ep1 / "_cns" / "trash" / "S1-04.md").is_file()
+    ok_purge = cns_card_lifecycle.purge_trashed_cards(repo, ep1, ["S1-04"], actor="human", confirm_purge=True)
     assert ok_purge["purged_ids"] == ["S1-04"]
 
 

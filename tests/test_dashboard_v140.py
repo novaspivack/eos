@@ -28,13 +28,13 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_diff  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_diff  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -51,12 +51,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -141,8 +141,8 @@ def _setup_repo(tmp_path: Path, name: str = "dash_repo") -> tuple[Path, epic_mod
     _git(repo, "config", "user.name", "Tester")
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, with_starter=True)
-    (repo / ".gitignore").write_text("\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    (repo / ".gitignore").write_text("\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         f"repo_id: {name}\n"
         "approval_authority: Owner\n"
@@ -198,7 +198,7 @@ def _add_private_stream(
 ) -> Path:
     ep_dir = repo / rel_epic_dir
     epic_mod.init_epic(ep_dir, epic_id, "Private CRM Stream", light=False, scope="Local-only CRM")
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     existing = ""
     if local_cfg.is_file():
@@ -268,7 +268,7 @@ def test_dirty_diff_api_live_redaction_states_and_export_exclusion(tmp_path: Pat
             claim_epoch=1,
         )
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         port=0,
         writable=False,
@@ -287,8 +287,8 @@ def test_dirty_diff_api_live_redaction_states_and_export_exclusion(tmp_path: Pat
         assert marker_val in data["diff_text"]
         assert secret_val not in json.dumps(data)
         assert "should_never_leak_999" not in json.dumps(data)
-        assert eos_diff.REDACTED_SECRET_MARKER in data["diff_text"]
-        assert eos_diff.SENSITIVE_FILE_MARKER in data["diff_text"]
+        assert cns_diff.REDACTED_SECRET_MARKER in data["diff_text"]
+        assert cns_diff.SENSITIVE_FILE_MARKER in data["diff_text"]
         assert data["redaction_count"] >= 2
         assert any(f["path"] == ".env" and f["sensitive"] is True for f in data["files"])
         assert any("git diff" in cmd for cmd in data["hint_commands"])
@@ -314,17 +314,17 @@ def test_dirty_diff_api_live_redaction_states_and_export_exclusion(tmp_path: Pat
 
     with epic_mod.epic_lock(ep):
         epic_mod._set_status_unlocked(ep, "S1-01", "blocked", "Remote wt", worktree="remote:/srv/wt")
-    res_remote = eos_control.get_card_dirty_diff(repo, ep.name, "S1-01", epic_mod=epic_mod)
+    res_remote = cns_control.get_card_dirty_diff(repo, ep.name, "S1-01", epic_mod=epic_mod)
     assert res_remote["ok"] is False and res_remote["decision"] == "unavailable_remote"
 
     with epic_mod.epic_lock(ep):
         epic_mod._set_status_unlocked(ep, "S1-01", "blocked", "Missing wt", worktree=str(repo / "nonexistent_wt"))
-    res_missing = eos_control.get_card_dirty_diff(repo, ep.name, "S1-01", epic_mod=epic_mod)
+    res_missing = cns_control.get_card_dirty_diff(repo, ep.name, "S1-01", epic_mod=epic_mod)
     assert res_missing["ok"] is False and res_missing["decision"] == "unavailable_missing"
 
     with epic_mod.epic_lock(ep):
         epic_mod._set_status_unlocked(ep, "S1-01", "blocked", "Outside wt", worktree=str(outside_dir))
-    res_outside = eos_control.get_card_dirty_diff(repo, ep.name, "S1-01", epic_mod=epic_mod)
+    res_outside = cns_control.get_card_dirty_diff(repo, ep.name, "S1-01", epic_mod=epic_mod)
     assert res_outside["ok"] is False and res_outside["decision"] == "deny_outside_worktree_boundary"
     assert "OUTSIDE_LEAK_XYZ" not in json.dumps(res_outside)
 
@@ -333,7 +333,7 @@ def test_dirty_diff_api_live_redaction_states_and_export_exclusion(tmp_path: Pat
         epic_mod._set_status_unlocked(ep, "S1-01", "blocked", "Restore wt", worktree=str(linked_wt))
 
     static_out = tmp_path / "static_site"
-    build_res = eos_site.build_site(repo, static_out, epic_mod=epic_mod)
+    build_res = cns_site.build_site(repo, static_out, epic_mod=epic_mod)
     index_html = Path(build_res["index_path"]).read_text(encoding="utf-8")
     snap_json = Path(build_res["snapshot_path"]).read_text(encoding="utf-8")
     assert marker_val not in index_html
@@ -344,7 +344,7 @@ def test_dirty_diff_api_live_redaction_states_and_export_exclusion(tmp_path: Pat
     assert '"card_move_private_api":null' in index_html.replace(" ", "")
 
     pub_out = tmp_path / "public_site"
-    pub_res = eos_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
+    pub_res = cns_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
     for key in ("status_path", "widget_path", "embed_path"):
         txt = Path(pub_res[key]).read_text(encoding="utf-8")
         assert marker_val not in txt
@@ -371,7 +371,7 @@ def test_dirty_diff_excluded_when_serve_exclude_private(tmp_path: Path) -> None:
         status="blocked",
     )
 
-    srv = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
     try:
         st, data = _dispatch(srv, "GET", f"/api/card/dirty-diff?epic={priv_ep.name}&card=CRM-01")
         assert st == 403 and data["error"] == "forbidden_path"
@@ -408,23 +408,23 @@ def test_privacy_streams_and_move_to_private_security_gates(tmp_path: Path) -> N
     assert unignored_ep_dir.is_dir()
 
     # 1. Read-only server rejects POST /api/card/move-to-private with 405
-    ro_srv = eos_site.create_live_server(repo, port=0, writable=False, epic_mod=epic_mod)
+    ro_srv = cns_site.create_live_server(repo, port=0, writable=False, epic_mod=epic_mod)
     try:
         st, data = _dispatch(
             ro_srv,
             "POST",
             "/api/card/move-to-private",
             body={"epic_id": ep.name, "card_id": "S1-02", "target_stream_id": "crm-private", "confirm": True},
-            headers={"X-EOS-CSRF": ro_srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": ro_srv.cns_csrf_token},
         )
         assert st == 405 and data["error"] == "read_only_server"
     finally:
         ro_srv.server_close()
 
     # 2. Writable server tests
-    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # GET /api/privacy/streams lists both and marks gitignored status accurately
         st_list, list_data = _dispatch(srv, "GET", "/api/privacy/streams")
@@ -441,7 +441,7 @@ def test_privacy_streams_and_move_to_private_security_gates(tmp_path: Path) -> N
             "POST",
             "/api/card/move-to-private",
             body={"epic_id": ep.name, "card_id": "S1-02", "target_stream_id": "crm-private", "confirm": True},
-            headers={"X-EOS-CSRF": "wrong-token"},
+            headers={"X-SwarmCNS-CSRF": "wrong-token"},
         )
         assert st_csrf == 403 and data_csrf["error"] == "invalid_csrf"
 
@@ -512,7 +512,7 @@ def test_privacy_streams_and_move_to_private_security_gates(tmp_path: Path) -> N
         assert res["stream_id"] == "crm-private"
         assert res["verified_gitignored"] is True
         assert not (ep.work / "S1-02.md").exists()
-        dest_card = priv_ep_dir / "_eos" / "work" / "S1-02.md"
+        dest_card = priv_ep_dir / "_cns" / "work" / "S1-02.md"
         assert dest_card.is_file()
         card_txt = dest_card.read_text(encoding="utf-8")
         assert "visibility: private" in card_txt
@@ -528,12 +528,12 @@ def test_privacy_streams_and_move_to_private_security_gates(tmp_path: Path) -> N
         (repo / ".eos-local" / "identity.json").write_text('{"uid":"u1"}\n', encoding="utf-8")
         (repo / ".eos-local" / "reclaim-diffs").mkdir(parents=True, exist_ok=True)
         (repo / ".eos-local" / "reclaim-diffs" / "snap.json").write_text('{"secret":"no"}\n', encoding="utf-8")
-        for forbidden_rel in (".eos-local/identity.json", ".eos-local/reclaim-diffs/snap.json", "eos/eos_local_streams.yaml"):
+        for forbidden_rel in (".eos-local/identity.json", ".eos-local/reclaim-diffs/snap.json", "eos/cns_local_streams.yaml"):
             st_forb, data_forb = _dispatch(srv, "GET", f"/api/doc?path={urllib.parse.quote(forbidden_rel)}")
             assert st_forb == 403 and data_forb["error"] == "forbidden_path"
 
         # Verify exclude_private=True still denies private stream Markdown via /api/doc
-        srv_ex = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+        srv_ex = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
         try:
             st_doc_ex, data_doc_ex = _dispatch(srv_ex, "GET", f"/api/doc?path={urllib.parse.quote(rel_dest)}")
             assert st_doc_ex == 403 and data_doc_ex["error"] == "forbidden_path"
@@ -576,9 +576,9 @@ def test_unblock_to_todo_preserves_worktree_and_requires_confirm(tmp_path: Path)
             claim_epoch=1,
         )
 
-    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # Must refuse without confirm=True
         st_no, data_no = _dispatch(
@@ -630,7 +630,7 @@ def test_live_http_server_dirty_diff_and_move_to_private(tmp_path: Path) -> None
     with epic_mod.epic_lock(ep):
         epic_mod._set_status_unlocked(ep, "S1-01", "blocked", "Dirty blocked", worktree=str(repo), branch="main")
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     host, port = srv.server_address[:2]
@@ -660,7 +660,7 @@ def test_live_http_server_dirty_diff_and_move_to_private(tmp_path: Path) -> None
                 headers={
                     "Content-Type": "application/json",
                     "Content-Length": str(len(payload)),
-                    "X-EOS-CSRF": srv.eos_csrf_token,
+                    "X-SwarmCNS-CSRF": srv.cns_csrf_token,
                 },
             )
             resp2 = conn2.getresponse()
@@ -929,7 +929,7 @@ def test_card_visibility_private_excluded_across_snapshot_site_public_doc_and_di
         "Multi-path private scope.",
         status="blocked",
     )
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     local_cfg.write_text(
         "streams:\n"
@@ -959,20 +959,20 @@ def test_card_visibility_private_excluded_across_snapshot_site_public_doc_and_di
 
     # 3. Static build_site(exclude_private=True) and export_public_progress() exclude S1-99
     site_out = tmp_path / "static_site"
-    eos_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
+    cns_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
     assert priv_title not in (site_out / "index.html").read_text(encoding="utf-8")
     assert priv_title not in (site_out / "snapshot.json").read_text(encoding="utf-8")
 
     pub_out = tmp_path / "public_export"
-    eos_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
+    cns_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
     pub_json = json.loads((pub_out / "public-status.json").read_text(encoding="utf-8"))
     assert priv_title not in json.dumps(pub_json)
     assert all(c.get("id") != "S1-99" for c in pub_json.get("cards", []))
 
     # 4. GET /api/doc and GET /api/card/dirty-diff refuse under exclude_private=True
-    srv = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
     try:
-        st_doc, doc_body = _dispatch(srv, "GET", "/api/doc?path=specs/EPIC_001_TST/_eos/work/S1-99.md")
+        st_doc, doc_body = _dispatch(srv, "GET", "/api/doc?path=specs/EPIC_001_TST/_cns/work/S1-99.md")
         assert st_doc == 403 and doc_body["error"] == "forbidden_path"
 
         st_dd_card, dd_card_body = _dispatch(srv, "GET", "/api/card/dirty-diff?epic=EPIC_001_TST&card=S1-99")
@@ -998,9 +998,9 @@ def test_quick_add_follow_on_and_edit_privacy_enforcement_and_redirect(tmp_path:
         encoding="utf-8",
     )
 
-    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # 1. POST /api/card/quick-add with visibility=private -> clean HTTP 400 JSON (never 500 or stripped)
         st, qa_vis = _dispatch(
@@ -1105,7 +1105,7 @@ def test_quick_add_follow_on_and_edit_privacy_enforcement_and_redirect(tmp_path:
         assert st == 200, qa_redir
         assert qa_redir["result"]["epic_id"] == "EPIC_090_CRM"
         assert qa_redir["result"]["redirected_to_private"] is True
-        assert (priv_ep_dir / "_eos" / "work" / f"{qa_redir['result']['card_id']}.md").is_file()
+        assert (priv_ep_dir / "_cns" / "work" / f"{qa_redir['result']['card_id']}.md").is_file()
 
         fo_leak_title = "PRIVATE_FOLLOWON_SECRET_TITLE_888"
         st, fo_redir = _dispatch(
@@ -1163,9 +1163,9 @@ def test_move_to_private_confirm_gate_exclude_private_and_rerender_both_epics(
     assert "Card To Move Private" in (ep.generated / "DAG.md").read_text(encoding="utf-8")
 
     # 1. Under exclude_private=True, POST /api/card/move-to-private returns 403 forbidden_path
-    srv_pub = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=True, epic_mod=epic_mod)
+    srv_pub = cns_site.create_live_server(repo, port=0, exclude_private=True, writable=True, epic_mod=epic_mod)
     try:
-        hdrs_pub = {"X-EOS-CSRF": srv_pub.eos_csrf_token}
+        hdrs_pub = {"X-SwarmCNS-CSRF": srv_pub.cns_csrf_token}
         st, res = _dispatch(
             srv_pub,
             "POST",
@@ -1183,9 +1183,9 @@ def test_move_to_private_confirm_gate_exclude_private_and_rerender_both_epics(
         srv_pub.server_close()
 
     # 2. Strict confirm boolean gate & re-render of both epics
-    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         for bad_confirm in (None, False, 0, "false", "true", 1):
             body: dict[str, Any] = {
                 "epic_id": ep.name,
@@ -1244,7 +1244,7 @@ def test_multirepo_portfolio_path_scoped_dirty_diff_and_privacy_streams_isolatio
     with epic_mod.epic_lock(ep_b):
         epic_mod._set_status_unlocked(ep_b, "S1-01", "blocked", "Dirty in repo_b")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         port=0,
         writable=False,

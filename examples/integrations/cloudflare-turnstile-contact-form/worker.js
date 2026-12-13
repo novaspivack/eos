@@ -1,7 +1,7 @@
 /**
  * Cloudflare Turnstile Web Contact & Support Form Worker -> EOS Quarantined #1 Inbox (v1.9.1)
  *
- * Hardened edge bridge for static contact forms (e.g., epicos.dev/contact):
+ * Hardened edge bridge for static contact forms (e.g., swarmcns.ai/contact):
  *   - Server-side Cloudflare Turnstile verification (`siteverify`) with `ALLOWED_HOSTNAMES`
  *     check and single-use token replay rejection.
  *   - Strict CORS / `ALLOWED_ORIGINS` allowlist and `POST` / `OPTIONS` method guard.
@@ -10,10 +10,10 @@
  *   - Strict `<= 32 KiB` (`32768` bytes) body cap + HTTP request size cap (`<= 64 KiB`).
  *   - HTML/script/tracking-pixel/Markdown-beacon stripping and C0/C1/ANSI/BiDi control
  *     character sanitization.
- *   - HMAC-SHA256 signing (`X-EOS-Signature` / `X-EOS-Signature-256`, `X-EOS-Timestamp`,
- *     `X-EOS-Nonce`) compatible with `framework/eos_intake.py::verify_cloudflare_hmac_envelope`.
+ *   - HMAC-SHA256 signing (`X-EOS-Signature` / `X-SwarmCNS-Signature-256`, `X-SwarmCNS-Timestamp`,
+ *     `X-SwarmCNS-Nonce`) compatible with `framework/cns_intake.py::verify_cloudflare_hmac_envelope`.
  *   - Strict `SAFE_OWNER_REPO_RE` validation on `GITHUB_PRIVATE_REPO` before dispatching
- *     `repository_dispatch` (`event_type: "eos-intake-web"`) into EOS's quarantined
+ *     `repository_dispatch` (`event_type: "cns-intake-web"`) into EOS's quarantined
  *     `#1 Inbox` (`channel: "web_turnstile"`, `source_visibility: "private_email"`,
  *     `trust_tier: "untrusted_external"`, `auto_dispatch: false`).
  */
@@ -536,7 +536,7 @@ export async function handleContactRequest(request, env = {}, options = {}) {
     );
   }
 
-  const secret = String(env.EOS_INTAKE_HMAC_SECRET || "").trim();
+  const secret = String(env.CNS_INTAKE_HMAC_SECRET || "").trim();
   const ghToken = String(env.GITHUB_DISPATCH_TOKEN || "").trim();
   const ghRepo = String(env.GITHUB_PRIVATE_REPO || "").trim();
   if (!secret || !ghToken || !ghRepo) {
@@ -600,12 +600,12 @@ export async function handleContactRequest(request, env = {}, options = {}) {
       "User-Agent": "eos-cloudflare-turnstile-bridge/1.9.1",
       "Content-Type": "application/json",
       "X-EOS-Signature": signature,
-      "X-EOS-Signature-256": signature,
-      "X-EOS-Timestamp": String(timestampSec),
-      "X-EOS-Nonce": nonce,
+      "X-SwarmCNS-Signature-256": signature,
+      "X-SwarmCNS-Timestamp": String(timestampSec),
+      "X-SwarmCNS-Nonce": nonce,
     },
     body: JSON.stringify({
-      event_type: "eos-intake-web",
+      event_type: "cns-intake-web",
       client_payload: {
         ...intakePayload,
         hmac_envelope: {

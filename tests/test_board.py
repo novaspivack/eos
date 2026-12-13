@@ -20,8 +20,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -46,7 +46,11 @@ def _setup_repo(tmp_path: Path, name: str = "board_repo") -> tuple[Path, Path]:
         capture_output=True,
         text=True,
     )
-    (repo / ".gitignore").write_text(".eos-site/\n.eos-chat/\n.eos-board/\n**/.eos.lock\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(
+        ".cns-site/\n.cns-chat/\n.cns-board/\n**/.cns.lock\n"
+        ".eos-site/\n.eos-chat/\n.eos-board/\n**/.eos.lock\n",
+        encoding="utf-8",
+    )
     epic_dir = repo / "specs" / "EPIC_001_BRD"
     epic_py = str(repo / "eos" / "epic.py")
     subprocess.run([sys.executable, epic_py, "init", "--epic", str(epic_dir), "--id", "EPIC_001_BRD", "--title", "Board Test"], cwd=repo, check=True, capture_output=True, text=True)
@@ -112,18 +116,18 @@ def test_linked_worktree_shares_primary_board_and_ttl_expiry(tmp_path: Path) -> 
         text=True,
         check=True,
     )
-    msgs = eos_board.read_messages(repo)
+    msgs = cns_board.read_messages(repo)
     assert any(m["from_agent"] == "codex-wt" and m["message"] == "Hello from worktree" for m in msgs)
 
     # Presence TTL expiry hides stale sessions
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     pres_file = bdir / "presence.json"
     data = json.loads(pres_file.read_text(encoding="utf-8"))
     stale_ts = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
     for rec in data["sessions"].values():
         rec["last_seen"] = stale_ts
     pres_file.write_text(json.dumps(data), encoding="utf-8")
-    assert eos_board.list_presence(repo, ttl_seconds=60) == []
+    assert cns_board.list_presence(repo, ttl_seconds=60) == []
 
 
 def test_phase2_cross_device_git_ref_sync_across_two_clones(tmp_path: Path) -> None:
@@ -148,25 +152,25 @@ def test_phase2_cross_device_git_ref_sync_across_two_clones(tmp_path: Path) -> N
     main_sha_b_before = _git(laptop_b, "rev-parse", "main").stdout.strip()
 
     # Laptop A posts presence + message and syncs to refs/eos/board
-    eos_board.post_message(laptop_a, from_agent="alice-claude", to="@all", message="Working on auth refactor", host="macbook-alice", tool="claude-code")
-    sync_a1 = eos_board.sync_git_ref(laptop_a)
+    cns_board.post_message(laptop_a, from_agent="alice-claude", to="@all", message="Working on auth refactor", host="macbook-alice", tool="claude-code")
+    sync_a1 = cns_board.sync_git_ref(laptop_a)
     assert sync_a1["pushed"] is True
 
     # Laptop B posts its own presence + reply and syncs (merges A + pushes combined snapshot)
-    eos_board.post_message(laptop_b, from_agent="bob-codex", to="@alice-claude", message="Copy that, taking billing tests", host="linux-bob", tool="codex")
-    sync_b = eos_board.sync_git_ref(laptop_b)
+    cns_board.post_message(laptop_b, from_agent="bob-codex", to="@alice-claude", message="Copy that, taking billing tests", host="linux-bob", tool="codex")
+    sync_b = cns_board.sync_git_ref(laptop_b)
     assert sync_b["fetched"] is True
     assert sync_b["pushed"] is True
     assert sync_b["messages"] == 2
     assert sync_b["sessions"] >= 2
 
     # Laptop A pulls-only and sees Bob's presence + message
-    sync_a2 = eos_board.sync_git_ref(laptop_a, pull_only=True)
+    sync_a2 = cns_board.sync_git_ref(laptop_a, pull_only=True)
     assert sync_a2["fetched"] is True
     assert sync_a2["pushed"] is False
-    msgs_a = eos_board.read_messages(laptop_a)
+    msgs_a = cns_board.read_messages(laptop_a)
     assert {m["from_agent"] for m in msgs_a} == {"alice-claude", "bob-codex"}
-    hosts_a = {r["host"] for r in eos_board.list_presence(laptop_a)}
+    hosts_a = {r["host"] for r in cns_board.list_presence(laptop_a)}
     assert {"macbook-alice", "linux-bob"}.issubset(hosts_a)
 
     # CRITICAL: main branch and working trees on both laptops are 100% untouched!
@@ -176,7 +180,7 @@ def test_phase2_cross_device_git_ref_sync_across_two_clones(tmp_path: Path) -> N
     assert _git(laptop_b, "status", "--short").stdout.strip() == ""
 
 
-class _DummyTransport(eos_board.BoardTransport):
+class _DummyTransport(cns_board.BoardTransport):
     events: list[tuple[str, dict]] = []
 
     def on_presence_updated(self, record: dict) -> None:
@@ -187,7 +191,7 @@ class _DummyTransport(eos_board.BoardTransport):
 
     def pull_remote(self) -> tuple[dict, list]:
         return (
-            {"remote-bot@cloud": {"key": "remote-bot@cloud", "agent": "remote-bot", "host": "cloud", "user": "ci", "status": "active", "last_seen": eos_board._utc_iso()}},
+            {"remote-bot@cloud": {"key": "remote-bot@cloud", "agent": "remote-bot", "host": "cloud", "user": "ci", "status": "active", "last_seen": cns_board._utc_iso()}},
             [{"id": "MSG-20261205-000001-abcdef", "ts": "2026-12-05T00:00:01Z", "from_agent": "remote-bot", "to": "@all", "kind": "note", "message": "From transport"}],
         )
 
@@ -200,7 +204,7 @@ def test_phase2_pluggable_transport_hook(tmp_path: Path, monkeypatch: pytest.Mon
     try:
         # Unallowlisted custom transport must be refused by default
         with pytest.raises(Exception):
-            eos_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
+            cns_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
 
         # Explicitly allowlist in gitignored .eos-local/policy.json
         local_policy_dir = repo / ".eos-local"
@@ -209,27 +213,27 @@ def test_phase2_pluggable_transport_hook(tmp_path: Path, monkeypatch: pytest.Mon
             json.dumps({"allowed_transports": ["_test_board_dummy_mod:_DummyTransport"]}),
             encoding="utf-8",
         )
-        tr = eos_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
+        tr = cns_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
         assert isinstance(tr, _DummyTransport)
-        eos_board.post_message(repo, from_agent="antigravity-1", message="Ping via transport", transport=tr)
+        cns_board.post_message(repo, from_agent="antigravity-1", message="Ping via transport", transport=tr)
         kinds = [k for k, _ in _DummyTransport.events]
         assert "presence" in kinds and "message" in kinds
         # Pull from transport into local board
-        res = eos_board.sync_git_ref(repo, pull_only=True, transport=tr)
+        res = cns_board.sync_git_ref(repo, pull_only=True, transport=tr)
         assert res["messages"] >= 2
-        assert any(m["from_agent"] == "remote-bot" for m in eos_board.read_messages(repo))
+        assert any(m["from_agent"] == "remote-bot" for m in cns_board.read_messages(repo))
     finally:
         sys.modules.pop("_test_board_dummy_mod", None)
 
 
 def test_dashboard_board_api_get_and_csrf_protected_post(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "dash_board")
-    eos_board.record_presence(repo, agent="claude-code-1", tool="claude-code", card="S1-01", owns_paths=["app/a.py"])
+    cns_board.record_presence(repo, agent="claude-code-1", tool="claude-code", card="S1-01", owns_paths=["app/a.py"])
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     port = server.server_address[1]
     base = f"http://127.0.0.1:{port}"
-    token = server.eos_csrf_token
+    token = server.cns_csrf_token
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -259,7 +263,7 @@ def test_dashboard_board_api_get_and_csrf_protected_post(tmp_path: Path) -> None
             headers={
                 "Content-Type": "application/json",
                 "Origin": base,
-                "X-EOS-CSRF": token,
+                "X-SwarmCNS-CSRF": token,
             },
             method="POST",
         )
@@ -417,20 +421,20 @@ def test_sync_git_ref_merges_reservations_and_surfaces_offline_conflicts(tmp_pat
     _git(laptop_b, "config", "user.name", "Bob")
 
     # Both laptops reserve epic:002 offline before syncing!
-    res_a = eos_board.reserve_epic(laptop_a, agent="alice-coord", host="mac-alice", note="Alice telemetry epic")
-    res_b = eos_board.reserve_epic(laptop_b, agent="bob-coord", host="linux-bob", note="Bob billing epic")
+    res_a = cns_board.reserve_epic(laptop_a, agent="alice-coord", host="mac-alice", note="Alice telemetry epic")
+    res_b = cns_board.reserve_epic(laptop_b, agent="bob-coord", host="linux-bob", note="Bob billing epic")
     assert res_a["key"] == "epic:002"
     assert res_b["key"] == "epic:002"
     # Bob also reserves a unique path
-    eos_board.reserve_paths(laptop_b, paths=["src/billing/ledger.py"], agent="bob-coord", host="linux-bob")
+    cns_board.reserve_paths(laptop_b, paths=["src/billing/ledger.py"], agent="bob-coord", host="linux-bob")
 
-    sync_a1 = eos_board.sync_git_ref(laptop_a)
+    sync_a1 = cns_board.sync_git_ref(laptop_a)
     assert sync_a1["pushed"] is True
     assert sync_a1["reservations"] == 1
     assert sync_a1["reservation_conflicts"] == []
 
     # Bob syncs: merges Alice's epic:002 and surfaces the duplicate offline reservation conflict!
-    sync_b = eos_board.sync_git_ref(laptop_b)
+    sync_b = cns_board.sync_git_ref(laptop_b)
     assert sync_b["fetched"] is True
     assert sync_b["pushed"] is True
     assert sync_b["reservations"] == 2
@@ -442,9 +446,9 @@ def test_sync_git_ref_merges_reservations_and_surfaces_offline_conflicts(tmp_pat
     assert conflict["winner"] in {"alice-coord", "bob-coord"}
 
     # Alice pulls and sees Bob's non-conflicting path reservation too
-    sync_a2 = eos_board.sync_git_ref(laptop_a, pull_only=True)
+    sync_a2 = cns_board.sync_git_ref(laptop_a, pull_only=True)
     assert sync_a2["fetched"] is True
-    keys_a = {r["key"] for r in eos_board.list_reservations(laptop_a)}
+    keys_a = {r["key"] for r in cns_board.list_reservations(laptop_a)}
     assert {"epic:002", "path:src/billing/ledger.py"}.issubset(keys_a)
 
 
@@ -463,10 +467,10 @@ def test_threaded_messages_roles_and_kind_filtering(tmp_path: Path) -> None:
     assert pres["sessions"][0]["role"] == "coordinator"
 
     # Question -> Answer thread linkage + debug/proposal kinds
-    q_entry = eos_board.post_message(repo, from_agent="coord-a", to="@coord-b", kind="question", role="coordinator", message="Freeze API v2?")
-    a_entry = eos_board.post_message(repo, from_agent="coord-b", to="@coord-a", kind="answer", role="program-lead", reply_to=q_entry["id"], message="Yes, frozen.")
-    d_entry = eos_board.post_message(repo, from_agent="coord-b", to="@all", kind="debug", message="Traceparent stripped on 503 retry")
-    eos_board.post_message(repo, from_agent="coord-a", to="@all", kind="proposal", message="Adopt ring buffer v2")
+    q_entry = cns_board.post_message(repo, from_agent="coord-a", to="@coord-b", kind="question", role="coordinator", message="Freeze API v2?")
+    a_entry = cns_board.post_message(repo, from_agent="coord-b", to="@coord-a", kind="answer", role="program-lead", reply_to=q_entry["id"], message="Yes, frozen.")
+    d_entry = cns_board.post_message(repo, from_agent="coord-b", to="@all", kind="debug", message="Traceparent stripped on 503 retry")
+    cns_board.post_message(repo, from_agent="coord-a", to="@all", kind="proposal", message="Adopt ring buffer v2")
 
     assert a_entry["reply_to"] == q_entry["id"]
     assert a_entry["thread_id"] == q_entry["id"]
@@ -489,14 +493,14 @@ def test_threaded_messages_roles_and_kind_filtering(tmp_path: Path) -> None:
 
 def test_dashboard_board_tab_reservations_and_threaded_post(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "dash_board_v061")
-    eos_board.record_presence(repo, agent="coord-1", role="coordinator", tool="antigravity", card="S1-01", owns_paths=["app/a.py"])
-    eos_board.reserve_epic(repo, agent="coord-1", note="Next epic")
-    q = eos_board.post_message(repo, from_agent="coord-1", to="@all", kind="question", message="Ready for freeze?")
+    cns_board.record_presence(repo, agent="coord-1", role="coordinator", tool="antigravity", card="S1-01", owns_paths=["app/a.py"])
+    cns_board.reserve_epic(repo, agent="coord-1", note="Next epic")
+    q = cns_board.post_message(repo, from_agent="coord-1", to="@all", kind="question", message="Ready for freeze?")
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     port = server.server_address[1]
     base = f"http://127.0.0.1:{port}"
-    token = server.eos_csrf_token
+    token = server.cns_csrf_token
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -511,7 +515,7 @@ def test_dashboard_board_tab_reservations_and_threaded_post(tmp_path: Path) -> N
                 "reply_to": q["id"],
                 "message": "Approved for freeze.",
             }).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Origin": base, "X-EOS-CSRF": token},
+            headers={"Content-Type": "application/json", "Origin": base, "X-SwarmCNS-CSRF": token},
             method="POST",
         )
         with opener.open(req, timeout=5) as resp:
@@ -542,7 +546,7 @@ def test_meridian_showcase_board_seed_snapshot() -> None:
     demo_root = ROOT / "examples" / "showcase-demo"
     snap = streams_mod.collect_repo_snapshot(
         demo_root,
-        config_path=demo_root / "eos" / "eos_repo_config.yaml",
+        config_path=demo_root / "eos" / "cns_repo_config.yaml",
         epic_mod=epic_mod,
     )
     board = snap["board"]

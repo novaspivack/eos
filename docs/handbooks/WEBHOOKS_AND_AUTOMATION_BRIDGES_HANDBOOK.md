@@ -1,6 +1,6 @@
-# EOS Webhooks, Automation Bridges & Mobile Relay Handbook
+# SwarmCNS™ Webhooks, Automation Bridges & Mobile Relay Handbook
 
-Connect **EOS (Epic Operating System)** to external automation platforms, incident tools, issue trackers, and mobile chat relays with zero background daemons and zero open ports on your workstation. This handbook covers outbound signed webhooks, inbound GitHub `repository_dispatch` intake, Zapier, IFTTT, n8n, Make, Slack, Discord, PagerDuty, two-way mobile approvals, and Linear/Jira syncing.
+Connect **SwarmCNS** to external automation platforms, incident tools, issue trackers, and mobile chat relays with zero background daemons and zero open ports on your workstation. This handbook covers outbound signed webhooks, inbound GitHub `repository_dispatch` intake, Zapier, IFTTT, n8n, Make, Slack, Discord, PagerDuty, two-way mobile approvals, and Linear/Jira syncing.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Connect **EOS (Epic Operating System)** to external automation platforms, incide
 
 ### What It Is
 
-EOS provides a zero-daemon, zero-open-port automation bridge built purely on Python 3.10+ stdlib and `PyYAML`. Outbound notifications push signed JSON payloads from local commands (`epic.py notify` and core event hooks), while inbound events land safely in your repository via GitHub Actions `repository_dispatch`.
+SwarmCNS provides a zero-daemon, zero-open-port automation bridge built purely on Python 3.10+ stdlib and `PyYAML`. Outbound notifications push signed JSON payloads from local commands (`epic.py notify` and core event hooks), while inbound events land safely in your repository via GitHub Actions `repository_dispatch`.
 
 ### What Problem It Solves
 
@@ -26,20 +26,20 @@ Connecting local AI coding workflows to SaaS tools usually fails in one of two d
 - **Exposed local ports:** Running an HTTP listener or tunnel on your laptop opens an unauthenticated attack surface directly onto your working tree.
 - **Leaked credentials:** Saving Slack, Discord, Zapier, or webhook secrets inside tracked repository configs commits live tokens straight into Git history.
 
-EOS avoids both traps completely. Outbound secrets stay strictly inside gitignored `0600` files and environment variables, inbound webhooks pass through GitHub Actions (`eos-intake.yml`) with untrusted-content fencing, and when no local webhook config exists, EOS makes **zero network calls** and adds zero latency to core commands.
+SwarmCNS avoids both traps completely. Outbound secrets stay strictly inside gitignored `0600` files and environment variables, inbound webhooks pass through GitHub Actions (`cns-intake.yml`) with untrusted-content fencing, and when no local webhook config exists, SwarmCNS makes **zero network calls** and adds zero latency to core commands.
 
 ### Who It Is For
 
 - **Solo founders and on-call leads** who want mobile alerts and safe two-way approvals from Telegram, Slack, or WhatsApp while away from their desk.
 - **Engineering teams** syncing issues and status comments with Linear, Jira, Slack, Discord, or PagerDuty.
-- **Automation builders** connecting Zapier, IFTTT, n8n, or Make to EOS without writing custom server daemons.
+- **Automation builders** connecting Zapier, IFTTT, n8n, or Make to SwarmCNS without writing custom server daemons.
 
 ### Key Mental Model
 
 | Direction | Mechanism | Where Secrets Live | Key Safety Boundary |
 | :--- | :--- | :--- | :--- |
-| **EOS → External** | `epic.py notify` and core event hooks | Local `.eos-local/webhooks.yaml` or `~/.eos/webhooks.yaml` + env vars | Refuses Git-tracked configs, blocks SSRF/private IPs by default, signs with `X-EOS-Signature-256`. |
-| **External → EOS** | GitHub `repository_dispatch` (`eos-intake`) | GitHub token in external tool + Actions workflow | Fences payload in `<untrusted_external_intake>`, stamps `created_by: external-webhook`, never auto-approves execution. |
+| **SwarmCNS → External** | `epic.py notify` and core event hooks | Local `.eos-local/webhooks.yaml` or `~/.eos/webhooks.yaml` + env vars | Refuses Git-tracked configs, blocks SSRF/private IPs by default, signs with `X-SwarmCNS-Signature-256`. |
+| **External → SwarmCNS** | GitHub `repository_dispatch` (`cns-intake`) | GitHub token in external tool + Actions workflow | Fences payload in `<untrusted_external_intake>`, stamps `created_by: external-webhook`, never auto-approves execution. |
 | **Mobile Two-Way** | OpenClaw + MCP (`cos`) + Outbound Webhooks | Host environment + OpenClaw channel allowlist | Preserves `~/.eos/master_policy.yaml` ceilings; Root Human Escapes remain terminal-only. |
 
 [↑ Back to Top](#table-of-contents)
@@ -51,10 +51,10 @@ EOS avoids both traps completely. Outbound secrets stay strictly inside gitignor
 | Role or Scenario | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
 | **Founder / On-Call Lead Away from Desk** | `inbox add`, `CardBudgetExceededError`, `circuit_breaker_tripped`, or `sentinel set --status READY` fires | Outbound signed webhook wakes Telegram/Slack/WhatsApp via OpenClaw; owner inspects state and approves or pauses over `cos` MCP |
-| **Product Team Using Linear or Jira** | An issue receives the `eos` or `agent-ready` label | n8n or Zapier sends a GitHub `repository_dispatch` (`eos-intake`) that creates a fenced `todo` card; `card_done` / `gate_closed` posts status back |
-| **Ops Team Watching Swarm Health** | A card hits budget caps or a circuit breaker trips | Generic webhook maps into PagerDuty Events API v2 (`dedup_key`) or posts a Slack Block Kit alert without blocking EOS commands |
+| **Product Team Using Linear or Jira** | An issue receives the `eos` or `agent-ready` label | n8n or Zapier sends a GitHub `repository_dispatch` (`cns-intake`) that creates a fenced `todo` card; `card_done` / `gate_closed` posts status back |
+| **Ops Team Watching Swarm Health** | A card hits budget caps or a circuit breaker trips | Generic webhook maps into PagerDuty Events API v2 (`dedup_key`) or posts a Slack Block Kit alert without blocking SwarmCNS commands |
 | **Community / Customer Bug Intake** | A Typeform or support form captures a bug report | Inbound `repository_dispatch` opens a quarantined `BUG` card stamped `created_by: external-webhook` |
-| **Air-Gapped or Zero-Network Repos** | Neither `.eos-local/webhooks.yaml` nor `~/.eos/webhooks.yaml` is present | EOS performs zero network calls and adds zero overhead to any CLI command |
+| **Air-Gapped or Zero-Network Repos** | Neither `.eos-local/webhooks.yaml` nor `~/.eos/webhooks.yaml` is present | SwarmCNS performs zero network calls and adds zero overhead to any CLI command |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -64,9 +64,9 @@ EOS avoids both traps completely. Outbound secrets stay strictly inside gitignor
 
 Suppose an engineering lead wires **Slack alerts**, **Linear issue intake**, and a **Telegram Mobile Approval Relay** onto `specs/EPIC_001_APP`:
 
-1. **Inbound issue intake (`Linear → GitHub Dispatch → EOS`):** A product manager tags Linear issue `ENG-412` (*"Fix webhook retry backoff"*) with `agent-ready`. An n8n workflow forwards the payload to GitHub `repository_dispatch` (`event_type: "eos-intake"`, `mode: "card"`). GitHub Actions runs `.github/workflows/eos-intake.yml`, fences the issue body inside `<untrusted_external_intake>`, stamps `created_by: external-webhook`, and commits a new `todo` card cleanly with zero open workstation ports.
-2. **Automatic alert on escalation (`EOS → Mobile Relay`):** While running an overnight wave, `orchestrator tick` hits a decision gate and creates inbox item `I-0012`. EOS automatically fires `needs_human_decision` in non-blocking mode with an `X-EOS-Signature-256` HMAC signature, keeping URL tokens redacted in `.eos-local/webhook_log.jsonl`.
-3. **Two-way approval from phone:** The lead's relay verifies `X-EOS-Signature-256` and forwards the prompt to Telegram. The lead asks OpenClaw `"Summarize open inbox item I-0012 and the latest verification status"` (calling read-only `eos_overview` / `eos_card_read`), then replies `"Approve I-0012"`, invoking `eos_inbox_ack` under the lead's human identity while host `~/.eos/master_policy.yaml` ceilings remain strictly intact.
+1. **Inbound issue intake (`Linear → GitHub Dispatch → SwarmCNS`):** A product manager tags Linear issue `ENG-412` (*"Fix webhook retry backoff"*) with `agent-ready`. An n8n workflow forwards the payload to GitHub `repository_dispatch` (`event_type: "cns-intake"`, `mode: "card"`). GitHub Actions runs `.github/workflows/cns-intake.yml`, fences the issue body inside `<untrusted_external_intake>`, stamps `created_by: external-webhook`, and commits a new `todo` card cleanly with zero open workstation ports.
+2. **Automatic alert on escalation (`SwarmCNS → Mobile Relay`):** While running an overnight wave, `orchestrator tick` hits a decision gate and creates inbox item `I-0012`. SwarmCNS automatically fires `needs_human_decision` in non-blocking mode with an `X-SwarmCNS-Signature-256` HMAC signature, keeping URL tokens redacted in `.eos-local/webhook_log.jsonl`.
+3. **Two-way approval from phone:** The lead's relay verifies `X-SwarmCNS-Signature-256` and forwards the prompt to Telegram. The lead asks OpenClaw `"Summarize open inbox item I-0012 and the latest verification status"` (calling read-only `cns_overview` / `cns_card_read`), then replies `"Approve I-0012"`, invoking `cns_inbox_ack` under the lead's human identity while host `~/.eos/master_policy.yaml` ceilings remain strictly intact.
 4. **Milestone sync back to Linear & Discord:** Once `S2-04` clears Gate G2, `epic.py notify send --event gate_closed --epic specs/EPIC_001_APP --card S2-04 --message "Gate G2 verified green"` posts to Discord and triggers n8n to comment the verified milestone back onto Linear.
 
 [↑ Back to Top](#table-of-contents)
@@ -86,7 +86,7 @@ cp examples/integrations/webhooks.example.yaml .eos-local/webhooks.yaml
 chmod 600 .eos-local/webhooks.yaml
 
 # 2. Export optional HMAC-SHA256 signing secrets in your shell environment
-export EOS_WEBHOOK_SECRET_RELAY="replace-with-random-32-byte-secret"
+export CNS_WEBHOOK_SECRET_RELAY="replace-with-random-32-byte-secret"
 ```
 
 ### Step 2: Inspect Status, Dry-Run Payloads & Test Outbound Delivery
@@ -113,16 +113,16 @@ python3 eos/epic.py notify send \
 
 ### Step 3: Install the Inbound GitHub `repository_dispatch` Workflow
 
-Copy [examples/ci/eos-intake.yml](../../examples/ci/eos-intake.yml) onto your repository's default branch so external automation tools can submit cards, inbox items, or snapshots safely through GitHub Actions:
+Copy [examples/ci/cns-intake.yml](../../examples/ci/cns-intake.yml) onto your repository's default branch so external automation tools can submit cards, inbox items, or snapshots safely through GitHub Actions:
 
 ```sh
 # 1. Copy the inbound intake workflow into your repository
 mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/eos-intake.yml .github/workflows/eos-intake.yml
+cp /path/to/eos/examples/ci/cns-intake.yml .github/workflows/cns-intake.yml
 
 # 2. Commit and push on your default branch
-git add .github/workflows/eos-intake.yml
-git commit -m "ci: add EOS inbound repository_dispatch intake workflow"
+git add .github/workflows/cns-intake.yml
+git commit -m "ci: add SwarmCNS inbound repository_dispatch intake workflow"
 git push origin main
 ```
 
@@ -131,14 +131,14 @@ git push origin main
 Test inbound card creation from any HTTP client or automation script using a fine-grained GitHub token with `Contents: Read and write` scope:
 
 ```sh
-# Trigger an inbound EOS card creation via GitHub repository_dispatch
+# Trigger an inbound SwarmCNS card creation via GitHub repository_dispatch
 curl -X POST \
   -H "Accept: application/vnd.github+json" \
   -H "Authorization: Bearer <your-github-token>" \
   -H "X-GitHub-Api-Version: 2022-11-28" \
   https://api.github.com/repos/<owner>/<repo>/dispatches \
   -d '{
-    "event_type": "eos-intake",
+    "event_type": "cns-intake",
     "client_payload": {
       "mode": "card",
       "source": "typeform",
@@ -153,7 +153,7 @@ curl -X POST \
 
 ### Step 5: Connect Your Automation Platform or Mobile Relay
 
-Follow the platform recipes in [Section 5](#platform-setup-recipes-zapier-ifttt-n8n-make-slack-discord-pagerduty) below—or import [n8n-eos-linear-sync.json](../../examples/integrations/n8n-eos-linear-sync.json) and [mobile-approval-relay.md](../../examples/integrations/mobile-approval-relay.md) to go live in minutes.
+Follow the platform recipes in [Section 5](#platform-setup-recipes-zapier-ifttt-n8n-make-slack-discord-pagerduty) below—or import [n8n-cns-linear-sync.json](../../examples/integrations/n8n-cns-linear-sync.json) and [mobile-approval-relay.md](../../examples/integrations/mobile-approval-relay.md) to go live in minutes.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -161,9 +161,9 @@ Follow the platform recipes in [Section 5](#platform-setup-recipes-zapier-ifttt-
 
 ## 5. Full Technical Specification & Reference Details
 
-### Outbound Webhook Configuration & Resolution (`framework/eos_webhooks.py`)
+### Outbound Webhook Configuration & Resolution (`framework/cns_webhooks.py`)
 
-EOS resolves webhook configuration in strict order: `.eos-local/webhooks.yaml` (`repo_local`) first, `~/.eos/webhooks.yaml` (`user_global`) second, and disabled empty defaults otherwise. Any Git-tracked webhook file, symlinked path, or repo-local config outside `.eos-local/` is rejected with `WebhookConfigError`.
+SwarmCNS resolves webhook configuration in strict order: `.eos-local/webhooks.yaml` (`repo_local`) first, `~/.eos/webhooks.yaml` (`user_global`) second, and disabled empty defaults otherwise. Any Git-tracked webhook file, symlinked path, or repo-local config outside `.eos-local/` is rejected with `WebhookConfigError`.
 
 | Top-Level / Target Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -178,13 +178,13 @@ EOS resolves webhook configuration in strict order: `.eos-local/webhooks.yaml` (
 | `targets[].secret_env` | string | `null` | Environment variable name holding the HMAC-SHA256 signing secret. |
 | `targets[].enabled` | boolean | `true` | Enable or mute an individual target without deleting it. |
 
-Over MCP, the read-only `eos_notify_status` tool is available across the `readonly`, `cos`, and `full` profiles so Chief of Staff assistants can inspect redacted target status and recent delivery counts with zero secret exposure.
+Over MCP, the read-only `cns_notify_status` tool is available across the `readonly`, `cos`, and `full` profiles so Chief of Staff assistants can inspect redacted target status and recent delivery counts with zero secret exposure.
 
 ### Supported Events, Automatic Core Hooks & Payload Formats
 
-EOS supports ten canonical event names. Six core workflows emit events automatically in non-blocking, fail-safe mode—meaning an unreachable webhook endpoint never aborts `board pause`, `inbox add`, or `orchestrator tick`:
+SwarmCNS supports ten canonical event names. Six core workflows emit events automatically in non-blocking, fail-safe mode—meaning an unreachable webhook endpoint never aborts `board pause`, `inbox add`, or `orchestrator tick`:
 
-| Event Name | Automatic Trigger in Core EOS | Typical Use |
+| Event Name | Automatic Trigger in Core SwarmCNS | Typical Use |
 | :--- | :--- | :--- |
 | `needs_human_decision` | `epic.py inbox add`, `orchestrator tick` escalations | Wake the human owner on Slack, Telegram, Zapier, or PagerDuty. |
 | `budget_exceeded` | `CardBudgetExceededError` when a card hits token/cost/wall-time caps | Alert on runaway spend and pause autonomous retries. |
@@ -197,19 +197,19 @@ EOS supports ten canonical event names. Six core workflows emit events automatic
 | `stale_evidence_detected` | `epic.py notify send --event stale_evidence_detected` | Flag invalidated evidence in CI or research channels. |
 | `custom` | `epic.py notify test` or `epic.py notify send --event custom` | Smoke-test endpoints or emit custom workflow triggers. |
 
-| Format | JSON Shape Emitted by EOS |
+| Format | JSON Shape Emitted by SwarmCNS |
 | :--- | :--- |
 | `generic` | `{schema_version, event, repo_id, epic, card, actor, summary, timestamp, metadata}` |
 | `zapier` | Flat top-level object `{schema_version, source, event, repo_id, epic, card, actor, summary, timestamp, metadata_json}` |
-| `ifttt` | `{value1: "[EOS] <event>", value2: "<summary or event>", value3: "<repo>/<epic>/<card>"}` |
+| `ifttt` | `{value1: "[SwarmCNS] <event>", value2: "<summary or event>", value3: "<repo>/<epic>/<card>"}` |
 | `slack` | Block Kit payload `{text, blocks}` with `section` summary and `context` metadata |
 | `discord` | `{content}` Markdown message capped safely at 2,000 characters |
 
 ### Inbound Intake Modes (`client_payload.mode`) & Guarantees
 
-Every POST to GitHub's `/repos/<owner>/<repo>/dispatches` endpoint with `"event_type": "eos-intake"` runs one of three modes inside `client_payload`:
+Every POST to GitHub's `/repos/<owner>/<repo>/dispatches` endpoint with `"event_type": "cns-intake"` runs one of three modes inside `client_payload`:
 
-| `mode` | Required `client_payload` Fields | Optional Fields | What EOS Writes |
+| `mode` | Required `client_payload` Fields | Optional Fields | What SwarmCNS Writes |
 | :--- | :--- | :--- | :--- |
 | **`card`** *(default)* | `title` | `epic`, `body` / `summary`, `stage`, `kind`, `severity`, `external_refs`, `tags`, `source` | Creates a `todo` card stamped with `created_by: external-webhook` and `<untrusted_external_intake>` fencing. |
 | **`inbox`** | `message` *(or `body` / `title`)* | `epic`, `kind`, `card`, `source` | Appends a shared entry to `_eos/OWNER_INBOX.md` via `epic.py inbox add --author external-webhook --shared`. |
@@ -218,62 +218,62 @@ Every POST to GitHub's `/repos/<owner>/<repo>/dispatches` endpoint with `"event_
 **Security & Concurrency Guarantees:**
 
 - **Serialized queue (`cancel-in-progress: false`):** Concurrent webhook dispatches queue cleanly per branch instead of dropping events or colliding on next card IDs.
-- **No shell injection:** GitHub passes `github.event.client_payload` solely through the `EOS_INTAKE_PAYLOAD` environment variable (`toJson(...)`), never via inline shell string interpolation.
-- **Prompt-injection fencing & non-approval:** All untrusted text is stripped of control/bidi/tag characters, reserved EOS headings (`## Scope`, `## Acceptance`, etc.) are neutralized to `###`, and created cards carry `created_by: external-webhook`—never auto-approved for execution in `multi_user` mode.
+- **No shell injection:** GitHub passes `github.event.client_payload` solely through the `CNS_INTAKE_PAYLOAD` environment variable (`toJson(...)`), never via inline shell string interpolation.
+- **Prompt-injection fencing & non-approval:** All untrusted text is stripped of control/bidi/tag characters, reserved SwarmCNS headings (`## Scope`, `## Acceptance`, etc.) are neutralized to `###`, and created cards carry `created_by: external-webhook`—never auto-approved for execution in `multi_user` mode.
 
 ### Platform Setup Recipes (Zapier, IFTTT, n8n, Make, Slack, Discord, PagerDuty)
 
-Every recipe below uses standard `HTTPS` webhooks and requires zero extra Python packages inside EOS:
+Every recipe below uses standard `HTTPS` webhooks and requires zero extra Python packages inside SwarmCNS:
 
 - **Zapier (Catch Hook Outbound + `repository_dispatch` Inbound):**
-  1. **Outbound (EOS → Zapier):** Create a Zap with trigger **Webhooks by Zapier → Catch Hook**, copy the `https://hooks.zapier.com/hooks/catch/...` URL into `.eos-local/webhooks.yaml` with `format: zapier`, and test with `epic.py notify test --target zapier-alerts`. Zapier automatically parses flat top-level fields (`event`, `repo_id`, `epic`, `card`, `actor`, `summary`, `timestamp`, `metadata_json`).
-  2. **Inbound (Zapier → EOS):** Add an action **Webhooks by Zapier → Custom Request** (`POST` to `https://api.github.com/repos/<owner>/<repo>/dispatches`) with headers `Accept: application/vnd.github+json` and `Authorization: Bearer <token>`, and JSON body `{"event_type": "eos-intake", "client_payload": {...}}`.
+  1. **Outbound (SwarmCNS → Zapier):** Create a Zap with trigger **Webhooks by Zapier → Catch Hook**, copy the `https://hooks.zapier.com/hooks/catch/...` URL into `.eos-local/webhooks.yaml` with `format: zapier`, and test with `epic.py notify test --target zapier-alerts`. Zapier automatically parses flat top-level fields (`event`, `repo_id`, `epic`, `card`, `actor`, `summary`, `timestamp`, `metadata_json`).
+  2. **Inbound (Zapier → SwarmCNS):** Add an action **Webhooks by Zapier → Custom Request** (`POST` to `https://api.github.com/repos/<owner>/<repo>/dispatches`) with headers `Accept: application/vnd.github+json` and `Authorization: Bearer <token>`, and JSON body `{"event_type": "cns-intake", "client_payload": {...}}`.
 - **IFTTT (Maker Webhooks):**
-  1. **Outbound (EOS → IFTTT):** Create an applet with trigger **Webhooks → Receive a web request** (event name `eos_alert`), then pair it with **Notifications**, **SMS**, or **Slack**. Set `format: ifttt` in `.eos-local/webhooks.yaml`. EOS maps `value1` to `[EOS] <event>`, `value2` to `<summary>`, and `value3` to `<repo>/<epic>/<card>`.
-  2. **Inbound (IFTTT → EOS):** Use an IFTTT **Webhooks → Make a web request** action targeting `https://api.github.com/repos/<owner>/<repo>/dispatches` (`POST`, `application/json`) with your `eos-intake` payload. *(Because GitHub requires an `Authorization` header, configure custom headers in IFTTT Pro or route through a tiny serverless relay if using free IFTTT.)*
+  1. **Outbound (SwarmCNS → IFTTT):** Create an applet with trigger **Webhooks → Receive a web request** (event name `cns_alert`), then pair it with **Notifications**, **SMS**, or **Slack**. Set `format: ifttt` in `.eos-local/webhooks.yaml`. SwarmCNS maps `value1` to `[SwarmCNS] <event>`, `value2` to `<summary>`, and `value3` to `<repo>/<epic>/<card>`.
+  2. **Inbound (IFTTT → SwarmCNS):** Use an IFTTT **Webhooks → Make a web request** action targeting `https://api.github.com/repos/<owner>/<repo>/dispatches` (`POST`, `application/json`) with your `cns-intake` payload. *(Because GitHub requires an `Authorization` header, configure custom headers in IFTTT Pro or route through a tiny serverless relay if using free IFTTT.)*
 - **n8n (Self-Hosted or Cloud):**
-  1. **Import the ready blueprint:** Import [n8n-eos-linear-sync.json](../../examples/integrations/n8n-eos-linear-sync.json) into n8n for ready-to-run **Webhook** triggers, `X-EOS-Signature-256` HMAC-SHA256 verification, and GitHub `repository_dispatch` nodes.
-  2. **Verify signatures before acting:** Set `EOS_WEBHOOK_SECRET_RELAY` in your n8n environment and enable raw-body capture on the Webhook node so `crypto.timingSafeEqual` verifies the exact UTF-8 request bytes.
+  1. **Import the ready blueprint:** Import [n8n-cns-linear-sync.json](../../examples/integrations/n8n-cns-linear-sync.json) into n8n for ready-to-run **Webhook** triggers, `X-SwarmCNS-Signature-256` HMAC-SHA256 verification, and GitHub `repository_dispatch` nodes.
+  2. **Verify signatures before acting:** Set `CNS_WEBHOOK_SECRET_RELAY` in your n8n environment and enable raw-body capture on the Webhook node so `crypto.timingSafeEqual` verifies the exact UTF-8 request bytes.
 - **Make (Integromat):**
-  1. **Outbound (EOS → Make):** Add a **Webhooks → Custom webhook** trigger module, copy its HTTPS URL into `.eos-local/webhooks.yaml` with `format: generic`, and run `epic.py notify test` once so Make auto-determines the JSON schema (`event`, `repo_id`, `epic`, `card`, `actor`, `summary`, `timestamp`, `metadata`).
-  2. **Inbound (Make → EOS):** Add an **HTTP → Make a request** module (`POST` to `https://api.github.com/repos/<owner>/<repo>/dispatches`) with Bearer auth and your `eos-intake` JSON body.
+  1. **Outbound (SwarmCNS → Make):** Add a **Webhooks → Custom webhook** trigger module, copy its HTTPS URL into `.eos-local/webhooks.yaml` with `format: generic`, and run `epic.py notify test` once so Make auto-determines the JSON schema (`event`, `repo_id`, `epic`, `card`, `actor`, `summary`, `timestamp`, `metadata`).
+  2. **Inbound (Make → SwarmCNS):** Add an **HTTP → Make a request** module (`POST` to `https://api.github.com/repos/<owner>/<repo>/dispatches`) with Bearer auth and your `cns-intake` JSON body.
 - **Slack:**
-  1. **Channel notifications (EOS → Slack):** Create a Slack App Incoming Webhook for your ops channel, paste the URL into `.eos-local/webhooks.yaml` with `format: slack`, and subscribe to `needs_human_decision`, `budget_exceeded`, `circuit_breaker_tripped`, `paused`, `resumed`, `gate_closed`, and `sentinel_ready`.
-  2. **Two-way slash or DM approvals:** Pair Slack with **OpenClaw** and EOS MCP (`cos` profile) using the mobile relay architecture below so replies in Slack execute attributed `eos_inbox_ack`, `eos_pause`, or `eos_resume` calls.
+  1. **Channel notifications (SwarmCNS → Slack):** Create a Slack App Incoming Webhook for your ops channel, paste the URL into `.eos-local/webhooks.yaml` with `format: slack`, and subscribe to `needs_human_decision`, `budget_exceeded`, `circuit_breaker_tripped`, `paused`, `resumed`, `gate_closed`, and `sentinel_ready`.
+  2. **Two-way slash or DM approvals:** Pair Slack with **OpenClaw** and SwarmCNS MCP (`cos` profile) using the mobile relay architecture below so replies in Slack execute attributed `cns_inbox_ack`, `cns_pause`, or `cns_resume` calls.
 - **Discord:**
-  1. **Swarm activity feed (EOS → Discord):** Create a channel webhook under **Server Settings → Integrations → Webhooks**, add it to `.eos-local/webhooks.yaml` with `format: discord`, and subscribe to `card_done`, `gate_closed`, `sentinel_ready`, and `stale_evidence_detected`.
-  2. **Built-in truncation safety:** EOS automatically caps `content` at 2,000 characters so long summaries never fail Discord API validation.
+  1. **Swarm activity feed (SwarmCNS → Discord):** Create a channel webhook under **Server Settings → Integrations → Webhooks**, add it to `.eos-local/webhooks.yaml` with `format: discord`, and subscribe to `card_done`, `gate_closed`, `sentinel_ready`, and `stale_evidence_detected`.
+  2. **Built-in truncation safety:** SwarmCNS automatically caps `content` at 2,000 characters so long summaries never fail Discord API validation.
 - **PagerDuty:**
   1. **Trigger critical pages via n8n, Zapier, or a webhook transformer:** Subscribe a `format: generic` target in `.eos-local/webhooks.yaml` to `circuit_breaker_tripped`, `budget_exceeded`, and `paused`.
-  2. **Map to PagerDuty Events API v2:** In your n8n or Zapier step, transform the EOS payload into a PagerDuty Events API v2 `enqueue` call (`routing_key`, `event_action: "trigger"`, `dedup_key: "<repo_id>:<epic>:<card>:<event>"`, `payload.severity: "critical"`). Deduplicating on `<repo_id>:<epic>:<card>:<event>` keeps repeated retries from paging twice.
+  2. **Map to PagerDuty Events API v2:** In your n8n or Zapier step, transform the SwarmCNS payload into a PagerDuty Events API v2 `enqueue` call (`routing_key`, `event_action: "trigger"`, `dedup_key: "<repo_id>:<epic>:<card>:<event>"`, `payload.severity: "critical"`). Deduplicating on `<repo_id>:<epic>:<card>:<event>` keeps repeated retries from paging twice.
 
 ### Two-Way Mobile Approval Relay & Linear/Jira Bridges
 
-Combine **EOS Outbound Webhooks** (push alerts), **OpenClaw** (Telegram, WhatsApp, Slack, Discord), and **EOS MCP** (`--profile cos`) using [examples/integrations/mobile-approval-relay.md](../../examples/integrations/mobile-approval-relay.md) and the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md):
+Combine **SwarmCNS Outbound Webhooks** (push alerts), **OpenClaw** (Telegram, WhatsApp, Slack, Discord), and **SwarmCNS MCP** (`--profile cos`) using [examples/integrations/mobile-approval-relay.md](../../examples/integrations/mobile-approval-relay.md) and the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md):
 
-1. **Push from EOS to phone:** When `inbox add`, `CardBudgetExceededError`, `board pause`, `sentinel set --status READY`, or `orchestrator tick` fires, `.eos-local/webhooks.yaml` posts a signed `X-EOS-Signature-256` payload to your relay, which forwards a concise card/decision prompt to Telegram, Slack, or WhatsApp.
-2. **Inspect from phone:** Reply in your authorized OpenClaw chat (`"Summarize open inbox item I-0012 and the latest verification status"`). OpenClaw calls read-only MCP tools (`eos_overview`, `eos_card_read`, `eos_board_snapshot`).
-3. **Act with strict attribution:** Replying `"Approve I-0012"` or `"Pause all agents"` invokes `eos_inbox_ack`, `eos_inbox_add`, `eos_comment`, `eos_pause`, or `eos_resume` under your configured human identity.
+1. **Push from SwarmCNS to phone:** When `inbox add`, `CardBudgetExceededError`, `board pause`, `sentinel set --status READY`, or `orchestrator tick` fires, `.eos-local/webhooks.yaml` posts a signed `X-SwarmCNS-Signature-256` payload to your relay, which forwards a concise card/decision prompt to Telegram, Slack, or WhatsApp.
+2. **Inspect from phone:** Reply in your authorized OpenClaw chat (`"Summarize open inbox item I-0012 and the latest verification status"`). OpenClaw calls read-only MCP tools (`cns_overview`, `cns_card_read`, `cns_board_snapshot`).
+3. **Act with strict attribution:** Replying `"Approve I-0012"` or `"Pause all agents"` invokes `cns_inbox_ack`, `cns_inbox_add`, `cns_comment`, `cns_pause`, or `cns_resume` under your configured human identity.
 
-| Safeguard | How EOS Enforces It |
+| Safeguard | How SwarmCNS Enforces It |
 | :--- | :--- |
 | **Monotonic Master Policy ceilings** | `~/.eos/master_policy.yaml` on the host caps every repository (`escalate_and_wait < decide_and_notify < auto_decide`), so mobile prompts can never widen agent autonomy. |
 | **Root Human Escapes stay terminal-only** | `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, and `team kick` are absent from MCP `tools/list` and rejected across all MCP profiles. |
-| **Leader-only `eos_resume` in `multi_user`** | In team repositories, only the configured Leader handle can resume a paused Metaswarm (`eos_resume`). |
-| **Sender allowlisting & HMAC verification** | Lock OpenClaw to your verified Telegram/WhatsApp/Slack user ID and verify `X-EOS-Signature-256` before forwarding inbound webhook alerts. |
+| **Leader-only `cns_resume` in `multi_user`** | In team repositories, only the configured Leader handle can resume a paused Metaswarm (`cns_resume`). |
+| **Sender allowlisting & HMAC verification** | Lock OpenClaw to your verified Telegram/WhatsApp/Slack user ID and verify `X-SwarmCNS-Signature-256` before forwarding inbound webhook alerts. |
 
-**Linear & Jira Two-Way Bridge (via [n8n-eos-linear-sync.json](../../examples/integrations/n8n-eos-linear-sync.json)):**
+**Linear & Jira Two-Way Bridge (via [n8n-cns-linear-sync.json](../../examples/integrations/n8n-cns-linear-sync.json)):**
 
-- **Flow 1 (Linear or Jira Issue → EOS Card):** Trigger on Issue Created / Issue Updated (filtered to a label such as `eos` or `agent-ready`), map title, description, priority (`P0`–`P3`), `BUG` vs `S1` stage, and `external_refs` into `repository_dispatch` (`event_type: "eos-intake"`, `mode: "card"`). `.github/workflows/eos-intake.yml` fences the body in `<untrusted_external_intake>` and stamps `created_by: external-webhook`.
-- **Flow 2 (EOS Card / Gate Update → Linear or Jira Comment):** Include `linear_issue_id` or `jira_issue_key` in event metadata (or map via your automation store from `external_refs`). n8n's `2a`–`2e` nodes verify `X-EOS-Signature-256` and post status updates to Linear's GraphQL API (`commentCreate`) or Jira's REST v3 comments endpoint on `card_done`, `gate_closed`, `needs_human_decision`, or `paused`.
+- **Flow 1 (Linear or Jira Issue → SwarmCNS Card):** Trigger on Issue Created / Issue Updated (filtered to a label such as `eos` or `agent-ready`), map title, description, priority (`P0`–`P3`), `BUG` vs `S1` stage, and `external_refs` into `repository_dispatch` (`event_type: "cns-intake"`, `mode: "card"`). `.github/workflows/cns-intake.yml` fences the body in `<untrusted_external_intake>` and stamps `created_by: external-webhook`.
+- **Flow 2 (SwarmCNS Card / Gate Update → Linear or Jira Comment):** Include `linear_issue_id` or `jira_issue_key` in event metadata (or map via your automation store from `external_refs`). n8n's `2a`–`2e` nodes verify `X-SwarmCNS-Signature-256` and post status updates to Linear's GraphQL API (`commentCreate`) or Jira's REST v3 comments endpoint on `card_done`, `gate_closed`, `needs_human_decision`, or `paused`.
 
 ### Security, SSRF & Signature Verification Reference
 
-Every outbound webhook call passes through `framework/eos_webhooks.py`'s SSRF and secret-hygiene gates:
+Every outbound webhook call passes through `framework/cns_webhooks.py`'s SSRF and secret-hygiene gates:
 
 - **HTTPS-only & SSRF IP blocking:** `validate_webhook_url()` rejects `http://`, `file://`, `ftp://`, `gopher://`, embedded `user:pass@` URLs, localhost names, cloud metadata hosts (`169.254.169.254`, `metadata.google.internal`), loopback, RFC1918 private, link-local, multicast, unspecified, CGNAT, reserved, and IPv4-mapped IPv6 addresses—including re-validating every HTTP 3xx redirect (up to 3 hops). Set `allow_private_urls: true` locally only when targeting an intentional private LAN/VPN relay.
 - **URL token redaction:** Both `epic.py notify status` and `.eos-local/webhook_log.jsonl` (`0600`) strip path tokens, query parameters, and fragments (`https://hooks.slack.com/<redacted>`), so Slack/Discord/IFTTT webhook secrets never leak into logs.
-- **HMAC-SHA256 verification:** When `secret_env` is configured, EOS computes `X-EOS-Signature-256: sha256=<hex>` over the exact UTF-8 JSON request body bytes. Verify it in Python using constant-time comparison:
+- **HMAC-SHA256 verification:** When `secret_env` is configured, SwarmCNS computes `X-SwarmCNS-Signature-256: sha256=<hex>` over the exact UTF-8 JSON request body bytes. Verify it in Python using constant-time comparison:
 
 ```python
 import hashlib
@@ -299,6 +299,6 @@ def verify_eos_signature(raw_body: bytes, secret: str, header_value: str) -> boo
 - **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** — Unify multi-vendor bots, `_eos/AUTOMATIONS.md`, and distributed Git lock protocols
 - **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Monotonic `~/.eos/master_policy.yaml` ceilings, Root Human Escapes, and circuit breakers
 - **[Security Policy](../../SECURITY.md)** — Threat model, prompt-injection fencing, and zero-trust verification boundaries
-- **[Copy-Ready Integration Templates](../../examples/integrations/webhooks.example.yaml)** — Starter `webhooks.example.yaml`, [n8n-eos-linear-sync.json](../../examples/integrations/n8n-eos-linear-sync.json), and [mobile-approval-relay.md](../../examples/integrations/mobile-approval-relay.md)
+- **[Copy-Ready Integration Templates](../../examples/integrations/webhooks.example.yaml)** — Starter `webhooks.example.yaml`, [n8n-cns-linear-sync.json](../../examples/integrations/n8n-cns-linear-sync.json), and [mobile-approval-relay.md](../../examples/integrations/mobile-approval-relay.md)
 
 [↑ Back to Top](#table-of-contents)

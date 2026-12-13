@@ -10,7 +10,7 @@ created: "2026-12-12"
 
 ## 1. Design Principle: One Shippable Repo, Two Modular Benches (`examples/advanced-test-lab/`)
 
-Modeled directly after `examples/collision-lab/` (and excluded from consumer installs by `scripts/install.py`), `examples/advanced-test-lab/` ships inside `novaspivack/eos` so maintainers and EOS users can reproduce every test locally in under 60 seconds.
+Modeled directly after `examples/collision-lab/` (and excluded from consumer installs by `scripts/install.py`), `examples/advanced-test-lab/` ships inside `swarmcns/swarmcns` so maintainers and SwarmCNS users can reproduce every test locally in under 60 seconds.
 
 To preserve **single-repo simplicity** while allowing **independent execution** of Autopilot tests vs. Panels/Personas/Teams/Workflows tests (and testing their cross-seam integration!), the lab uses one generator with two clean modular bench namespaces:
 

@@ -23,7 +23,7 @@ from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
-    if (_cand / "epic.py").is_file() and (_cand / "eos_config.py").is_file():
+    if (_cand / "epic.py").is_file() and (_cand / "cns_config.py").is_file():
         if str(_cand) not in sys.path:
             sys.path.insert(0, str(_cand))
         break
@@ -86,6 +86,10 @@ _SKIP_SCAN_DIRS = frozenset(
     {
         ".git",
         ".lake",
+        ".cns-site",
+        ".cns-board",
+        ".cns-chat",
+        ".cns-local",
         ".eos-site",
         ".eos-board",
         ".eos-chat",
@@ -93,6 +97,7 @@ _SKIP_SCAN_DIRS = frozenset(
         "__pycache__",
         ".pytest_cache",
         "node_modules",
+        "cns",
         "eos",
     }
 )
@@ -777,13 +782,13 @@ def is_locked_lean_path(rel_path: str, locked_patterns: tuple[str, ...] | list[s
 
 def _load_lean_config(repo_root: Path) -> dict[str, Any]:
     try:
-        import eos_config
+        import cns_config
     except ImportError:
         return {}
-    cfg = eos_config.load_repo_config(repo_root=repo_root)
+    cfg = cns_config.load_repo_config(repo_root=repo_root)
     if not cfg:
         try:
-            cfg = eos_config.load_config()
+            cfg = cns_config.load_config()
         except Exception:
             cfg = {}
     lean_cfg = cfg.get("lean") if isinstance(cfg, dict) else None

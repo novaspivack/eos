@@ -49,7 +49,7 @@ def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
     else:
         eff_repo = Path.cwd().resolve()
 
-    res = bridge.eos_proof.run_pr_proof_check(
+    res = bridge.cns_proof.run_pr_proof_check(
         eff_repo,
         epic_path=getattr(args, "epic", None),
         card_ids=card_ids,

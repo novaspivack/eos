@@ -1,4 +1,4 @@
-"""Tests for EOS v1.9.4 Related Repos Catalog (eos_cross_repo) & Offline-First Dependency Hygiene (eos_deps)."""
+"""Tests for EOS v1.9.4 Related Repos Catalog (cns_cross_repo) & Offline-First Dependency Hygiene (cns_deps)."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_config  # noqa: E402
-import eos_cross_repo  # noqa: E402
-import eos_deps  # noqa: E402
+import cns_config  # noqa: E402
+import cns_cross_repo  # noqa: E402
+import cns_deps  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -28,14 +28,14 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     return fake_home
 
 
-def _write_registry(eos_home: Path, repos_map: dict[str, str], *, mode: int = 0o600) -> Path:
-    eos_home.mkdir(parents=True, exist_ok=True)
-    reg = eos_home / "repos.json"
+def _write_registry(cns_home: Path, repos_map: dict[str, str], *, mode: int = 0o600) -> Path:
+    cns_home.mkdir(parents=True, exist_ok=True)
+    reg = cns_home / "repos.json"
     reg.write_text(json.dumps({"repos": repos_map}), encoding="utf-8")
     if os.name != "nt":
         os.chmod(reg, mode)
@@ -45,7 +45,7 @@ def _write_registry(eos_home: Path, repos_map: dict[str, str], *, mode: int = 0o
 def _write_repo_config(repo_root: Path, payload: dict[str, Any]) -> Path:
     cfg_dir = repo_root / "eos"
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    cfg_path = cfg_dir / "eos_repo_config.yaml"
+    cfg_path = cfg_dir / "cns_repo_config.yaml"
     cfg_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
     return cfg_path
 
@@ -59,7 +59,7 @@ def test_cross_repo_and_deps_have_zero_network_imports_and_deps_is_pure_stdlib()
     forbidden_net = {"urllib", "http", "socket", "requests", "httpx", "aiohttp", "ftplib", "smtplib", "fcntl"}
     stdlib_names = getattr(sys, "stdlib_module_names", None)
 
-    for fname in ("eos_cross_repo.py", "eos_deps.py"):
+    for fname in ("cns_cross_repo.py", "cns_deps.py"):
         src = (FRAMEWORK / fname).read_text(encoding="utf-8")
         tree = ast.parse(src)
         imported_tops: set[str] = set()
@@ -73,28 +73,28 @@ def test_cross_repo_and_deps_have_zero_network_imports_and_deps_is_pure_stdlib()
         net_hits = imported_tops & forbidden_net
         assert not net_hits, f"Forbidden network imports in {fname}: {sorted(net_hits)}"
 
-        if fname == "eos_deps.py":
-            assert "yaml" not in imported_tops, "eos_deps.py must be 100% pure stdlib (no PyYAML)"
+        if fname == "cns_deps.py":
+            assert "yaml" not in imported_tops, "cns_deps.py must be 100% pure stdlib (no PyYAML)"
             if stdlib_names is not None:
                 allowed = set(stdlib_names) | {"__future__", "tomllib"}
                 non_stdlib = imported_tops - allowed
-                assert not non_stdlib, f"eos_deps.py must use pure stdlib only, found: {sorted(non_stdlib)}"
+                assert not non_stdlib, f"cns_deps.py must use pure stdlib only, found: {sorted(non_stdlib)}"
 
 
 # ---------------------------------------------------------------------------
-# 2. Related Repos & External Code Catalog (eos_cross_repo.py)
+# 2. Related Repos & External Code Catalog (cns_cross_repo.py)
 # ---------------------------------------------------------------------------
 
 
 def test_related_repos_catalog_slug_resolution_and_security_verification(tmp_path: Path) -> None:
-    eos_home = tmp_path / "isolated_home" / ".eos"
+    cns_home = tmp_path / "isolated_home" / ".eos"
     local_repo = tmp_path / "main-app"
     local_repo.mkdir()
     sibling_lib = tmp_path / "shared-auth"
     sibling_lib.mkdir()
     (sibling_lib / "README.md").write_text("# Shared Auth\n", encoding="utf-8")
 
-    _write_registry(eos_home, {"shared-auth": str(sibling_lib)})
+    _write_registry(cns_home, {"shared-auth": str(sibling_lib)})
     _write_repo_config(
         local_repo,
         {
@@ -120,9 +120,9 @@ def test_related_repos_catalog_slug_resolution_and_security_verification(tmp_pat
         },
     )
 
-    assert eos_cross_repo.validate_related_repos_config(local_repo) == []
+    assert cns_cross_repo.validate_related_repos_config(local_repo) == []
 
-    catalog = eos_cross_repo.load_related_repos_catalog(local_repo)
+    catalog = cns_cross_repo.load_related_repos_catalog(local_repo)
     assert catalog["ok"] is True
     assert catalog["errors"] == []
     assert catalog["privacy_warnings"] == []
@@ -144,7 +144,7 @@ def test_related_repos_catalog_slug_resolution_and_security_verification(tmp_pat
     assert second["local_path"] is None
     assert second["security_verified"] is None
 
-    brief = eos_cross_repo.format_related_repos_brief_section(local_repo)
+    brief = cns_cross_repo.format_related_repos_brief_section(local_repo)
     assert "## Related Repos & External Code (Read-Only Reference)" in brief
     assert "`shared-auth`" in brief
     assert "`src/auth/jwt.py`" in brief
@@ -177,7 +177,7 @@ def test_related_repos_rejects_raw_local_paths_and_write_access_in_public_config
         },
     )
 
-    findings = eos_cross_repo.validate_related_repos_config(local_repo)
+    findings = cns_cross_repo.validate_related_repos_config(local_repo)
     codes = {f["code"] for f in findings}
     assert "raw_local_path_in_slug" in codes
     assert "raw_local_path_forbidden" in codes
@@ -185,18 +185,18 @@ def test_related_repos_rejects_raw_local_paths_and_write_access_in_public_config
     assert "disallowed_access_mode" in codes
     assert "raw_local_path_in_entrypoint" in codes
 
-    catalog = eos_cross_repo.load_related_repos_catalog(local_repo)
+    catalog = cns_cross_repo.load_related_repos_catalog(local_repo)
     assert catalog["ok"] is False
     assert len(catalog["privacy_warnings"]) >= 3
     assert len(catalog["errors"]) >= 5
 
-    public_brief = eos_cross_repo.format_related_repos_brief_section(local_repo, exclude_private=True)
+    public_brief = cns_cross_repo.format_related_repos_brief_section(local_repo, exclude_private=True)
     assert ("/" + "Users/dev/") not in public_brief
     assert "[REDACTED_HOME]/" in public_brief
 
 
 def test_related_repos_private_local_isolation_and_untrusted_target_fail_closed(tmp_path: Path) -> None:
-    eos_home = tmp_path / "isolated_home" / ".eos"
+    cns_home = tmp_path / "isolated_home" / ".eos"
     local_repo = tmp_path / "hybrid-repo"
     local_repo.mkdir()
 
@@ -216,7 +216,7 @@ def test_related_repos_private_local_isolation_and_untrusted_target_fail_closed(
         encoding="utf-8",
     )
 
-    _write_registry(eos_home, {"pub-lib": str(public_sib), "priv-sib": str(private_sib)})
+    _write_registry(cns_home, {"pub-lib": str(public_sib), "priv-sib": str(private_sib)})
     _write_repo_config(
         local_repo,
         {
@@ -249,20 +249,20 @@ def test_related_repos_private_local_isolation_and_untrusted_target_fail_closed(
     )
 
     # 1. With exclude_private=True: private sibling is strictly omitted AND local_path is None
-    pub_cat = eos_cross_repo.load_related_repos_catalog(local_repo, include_local=True, exclude_private=True)
+    pub_cat = cns_cross_repo.load_related_repos_catalog(local_repo, include_local=True, exclude_private=True)
     assert pub_cat["ok"] is True
     assert [e["slug"] for e in pub_cat["entries"]] == ["pub-lib"]
     assert pub_cat["entries"][0]["local_checkout_available"] is True
     assert pub_cat["entries"][0]["local_path"] is None
     assert pub_cat["registry_sources"] == []
 
-    pub_brief = eos_cross_repo.format_related_repos_brief_section(local_repo, exclude_private=True)
+    pub_brief = cns_cross_repo.format_related_repos_brief_section(local_repo, exclude_private=True)
     assert "pub-lib" in pub_brief
     assert "priv-sib" not in pub_brief
     assert str(public_sib) not in pub_brief
 
     # 2. With include_local=True, exclude_private=False: private sibling is checked and fails security
-    full_cat = eos_cross_repo.load_related_repos_catalog(local_repo, include_local=True, exclude_private=False)
+    full_cat = cns_cross_repo.load_related_repos_catalog(local_repo, include_local=True, exclude_private=False)
     assert full_cat["ok"] is False
     by_slug = {e["slug"]: e for e in full_cat["entries"]}
     assert by_slug["pub-lib"]["security_verified"] is True
@@ -273,7 +273,7 @@ def test_related_repos_private_local_isolation_and_untrusted_target_fail_closed(
 
 
 # ---------------------------------------------------------------------------
-# 3. Offline-First Dependency & Version Hygiene Checker (eos_deps.py)
+# 3. Offline-First Dependency & Version Hygiene Checker (cns_deps.py)
 # ---------------------------------------------------------------------------
 
 
@@ -332,7 +332,7 @@ floating-git = { git = "https://example.com/crate.git", branch = "main" }
         encoding="utf-8",
     )
 
-    rep = eos_deps.check_repo_dependencies(
+    rep = cns_deps.check_repo_dependencies(
         repo,
         check_installed_python=False,
         policy={"require_version_pins": True, "require_lockfile": True},
@@ -357,7 +357,7 @@ floating-git = { git = "https://example.com/crate.git", branch = "main" }
     # Adding lockfiles clears missing_lockfile findings
     for lf in ("uv.lock", "package-lock.json", "go.sum", "Cargo.lock"):
         (repo / lf).write_text("# lock\n", encoding="utf-8")
-    rep_with_locks = eos_deps.check_repo_dependencies(
+    rep_with_locks = cns_deps.check_repo_dependencies(
         repo,
         check_installed_python=False,
         policy={"require_lockfile": True},
@@ -390,7 +390,7 @@ def test_deps_banned_packages_and_repo_config_policy(tmp_path: Path) -> None:
         },
     )
 
-    rep = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    rep = cns_deps.check_repo_dependencies(repo, check_installed_python=False)
     assert rep["ok"] is False
     banned = [f for f in rep["findings"] if f["kind"] == "banned_package"]
     by_pkg = {f["normalized_name"]: f for f in banned}
@@ -399,7 +399,7 @@ def test_deps_banned_packages_and_repo_config_policy(tmp_path: Path) -> None:
     assert "legacy-http" in by_pkg
     assert by_pkg["legacy-http"]["replacement"] == "httpx"
 
-    md = eos_deps.format_dependency_check_report(rep)
+    md = cns_deps.format_dependency_check_report(rep)
     assert "FAIL" in md
     assert "google-genai" in md
     assert "httpx" in md
@@ -435,7 +435,7 @@ dependencies = [
     ]
     monkeypatch.setattr(importlib.metadata, "distributions", lambda: fake_dists)
 
-    rep = eos_deps.check_repo_dependencies(repo, check_installed_python=True)
+    rep = cns_deps.check_repo_dependencies(repo, check_installed_python=True)
     assert rep["ok"] is False
     drift = [f for f in rep["findings"] if f["kind"] == "installed_version_drift"]
     drifted_pkgs = {f["normalized_name"]: f for f in drift}
@@ -482,7 +482,7 @@ import requests
         encoding="utf-8",
     )
 
-    rep = eos_deps.check_repo_dependencies(
+    rep = cns_deps.check_repo_dependencies(
         repo, check_installed_python=False, scan_paths=["src"]
     )
     assert rep["ok"] is False
@@ -493,12 +493,12 @@ import requests
 
     # Adding requests passes cleanly
     (repo / "requirements.txt").write_text("requests>=2.32.0\n", encoding="utf-8")
-    rep_clean = eos_deps.check_repo_dependencies(
+    rep_clean = cns_deps.check_repo_dependencies(
         repo, check_installed_python=False, scan_paths=["src"]
     )
     assert rep_clean["ok"] is True
     assert rep_clean["findings"] == []
-    assert "PASS" in eos_deps.format_dependency_check_report(rep_clean)
+    assert "PASS" in cns_deps.format_dependency_check_report(rep_clean)
 
 
 def test_deps_opt_in_registry_fetcher_major_and_minor_staleness(tmp_path: Path) -> None:
@@ -514,7 +514,7 @@ def test_deps_opt_in_registry_fetcher_major_and_minor_staleness(tmp_path: Path) 
     )
 
     # Offline by default: registry_fetcher=None emits zero stale findings
-    offline_rep = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    offline_rep = cns_deps.check_repo_dependencies(repo, check_installed_python=False)
     assert offline_rep["offline"] is True
     assert offline_rep["summary"]["stale_count"] == 0
 
@@ -530,7 +530,7 @@ def test_deps_opt_in_registry_fetcher_major_and_minor_staleness(tmp_path: Path) 
         }
         return latest.get((ecosystem, package_name))
 
-    online_rep = eos_deps.check_repo_dependencies(
+    online_rep = cns_deps.check_repo_dependencies(
         repo,
         check_installed_python=False,
         registry_fetcher=_mock_fetcher,
@@ -546,7 +546,7 @@ def test_deps_opt_in_registry_fetcher_major_and_minor_staleness(tmp_path: Path) 
     assert by_pkg["vite"]["staleness"] == "major"
     assert "urllib3" not in by_pkg
 
-    md = eos_deps.format_dependency_check_report(online_rep)
+    md = cns_deps.format_dependency_check_report(online_rep)
     assert "online-checks" in md
     assert "stale_dependency" in md
 
@@ -622,7 +622,7 @@ def test_deps_blocked_versions_and_local_osv_advisories(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    rep = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    rep = cns_deps.check_repo_dependencies(repo, check_installed_python=False)
     assert rep["offline"] is True
     assert rep["ok"] is False
     advs = [f for f in rep["findings"] if f.get("code") == "vulnerable_or_compromised_dependency"]
@@ -645,7 +645,7 @@ def test_deps_blocked_versions_and_local_osv_advisories(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (repo / "requirements.txt").write_text("example-pkg==1.2.4\n", encoding="utf-8")
-    clean_rep = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    clean_rep = cns_deps.check_repo_dependencies(repo, check_installed_python=False)
     assert clean_rep["ok"] is True
     assert clean_rep["summary"]["advisories_count"] == 0
 
@@ -695,7 +695,7 @@ def test_deps_opt_in_advisory_fetcher_and_symlink_guard(tmp_path: Path) -> None:
             },
         ]
 
-    rep = eos_deps.check_repo_dependencies(
+    rep = cns_deps.check_repo_dependencies(
         repo,
         check_installed_python=False,
         advisory_fetcher=_mock_advisory_fetcher,
@@ -714,13 +714,13 @@ def test_deps_opt_in_advisory_fetcher_and_symlink_guard(tmp_path: Path) -> None:
     assert by_id["MAL-2025-8888"]["severity"] == "error"
     assert by_id["MAL-2025-8888"]["advisory_severity"] == "critical"
 
-    md = eos_deps.format_dependency_check_report(rep)
+    md = cns_deps.format_dependency_check_report(rep)
     assert "FAIL" in md
     assert "MAL-2025-8888" in md
     assert "0.27.2" in md
 
     # Clean pass when advisory_fetcher returns no matching advisories
-    clean_rep = eos_deps.check_repo_dependencies(
+    clean_rep = cns_deps.check_repo_dependencies(
         repo,
         check_installed_python=False,
         advisory_fetcher=lambda _pkgs: [],
@@ -744,7 +744,7 @@ def test_deps_skip_dirs_on_repo_root_and_scan_imports_gating_p1_5(
     repo = tmp_path / "scan_gate_repo"
     repo.mkdir()
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text("repo_id: scan-gate\n", encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("repo_id: scan-gate\n", encoding="utf-8")
     (repo / "pyproject.toml").write_text(
         '[project]\nname = "scan-gate"\nversion = "0.1.0"\ndependencies = ["pyyaml>=6.0"]\n',
         encoding="utf-8",
@@ -755,12 +755,12 @@ def test_deps_skip_dirs_on_repo_root_and_scan_imports_gating_p1_5(
     (repo / "tests" / "test_helper.py").write_text("import tomli\n", encoding="utf-8")
 
     # 1. Default check (no scan_imports, no scan_paths): AST import scanning is gated off
-    rep_default = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    rep_default = cns_deps.check_repo_dependencies(repo, check_installed_python=False)
     assert rep_default["summary"]["undeclared_imports_count"] == 0
 
     # 2. Explicit scan_paths=[repo] (like CLI --scan-imports) keeps _DEFAULT_SKIP_DIRS active (skips tests/),
     #    while catching undeclared imports in src/
-    rep_root = eos_deps.check_repo_dependencies(
+    rep_root = cns_deps.check_repo_dependencies(
         repo, check_installed_python=False, scan_paths=[repo], scan_imports=True
     )
     undecl_root = [f for f in rep_root["findings"] if f["kind"] == "undeclared_import"]
@@ -791,7 +791,7 @@ def test_deps_requirements_sorting_and_include_dev_false_promotion_p1_6(tmp_path
     (repo / "requirements-base.txt").write_text("httpx>=0.27.0\n", encoding="utf-8")
     (repo / "requirements-prod.txt").write_text("-r requirements-base.txt\n", encoding="utf-8")
 
-    rep = eos_deps.check_repo_dependencies(
+    rep = cns_deps.check_repo_dependencies(
         repo,
         check_installed_python=False,
         policy={"include_dev": False},
@@ -840,7 +840,7 @@ def test_epic_validate_strict_rejects_bad_related_repos_p2_4(
 
 
 def test_fetch_osv_advisories_chunks_batches_of_100_p2_6(tmp_path: Path) -> None:
-    import eos_remote_transport as rt  # noqa: E402, PLC0415
+    import cns_remote_transport as rt  # noqa: E402, PLC0415
 
     packages = [
         {"ecosystem": "python", "name": f"pkg-{i}", "version": "1.0.0"}
@@ -964,7 +964,7 @@ def test_auto_card_id_prefers_stream_card_id_prefix_over_stage_p1_9(
     assert rc == 0, out
     assert out["cards"][0]["id"] == "CMP-03"
     assert out["cards"][0]["stage"] == "WCH"
-    card_txt = (ep_dir / "_eos" / "work" / "CMP-03.md").read_text(encoding="utf-8")
+    card_txt = (ep_dir / "_cns" / "work" / "CMP-03.md").read_text(encoding="utf-8")
     assert "id: CMP-03" in card_txt
     assert "stage: WCH" in card_txt
 

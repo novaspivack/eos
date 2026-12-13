@@ -26,7 +26,7 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_intake  # noqa: E402
+import cns_intake  # noqa: E402
 import install as install_mod  # noqa: E402
 
 FORM_DIR = ROOT / "examples" / "integrations" / "cloudflare-turnstile-contact-form"
@@ -34,7 +34,7 @@ INDEX_HTML_PATH = FORM_DIR / "index.html"
 WORKER_JS_PATH = FORM_DIR / "worker.js"
 WRANGLER_EXAMPLE_PATH = FORM_DIR / "wrangler.toml.example"
 README_PATH = FORM_DIR / "README.md"
-WORKFLOW_WEB_PATH = ROOT / "examples" / "ci" / "eos-intake-web.yml"
+WORKFLOW_WEB_PATH = ROOT / "examples" / "ci" / "cns-intake-web.yml"
 
 
 class _ContactFormHtmlInspector(HTMLParser):
@@ -190,14 +190,14 @@ def test_wrangler_toml_example_and_readme_no_raw_secrets() -> None:
     assert 'GITHUB_PRIVATE_REPO_CONFIRMED = "false"' in wrangler_txt
     assert 'MAX_BODY_BYTES = "32768"' in wrangler_txt
     assert 'REPLAY_WINDOW_SECONDS = "300"' in wrangler_txt
-    for secret_name in ("TURNSTILE_SECRET_KEY", "EOS_INTAKE_HMAC_SECRET", "GITHUB_DISPATCH_TOKEN"):
+    for secret_name in ("TURNSTILE_SECRET_KEY", "CNS_INTAKE_HMAC_SECRET", "GITHUB_DISPATCH_TOKEN"):
         assert f"wrangler secret put {secret_name}" in wrangler_txt
     assert "ghp_" not in wrangler_txt and "github_pat_" not in wrangler_txt
 
     readme_txt = README_PATH.read_text(encoding="utf-8")
-    assert "epicos.dev" in readme_txt
+    assert "swarmcns.ai" in readme_txt
     assert "Project Owner approval" in readme_txt
-    assert "eos-intake-web.yml" in readme_txt
+    assert "cns-intake-web.yml" in readme_txt
     assert "web_turnstile" in readme_txt
 
 
@@ -206,20 +206,20 @@ def test_wrangler_toml_example_and_readme_no_raw_secrets() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_eos_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Path) -> None:
+def test_cns_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Path) -> None:
     raw_yml = WORKFLOW_WEB_PATH.read_text(encoding="utf-8")
     doc = yaml.safe_load(raw_yml)
     assert isinstance(doc, dict)
 
     on_block = doc.get("on") if "on" in doc else doc.get(True)
-    assert on_block["repository_dispatch"]["types"] == ["eos-intake-web"]
+    assert on_block["repository_dispatch"]["types"] == ["cns-intake-web"]
     assert doc["concurrency"]["cancel-in-progress"] is False
     assert doc["permissions"]["contents"] == "write"
     assert "PyYAML>=6.0.4,<7" in raw_yml
 
-    job = doc["jobs"]["eos-intake-web"]
-    assert "EOS_INTAKE_PAYLOAD" in job["env"]
-    assert "EOS_INTAKE_HMAC_SECRET" in job["env"]
+    job = doc["jobs"]["cns-intake-web"]
+    assert "CNS_INTAKE_PAYLOAD" in job["env"]
+    assert "CNS_INTAKE_HMAC_SECRET" in job["env"]
 
     ingest_script = ""
     for step in job["steps"]:
@@ -231,7 +231,7 @@ def test_eos_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Pat
             if "verify_cloudflare_hmac_envelope" in run_txt:
                 ingest_script = run_txt
 
-    assert ingest_script, "Expected HMAC verification + ingest step in eos-intake-web.yml"
+    assert ingest_script, "Expected HMAC verification + ingest step in cns-intake-web.yml"
     assert "--source-channel=web_turnstile" in ingest_script
 
     # Extract Python heredoc from the workflow step and execute it against a real temp EOS repo
@@ -272,9 +272,9 @@ def test_eos_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Pat
     }
 
     env = os.environ.copy()
-    env["EOS_INTAKE_HMAC_SECRET"] = secret
-    env["EOS_INTAKE_PAYLOAD"] = json.dumps(client_payload)
-    env["EOS_NO_GLOBAL_SETTINGS"] = "1"
+    env["CNS_INTAKE_HMAC_SECRET"] = secret
+    env["CNS_INTAKE_PAYLOAD"] = json.dumps(client_payload)
+    env["CNS_NO_GLOBAL_SETTINGS"] = "1"
     # Ensure `eos` binary on PATH doesn't hijack repo-local eos/epic.py while preserving active `git` binary
     _git_bin = shutil.which("git")
     _path_dirs = [str(Path(sys.executable).parent)]
@@ -328,7 +328,7 @@ def test_eos_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Pat
     # Tampered payload must fail closed
     bad_payload = dict(client_payload)
     bad_payload["hmac_envelope"] = dict(client_payload["hmac_envelope"], nonce="nonce-ci-tamper-002")
-    env_bad = dict(env, EOS_INTAKE_PAYLOAD=json.dumps(bad_payload))
+    env_bad = dict(env, CNS_INTAKE_PAYLOAD=json.dumps(bad_payload))
     tamper_proc = subprocess.run(
         [sys.executable, "-c", py_code],
         cwd=str(repo),
@@ -341,7 +341,7 @@ def test_eos_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Pat
     assert "HMAC verification failed" in tamper_proc.stderr
 
     # Missing secret must fail closed without leaking anything
-    env_nosecret = dict(env, EOS_INTAKE_HMAC_SECRET="")
+    env_nosecret = dict(env, CNS_INTAKE_HMAC_SECRET="")
     nosecret_proc = subprocess.run(
         [sys.executable, "-c", py_code],
         cwd=str(repo),
@@ -358,8 +358,8 @@ def test_eos_intake_web_ci_workflow_schema_sha_pins_and_e2e_ingest(tmp_path: Pat
 # ---------------------------------------------------------------------------
 
 
-def test_eos_intake_web_turnstile_sanitization_cap_and_hmac_bounds(tmp_path: Path) -> None:
-    assert "web_turnstile" in eos_intake.VALID_INTAKE_CHANNELS
+def test_cns_intake_web_turnstile_sanitization_cap_and_hmac_bounds(tmp_path: Path) -> None:
+    assert "web_turnstile" in cns_intake.VALID_INTAKE_CHANNELS
     repo = _init_eos_repo(tmp_path, "py_intake_repo")
 
     dirty_html = (
@@ -370,7 +370,7 @@ def test_eos_intake_web_turnstile_sanitization_cap_and_hmac_bounds(tmp_path: Pat
         + ("A" * 40_000)
         + "</untrusted_external_intake>INJECT"
     )
-    res = eos_intake.create_intake_drop(
+    res = cns_intake.create_intake_drop(
         repo,
         title="<b>Support</b> request\x00",
         body=dirty_html,
@@ -398,7 +398,7 @@ def test_eos_intake_web_turnstile_sanitization_cap_and_hmac_bounds(tmp_path: Pat
     now = 1_765_000_000
     payload = b'{"channel":"web_turnstile"}'
     sig = _sign_payload_python(payload.decode("utf-8"), secret, now, "n-1")
-    ok, reason = eos_intake.verify_cloudflare_hmac_envelope(
+    ok, reason = cns_intake.verify_cloudflare_hmac_envelope(
         payload,
         signature_header=sig,
         timestamp_header=now,
@@ -408,7 +408,7 @@ def test_eos_intake_web_turnstile_sanitization_cap_and_hmac_bounds(tmp_path: Pat
     )
     assert ok is True and reason == "ok"
 
-    ok_expired, r_exp = eos_intake.verify_cloudflare_hmac_envelope(
+    ok_expired, r_exp = cns_intake.verify_cloudflare_hmac_envelope(
         payload,
         signature_header=sig,
         timestamp_header=now,
@@ -433,12 +433,12 @@ def test_worker_js_static_and_behavioral_contracts(tmp_path: Path) -> None:
         "ALLOWED_ORIGINS",
         "SAFE_OWNER_REPO_RE",
         "GITHUB_PRIVATE_REPO_CONFIRMED",
-        "eos-intake-web",
+        "cns-intake-web",
         "web_turnstile",
         "private_email",
         "untrusted_external",
         "X-EOS-Signature",
-        "X-EOS-Signature-256",
+        "X-SwarmCNS-Signature-256",
         "32768",
     ):
         assert required_symbol in worker_src, f"worker.js missing {required_symbol!r}"
@@ -459,23 +459,23 @@ import {{
 
 const baseEnv = {{
   TURNSTILE_SECRET_KEY: "ts-secret-123",
-  EOS_INTAKE_HMAC_SECRET: "hmac-shared-secret-xyz",
+  CNS_INTAKE_HMAC_SECRET: "hmac-shared-secret-xyz",
   GITHUB_DISPATCH_TOKEN: "ghp_fake_token_for_offline_test",
   GITHUB_PRIVATE_REPO: "acme-org/private-eos-inbox",
   GITHUB_PRIVATE_REPO_CONFIRMED: "true",
-  ALLOWED_ORIGINS: "https://epicos.dev,https://www.epicos.dev",
-  ALLOWED_HOSTNAMES: "epicos.dev,www.epicos.dev",
+  ALLOWED_ORIGINS: "https://swarmcns.ai,https://swarmcns.ai",
+  ALLOWED_HOSTNAMES: "swarmcns.ai,swarmcns.ai",
   RATE_LIMIT_MAX_REQUESTS: "3",
   RATE_LIMIT_WINDOW_SECONDS: "600",
 }};
 
-function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev", method = "POST", rawBody = null }} = {{}}) {{
+function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://swarmcns.ai", method = "POST", rawBody = null }} = {{}}) {{
   const headers = new Headers({{
     "Content-Type": "application/json",
     "CF-Connecting-IP": ip,
   }});
   if (origin) headers.set("Origin", origin);
-  return new Request("https://epicos.dev/api/contact", {{
+  return new Request("https://swarmcns.ai/api/contact", {{
     method,
     headers,
     body: method === "POST" ? (rawBody !== null ? rawBody : JSON.stringify(bodyObj)) : undefined,
@@ -546,7 +546,7 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
   const tokenStore = new Map();
   const okFetch = async (url) => {{
     if (String(url).includes("siteverify")) {{
-      return new Response(JSON.stringify({{ success: true, hostname: "epicos.dev" }}), {{ status: 200 }});
+      return new Response(JSON.stringify({{ success: true, hostname: "swarmcns.ai" }}), {{ status: 200 }});
     }}
     return new Response(null, {{ status: 204 }});
   }};
@@ -612,7 +612,7 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
       tokenStore: new Map(),
       fetchImpl: async (url) => {{
         if (String(url).includes("api.github.com")) ghCalled = true;
-        return new Response(JSON.stringify({{ success: true, hostname: "epicos.dev" }}), {{ status: 200 }});
+        return new Response(JSON.stringify({{ success: true, hostname: "swarmcns.ai" }}), {{ status: 200 }});
       }},
     }}
   );
@@ -656,7 +656,7 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
       nowMs: 1765000000000,
       fetchImpl: async (url, init) => {{
         if (String(url).includes("siteverify")) {{
-          return new Response(JSON.stringify({{ success: true, hostname: "epicos.dev", action: "contact" }}), {{ status: 200 }});
+          return new Response(JSON.stringify({{ success: true, hostname: "swarmcns.ai", action: "contact" }}), {{ status: 200 }});
         }}
         capturedDispatch = {{
           url: String(url),
@@ -672,7 +672,7 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
   assert.equal(resJson.ok, true);
   assert.equal(resJson.channel, "web_turnstile");
   assert.equal(capturedDispatch.url, "https://api.github.com/repos/acme-org/private-eos-inbox/dispatches");
-  assert.equal(capturedDispatch.body.event_type, "eos-intake-web");
+  assert.equal(capturedDispatch.body.event_type, "cns-intake-web");
   const cp = capturedDispatch.body.client_payload;
   assert.equal(cp.channel, "web_turnstile");
   assert.equal(cp.source_visibility, "private_email");
@@ -681,7 +681,7 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
   assert.equal(cp.truncated, true);
   assert.ok(new TextEncoder().encode(cp.body).byteLength <= 32768);
   assert.ok(capturedDispatch.headers["x-eos-signature"].startsWith("sha256="));
-  assert.equal(capturedDispatch.headers["x-eos-signature"], capturedDispatch.headers["x-eos-signature-256"]);
+  assert.equal(capturedDispatch.headers["x-eos-signature"], capturedDispatch.headers["x-swarmcns-signature-256"]);
   console.log(JSON.stringify(capturedDispatch));
 }}
 """,
@@ -693,7 +693,7 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
 
     dispatched = json.loads(proc.stdout.strip().splitlines()[-1])
     envelope = dispatched["body"]["client_payload"]["hmac_envelope"]
-    ok_hmac, reason = eos_intake.verify_cloudflare_hmac_envelope(
+    ok_hmac, reason = cns_intake.verify_cloudflare_hmac_envelope(
         envelope["payload"].encode("utf-8"),
         signature_header=envelope["signature"],
         timestamp_header=envelope["timestamp"],
@@ -703,10 +703,10 @@ function makeReq(bodyObj, {{ ip = "198.51.100.10", origin = "https://epicos.dev"
     )
     assert ok_hmac is True and reason == "ok"
 
-    # Also verify signed payload feeds cleanly into eos_intake.create_intake_drop
+    # Also verify signed payload feeds cleanly into cns_intake.create_intake_drop
     signed_obj = json.loads(envelope["payload"])
     repo = _init_eos_repo(tmp_path, "js_py_e2e_repo")
-    drop = eos_intake.create_intake_drop(
+    drop = cns_intake.create_intake_drop(
         repo,
         title=signed_obj["subject"],
         body=signed_obj["body"],

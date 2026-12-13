@@ -34,11 +34,11 @@ EPIC_PY = FRAMEWORK / "epic.py"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_intake  # noqa: E402
+import cns_board  # noqa: E402
+import cns_intake  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
-SITE_PACKAGES = "/Users/nova/Library/Python/3.9/lib/python/site-packages"
+SITE_PACKAGES = str(Path(yaml.__file__).resolve().parent.parent)
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +103,7 @@ def _make_repo(tmp_path: Path, name: str = "cli_repo") -> tuple[Path, Path, Path
         encoding="utf-8",
     )
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(
             {
                 "repo_id": name,
@@ -118,7 +118,7 @@ def _make_repo(tmp_path: Path, name: str = "cli_repo") -> tuple[Path, Path, Path
         encoding="utf-8",
     )
     (repo / ".eos-local").mkdir(exist_ok=True)
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         yaml.safe_dump(
             {
                 "streams": [
@@ -140,7 +140,7 @@ def _make_repo(tmp_path: Path, name: str = "cli_repo") -> tuple[Path, Path, Path
 
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Test Epic", light=False, scope="Test CLI wiring")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "specs/EPIC_001_TST")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "specs/EPIC_001_TST")
     _git(repo, "commit", "-m", "init repo")
     return repo, ep_dir, home
 
@@ -187,7 +187,7 @@ def _write_card(
         f"## History\n\n{hist}\n\n"
         f"## Remaining\n\n- Finish.\n"
     )
-    path = ep_dir / "_eos" / "work" / f"{card_id}.md"
+    path = ep_dir / "_cns" / "work" / f"{card_id}.md"
     path.write_text(body, encoding="utf-8")
     return path
 
@@ -200,7 +200,7 @@ def _write_bridge_cfg(repo: Path) -> Path:
         yaml.safe_dump(
             {
                 "account_profile": "personal",
-                "expected_recipient_alias": "owner+eos-inbox@example.com",
+                "expected_recipient_alias": "owner+cns-inbox@example.com",
                 "sender_allowlist": ["trusted@example.com"],
                 "require_dkim_and_spf_or_dmarc": True,
                 "max_body_bytes": 32768,
@@ -286,7 +286,7 @@ def test_quarantine_enforcement_in_ready_cards_and_claim_card(tmp_path: Path) ->
     repo, ep_dir, home = _make_repo(tmp_path, "quarantine_repo")
 
     # Drop an INB-* card into Stream #1 Inbox
-    drop = eos_intake.create_intake_drop(
+    drop = cns_intake.create_intake_drop(
         repo,
         title="External idea drop",
         body="Please review this external submission.",
@@ -384,7 +384,7 @@ def test_cli_intake_add_and_triage_promote_route_drop(tmp_path: Path) -> None:
     assert added["auto_dispatch"] is False
 
     # Board notice emitted and strictly metadata-only
-    msgs = eos_board.read_messages(repo, limit=20)
+    msgs = cns_board.read_messages(repo, limit=20)
     assert any(cid1 in m.get("message", "") for m in msgs)
     assert all("SECRET_RAW_BODY_TOKEN_XYZ" not in m.get("message", "") for m in msgs)
 
@@ -526,7 +526,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     json_payload = [
         {
             "sender": "trusted@example.com",
-            "recipient": "owner+eos-inbox@example.com",
+            "recipient": "owner+cns-inbox@example.com",
             "subject": "Good JSON email",
             "message_id": "<msg-json-1@example.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass; dmarc=pass",
@@ -535,7 +535,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
         },
         {
             "sender": "evil@attacker.com",
-            "recipient": "owner+eos-inbox@example.com",
+            "recipient": "owner+cns-inbox@example.com",
             "subject": "Spoofed sender",
             "message_id": "<msg-json-2@attacker.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass",
@@ -586,7 +586,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     # 3. --from-eml
     eml = email.message.EmailMessage()
     eml["From"] = "trusted@example.com"
-    eml["To"] = "owner+eos-inbox@example.com"
+    eml["To"] = "owner+cns-inbox@example.com"
     eml["Subject"] = "Good EML email"
     eml["Message-ID"] = "<msg-eml-1@example.com>"
     eml["Authentication-Results"] = "mx.google.com; dkim=pass; spf=pass"
@@ -613,7 +613,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     mb = mailbox.mbox(str(mbox_file))
     m_msg = email.message.EmailMessage()
     m_msg["From"] = "trusted@example.com"
-    m_msg["To"] = "owner+eos-inbox@example.com"
+    m_msg["To"] = "owner+cns-inbox@example.com"
     m_msg["Subject"] = "Good MBOX email"
     m_msg["Message-ID"] = "<msg-mbox-1@example.com>"
     m_msg["Authentication-Results"] = "mx.google.com; dkim=pass; dmarc=pass"
@@ -640,7 +640,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     stdin_msg = json.dumps(
         {
             "sender": "trusted@example.com",
-            "recipient": "owner+eos-inbox@example.com",
+            "recipient": "owner+cns-inbox@example.com",
             "subject": "Good STDIN email",
             "message_id": "<msg-stdin-1@example.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass",
@@ -669,7 +669,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
 
 def test_cli_board_watch_inbox_returns_exit_13_and_fenced_metadata(tmp_path: Path) -> None:
     repo, _ep_dir, home = _make_repo(tmp_path, "watch_inbox_repo")
-    inbox_work = eos_intake.resolve_triage_inbox_epic_dir(repo) / "_eos" / "work"
+    inbox_work = cns_intake.resolve_triage_inbox_epic_dir(repo) / "_eos" / "work"
     inbox_work.mkdir(parents=True, exist_ok=True)
 
     # Check parser default for --inbox-poll-seconds == 60.0
@@ -681,7 +681,7 @@ def test_cli_board_watch_inbox_returns_exit_13_and_fenced_metadata(tmp_path: Pat
 
     def _drop_after_delay() -> None:
         time.sleep(2.0)
-        eos_intake.create_intake_drop(
+        cns_intake.create_intake_drop(
             repo,
             title="New watch drop",
             body="SENSITIVE_BODY_MUST_NOT_APPEAR_IN_WATCH_OUTPUT",
@@ -840,7 +840,7 @@ def test_score_card_readiness_and_ready_score_cli(tmp_path: Path) -> None:
 def test_cli_factory_export_plan_and_apply(tmp_path: Path) -> None:
     repo, _ep_dir, home = _make_repo(tmp_path, "factory_cli_repo")
 
-    factory_out = repo / "eos_factory.yaml"
+    factory_out = repo / "cns_factory.yaml"
     r_exp = _run_cli(
         repo,
         "factory",
@@ -879,8 +879,8 @@ def test_cli_factory_export_plan_and_apply(tmp_path: Path) -> None:
     assert plan["decision"] == "allow_factory_apply"
     assert plan["lifecycle_packs"] == ["eval_gate"]
 
-    # apply --dry-run does not modify eos/eos_repo_config.yaml
-    before_cfg = (repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8")
+    # apply --dry-run does not modify eos/cns_repo_config.yaml
+    before_cfg = (repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8")
     r_dry = _run_cli(
         repo,
         "factory",
@@ -897,7 +897,7 @@ def test_cli_factory_export_plan_and_apply(tmp_path: Path) -> None:
     dry = json.loads(r_dry.stdout)
     assert dry["dry_run"] is True
     assert dry["written"] is False
-    assert (repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8") == before_cfg
+    assert (repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8") == before_cfg
 
     # apply writes atomically
     r_app = _run_cli(
@@ -915,7 +915,7 @@ def test_cli_factory_export_plan_and_apply(tmp_path: Path) -> None:
     app = json.loads(r_app.stdout)
     assert app["applied"] is True
     assert app["written"] is True
-    after_cfg = yaml.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+    after_cfg = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert "eval_gate" in after_cfg.get("lifecycle_packs", [])
 
     # Forbidden exec key fails closed (exit 1)
@@ -1051,7 +1051,7 @@ def test_cli_mcp_accepts_inbox_only_and_gemini_cli(tmp_path: Path) -> None:
     assert r_help.returncode == 0, r_help.stderr
     assert "inbox_only" in r_help.stdout
 
-    # 3. mcp serve --profile inbox_only initializes and exposes ONLY eos_intake_add
+    # 3. mcp serve --profile inbox_only initializes and exposes ONLY cns_intake_add
     init_req = json.dumps(
         {
             "jsonrpc": "2.0",
@@ -1078,4 +1078,4 @@ def test_cli_mcp_accepts_inbox_only_and_gemini_cli(tmp_path: Path) -> None:
     responses = [json.loads(ln) for ln in r_srv.stdout.splitlines() if ln.strip()]
     assert len(responses) == 2
     tools = responses[1]["result"]["tools"]
-    assert [t["name"] for t in tools] == ["eos_intake_add"]
+    assert [t["name"] for t in tools] == ["cns_intake_add"]

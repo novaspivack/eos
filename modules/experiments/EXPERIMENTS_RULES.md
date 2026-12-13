@@ -1,7 +1,7 @@
 # EOS Optional Module `experiments`: Eval Ledger & AutoResearch Ratchet
 
-**Module:** `experiments` · **Status:** optional, opt-in · **Installs to:** `<EOS_DIR>/modules/experiments/`
-(`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`) and adds `experiments` to `modules:` in `<EOS_DIR>/eos_repo_config.yaml`.
+**Module:** `experiments` · **Status:** optional, opt-in · **Installs to:** `<CNS_DIR>/modules/experiments/`
+(`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`) and adds `experiments` to `modules:` in `<CNS_DIR>/cns_repo_config.yaml`.
 
 **When to install.** Install it in repositories running iterative optimization, benchmark sweeps, or Karpathy-style **AutoResearch** loops with a fast, deterministic, hard-to-game mechanical oracle:
 - ML training / hyperparameter / architecture validation loss (`oracle_type: benchmark` or `mechanical`)

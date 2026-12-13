@@ -2,8 +2,8 @@
 
 Covers:
 1. CTL-01..CTL-09 remediation verification (positive, negative, and concurrency tests).
-2. Prioritized negative-path test backfill from S1-04 (eos_autopilot_kernel, eos_worktree,
-   eos_backlog, eos_email_cos, eos_doctor, and causal rollback compensation).
+2. Prioritized negative-path test backfill from S1-04 (cns_autopilot_kernel, cns_worktree,
+   cns_backlog, cns_email_cos, cns_doctor, and causal rollback compensation).
 """
 
 from __future__ import annotations
@@ -27,17 +27,17 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_autopilot_kernel  # noqa: E402
-import eos_backlog  # noqa: E402
-import eos_board  # noqa: E402
-import eos_control_loops  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_human_wait  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_methodologies  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_board  # noqa: E402
+import cns_control_loops  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_human_wait  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_methodologies  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -61,21 +61,21 @@ def _create_epic(
     commit: bool = True,
 ) -> Path:
     ep = repo / "specs" / epic_id
-    eos_dir = ep / "_eos"
-    work_dir = eos_dir / "work"
+    cns_dir = ep / "_eos"
+    work_dir = cns_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     kind_line = f"kind: {kind}\n" if kind else ""
-    (eos_dir / "EPIC.md").write_text(
+    (cns_dir / "EPIC.md").write_text(
         f"---\nid: {epic_id}\ntitle: Hardening Epic {epic_id}\nstatus: active\n{kind_line}"
         f"owner: coordinator\nscope: Control hardening tests.\nsupersedes: []\nsuperseded_by: []\n"
         f"tracked_by:\n  - _eos/STATE.md\nopen_items: []\n---\n\n# {epic_id}\n",
         encoding="utf-8",
     )
-    (eos_dir / "STATE.md").write_text(
+    (cns_dir / "STATE.md").write_text(
         "# STATE\n\n<!-- eos:auto:start -->\n<!-- eos:auto:end -->\n",
         encoding="utf-8",
     )
-    (eos_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
+    (cns_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
 
     owns_map = owns_paths_by_card or {}
     for cid in cards:
@@ -122,7 +122,7 @@ def _init_repo(tmp_path: Path, name: str = "repo") -> Path:
     _git(repo, "config", "user.email", "test@example.com")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n**/.eos.lock\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "schema_version: 1\nrepo_id: test-hardening\n", encoding="utf-8"
     )
     (repo / "framework").mkdir(parents=True, exist_ok=True)
@@ -159,7 +159,7 @@ def test_ctl01_concurrent_cross_epic_claim_serializes_and_never_nests_locks(
     lock_tl = threading.local()
     nested_violations: list[str] = []
     orig_epic_lock = epic_mod.epic_lock
-    orig_board_lock = eos_board.board_lock
+    orig_board_lock = cns_board.board_lock
 
     @contextlib.contextmanager
     def tracked_epic_lock(epic_obj: Any, *, shared: bool = False):
@@ -188,7 +188,7 @@ def test_ctl01_concurrent_cross_epic_claim_serializes_and_never_nests_locks(
             held.pop()
 
     monkeypatch.setattr(epic_mod, "epic_lock", tracked_epic_lock)
-    monkeypatch.setattr(eos_board, "board_lock", tracked_board_lock)
+    monkeypatch.setattr(cns_board, "board_lock", tracked_board_lock)
 
     barrier = threading.Barrier(2)
 
@@ -231,8 +231,8 @@ def test_ctl01_record_presence_failure_rolls_back_claimed_card(
     def _boom_presence(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("simulated presence disk write error")
 
-    monkeypatch.setattr(eos_board, "record_presence", _boom_presence)
-    with pytest.raises(epic_mod.EosError, match="Failed to register claim presence"):
+    monkeypatch.setattr(cns_board, "record_presence", _boom_presence)
+    with pytest.raises(epic_mod.CnsError, match="Failed to register claim presence"):
         epic_mod.claim_card(ep, "S1-01", agent="worker-1")
 
     c = epic_mod.parse_card(ep.work / "S1-01.md")
@@ -248,19 +248,19 @@ def test_ctl01_record_presence_failure_rolls_back_claimed_card(
 
 def test_ctl02_render_launchd_plist_email_watcher_uses_loop_and_runs_cleanly(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "ctl02_launchd")
-    xml_str = eos_email_cos.render_launchd_plist(repo, "email-watcher")
+    xml_str = cns_email_cos.render_launchd_plist(repo, "email-watcher")
     plist = plistlib.loads(xml_str.encode("utf-8"))
     assert plist["KeepAlive"] is True
     assert plist["RunAtLoad"] is True
     assert plist["ProgramArguments"][-3:] == ["intake", "watch-email", "--loop"]
 
     # Negative validation on bad service / unsafe executable tokens
-    with pytest.raises(eos_email_cos.EmailCosValidationError):
-        eos_email_cos.render_launchd_plist(repo, "not-a-service")
-    with pytest.raises(eos_email_cos.EmailCosValidationError):
-        eos_email_cos.render_launchd_plist(repo, "email-watcher", extra_args=("--foo\nbar",))
-    with pytest.raises(eos_email_cos.EmailCosValidationError):
-        eos_email_cos.render_launchd_plist(repo, "tunnel", tunnel_name="bad;tunnel")
+    with pytest.raises(cns_email_cos.EmailCosValidationError):
+        cns_email_cos.render_launchd_plist(repo, "not-a-service")
+    with pytest.raises(cns_email_cos.EmailCosValidationError):
+        cns_email_cos.render_launchd_plist(repo, "email-watcher", extra_args=("--foo\nbar",))
+    with pytest.raises(cns_email_cos.EmailCosValidationError):
+        cns_email_cos.render_launchd_plist(repo, "tunnel", tunnel_name="bad;tunnel")
 
     # --loop --max-iterations 1 completes cleanly
     rc, out, _err = _run_epic_cli(repo, ["intake", "watch-email", "--loop", "--max-iterations", "1", "--json"])
@@ -287,15 +287,15 @@ def test_ctl03_email_watcher_never_nests_watcher_dedup_or_epic_locks(
 ) -> None:
     repo = _init_repo(tmp_path, "ctl03_locks")
     _create_epic(repo, "EPIC_001_INBOX", cards=("INB-001",), kind="triage_inbox")
-    eos_email_cos.init_local_email_bridge(
+    cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@example.com"],
         inbox_address="cos@example.com",
         backend="resend",
     )
 
-    # Track lock depth across eos_email_cos._local_file_lock + epic_mod.epic_lock
-    orig_local_lock = eos_email_cos._local_file_lock
+    # Track lock depth across cns_email_cos._local_file_lock + epic_mod.epic_lock
+    orig_local_lock = cns_email_cos._local_file_lock
     orig_epic_lock = epic_mod.epic_lock
     active: list[str] = []
     max_depth = 0
@@ -327,7 +327,7 @@ def test_ctl03_email_watcher_never_nests_watcher_dedup_or_epic_locks(
         finally:
             active.pop()
 
-    monkeypatch.setattr(eos_email_cos, "_local_file_lock", spy_local_lock)
+    monkeypatch.setattr(cns_email_cos, "_local_file_lock", spy_local_lock)
     monkeypatch.setattr(epic_mod, "epic_lock", spy_epic_lock)
 
     records_file = repo / ".eos-local" / "inbound.json"
@@ -352,7 +352,7 @@ def test_ctl03_email_watcher_never_nests_watcher_dedup_or_epic_locks(
         ),
         encoding="utf-8",
     )
-    res = eos_email_cos.run_email_watcher_once(repo, from_json=records_file)
+    res = cns_email_cos.run_email_watcher_once(repo, from_json=records_file)
     assert res["ok"] is True
     assert res["quarantined"] == 1
     assert res["authorized"] == 1
@@ -365,7 +365,7 @@ def test_ctl03_email_watcher_never_nests_watcher_dedup_or_epic_locks(
     lock_a = repo / ".eos-local" / ".test_a.lock"
     lock_b = repo / ".eos-local" / ".test_b.lock"
     with orig_local_lock(lock_a):
-        with pytest.raises(eos_email_cos.EmailCosError, match="Forbidden nested"):
+        with pytest.raises(cns_email_cos.EmailCosError, match="Forbidden nested"):
             with orig_local_lock(lock_b):
                 pass
 
@@ -382,34 +382,34 @@ def test_ctl04_check_card_quarantined_fails_closed_on_corrupt_or_symlink_errors(
     ep_dir = _create_epic(repo, "EPIC_001_Q", cards=("S1-01", "S1-02"))
 
     # Valid non-quarantined card returns False
-    assert eos_control_loops._check_card_quarantined_on_disk(repo, "S1-01") is False
+    assert cns_control_loops._check_card_quarantined_on_disk(repo, "S1-01") is False
 
     # Corrupt card YAML frontmatter must fail CLOSED (True)
     (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
         "---\nid: S1-01\ntitle: [unterminated\n---\n", encoding="utf-8"
     )
-    assert eos_control_loops._check_card_quarantined_on_disk(repo, "S1-01") is True
+    assert cns_control_loops._check_card_quarantined_on_disk(repo, "S1-01") is True
 
     # Corrupt EPIC.md YAML frontmatter must fail CLOSED (True) for S1-02
     (ep_dir / "_eos" / "EPIC.md").write_text(
         "---\nid: EPIC_001_Q\nkind: [broken\n---\n", encoding="utf-8"
     )
-    assert eos_control_loops._check_card_quarantined_on_disk(repo, "S1-02") is True
+    assert cns_control_loops._check_card_quarantined_on_disk(repo, "S1-02") is True
 
     # Path-traversal card_id fails closed (True)
-    assert eos_control_loops._check_card_quarantined_on_disk(repo, "../S1-02") is True
+    assert cns_control_loops._check_card_quarantined_on_disk(repo, "../S1-02") is True
 
     # Symlinked card fails closed (True)
     sym_card = ep_dir / "_eos" / "work" / "S1-SYM.md"
     sym_card.symlink_to(ep_dir / "_eos" / "work" / "S1-02.md")
-    assert eos_control_loops._check_card_quarantined_on_disk(repo, "S1-SYM") is True
+    assert cns_control_loops._check_card_quarantined_on_disk(repo, "S1-SYM") is True
 
     # route_control_event also holds quarantine on parse exception
     def _boom_parse(_p: Path) -> Any:
         raise OSError("EACCES")
 
-    monkeypatch.setattr(eos_control_loops.epic_mod, "parse_card", _boom_parse)
-    routed = eos_control_loops.route_control_event(
+    monkeypatch.setattr(cns_control_loops.epic_mod, "parse_card", _boom_parse)
+    routed = cns_control_loops.route_control_event(
         repo,
         event_kind="card_ready_unclaimed",
         actor="cos",
@@ -445,24 +445,24 @@ def test_ctl05_skill_waivers_locked_concurrent_rmw_and_corrupt_fail_loudly(tmp_p
 
     def _req(t: str) -> dict[str, Any]:
         barrier.wait(timeout=5)
-        return eos_methodologies.request_skill_waiver(repo, _adj(t), actor=f"agent-{t}")
+        return cns_methodologies.request_skill_waiver(repo, _adj(t), actor=f"agent-{t}")
 
     with ThreadPoolExecutor(max_workers=len(tags)) as pool:
         results = list(pool.map(_req, tags))
     assert all(r["ok"] for r in results)
 
-    loaded = eos_methodologies.load_skill_waivers(repo)
+    loaded = cns_methodologies.load_skill_waivers(repo)
     assert len(loaded["waivers"]) == len(tags)
 
     # Corrupt JSON must fail loudly and NEVER wipe existing waivers
-    waiver_path = repo / eos_methodologies.SKILL_WAIVERS_REL_PATH
+    waiver_path = repo / cns_methodologies.SKILL_WAIVERS_REL_PATH
     waiver_path.write_text("{corrupt-json", encoding="utf-8")
-    with pytest.raises(eos_methodologies.SkillWaiverError, match="Corrupt JSON"):
-        eos_methodologies.load_skill_waivers(repo)
-    with pytest.raises(eos_methodologies.SkillWaiverError, match="Corrupt JSON"):
-        eos_methodologies.request_skill_waiver(repo, _adj("z"), actor="agent-z")
-    with pytest.raises(eos_methodologies.SkillWaiverError, match="Corrupt JSON"):
-        eos_methodologies.decide_skill_waiver(
+    with pytest.raises(cns_methodologies.SkillWaiverError, match="Corrupt JSON"):
+        cns_methodologies.load_skill_waivers(repo)
+    with pytest.raises(cns_methodologies.SkillWaiverError, match="Corrupt JSON"):
+        cns_methodologies.request_skill_waiver(repo, _adj("z"), actor="agent-z")
+    with pytest.raises(cns_methodologies.SkillWaiverError, match="Corrupt JSON"):
+        cns_methodologies.decide_skill_waiver(
             repo,
             sha256=("a" * 64),
             decision="approved",
@@ -474,15 +474,15 @@ def test_ctl05_skill_waivers_locked_concurrent_rmw_and_corrupt_fail_loudly(tmp_p
 
     # Empty file & symlink also fail loudly
     waiver_path.write_text("", encoding="utf-8")
-    with pytest.raises(eos_methodologies.SkillWaiverError, match="Corrupt empty"):
-        eos_methodologies.load_skill_waivers(repo)
+    with pytest.raises(cns_methodologies.SkillWaiverError, match="Corrupt empty"):
+        cns_methodologies.load_skill_waivers(repo)
 
     waiver_path.unlink()
     outside = tmp_path / "outside.json"
     outside.write_text('{"schema_version": 1, "waivers": {}}', encoding="utf-8")
     waiver_path.symlink_to(outside)
-    with pytest.raises(eos_methodologies.SkillWaiverError, match="symlink"):
-        eos_methodologies.load_skill_waivers(repo)
+    with pytest.raises(cns_methodologies.SkillWaiverError, match="symlink"):
+        cns_methodologies.load_skill_waivers(repo)
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +503,7 @@ def test_ctl06_rollback_saga_step3_branch_failure_and_step4_symlink_guard(tmp_pa
     _git(repo, "commit", "-q", "-m", "S1-01: implement feature")
     epic_mod.release_card(ep, "S1-01", status="done", agent="worker-1")
 
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-CTL06",
         title="Rollout feature",
@@ -512,7 +512,7 @@ def test_ctl06_rollback_saga_step3_branch_failure_and_step4_symlink_guard(tmp_pa
         blocked_cards=["S1-01"],
         epic="EPIC_001_RB",
     )
-    eos_mandates.resolve_decision(
+    cns_mandates.resolve_decision(
         repo,
         "DEC-CTL06",
         resolution="Approved",
@@ -523,7 +523,7 @@ def test_ctl06_rollback_saga_step3_branch_failure_and_step4_symlink_guard(tmp_pa
     # Create conflicting branch `eos/rollback` so `git branch -f eos/rollback/DEC-CTL06` fails
     _git(repo, "branch", "eos/rollback")
     preview = epic_mod.execute_decision_rollback(repo, "DEC-CTL06", dry_run=True)
-    with pytest.raises(epic_mod.EosError, match="Failed to create compensating revert branch"):
+    with pytest.raises(epic_mod.CnsError, match="Failed to create compensating revert branch"):
         epic_mod.execute_decision_rollback(
             repo,
             "DEC-CTL06",
@@ -554,7 +554,7 @@ def test_ctl06_rollback_saga_step3_branch_failure_and_step4_symlink_guard(tmp_pa
     # Step 4 narrow_rule=True must refuse symlinked eos/mandates.yaml
     repo2 = _init_repo(tmp_path, "ctl06_sym")
     _create_epic(repo2, "EPIC_001_SYM", cards=("S1-01",))
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo2,
         "DEC-SYM06",
         title="Narrow rule symlink test",
@@ -563,7 +563,7 @@ def test_ctl06_rollback_saga_step3_branch_failure_and_step4_symlink_guard(tmp_pa
         blocked_cards=["S1-01"],
         epic="EPIC_001_SYM",
     )
-    eos_mandates.resolve_decision(
+    cns_mandates.resolve_decision(
         repo2,
         "DEC-SYM06",
         resolution="Approved",
@@ -574,7 +574,7 @@ def test_ctl06_rollback_saga_step3_branch_failure_and_step4_symlink_guard(tmp_pa
     outside_yaml.write_text("schema_version: 1\nrules: []\n", encoding="utf-8")
     (repo2 / "eos" / "mandates.yaml").symlink_to(outside_yaml)
     prev2 = epic_mod.execute_decision_rollback(repo2, "DEC-SYM06", dry_run=True)
-    with pytest.raises(epic_mod.EosError, match="symlink"):
+    with pytest.raises(epic_mod.CnsError, match="symlink"):
         epic_mod.execute_decision_rollback(
             repo2,
             "DEC-SYM06",
@@ -600,7 +600,7 @@ def test_ctl07_resume_human_idempotent_on_split_crash_and_rolls_back_on_commit_f
 
     # Simulate split-crash: human_wait_state.json already marked resumed, while card.md still has human_wait_paused: true
     pre_card = epic_mod.parse_card(ep.work / "S1-01.md")
-    first = eos_human_wait.resume_human_wait(
+    first = cns_human_wait.resume_human_wait(
         repo,
         ep.name,
         "S1-01",
@@ -613,7 +613,7 @@ def test_ctl07_resume_human_idempotent_on_split_crash_and_rolls_back_on_commit_f
     first_paused = first["paused_wall_seconds"]
 
     # Retry via resume_human_wait with stale card_meta must NOT create episode 2 or double-count paused time
-    second = eos_human_wait.resume_human_wait(
+    second = cns_human_wait.resume_human_wait(
         repo,
         ep.name,
         "S1-01",
@@ -636,14 +636,14 @@ def test_ctl07_resume_human_idempotent_on_split_crash_and_rolls_back_on_commit_f
 
     # 2. If committing human_wait_state.json fails after card update, card frontmatter rolls back
     epic_mod.wait_human_card(ep, "S1-02", awaiting_kind="manual_action", reason="Check DNS")
-    orig_resume_hw = eos_human_wait.resume_human_wait
+    orig_resume_hw = cns_human_wait.resume_human_wait
 
     def _fail_commit(*args: Any, **kwargs: Any) -> dict[str, Any]:
         if kwargs.get("commit", True):
             raise OSError("disk full on human_wait_state.json")
         return orig_resume_hw(*args, **kwargs)
 
-    monkeypatch.setattr(eos_human_wait, "resume_human_wait", _fail_commit)
+    monkeypatch.setattr(cns_human_wait, "resume_human_wait", _fail_commit)
     with pytest.raises(OSError, match="disk full"):
         epic_mod.resume_human_card(ep, "S1-02", actor="human")
 
@@ -653,7 +653,7 @@ def test_ctl07_resume_human_idempotent_on_split_crash_and_rolls_back_on_commit_f
 
 
 # ---------------------------------------------------------------------------
-# 7. CTL-08: eos_doctor surfaces errors in DOC-08/09/17/19 (no silent pass)
+# 7. CTL-08: cns_doctor surfaces errors in DOC-08/09/17/19 (no silent pass)
 # ---------------------------------------------------------------------------
 
 
@@ -670,25 +670,25 @@ def test_ctl08_doctor_surfaces_errors_instead_of_swallowing_in_doc08_09_17_19(
     def _boom_registry(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
         raise json.JSONDecodeError("bad presence", "{", 1)
 
-    import eos_privacy  # noqa: PLC0415
+    import cns_privacy  # noqa: PLC0415
 
     def _boom_priv(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("privacy probe crashed")
 
-    orig_run = eos_doctor.subprocess.run
+    orig_run = cns_doctor.subprocess.run
 
     def _boom_wh_git(cmd: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(cmd, (list, tuple)) and cmd[-1:] == ["ls-files"]:
             raise RuntimeError("git ls-files webhook check error")
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor, "_scan_worktree_hygiene_doc08", _boom_wt)
-    monkeypatch.setattr(eos_doctor.eos_board, "list_agent_registry", _boom_registry)
-    monkeypatch.setattr(eos_privacy, "check_privacy", _boom_priv)
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _boom_wh_git)
+    monkeypatch.setattr(cns_doctor, "_scan_worktree_hygiene_doc08", _boom_wt)
+    monkeypatch.setattr(cns_doctor.cns_board, "list_agent_registry", _boom_registry)
+    monkeypatch.setattr(cns_privacy, "check_privacy", _boom_priv)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _boom_wh_git)
 
     (repo / ".eos-board").mkdir(parents=True, exist_ok=True)
-    rep = eos_doctor.run_doctor(repo, include_global=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False)
     by_code = {f["code"]: [] for f in rep["findings"]}
     for f in rep["findings"]:
         by_code[f["code"]].append(f)
@@ -708,10 +708,10 @@ def test_ctl08_doctor_surfaces_errors_instead_of_swallowing_in_doc08_09_17_19(
         def _iter_repo_epics_for_board(_root: Path) -> list[Any]:
             raise RuntimeError("claim pid probe boom")
 
-    doc18_err = eos_doctor._scan_dead_in_progress_claim_pids_doc18(repo, epic_mod=_BoomEpicMod())
+    doc18_err = cns_doctor._scan_dead_in_progress_claim_pids_doc18(repo, epic_mod=_BoomEpicMod())
     assert any(f["code"] == "DOC-18" and f["category"] == "claim_pid_probe_error" for f in doc18_err), doc18_err
 
-    rep_doc07 = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep_doc07 = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert any(
         f["code"] == "DOC-07" and f["category"] == "stale_evidence_probe_error"
         for f in rep_doc07["findings"]
@@ -719,7 +719,7 @@ def test_ctl08_doctor_surfaces_errors_instead_of_swallowing_in_doc08_09_17_19(
 
 
 # ---------------------------------------------------------------------------
-# 8. CTL-09: eos_reflex runs cyclic deadlock guard BEFORE persisting counters
+# 8. CTL-09: cns_reflex runs cyclic deadlock guard BEFORE persisting counters
 # ---------------------------------------------------------------------------
 
 
@@ -777,7 +777,7 @@ def test_ctl09_reflex_cyclic_deadlock_halt_does_not_inflate_persisted_counters(t
             "chain_id": "chain-ok",
         },
     ]
-    res = eos_reflex.reflex_tick(repo, events=events, now_utc=1_765_324_800.0)
+    res = cns_reflex.reflex_tick(repo, events=events, now_utc=1_765_324_800.0)
     assert len(res["cyclic_deadlocks_detected"]) == 1
     assert res["summary"]["cyclic_deadlock_count"] == 1
     assert [w["card_id"] for w in res["wake_recommendations"]] == ["S1-02"]
@@ -787,7 +787,7 @@ def test_ctl09_reflex_cyclic_deadlock_halt_does_not_inflate_persisted_counters(t
     )
 
     # Verify persisted state did NOT inflate counters/hops/cooldowns for halted S1-01
-    st = eos_reflex.get_reflex_status(repo)
+    st = cns_reflex.get_reflex_status(repo)
     assert "chain-cyc" not in st["hop_counts"]
     assert "card:EPIC_001_RX/S1-01" not in (json.loads((local_dir / "reflex_state.json").read_text())["card_hops"])
     assert st["hop_counts"].get("chain-ok") == 1
@@ -806,7 +806,7 @@ def test_backfill_autopilot_kernel_secret_scrub_spi_env_and_paths(tmp_path: Path
     fake_gh = "ghp_" + "A" * 30
     fake_home_path = "/Users/alice/secret/project/file.py"
 
-    scrubbed = eos_autopilot_kernel.scrub_secrets(
+    scrubbed = cns_autopilot_kernel.scrub_secrets(
         f"Bearer {fake_oai} token={fake_gh} path={fake_home_path}"
     )
     assert fake_oai not in scrubbed
@@ -814,28 +814,28 @@ def test_backfill_autopilot_kernel_secret_scrub_spi_env_and_paths(tmp_path: Path
     assert "/Users/alice/" not in scrubbed
 
     raw_obj = {"nested": [fake_oai, {"path": fake_home_path}]}
-    scrubbed_obj = eos_autopilot_kernel.scrub_obj_secrets(raw_obj)
+    scrubbed_obj = cns_autopilot_kernel.scrub_obj_secrets(raw_obj)
     assert fake_oai not in json.dumps(scrubbed_obj)
     assert raw_obj["nested"][0] == fake_oai  # input not mutated
 
-    assert eos_autopilot_kernel.path_touches_protected_or_holdout(
+    assert cns_autopilot_kernel.path_touches_protected_or_holdout(
         "tests/holdout/secret_test.py",
         protected_paths=["eos/mandates.yaml"],
         holdout_paths=["tests/holdout/**"],
     ) is True
-    assert eos_autopilot_kernel.path_touches_protected_or_holdout(
+    assert cns_autopilot_kernel.path_touches_protected_or_holdout(
         "./eos/../eos/mandates.yaml",
         protected_paths=["eos/mandates.yaml"],
         holdout_paths=[],
     ) is True
-    assert eos_autopilot_kernel.path_touches_protected_or_holdout(
+    assert cns_autopilot_kernel.path_touches_protected_or_holdout(
         "framework/normal.py",
         protected_paths=["eos/mandates.yaml"],
         holdout_paths=["tests/holdout/**"],
     ) is False
 
     # SPI plugin env strips credentials even when explicitly listed in allow_env
-    env = eos_autopilot_kernel.build_spi_plugin_env(
+    env = cns_autopilot_kernel.build_spi_plugin_env(
         allow_env=("OPENAI_API_KEY", "CUSTOM_TOKEN", "SAFE_VAR"),
         base_env={
             "OPENAI_API_KEY": fake_oai,
@@ -849,21 +849,21 @@ def test_backfill_autopilot_kernel_secret_scrub_spi_env_and_paths(tmp_path: Path
     assert "GITHUB_TOKEN" not in env
     assert "CUSTOM_TOKEN" not in env
     assert env["SAFE_VAR"] == "ok-value"
-    assert env["EOS_REPO_ROOT"] == str(repo.resolve())
+    assert env["CNS_REPO_ROOT"] == str(repo.resolve())
 
-    assert eos_autopilot_kernel.autopilot_dispatch_lock_path(repo).name == "autopilot_dispatch.lock"
-    assert eos_autopilot_kernel.budget_reservations_path(repo).name == "budget_reservations.json"
+    assert cns_autopilot_kernel.autopilot_dispatch_lock_path(repo).name == "autopilot_dispatch.lock"
+    assert cns_autopilot_kernel.budget_reservations_path(repo).name == "budget_reservations.json"
 
 
 def test_backfill_worktree_lineage_corrupt_symlink_and_concurrency(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "bf_wt")
-    assert eos_worktree.resolve_default_target_branch(repo) == "main"
-    assert eos_worktree.resolve_default_target_branch(repo, preferred="nonexistent-branch") is None
+    assert cns_worktree.resolve_default_target_branch(repo) == "main"
+    assert cns_worktree.resolve_default_target_branch(repo, preferred="nonexistent-branch") is None
 
     # Detached HEAD still resolves fallback cleanly
     head_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
     _git(repo, "checkout", "--detach", "-q", head_sha)
-    assert eos_worktree.resolve_default_target_branch(repo) in ("main", "HEAD")
+    assert cns_worktree.resolve_default_target_branch(repo) in ("main", "HEAD")
     _git(repo, "checkout", "-q", "main")
 
     # Concurrent lineage writes preserve all records under worktree_lineage_lock
@@ -877,7 +877,7 @@ def test_backfill_worktree_lineage_corrupt_symlink_and_concurrency(tmp_path: Pat
 
     def _rec(idx: int) -> None:
         barrier.wait(timeout=5)
-        eos_worktree.record_worktree_lineage(
+        cns_worktree.record_worktree_lineage(
             repo,
             wt_dirs[idx],
             base_commit=head_sha,
@@ -888,14 +888,14 @@ def test_backfill_worktree_lineage_corrupt_symlink_and_concurrency(tmp_path: Pat
     with ThreadPoolExecutor(max_workers=len(wt_dirs)) as pool:
         list(pool.map(_rec, range(len(wt_dirs))))
 
-    lineage = eos_worktree.load_worktree_lineage(repo)
+    lineage = cns_worktree.load_worktree_lineage(repo)
     assert len(lineage["worktrees"]) == 4
 
     # Corrupt worktree_lineage.json raises WorktreeError (fail closed)
-    lin_path = eos_worktree.worktree_lineage_path(repo)
+    lin_path = cns_worktree.worktree_lineage_path(repo)
     lin_path.write_text("{bad-json", encoding="utf-8")
-    with pytest.raises(eos_worktree.WorktreeError, match="Invalid JSON"):
-        eos_worktree.load_worktree_lineage(repo)
+    with pytest.raises(cns_worktree.WorktreeError, match="Invalid JSON"):
+        cns_worktree.load_worktree_lineage(repo)
 
 
 def test_backfill_backlog_promotion_links_and_doctor_corrupt_stores(tmp_path: Path) -> None:
@@ -910,7 +910,7 @@ def test_backfill_backlog_promotion_links_and_doctor_corrupt_stores(tmp_path: Pa
 
     ep_b = epic_mod.load_epic(ep_b_dir)
     cards_b, _ = epic_mod.load_cards(ep_b)
-    errs, warns = eos_backlog.validate_epic_promotion_links(ep_b, cards_b, repo_root=repo, epic_mod=epic_mod)
+    errs, warns = cns_backlog.validate_epic_promotion_links(ep_b, cards_b, repo_root=repo, epic_mod=epic_mod)
     assert errs or warns
 
     # Corrupt local governance/ledger stores surface actionable Doctor findings
@@ -918,7 +918,7 @@ def test_backfill_backlog_promotion_links_and_doctor_corrupt_stores(tmp_path: Pa
     local_dir.mkdir(parents=True, exist_ok=True)
     (local_dir / "skill_waivers.json").write_text("{corrupt", encoding="utf-8")
     (local_dir / "reflex_state.json").write_text("{corrupt", encoding="utf-8")
-    rep = eos_doctor.run_doctor(repo, include_global=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False)
     codes = {f["code"] for f in rep["findings"]}
     assert "DOC-19" in codes
     assert "DOC-17" in codes

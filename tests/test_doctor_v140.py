@@ -1,4 +1,4 @@
-"""Tests for EOS v1.4.0 Doctor checks (DOC-10 Wave 1, DOC-13, DOC-14) and eos_backlog bare-ID overlap fix."""
+"""Tests for EOS v1.4.0 Doctor checks (DOC-10 Wave 1, DOC-13, DOC-14) and cns_backlog bare-ID overlap fix."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_backlog  # noqa: E402
-import eos_clients  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-from eos_version import EOS_VERSION  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_clients  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import install_plugin as install_plugin_mod  # noqa: E402
@@ -30,10 +30,10 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -55,11 +55,11 @@ def _init_clean_repo(tmp_path: Path, name: str = "proj") -> Path:
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=True)
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
     (repo / "AGENTS.md").write_text(
-        f"# Project Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{EOS_VERSION}).\n",
+        f"# Project Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{CNS_VERSION}).\n",
         encoding="utf-8",
     )
     _git(repo, "add", ".")
@@ -81,7 +81,7 @@ def test_doc10_wave1_plugins_detects_stale_and_clears_after_upgrade(
     fake_home.mkdir()
 
     # Absent Wave 1 directories -> zero DOC-10 findings and zero directories created
-    rep_empty = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    rep_empty = cns_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
     assert not any(f["code"] == "DOC-10" for f in rep_empty["findings"])
     assert not (fake_home / ".config" / "opencode").exists()
     assert not (fake_home / ".cline").exists()
@@ -96,9 +96,9 @@ def test_doc10_wave1_plugins_detects_stale_and_clears_after_upgrade(
     )
 
     cl_dir = fake_home / ".cline"
-    (cl_dir / "skills" / "eos-workflow").mkdir(parents=True)
-    (cl_dir / "skills" / "eos-workflow" / "SKILL.md").write_text("# legacy\n", encoding="utf-8")
-    (cl_dir / "eos-mcp.snippet.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    (cl_dir / "skills" / "cns-workflow").mkdir(parents=True)
+    (cl_dir / "skills" / "cns-workflow" / "SKILL.md").write_text("# legacy\n", encoding="utf-8")
+    (cl_dir / "cns-mcp.snippet.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
 
     roo_dir = fake_home / ".roo"
     roo_dir.mkdir(parents=True)
@@ -107,7 +107,7 @@ def test_doc10_wave1_plugins_detects_stale_and_clears_after_upgrade(
         encoding="utf-8",
     )
 
-    rep_stale = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    rep_stale = cns_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
     doc10 = [f for f in rep_stale["findings"] if f["code"] == "DOC-10"]
     assert len(doc10) == 1
     assert doc10[0]["severity"] == "warning"
@@ -123,7 +123,7 @@ def test_doc10_wave1_plugins_detects_stale_and_clears_after_upgrade(
         return orig_is_file(self)
 
     monkeypatch.setattr(Path, "is_file", _mock_perm_err)
-    rep_perm = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    rep_perm = cns_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
     assert rep_perm["ok"] is True
     assert any("opencode" in s for s in rep_perm["skipped_global_paths"])
     monkeypatch.undo()
@@ -135,7 +135,7 @@ def test_doc10_wave1_plugins_detects_stale_and_clears_after_upgrade(
     assert not (fake_home / ".cursor").exists()
     assert not (fake_home / ".codex").exists()
 
-    rep_clean = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    rep_clean = cns_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
     assert not any(f["code"] == "DOC-10" for f in rep_clean["findings"])
 
     # Newer installed version does not trigger DOC-10
@@ -143,7 +143,7 @@ def test_doc10_wave1_plugins_detects_stale_and_clears_after_upgrade(
         '{"name": "eos", "target": "roo", "version": "9.9.9"}\n',
         encoding="utf-8",
     )
-    rep_newer = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    rep_newer = cns_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
     assert not any(f["code"] == "DOC-10" for f in rep_newer["findings"])
 
 
@@ -167,7 +167,7 @@ def test_doc13_skips_unrelated_workflows_when_bridge_disabled(tmp_path: Path) ->
         "      - run: echo ok\n",
         encoding="utf-8",
     )
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     assert not any(f["code"] == "DOC-13" for f in rep["findings"])
 
 
@@ -177,7 +177,7 @@ def test_doc13_catches_pwn_request_shell_injection_and_shallow_checkout(tmp_path
     wf_dir.mkdir(parents=True)
 
     # 1. pull_request_target + checkout of github.event.pull_request.head.* (even in non-eos workflow when github_bridge enabled)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "\nmodules: [github_bridge]\n", encoding="utf-8")
     (wf_dir / "unsafe-prt.yml").write_text(
         "name: Unsafe PRT\n"
@@ -224,7 +224,7 @@ def test_doc13_catches_pwn_request_shell_injection_and_shallow_checkout(tmp_path
         encoding="utf-8",
     )
 
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     assert rep["ok"] is False
     doc13 = [f for f in rep["findings"] if f["code"] == "DOC-13"]
     cats = {f["category"]: f for f in doc13}
@@ -257,7 +257,7 @@ def test_doc13_catches_pwn_request_shell_injection_and_shallow_checkout(tmp_path
         "      - run: echo ok\n",
         encoding="utf-8",
     )
-    rep2 = eos_doctor.run_doctor(repo2, include_global=False, check_epics=False)
+    rep2 = cns_doctor.run_doctor(repo2, include_global=False, check_epics=False)
     assert rep2["ok"] is False
     doc13_2 = [f for f in rep2["findings"] if f["code"] == "DOC-13" and f["category"] == "workflow_pwn_request"]
     assert len(doc13_2) == 1
@@ -270,7 +270,7 @@ def test_doc13_passes_clean_workflows_and_reusable_caller(tmp_path: Path) -> Non
     wf_dir.mkdir(parents=True)
 
     # Safe workflow with env: passing, fetch-depth: 0, and comments mentioning anti-patterns
-    (wf_dir / "eos-validate.yml").write_text(
+    (wf_dir / "cns-validate.yml").write_text(
         "# Never use pull_request_target or inline ${{ github.event.issue.title }} in run:\n"
         "name: EOS Validation\n"
         "on: [pull_request]\n"
@@ -287,18 +287,18 @@ def test_doc13_passes_clean_workflows_and_reusable_caller(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     # 5-line reusable workflow caller (no steps / no actions/checkout) -> zero false warnings
-    (wf_dir / "eos-pr-proof.yml").write_text(
+    (wf_dir / "cns-pr-proof.yml").write_text(
         "name: Verified by EOS\n"
         "on:\n"
         "  pull_request:\n"
         "    types: [opened, synchronize]\n"
         "jobs:\n"
         "  eos-proof:\n"
-        "    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1\n",
+        "    uses: swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v1\n",
         encoding="utf-8",
     )
 
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     assert rep["ok"] is True
     assert not any(f["code"] == "DOC-13" for f in rep["findings"])
 
@@ -313,21 +313,21 @@ def test_doc14_catches_malformed_markers_and_ephemeral_tool_path(tmp_path: Path)
 
     # Malformed marker variations across supported rule files
     (repo / "CLAUDE.md").write_text(
-        f"# Claude Rules\n{eos_clients.EOS_MARKER_START}\nMissing end marker\n",
+        f"# Claude Rules\n{cns_clients.CNS_MARKER_START}\nMissing end marker\n",
         encoding="utf-8",
     )
     (repo / ".roo" / "rules").mkdir(parents=True)
     (repo / ".roo" / "rules" / "eos.md").write_text(
-        f"{eos_clients.EOS_MARKER_END}\nReversed order\n{eos_clients.EOS_MARKER_START}\n",
+        f"{cns_clients.CNS_MARKER_END}\nReversed order\n{cns_clients.CNS_MARKER_START}\n",
         encoding="utf-8",
     )
     (repo / "opencode.md").write_text(
-        f"{eos_clients.EOS_MARKER_START}\n{eos_clients.EOS_MARKER_START}\nNested\n{eos_clients.EOS_MARKER_END}\n",
+        f"{cns_clients.CNS_MARKER_START}\n{cns_clients.CNS_MARKER_START}\nNested\n{cns_clients.CNS_MARKER_END}\n",
         encoding="utf-8",
     )
 
-    # Ephemeral uvx/pipx/temp tool_path in eos/eos_repo_config.yaml
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    # Ephemeral uvx/pipx/temp tool_path in eos/cns_repo_config.yaml
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace(
             "tool_path: eos/epic.py",
@@ -336,7 +336,7 @@ def test_doc14_catches_malformed_markers_and_ephemeral_tool_path(tmp_path: Path)
         encoding="utf-8",
     )
 
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     assert rep["ok"] is False
     doc14 = [f for f in rep["findings"] if f["code"] == "DOC-14"]
     marker_hits = {f["path"] for f in doc14 if f["category"] == "malformed_eos_markers"}
@@ -345,22 +345,22 @@ def test_doc14_catches_malformed_markers_and_ephemeral_tool_path(tmp_path: Path)
 
     tp_hits = [f for f in doc14 if f["category"] == "ephemeral_tool_path"]
     assert len(tp_hits) == 1
-    assert tp_hits[0]["path"] == "eos/eos_repo_config.yaml"
+    assert tp_hits[0]["path"] == "eos/cns_repo_config.yaml"
     assert "eos/epic.py" in tp_hits[0]["recommendation"]
     assert "~/.eos/bin/eos" in tp_hits[0]["recommendation"]
 
-    # Also test other ephemeral markers (/tmp/, /pipx/venvs/, /var/folders/) in root eos_repo_config.yaml
+    # Also test other ephemeral markers (/tmp/, /pipx/venvs/, /var/folders/) in root cns_repo_config.yaml
     for bad_tp in (
         "/tmp/uvx-run/eos",
-        "~/.local/pipx/venvs/epic-operating-system/bin/eos",
+        "~/.local/pipx/venvs/cns/bin/eos",
         "/var/folders/xx/abc/T/uvx/eos",
     ):
-        (repo / "eos_repo_config.yaml").write_text(f"tool_path: {bad_tp}\n", encoding="utf-8")
-        rep_tp = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        (repo / "cns_repo_config.yaml").write_text(f"tool_path: {bad_tp}\n", encoding="utf-8")
+        rep_tp = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
         assert any(
             f["code"] == "DOC-14"
             and f["category"] == "ephemeral_tool_path"
-            and f["path"] == "eos_repo_config.yaml"
+            and f["path"] == "cns_repo_config.yaml"
             for f in rep_tp["findings"]
         ), f"Expected DOC-14 ephemeral_tool_path for {bad_tp!r}"
 
@@ -368,37 +368,37 @@ def test_doc14_catches_malformed_markers_and_ephemeral_tool_path(tmp_path: Path)
 def test_doc14_passes_valid_markers_and_durable_tool_paths(tmp_path: Path) -> None:
     repo = _init_clean_repo(tmp_path, "doc14_clean")
     (repo / ".clinerules").write_text(
-        eos_clients.apply_marker_rule("User rules first.\n", "EOS block body."),
+        cns_clients.apply_marker_rule("User rules first.\n", "EOS block body."),
         encoding="utf-8",
     )
     (repo / ".cursor" / "rules").mkdir(parents=True)
     (repo / ".cursor" / "rules" / "eos.mdc").write_text(
-        eos_clients.apply_marker_rule("", "Cursor EOS rule."),
+        cns_clients.apply_marker_rule("", "Cursor EOS rule."),
         encoding="utf-8",
     )
 
     for durable_tp in ("eos/epic.py", "~/.eos/bin/eos"):
-        cfg_path = repo / "eos" / "eos_repo_config.yaml"
+        cfg_path = repo / "eos" / "cns_repo_config.yaml"
         lines = [ln for ln in cfg_path.read_text(encoding="utf-8").splitlines() if not ln.startswith("tool_path:")]
         lines.append(f"tool_path: {durable_tp}")
         cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
         assert rep["ok"] is True
         assert not any(f["code"] == "DOC-14" for f in rep["findings"])
 
 
 def test_real_eos_repo_has_zero_doc13_and_doc14_findings() -> None:
-    rep = eos_doctor.run_doctor(ROOT, include_global=False, check_epics=False)
+    rep = cns_doctor.run_doctor(ROOT, include_global=False, check_epics=False)
     assert rep["ok"] is True, rep["findings"]
     assert not any(f["code"] in ("DOC-13", "DOC-14") for f in rep["findings"]), rep["findings"]
 
 
 # ---------------------------------------------------------------------------
-# eos_backlog.py: bare S2-01 vs qualified EPIC/S2-01 vs global IDE-NN
+# cns_backlog.py: bare S2-01 vs qualified EPIC/S2-01 vs global IDE-NN
 # ---------------------------------------------------------------------------
 
 
-def test_eos_backlog_ignores_bare_stage_ids_across_epics_but_matches_qualified_and_ide_ids(
+def test_cns_backlog_ignores_bare_stage_ids_across_epics_but_matches_qualified_and_ide_ids(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "backlog_overlap_repo"
@@ -467,7 +467,7 @@ def test_eos_backlog_ignores_bare_stage_ids_across_epics_but_matches_qualified_a
     epic_mod.render_epic(ide_ep)
 
     # 1. Bare S2-01 in EPIC_001_EOS must NOT falsely flag EPIC_025_ECO/S2-01!
-    rep1 = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+    rep1 = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
     assert rep1["ok"] is True
     assert rep1["shipped_overlap"] == [], rep1["shipped_overlap"]
 
@@ -480,7 +480,7 @@ def test_eos_backlog_ignores_bare_stage_ids_across_epics_but_matches_qualified_a
         scope="Implemented IDE-15 and EPIC_002_IDE/IDE-16.",
         status="done",
     )
-    rep2 = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+    rep2 = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
     uids2 = {ov["uid"] for ov in rep2["shipped_overlap"]}
     assert uids2 == {"EPIC_002_IDE/IDE-15", "EPIC_002_IDE/IDE-16"}
 
@@ -493,13 +493,13 @@ def test_eos_backlog_ignores_bare_stage_ids_across_epics_but_matches_qualified_a
         scope="Absorbed EPIC_025_ECO/S2-01.",
         status="done",
     )
-    rep3 = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+    rep3 = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
     uids3 = {ov["uid"] for ov in rep3["shipped_overlap"]}
     assert uids3 == {"EPIC_002_IDE/IDE-15", "EPIC_002_IDE/IDE-16", "EPIC_025_ECO/S2-01"}
 
 
 def test_real_eos_repo_backlog_reconciliation_has_zero_false_positives() -> None:
-    rep = eos_backlog.audit_backlog_reconciliation(ROOT, strict=True, epic_mod=epic_mod)
+    rep = cns_backlog.audit_backlog_reconciliation(ROOT, strict=True, epic_mod=epic_mod)
     assert rep["ok"] is True, rep["errors"]
     assert rep["errors"] == []
     assert rep["shipped_overlap"] == [], rep["shipped_overlap"]
@@ -523,7 +523,7 @@ def test_doc13_catches_shallow_checkout_on_core_check_pr(tmp_path: Path) -> None
         "      - run: python3 eos/epic.py check-pr --strict\n",
         encoding="utf-8",
     )
-    issues = eos_doctor._scan_github_workflow_hygiene(repo)
+    issues = cns_doctor._scan_github_workflow_hygiene(repo)
     codes = [i.get("code") for i in issues]
     assert "DOC-13" in codes
     assert any("fetch-depth: 0" in str(i) for i in issues)
@@ -559,7 +559,7 @@ def test_doc13_universal_self_referenced_action_tag_check(tmp_path: Path) -> Non
         encoding="utf-8",
     )
 
-    rep_warn = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep_warn = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     self_warns = [
         f
         for f in rep_warn["findings"]
@@ -572,7 +572,7 @@ def test_doc13_universal_self_referenced_action_tag_check(tmp_path: Path) -> Non
 
     # 2. Once local v1 tag exists -> DOC-13 OK (0 unresolved self-ref warnings)
     _git(repo, "tag", "v1")
-    rep_tag_ok = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep_tag_ok = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     assert not any(f["code"] == "DOC-13" for f in rep_tag_ok["findings"]), rep_tag_ok["findings"]
 
     # 3. SSH origin git@github.com:acme/my-action.git with release.yml maintaining floating major tag -> DOC-13 OK
@@ -606,5 +606,5 @@ def test_doc13_universal_self_referenced_action_tag_check(tmp_path: Path) -> Non
         "          git push -f origin \"refs/tags/$MAJOR\"\n",
         encoding="utf-8",
     )
-    rep_rel_ok = eos_doctor.run_doctor(repo_rel, include_global=False, check_epics=False)
+    rep_rel_ok = cns_doctor.run_doctor(repo_rel, include_global=False, check_epics=False)
     assert not any(f["code"] == "DOC-13" for f in rep_rel_ok["findings"]), rep_rel_ok["findings"]

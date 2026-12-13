@@ -45,7 +45,7 @@ Design a lightweight, `$0`-generated **Autopilot Status Reporting & Digest Subsy
 ## 2. Circuit Breakers, Stuck-Loop Edge Cases & Non-Annoying Stop-and-Ask UX (`S2-02`)
 
 ### Audit Scope
-Inspect `modules/autopilot/autopilot.py`, `watchdog.py`, `framework/eos_autopilot_kernel.py`, `framework/eos_control_loops.py`, and `S2-01` empirical results to design a **4-Tier Escalation Matrix** that keeps Autopilot genuinely autonomous during healthy runs while guaranteeing hard stops in emergencies:
+Inspect `modules/autopilot/autopilot.py`, `watchdog.py`, `framework/cns_autopilot_kernel.py`, `framework/cns_control_loops.py`, and `S2-01` empirical results to design a **4-Tier Escalation Matrix** that keeps Autopilot genuinely autonomous during healthy runs while guaranteeing hard stops in emergencies:
 
 | Tier | Condition Examples | Autopilot Action | User Interruption? |
 | :--- | :--- | :--- | :--- |
@@ -66,7 +66,7 @@ Inspect `modules/autopilot/autopilot.py`, `watchdog.py`, `framework/eos_autopilo
 
 ### Question A — Multiple Human Users Running Autopilot on the Same Repo (`team.mode: multi_user`)
 - Audit how User A's local Autopilot and User B's local Autopilot coordinate via Git + `.eos-board/` (`refs/eos/users/<handle>`).
-- **Key Gap Identified:** `modules/autopilot/autopilot.py` currently has **zero** integration with `framework/eos_leases.py` (Remote Git CAS Leases shipped in `v1.10.0`). Without remote CAS lease acquisition prior to local worktree dispatch in `multi_user` mode, two remote users' Autopilots could claim the same card simultaneously before pushing!
+- **Key Gap Identified:** `modules/autopilot/autopilot.py` currently has **zero** integration with `framework/cns_leases.py` (Remote Git CAS Leases shipped in `v1.10.0`). Without remote CAS lease acquisition prior to local worktree dispatch in `multi_user` mode, two remote users' Autopilots could claim the same card simultaneously before pushing!
 - Produce an exact design for optional `require_remote_lease` in `multi_user` mode + automatic `.eos-board/` presence/message sync on wave boundaries.
 
 ### Question B — Multiple Concurrent Autopilots in Separate Chats / Same IDE

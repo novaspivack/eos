@@ -19,8 +19,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_config  # noqa: E402
-import eos_orchestrator  # noqa: E402
+import cns_config  # noqa: E402
+import cns_orchestrator  # noqa: E402
 import epic  # noqa: E402
 
 
@@ -41,7 +41,7 @@ def _run_epic_cli(
 ) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     # Isolate from workstation ~/.eos/master_policy.yaml unless explicitly passed
-    env.setdefault("EOS_GLOBAL_HOME", str(repo / ".isolated_eos_home"))
+    env.setdefault("CNS_GLOBAL_HOME", str(repo / ".isolated_eos_home"))
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
@@ -59,8 +59,8 @@ def _setup_repo(tmp_path: Path, config_extra: str = "") -> tuple[Path, Path]:
     _git(repo, "init")
     _git(repo, "config", "user.email", "dev@example.com")
     _git(repo, "config", "user.name", "Dev")
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     cfg_text = (
         "repo_id: test-v1011\n"
         "approval_authority: Test Owner\n"
@@ -73,7 +73,7 @@ def _setup_repo(tmp_path: Path, config_extra: str = "") -> tuple[Path, Path]:
         "    category: epics\n"
         + config_extra
     )
-    (eos_dir / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic.init_epic(ep_dir, "EPIC_001_TST", "Test Epic v1011", light=False, scope="Test v1.0.11 features.")
     _git(repo, "add", ".")
@@ -221,7 +221,7 @@ def test_skip_skeptic_on_repo_opt_in_is_audited_not_silent(tmp_path: Path) -> No
         "--skip-skeptic",
         "--note",
         "emergency bypass",
-        env_extra={eos_config.MASTER_POLICY_ENV_VAR: str(mp_path)},
+        env_extra={cns_config.MASTER_POLICY_ENV_VAR: str(mp_path)},
     )
     assert res.returncode == 0, res.stderr.decode()
     assert "WARN: Skeptic QA bypassed on S1-01 via --skip-skeptic" in res.stderr.decode()
@@ -254,7 +254,7 @@ def test_skip_skeptic_refused_and_reopened_when_master_policy_locks_auto_on_done
         "--skip-skeptic",
         "--note",
         "attempting silent bypass",
-        env_extra={eos_config.MASTER_POLICY_ENV_VAR: str(mp_path)},
+        env_extra={cns_config.MASTER_POLICY_ENV_VAR: str(mp_path)},
     )
     assert res.returncode != 0
     err_txt = res.stderr.decode() + res.stdout.decode()
@@ -277,7 +277,7 @@ def test_master_policy_locks_require_evidence_files_monotonically(tmp_path: Path
         "  require_evidence_files: true\n",
         encoding="utf-8",
     )
-    pol = eos_orchestrator.effective_policy(repo, master_policy_path=mp_path)
+    pol = cns_orchestrator.effective_policy(repo, master_policy_path=mp_path)
     assert pol["skeptic"]["require_evidence_files"] is True
     assert "skeptic.require_evidence_files" in pol["upstream_locked_true"]
     assert any(c["field"] == "skeptic.require_evidence_files" for c in pol["clamped_overrides"])

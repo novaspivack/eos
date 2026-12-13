@@ -1,6 +1,6 @@
 # Sentry, Datadog & CI Log Bug-Intake Guide
 
-Turn failing CI runs, **Sentry** alerts, and **Datadog** error/monitor payloads into quarantined, secret-scrubbed EOS `BUG-*` cards with pinned snapshots and reproduction acceptance checklists — with **zero network calls** or third-party keys inside EOS core.
+Turn failing CI runs, **Sentry** alerts, and **Datadog** error/monitor payloads into quarantined, secret-scrubbed SwarmCNS™ `BUG-*` cards with pinned snapshots and reproduction acceptance checklists — with **zero network calls** or third-party keys inside SwarmCNS core.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Turn failing CI runs, **Sentry** alerts, and **Datadog** error/monitor payloads 
 Observability and CI log intake lives in the optional `trackers` module (`modules/trackers/observability.py`). Enable it once in your repository:
 
 ```sh
-# Install or upgrade EOS with the optional trackers module
+# Install or upgrade SwarmCNS with the optional trackers module
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module trackers
 
 # Verify repository hygiene
@@ -146,7 +146,7 @@ Every `sentry`, `datadog`, and `ci-log` import enforces four layered defenses be
 | Defense Layer | Enforced Behavior |
 | :--- | :--- |
 | **Aggressive secret & PII scrubbing** | Strips `request.cookies`, `request.env`, `request.data`, `cookies`, `authorization`, `cookie`/`set-cookie`, `x-api-key`, `x-auth-token`, `x-sentry-auth`, `dd-api-key`, `dd-application-key`, `user.email`, and `user.ip_address`; redacts HTTP/HTTPS DSNs (`[REDACTED_DSN]`), DB URLs (`[REDACTED_CREDENTIALS]`), Bearer/Sentry/Datadog tokens, host home paths (`/Users/...`, `/home/...`), emails, IPs, and SSNs. |
-| **Prompt-injection quarantine** | Wraps external titles, stack traces (capped at last `10` frames), and log excerpts inside `<untrusted_external source="tracker-...">` tags, escapes embedded closing tags, neutralizes reserved EOS headings, caps scope at `4096` chars, and stamps `created_by: external-sync`. |
+| **Prompt-injection quarantine** | Wraps external titles, stack traces (capped at last `10` frames), and log excerpts inside `<untrusted_external source="tracker-...">` tags, escapes embedded closing tags, neutralizes reserved SwarmCNS headings, caps scope at `4096` chars, and stamps `created_by: external-sync`. |
 | **Scrubbed snapshot pinning** | Automatically pins the scrubbed payload into `<epic>/evidence/snapshots/` via `pin_external_snapshot()` and attaches its SHA-256 digest to `evidence:` (pass `--no-snapshot` to omit). You can also pin extra redacted logs manually with `eos snapshot`. |
 | **Auto-repro `## Acceptance`** | Routes items to stage `BUG` (`BUG-01`, `kind: bug`, `P0`–`P3`) and populates `## Acceptance` requiring a failing reproduction test verified via `epic.py verify BUG-01 -- <test_cmd>`. |
 
@@ -165,11 +165,11 @@ If an unredacted secret or PII pattern still survives normalization on a public 
 
 ## 5. Automated GitHub Actions CI Bug-Intake Workflow
 
-Copy [`examples/ci/eos-ci-bug-intake.yml`](../ci/eos-ci-bug-intake.yml) to `.github/workflows/eos-ci-bug-intake.yml` to automatically turn failed same-repository workflow runs into quarantined `BUG-*` cards:
+Copy [`examples/ci/cns-ci-bug-intake.yml`](../ci/cns-ci-bug-intake.yml) to `.github/workflows/cns-ci-bug-intake.yml` to automatically turn failed same-repository workflow runs into quarantined `BUG-*` cards:
 
 ```sh
 mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/eos-ci-bug-intake.yml .github/workflows/eos-ci-bug-intake.yml
+cp /path/to/eos/examples/ci/cns-ci-bug-intake.yml .github/workflows/cns-ci-bug-intake.yml
 ```
 
 The template runs safely on `workflow_run` (`completed`, failing conclusion, same repository only) and `workflow_dispatch`, passes all metadata strictly through `env:` (zero inline `${{ github.event.* }}` interpolation inside `run:` scripts), avoids `pull_request_target` entirely, and checks out with `fetch-depth: 0`. See [`examples/ci/README.md`](../ci/README.md) for all shipped workflow templates.

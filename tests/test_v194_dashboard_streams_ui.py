@@ -29,10 +29,10 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -51,13 +51,13 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MCP_CLIENT", raising=False)
-    monkeypatch.delenv("EOS_ACTOR_KIND", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MCP_CLIENT", raising=False)
+    monkeypatch.delenv("CNS_ACTOR_KIND", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -135,7 +135,7 @@ def _make_repo(tmp_path: Path, *, skeptic_auto_on_done: bool = False) -> Path:
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\neos/eos_local_streams.yaml\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\neos/cns_local_streams.yaml\n", encoding="utf-8")
     (repo / "eos").mkdir()
     cfg: dict[str, Any] = {
         "repo_id": "streams-ui-repo",
@@ -163,7 +163,7 @@ def _make_repo(tmp_path: Path, *, skeptic_auto_on_done: bool = False) -> Path:
     }
     if skeptic_auto_on_done:
         cfg["skeptic"] = {"auto_on_done": True, "reopen_on_defect": True}
-    (repo / "eos" / "eos_repo_config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     (repo / "README.md").write_text("# streams-ui-repo\n", encoding="utf-8")
 
     ep_dir = repo / "specs" / "EPIC_001_ALP"
@@ -230,7 +230,7 @@ def _make_repo(tmp_path: Path, *, skeptic_auto_on_done: bool = False) -> Path:
         status="todo",
     )
 
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md", "specs/", "crm/")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md", "specs/", "crm/")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -252,13 +252,13 @@ def _run_node(script: str) -> str:
 
 def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
-    pin_init = eos_privacy.pin_repo_privacy_posture(repo, "private_may_publish", by="owner", update_config=True)
+    pin_init = cns_privacy.pin_repo_privacy_posture(repo, "private_may_publish", by="owner", update_config=True)
     assert pin_init["ok"] is True
 
-    # Seed a private stream in .eos-local/eos_local_streams.yaml
+    # Seed a private stream in .eos-local/cns_local_streams.yaml
     priv_ep = repo / ".eos-local" / "streams" / "sec-ops" / "EPIC_003_SEC"
     epic_mod.init_epic(priv_ep, "EPIC_003_SEC", "Secret Ops", light=True, scope="Private security ops.")
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         yaml.safe_dump(
             {
                 "streams": [
@@ -277,9 +277,9 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
         encoding="utf-8",
     )
 
-    wr_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
-    ro_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
-    pub_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    wr_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
+    ro_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=False, epic_mod=epic_mod)
+    pub_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
     try:
         # 1. GET /api/streams/settings returns public + private streams
         st, payload = _dispatch(wr_srv, "GET", "/api/streams/settings")
@@ -289,8 +289,8 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
         assert "inbox" in by_id
         assert "sec-ops" in by_id
         assert by_id["sec-ops"]["private"] is True
-        assert by_id["sec-ops"]["storage_path"] == ".eos-local/eos_local_streams.yaml"
-        assert by_id["epics"]["storage_path"] == "eos/eos_repo_config.yaml"
+        assert by_id["sec-ops"]["storage_path"] == ".eos-local/cns_local_streams.yaml"
+        assert by_id["epics"]["storage_path"] == "eos/cns_repo_config.yaml"
         assert by_id["inbox"]["auto_dispatch"] is False
         assert by_id["inbox"]["auto_dispatch_locked"] is True
 
@@ -307,7 +307,7 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
             "POST",
             "/api/streams/settings",
             body={"stream_id": "sec-ops", "updates": {"skeptic_policy": "skip"}},
-            headers={"X-EOS-CSRF": pub_srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": pub_srv.cns_csrf_token},
         )
         assert st_priv_deny == 403 and deny_body["error"] == "forbidden_path"
 
@@ -317,7 +317,7 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
             "POST",
             "/api/streams/settings",
             body={"stream_id": "epics", "updates": {"human_fast_trash": True}},
-            headers={"X-EOS-CSRF": wr_srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": wr_srv.cns_csrf_token},
             host="evil.example:8765",
         )
         assert st_host == 403
@@ -327,7 +327,7 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
             "POST",
             "/api/streams/settings",
             body={"stream_id": "epics", "updates": {"human_fast_trash": True}},
-            headers={"X-EOS-CSRF": "wrong-token"},
+            headers={"X-SwarmCNS-CSRF": "wrong-token"},
         )
         assert st_csrf == 403
 
@@ -336,12 +336,12 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
             "POST",
             "/api/streams/settings",
             body={"stream_id": "epics", "updates": {"human_fast_trash": True}},
-            headers={"X-EOS-CSRF": ro_srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": ro_srv.cns_csrf_token},
         )
         assert st_ro == 405
 
-        # 4. Save public stream settings -> persists to eos_repo_config.yaml AND refreshes valid pin
-        hdrs = {"X-EOS-CSRF": wr_srv.eos_csrf_token}
+        # 4. Save public stream settings -> persists to cns_repo_config.yaml AND refreshes valid pin
+        hdrs = {"X-SwarmCNS-CSRF": wr_srv.cns_csrf_token}
         st_save_pub, res_pub = _dispatch(
             wr_srv,
             "POST",
@@ -361,12 +361,12 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
         assert res_pub["settings"]["skeptic_policy"] == "require"
         assert res_pub["settings"]["human_fast_trash"] is True
 
-        tracked_doc = yaml.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+        tracked_doc = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
         assert tracked_doc["stream_settings"]["epics"]["card_id_prefix"] == "ENG"
-        pin_after = eos_privacy.verify_repo_privacy_pin(repo)
+        pin_after = cns_privacy.verify_repo_privacy_pin(repo)
         assert pin_after["pinned"] is True and pin_after["valid"] is True
 
-        # 5. Save private stream settings -> persists ONLY to .eos-local/eos_local_streams.yaml
+        # 5. Save private stream settings -> persists ONLY to .eos-local/cns_local_streams.yaml
         st_save_priv, res_priv = _dispatch(
             wr_srv,
             "POST",
@@ -378,9 +378,9 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
             headers=hdrs,
         )
         assert st_save_priv == 200 and res_priv["settings"]["card_id_prefix"] == "SEC"
-        local_doc = yaml.safe_load((repo / ".eos-local" / "eos_local_streams.yaml").read_text(encoding="utf-8"))
+        local_doc = yaml.safe_load((repo / ".eos-local" / "cns_local_streams.yaml").read_text(encoding="utf-8"))
         assert local_doc["stream_settings"]["sec-ops"]["card_id_prefix"] == "SEC"
-        tracked_doc_after = yaml.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+        tracked_doc_after = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
         assert "sec-ops" not in (tracked_doc_after.get("stream_settings") or {})
 
         # 6. Validation errors: inbox.auto_dispatch=True and reserved prefix
@@ -409,7 +409,7 @@ def test_streams_settings_get_post_gates_pin_refresh_and_private_isolation(tmp_p
 
 def test_streams_settings_master_policy_lock_enforcement(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
-    master_dir = Path(os.environ["EOS_GLOBAL_HOME"])
+    master_dir = Path(os.environ["CNS_GLOBAL_HOME"])
     master_dir.mkdir(parents=True, exist_ok=True)
     (master_dir / "master_policy.yaml").write_text(
         yaml.safe_dump(
@@ -425,7 +425,7 @@ def test_streams_settings_master_policy_lock_enforcement(tmp_path: Path) -> None
         ),
         encoding="utf-8",
     )
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
         st, payload = _dispatch(srv, "GET", "/api/streams/settings")
         assert st == 200
@@ -438,7 +438,7 @@ def test_streams_settings_master_policy_lock_enforcement(tmp_path: Path) -> None
             "POST",
             "/api/streams/settings",
             body={"stream_id": "epics", "updates": {"skeptic_policy": "skip"}},
-            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
         )
         assert st_deny == 403 and body_deny["code"] == "locked_by_master_policy"
     finally:
@@ -447,9 +447,9 @@ def test_streams_settings_master_policy_lock_enforcement(tmp_path: Path) -> None
 
 def test_stream_create_persists_card_id_prefix_to_config_and_epic_md(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         # Invalid prefix fails 400 cleanly before creating dirs
         st_bad, body_bad = _dispatch(
             srv,
@@ -471,10 +471,10 @@ def test_stream_create_persists_card_id_prefix_to_config_and_epic_md(tmp_path: P
         )
         assert st_pub == 200 and body_pub["ok"] is True
         assert body_pub["stream"]["card_id_prefix"] == "REL"
-        tracked = yaml.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+        tracked = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
         pub_entry = next(s for s in tracked["streams"] if s["id"] == "release-ops")
         assert pub_entry["card_id_prefix"] == "REL"
-        pub_epic_md = (repo / pub_entry["path"] / "_eos" / "EPIC.md").read_text(encoding="utf-8")
+        pub_epic_md = (repo / pub_entry["path"] / "_cns" / "EPIC.md").read_text(encoding="utf-8")
         assert "card_id_prefix: REL" in pub_epic_md
 
         # Private custom stream with valid prefix
@@ -486,13 +486,13 @@ def test_stream_create_persists_card_id_prefix_to_config_and_epic_md(tmp_path: P
             headers=hdrs,
         )
         assert st_priv == 200 and body_priv["stream"]["card_id_prefix"] == "LAB"
-        _, local_cfg_path = eos_config.resolve_streams_target_files(repo_root=repo)
+        _, local_cfg_path = cns_config.resolve_streams_target_files(repo_root=repo)
         local_cfg = yaml.safe_load(local_cfg_path.read_text(encoding="utf-8"))
         priv_entry = next(s for s in local_cfg["streams"] if s["id"] == "private-lab")
         assert priv_entry["card_id_prefix"] == "LAB"
-        priv_epic_md = (repo / priv_entry["path"] / "_eos" / "EPIC.md").read_text(encoding="utf-8")
+        priv_epic_md = (repo / priv_entry["path"] / "_cns" / "EPIC.md").read_text(encoding="utf-8")
         assert "card_id_prefix: LAB" in priv_epic_md
-        tracked_after = yaml.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+        tracked_after = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
         assert all(s.get("id") != "private-lab" for s in (tracked_after.get("streams") or []))
     finally:
         srv.server_close()
@@ -500,9 +500,9 @@ def test_stream_create_persists_card_id_prefix_to_config_and_epic_md(tmp_path: P
 
 def test_card_status_mark_done_override_and_master_lock(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, skeptic_auto_on_done=True)
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # 1. Blocked closing returns structured HTTP 409 skeptic_qa_blocked with can_human_override=True
         st_blk, body_blk = _dispatch(
@@ -551,7 +551,7 @@ def test_card_status_mark_done_override_and_master_lock(tmp_path: Path) -> None:
             headers=hdrs,
         )
         assert st_ok == 200 and body_ok["ok"] is True and body_ok["override_applied"] is True
-        card_obj = epic_mod.parse_card(repo / "specs" / "EPIC_001_ALP" / "_eos" / "work" / "S1-01.md")
+        card_obj = epic_mod.parse_card(repo / "specs" / "EPIC_001_ALP" / "_cns" / "work" / "S1-01.md")
         assert card_obj.status == "done"
         assert card_obj.opt("skeptic_override_actor_kind") == "human"
         assert card_obj.opt("skeptic_override_reason") == "Verified manually out of band"
@@ -571,7 +571,7 @@ def test_card_status_mark_done_override_and_master_lock(tmp_path: Path) -> None:
 
     # 5. Master Policy lock_even_for_human=True denies human override
     repo2 = _make_repo(tmp_path / "locked_case", skeptic_auto_on_done=True)
-    master_dir = Path(os.environ["EOS_GLOBAL_HOME"])
+    master_dir = Path(os.environ["CNS_GLOBAL_HOME"])
     master_dir.mkdir(parents=True, exist_ok=True)
     (master_dir / "master_policy.yaml").write_text(
         yaml.safe_dump(
@@ -583,9 +583,9 @@ def test_card_status_mark_done_override_and_master_lock(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    srv2 = eos_site.create_live_server(repo2, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv2 = cns_site.create_live_server(repo2, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs2 = {"X-EOS-CSRF": srv2.eos_csrf_token}
+        hdrs2 = {"X-SwarmCNS-CSRF": srv2.cns_csrf_token}
         st_b2, body_b2 = _dispatch(
             srv2,
             "POST",
@@ -620,9 +620,9 @@ def test_card_status_mark_done_override_and_master_lock(tmp_path: Path) -> None:
 
 def test_trash_verified_done_card_requires_confirm_and_restores(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         st_req, body_req = _dispatch(
             srv,
             "POST",
@@ -633,7 +633,7 @@ def test_trash_verified_done_card_requires_confirm_and_restores(tmp_path: Path) 
         assert st_req == 409
         assert body_req["error"] == "deny_verified_delete_requires_confirm"
         assert body_req["requires_verified_delete_confirm"] is True
-        assert (repo / "specs" / "EPIC_001_ALP" / "_eos" / "work" / "S1-02.md").is_file()
+        assert (repo / "specs" / "EPIC_001_ALP" / "_cns" / "work" / "S1-02.md").is_file()
 
         st_ok, body_ok = _dispatch(
             srv,
@@ -643,7 +643,7 @@ def test_trash_verified_done_card_requires_confirm_and_restores(tmp_path: Path) 
             headers=hdrs,
         )
         assert st_ok == 200 and body_ok["ok"] is True
-        assert (repo / "specs" / "EPIC_001_ALP" / "_eos" / "trash" / "S1-02.md").is_file()
+        assert (repo / "specs" / "EPIC_001_ALP" / "_cns" / "trash" / "S1-02.md").is_file()
 
         # Undo via restore
         st_rest, body_rest = _dispatch(
@@ -654,7 +654,7 @@ def test_trash_verified_done_card_requires_confirm_and_restores(tmp_path: Path) 
             headers=hdrs,
         )
         assert st_rest == 200 and body_rest["ok"] is True
-        assert (repo / "specs" / "EPIC_001_ALP" / "_eos" / "work" / "S1-02.md").is_file()
+        assert (repo / "specs" / "EPIC_001_ALP" / "_cns" / "work" / "S1-02.md").is_file()
     finally:
         srv.server_close()
 
@@ -684,11 +684,11 @@ def test_all_14_locales_swapped_private_copy_fixed_and_rtl_css_present() -> None
 
 def test_node_frontend_4tab_settings_streams_override_undo_and_rtl(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, skeptic_auto_on_done=True)
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+        snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
         _, streams_payload = _dispatch(srv, "GET", "/api/streams/settings")
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         st_blk, blocked_payload = _dispatch(
             srv,
             "POST",
@@ -719,7 +719,7 @@ const snap = {json.dumps(snap)};
 const streamsPayload = {json.dumps(streams_payload)};
 const blockedPayload = {json.dumps(blocked_payload)};
 const verifiedDelPayload = {json.dumps(verified_del_payload)};
-const csrfToken = {json.dumps(srv.eos_csrf_token)};
+const csrfToken = {json.dumps(srv.cns_csrf_token)};
 
 const byId = new Map();
 const makeEl = (tag, props = {{}}) => {{
@@ -833,7 +833,7 @@ const sandbox = {{
       return {{ ok: true, status: 200, headers: {{ get: () => null }}, json: async () => streamsPayload }};
     }}
     if (url === "/api/card/status" && method === "POST") {{
-      assert.strictEqual(hdrs["X-EOS-CSRF"], csrfToken);
+      assert.strictEqual(hdrs["X-SwarmCNS-CSRF"], csrfToken);
       if (!bodyObj.override_skeptic) {{
         return {{ ok: false, status: 409, headers: {{ get: () => null }}, json: async () => blockedPayload }};
       }}
@@ -938,11 +938,11 @@ def test_card_status_traversal_exclude_private_bypass_and_inbox_promote_custom_p
 
     priv_ep = repo / ".eos-local" / "streams" / "inbox" / "EPIC_009_INB"
     epic_mod.init_epic(priv_ep, "EPIC_009_INB", "Private Inbox", light=True)
-    (priv_ep / "_eos" / "EPIC.md").write_text(
-        (priv_ep / "_eos" / "EPIC.md").read_text(encoding="utf-8") + "\nprivate: true\nvisibility: private\n",
+    (priv_ep / "_cns" / "EPIC.md").write_text(
+        (priv_ep / "_cns" / "EPIC.md").read_text(encoding="utf-8") + "\nprivate: true\nvisibility: private\n",
         encoding="utf-8",
     )
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         yaml.safe_dump(
             {
                 "streams": [
@@ -959,17 +959,17 @@ def test_card_status_traversal_exclude_private_bypass_and_inbox_promote_custom_p
         ),
         encoding="utf-8",
     )
-    (priv_ep / "_eos" / "work" / "INB-001.md").write_text(
+    (priv_ep / "_cns" / "work" / "INB-001.md").write_text(
         "---\nid: INB-001\ntitle: Secret Inbox Item\nstage: INB\nstatus: todo\nvisibility: private\n---\n",
         encoding="utf-8",
     )
     # Symlink inside public work pointing to private card
-    sym_card = pub_ep / "_eos" / "work" / "S1-99.md"
-    sym_card.symlink_to(priv_ep / "_eos" / "work" / "INB-001.md")
+    sym_card = pub_ep / "_cns" / "work" / "S1-99.md"
+    sym_card.symlink_to(priv_ep / "_cns" / "work" / "INB-001.md")
 
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         for bad_cid in (
             "../../../.eos-local/streams/inbox/EPIC_009_INB/_eos/work/INB-001",
             "../EPIC",
@@ -995,28 +995,28 @@ def test_card_status_traversal_exclude_private_bypass_and_inbox_promote_custom_p
         )
         assert st_sym_priv == 403 and body_sym_priv["error"] == "forbidden_path"
         # Private card must remain untouched
-        assert "status: todo" in (priv_ep / "_eos" / "work" / "INB-001.md").read_text(encoding="utf-8")
+        assert "status: todo" in (priv_ep / "_cns" / "work" / "INB-001.md").read_text(encoding="utf-8")
     finally:
         srv.server_close()
 
     # POST /api/inbox/promote accepts private/epic-local custom new_id prefix when exclude_private=False
     # and symlink card S1-99 is rejected with 400 invalid_card_id even when exclude_private=False
-    import eos_control
+    import cns_control
 
     captured: dict[str, Any] = {}
     monkeypatch.setattr(
-        eos_control,
+        cns_control,
         "promote_inbox_card",
         lambda repo_root, **kwargs: captured.update(kwargs) or {"ok": True, "src_card_id": kwargs["card_id"], "dest_uid": f"EPIC_009_INB/{kwargs['new_id']}"},
     )
-    srv_full = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
+    srv_full = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
     try:
         st_sym, body_sym = _dispatch(
             srv_full,
             "POST",
             "/api/card/status",
             body={"epic_id": "EPIC_001_ALP", "card_id": "S1-99", "status": "done", "note": "sym"},
-            headers={"X-EOS-CSRF": srv_full.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_full.cns_csrf_token},
         )
         assert st_sym == 400 and body_sym["error"] == "invalid_card_id"
 
@@ -1025,7 +1025,7 @@ def test_card_status_traversal_exclude_private_bypass_and_inbox_promote_custom_p
             "POST",
             "/api/inbox/promote",
             body={"card_id": "INB-001", "to_epic": "EPIC_009_INB", "new_id": "PRV-01", "confirm": True},
-            headers={"X-EOS-CSRF": srv_full.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_full.cns_csrf_token},
         )
         assert st_pr == 200, body_pr
         assert captured.get("new_id") == "PRV-01"

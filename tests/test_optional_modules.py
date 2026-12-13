@@ -21,13 +21,13 @@ if str(FRAMEWORK) not in sys.path:
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-import eos_config  # noqa: E402
-import eos_security  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_config  # noqa: E402
+import cns_security  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 import install_global as install_global_mod  # noqa: E402
-import check_eos_invariants as invariants_mod  # noqa: E402
+import check_cns_invariants as invariants_mod  # noqa: E402
 import streams  # noqa: E402
 
 
@@ -41,7 +41,7 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def _run_py(repo: Path, *args: str, ok: bool = True, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if k not in ("PORTABLE_EOS_CONFIG", "EXAMPLE_EOS_CONFIG", "EOS_TRUSTED_RUNTIME")}
+    env = {k: v for k, v in os.environ.items() if k not in ("PORTABLE_EOS_CONFIG", "EXAMPLE_EOS_CONFIG", "CNS_TRUSTED_RUNTIME")}
     if extra_env:
         env.update(extra_env)
     res = subprocess.run([sys.executable, *args], cwd=repo, capture_output=True, text=True, env=env)
@@ -65,7 +65,7 @@ def _init_repo(tmp_path: Path, name: str, *, modules: tuple[str, ...] = (), epic
 
 
 def _add_fm(repo: Path, ep_rel: str, cid: str, lines: list[str]) -> Path:
-    p = repo / ep_rel / "_eos" / "work" / f"{cid}.md"
+    p = repo / ep_rel / "_cns" / "work" / f"{cid}.md"
     text = p.read_text(encoding="utf-8")
     block = "\n".join(lines)
     p.write_text(text.replace("\ncreated:", f"\n{block}\ncreated:", 1), encoding="utf-8")
@@ -73,7 +73,7 @@ def _add_fm(repo: Path, ep_rel: str, cid: str, lines: list[str]) -> Path:
 
 
 def _set_status(repo: Path, ep_rel: str, cid: str, status: str) -> None:
-    p = repo / ep_rel / "_eos" / "work" / f"{cid}.md"
+    p = repo / ep_rel / "_cns" / "work" / f"{cid}.md"
     p.write_text(p.read_text(encoding="utf-8").replace("status: todo", f"status: {status}", 1), encoding="utf-8")
 
 
@@ -83,7 +83,7 @@ def _set_status(repo: Path, ep_rel: str, cid: str, status: str) -> None:
 
 
 def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_repo(tmp_path, "exp_repo", modules=("experiments",), epic_id="EPIC_001_EXP")
 
     # Create target file and locked deterministic oracle script.
@@ -157,7 +157,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
     assert by_id["EXP-02"]["candidate_value"] == 0.75
 
     # Append-only ledger recorded both runs (negative result preserved!).
-    ledger = repo / ep_rel / "_eos" / "experiments" / "ledger.jsonl"
+    ledger = repo / ep_rel / "_cns" / "experiments" / "ledger.jsonl"
     assert ledger.is_file()
     lines = [json.loads(ln) for ln in ledger.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(lines) == 2
@@ -274,7 +274,7 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
 
 
 def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_repo(tmp_path, "exp_beam", modules=("experiments",), epic_id="EPIC_002_EXP")
     eval_script = repo / "eval_beam.py"
     eval_script.write_text("# uses llm_as_judge fallback check\nprint('0.80')\n", encoding="utf-8")
@@ -304,12 +304,12 @@ def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_p
             ],
         )
         # Note: eval_beam.py prints 0.80 when run; clear eval_cmd on pre-scored test or test pre-scored values:
-        p = repo / ep_rel / "_eos" / "work" / f"{cid}.md"
+        p = repo / ep_rel / "_cns" / "work" / f"{cid}.md"
         p.write_text(p.read_text(encoding="utf-8").replace(f'eval_cmd: "python3 eval_beam.py"\n', ""), encoding="utf-8")
 
     # Remove eval_script_sha256 since eval_cmd was removed for pre-scored beam test, keep one card with eval_beam.py to test Goodhart warning
     for idx in (1, 2, 3):
-        p = repo / ep_rel / "_eos" / "work" / f"EXP-0{idx}.md"
+        p = repo / ep_rel / "_cns" / "work" / f"EXP-0{idx}.md"
         p.write_text(p.read_text(encoding="utf-8").replace(f"eval_script_sha256: {eval_sha}\n", ""), encoding="utf-8")
 
     res = json.loads(_run_py(repo, "eos/epic.py", "exp", "evaluate", "--wave", "1", "--epic", ep_rel, "--strategy", "beam", "--beam-width", "2", "--json").stdout)
@@ -321,7 +321,7 @@ def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_p
 
     # Validation rejects non-improving keep_decision: keep without D-* override, and rejects >beam_width beam_keep
     _add_fm(repo, ep_rel, "EXP-03", [])
-    p3 = repo / ep_rel / "_eos" / "work" / "EXP-03.md"
+    p3 = repo / ep_rel / "_cns" / "work" / "EXP-03.md"
     p3.write_text(p3.read_text(encoding="utf-8").replace("keep_decision: discard", "keep_decision: beam_keep"), encoding="utf-8")
     v_over = _run_py(repo, "eos/epic.py", "validate", "--epic", ep_rel, ok=False)
     assert v_over.returncode != 0
@@ -358,7 +358,7 @@ def test_experiments_beam_mode_validation_constraints_and_goodhart_warning(tmp_p
 
 
 def test_releases_gates_changelog_postmortem_and_core_release_intact(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_repo(tmp_path, "rel_repo", modules=("releases",), epic_id="EPIC_001_REL")
 
     # Tag v0.9.0 at initial commit, then add done feature, P0 bug, SEV1 incident, and REL-01.
@@ -428,7 +428,7 @@ def test_releases_gates_changelog_postmortem_and_core_release_intact(tmp_path: P
 
 
 def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_repo(tmp_path, "ops_repo", modules=("ops",), epic_id="EPIC_001_CRM")
 
     # 1. Tracked public CRM card with unredacted email fails validate AND pii-scan, even if pii_redacted: true.
@@ -465,7 +465,7 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
     assert json.loads(scan_fail.stdout)["violations"][0]["id"] == "CRM-01"
 
     # 2. Scrubbing PII on public CRM-01 + pii_redacted: true passes validate --strict!
-    p1 = repo / ep_rel / "_eos" / "work" / "CRM-01.md"
+    p1 = repo / ep_rel / "_cns" / "work" / "CRM-01.md"
     p1.write_text(p1.read_text(encoding="utf-8").replace("Alice <alice@realcompany.com>", "[REDACTED]"), encoding="utf-8")
     _run_py(repo, "eos/epic.py", "render", "--epic", ep_rel)
     _run_py(repo, "eos/epic.py", "validate", "--strict", "--epic", ep_rel)
@@ -521,7 +521,7 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
     assert touched["last_touch"] == "2026-12-01"
     assert touched["next_due"] == "2026-12-15"
 
-    hooks_list = dict(eos_config.module_hooks_by_name(repo_root=repo))
+    hooks_list = dict(cns_config.module_hooks_by_name(repo_root=repo))
     due_res = hooks_list["ops"].ops_due(repo, days=7)
     due_ids = {it["id"] for it in due_res["items"]}
     assert "CRM-01" in due_ids
@@ -535,11 +535,11 @@ def test_ops_due_touch_and_hard_pii_commit_guard(tmp_path: Path) -> None:
 
 
 def test_four_module_simultaneous_composition(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     mods = ("theory", "experiments", "releases", "ops")
     repo, ep_rel = _init_repo(tmp_path, "composed_repo", modules=mods, epic_id="EPIC_001_ALL")
 
-    cfg_text = (repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8")
+    cfg_text = (repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8")
     for m in mods:
         assert m in cfg_text
 
@@ -582,7 +582,7 @@ def test_four_module_simultaneous_composition(tmp_path: Path) -> None:
 
 
 def test_install_global_trusted_modules_and_ast_invariants(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     prefix = tmp_path / "global_eos"
     res = install_global_mod.install_global_eos(prefix)
     trusted = res["trusted_dir"]
@@ -597,14 +597,14 @@ def test_install_global_trusted_modules_and_ast_invariants(tmp_path: Path, monke
         rel_key = f"modules/{mod_name}/hooks.py"
         assert pinned[rel_key] == hashlib.sha256(hooks_path.read_bytes()).hexdigest()
 
-    # Trusted runtime loads official modules cleanly from trusted_dir under EOS_TRUSTED_RUNTIME=1
-    spec = importlib.util.spec_from_file_location("trusted_eos_cfg", trusted / "eos_config.py")
+    # Trusted runtime loads official modules cleanly from trusted_dir under CNS_TRUSTED_RUNTIME=1
+    spec = importlib.util.spec_from_file_location("trusted_eos_cfg", trusted / "cns_config.py")
     assert spec and spec.loader
     tcfg = importlib.util.module_from_spec(spec)
     sys.modules["trusted_eos_cfg"] = tcfg
     spec.loader.exec_module(tcfg)
 
-    monkeypatch.setenv("EOS_TRUSTED_RUNTIME", "1")
+    monkeypatch.setenv("CNS_TRUSTED_RUNTIME", "1")
     loaded = tcfg.module_hooks_by_name(config={"modules": ["theory", "experiments", "releases", "ops"]})
     assert [name for name, _m in loaded] == ["theory", "experiments", "releases", "ops"]
 
@@ -613,10 +613,10 @@ def test_install_global_trusted_modules_and_ast_invariants(tmp_path: Path, monke
     os.chmod(tampered_hooks, 0o644)
     tampered_hooks.write_text("TAMPERED = True\n", encoding="utf-8")
     tcfg.clear_module_hook_cache()
-    with pytest.raises(tcfg.EosConfigError, match="SHA-256 mismatch"):
+    with pytest.raises(tcfg.SwarmCNSConfigError, match="SHA-256 mismatch"):
         tcfg.module_hooks_by_name(config={"modules": ["ops"]})
 
-    # Verify scripts/check_eos_invariants.py passes on modules/, framework/, and scripts/
+    # Verify scripts/check_cns_invariants.py passes on modules/, framework/, and scripts/
     inv_errors: list[str] = []
     invariants_mod.check_zero_dep_imports(inv_errors)
     invariants_mod.check_dangerous_apis(inv_errors)
@@ -641,15 +641,15 @@ def _set_local_identity(repo: Path, *, uid: str, handle: str, role: str) -> None
 def test_experiments_multi_user_zero_trust_eval_cmd_gates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     monkeypatch.setattr(
-        eos_trust,
+        cns_trust,
         "detect_sandbox_environment",
         lambda: {"is_sandboxed": False, "platform": "darwin", "reasons": []},
     )
 
     repo, ep_rel = _init_repo(tmp_path, "exp_mu", modules=("experiments",), epic_id="EPIC_001_EMU")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
         + "\nteam:\n  mode: multi_user\n  leader: alice\n  members:\n    - uid: u-alice\n      handle: alice\n      role: leader\n    - uid: u-bob\n      handle: bob\n      role: member\n",
@@ -681,7 +681,7 @@ def test_experiments_multi_user_zero_trust_eval_cmd_gates(
             "wave": 1,
         },
     )
-    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["experiments"]
+    hooks_mod = dict(cns_config.module_hooks_by_name(repo_root=repo))["experiments"]
     exp_mod = hooks_mod.experiments
     res_leader = exp_mod.evaluate_wave(ep_obj.root, wave=1)
     assert res_leader["results"][0]["keep_decision"] == "keep"
@@ -690,7 +690,7 @@ def test_experiments_multi_user_zero_trust_eval_cmd_gates(
 
     # 2. Unsandboxed joined collaborator hits SandboxRequiredError before eval_cmd runs.
     _set_local_identity(repo, uid="u-bob", handle="bob", role="member")
-    eos_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
+    cns_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
     epic_mod.new_card(
         ep_obj, "EXP-02", "Peer exp", "EXP",
         scope="Peer run", created_by="alice",
@@ -705,17 +705,17 @@ def test_experiments_multi_user_zero_trust_eval_cmd_gates(
             "wave": 2,
         },
     )
-    with pytest.raises(eos_trust.SandboxRequiredError):
+    with pytest.raises(cns_trust.SandboxRequiredError):
         exp_mod.evaluate_wave(ep_obj.root, wave=2)
     assert not (repo / "ran_eval.marker").exists()
 
     # 3. Inside sandbox, unapproved peer card hits ConsentRequiredError before eval_cmd runs.
     monkeypatch.setattr(
-        eos_trust,
+        cns_trust,
         "detect_sandbox_environment",
         lambda: {"is_sandboxed": True, "platform": "linux", "reasons": ["container"]},
     )
-    with pytest.raises(eos_security.ConsentRequiredError):
+    with pytest.raises(cns_security.ConsentRequiredError):
         exp_mod.evaluate_wave(ep_obj.root, wave=2)
     assert not (repo / "ran_eval.marker").exists()
 
@@ -735,7 +735,7 @@ def test_experiments_multi_user_zero_trust_eval_cmd_gates(
             "wave": 3,
         },
     )
-    with pytest.raises(eos_trust.DangerousCardError):
+    with pytest.raises(cns_trust.DangerousCardError):
         exp_mod.evaluate_wave(ep_obj.root, wave=3)
     assert not (repo / "ran_eval.marker").exists()
 
@@ -747,7 +747,7 @@ def test_experiments_multi_user_zero_trust_eval_cmd_gates(
 
 
 def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_repo(tmp_path, "exp_lock", modules=("experiments",), epic_id="EPIC_001_ELK")
     eval_script = repo / "eval_ok.py"
     eval_script.write_text("print('0.2')\n", encoding="utf-8")
@@ -760,7 +760,7 @@ def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path:
     _git(repo, "commit", "-qm", "add eval and targets")
     base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["experiments"]
+    hooks_mod = dict(cns_config.module_hooks_by_name(repo_root=repo))["experiments"]
     exp_mod = hooks_mod.experiments
     ep_obj = epic_mod.load_epic(repo / ep_rel)
 
@@ -787,9 +787,9 @@ def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path:
 
     # 2. Protected checkout refuses git checkout when snapshot is absent, and rejects bad baseline_sha.
     for bad_ref in ("-f", "--force", "main", "HEAD~1", "not-hex"):
-        with pytest.raises(epic_mod.EosError, match="Invalid baseline_sha"):
+        with pytest.raises(epic_mod.CnsError, match="Invalid baseline_sha"):
             exp_mod.safe_discard_restore(repo, ["shared.py"], baseline_sha=bad_ref)
-    with pytest.raises(epic_mod.EosError, match="Refusing git checkout on protected checkout"):
+    with pytest.raises(epic_mod.CnsError, match="Refusing git checkout on protected checkout"):
         exp_mod.safe_discard_restore(repo, ["shared.py"], baseline_sha=base_sha)
 
     # 3. Winner overlap protection + claim key clearing + _format_exp_fm_value finite float check.
@@ -846,9 +846,9 @@ def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path:
         assert k not in c1.meta
 
     # _format_exp_fm_value enforces finite floats.
-    with pytest.raises(epic_mod.EosError):
+    with pytest.raises(epic_mod.CnsError):
         exp_mod._format_exp_fm_value(float("nan"))
-    with pytest.raises(epic_mod.EosError):
+    with pytest.raises(epic_mod.CnsError):
         exp_mod._format_exp_fm_value(float("inf"))
 
     # 4. Mixed metric_name / metric_direction in a wave fails loudly.
@@ -862,7 +862,7 @@ def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path:
         scope="B",
         extra_meta={"metric_name": "acc", "metric_direction": "max", "wave": 2},
     )
-    with pytest.raises(epic_mod.EosError, match="mixes metric_name"):
+    with pytest.raises(epic_mod.CnsError, match="mixes metric_name"):
         exp_mod.evaluate_wave(ep_obj.root, wave=2)
 
     epic_mod.new_card(
@@ -875,7 +875,7 @@ def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path:
         scope="D",
         extra_meta={"metric_name": "loss", "metric_direction": "max", "wave": 3},
     )
-    with pytest.raises(epic_mod.EosError, match="mixes metric_direction"):
+    with pytest.raises(epic_mod.CnsError, match="mixes metric_direction"):
         exp_mod.evaluate_wave(ep_obj.root, wave=3)
 
     # 5. Beam-mode winner overlap also protects beam_keep editable_paths.
@@ -921,7 +921,7 @@ def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path:
 
 
 def test_releases_cross_epic_depends_on_and_git_ref_injection(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep1_rel = _init_repo(tmp_path, "rel_xepic", modules=("releases",), epic_id="EPIC_001_REL")
     ep2_rel = "specs/EPIC_002_DEP"
     _run_py(repo, "eos/epic.py", "init", "--epic", ep2_rel, "--id", "EPIC_002_DEP", "--title", "Dep Epic")
@@ -929,7 +929,7 @@ def test_releases_cross_epic_depends_on_and_git_ref_injection(tmp_path: Path) ->
     _run_py(repo, "eos/epic.py", "new", "REL-01", "--epic", ep1_rel, "--title", "Cross-epic release", "--stage", "REL", "--depends-on", "EPIC_002_DEP/S1-01")
     _add_fm(repo, ep1_rel, "REL-01", ['rollback_plan: "Revert tag"'])
 
-    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["releases"]
+    hooks_mod = dict(cns_config.module_hooks_by_name(repo_root=repo))["releases"]
     rel_mod = hooks_mod.releases
 
     # Blocked while EPIC_002_DEP/S1-01 is todo
@@ -946,16 +946,16 @@ def test_releases_cross_epic_depends_on_and_git_ref_injection(tmp_path: Path) ->
 
     # Leading-dash since_ref rejected in git helpers
     for bad_ref in ("--output=/tmp/evil", "-n", "--all"):
-        with pytest.raises(epic_mod.EosError, match="Invalid git ref"):
+        with pytest.raises(epic_mod.CnsError, match="Invalid git ref"):
             rel_mod._git_changed_files_since(repo, bad_ref)
-        with pytest.raises(epic_mod.EosError, match="Invalid git ref"):
+        with pytest.raises(epic_mod.CnsError, match="Invalid git ref"):
             rel_mod._git_tag_date(repo, bad_ref)
 
 
 def test_ops_modern_tokens_and_snapshot_masks_title_org_addresses(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     repo, ep_rel = _init_repo(tmp_path, "ops_p1_10", modules=("ops",), epic_id="EPIC_001_OPS")
-    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["ops"]
+    hooks_mod = dict(cns_config.module_hooks_by_name(repo_root=repo))["ops"]
     ops_mod = hooks_mod.ops
 
     tok_ant = "sk-ant-" + "A1b2C3d4E5f6G7h8I9j0"
@@ -1019,15 +1019,15 @@ def test_ops_modern_tokens_and_snapshot_masks_title_org_addresses(tmp_path: Path
 
 
 def test_p1_02_multi_repo_module_hook_isolation(tmp_path: Path) -> None:
-    eos_config.clear_module_hook_cache()
-    for stale_key in [k for k in list(sys.modules) if k in ("experiments", "lean_audit", "lean_dag") or k.startswith("eos_module_")]:
+    cns_config.clear_module_hook_cache()
+    for stale_key in [k for k in list(sys.modules) if k in ("experiments", "lean_audit", "lean_dag") or k.startswith("cns_module_")]:
         sys.modules.pop(stale_key, None)
 
     repo_a = tmp_path / "repoA"
     repo_b = tmp_path / "repoB"
     for label, repo in (("repoA", repo_a), ("repoB", repo_b)):
         (repo / "eos" / "modules" / "experiments").mkdir(parents=True, exist_ok=True)
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             f"repo_id: {label}\nmodules:\n  - experiments\n",
             encoding="utf-8",
         )
@@ -1050,8 +1050,8 @@ def test_p1_02_multi_repo_module_hook_isolation(tmp_path: Path) -> None:
             encoding="utf-8",
         )
 
-    hooks_a = dict(eos_config.module_hooks_by_name(repo_root=repo_a))["experiments"]
-    hooks_b = dict(eos_config.module_hooks_by_name(repo_root=repo_b))["experiments"]
+    hooks_a = dict(cns_config.module_hooks_by_name(repo_root=repo_a))["experiments"]
+    hooks_b = dict(cns_config.module_hooks_by_name(repo_root=repo_b))["experiments"]
 
     assert hooks_a is not hooks_b
     assert hooks_a.experiments is not hooks_b.experiments

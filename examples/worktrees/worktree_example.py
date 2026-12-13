@@ -232,7 +232,7 @@ def inspect(args):
             "observations_are_not_locked": True,
             "git_check_passed": not state and not operations and bool(relation and relation["head_contained"]),
             "tests_or_acceptance_verified": False,
-            "eos_card_metadata": {"agent": args.agent, "worktree": str(target), "branch": record["branch"]}}
+            "cns_card_metadata": {"agent": args.agent, "worktree": str(target), "branch": record["branch"]}}
 
 
 def main(argv=None):

@@ -20,12 +20,12 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_board  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_security  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_board  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -51,13 +51,13 @@ def _init_git_repo(repo: Path) -> Path:
 
 
 def test_pr_proof_gate_matrix_lean_parity_and_256_states() -> None:
-    mismatches = export_eos_tables_to_lean.check_lean_files()
+    mismatches = export_cns_tables_to_lean.check_lean_files()
     assert mismatches == []
 
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.PrProofGateMatrix\s*$", root_lean, re.M)
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.PrProofGateMatrix\s*$", root_lean, re.M)
 
-    lean_path = ROOT / "formal" / "lean" / "EOSFormal" / "PrProofGateMatrix.lean"
+    lean_path = ROOT / "formal" / "lean" / "CnsFormal" / "PrProofGateMatrix.lean"
     txt = lean_path.read_text(encoding="utf-8")
     assert not re.search(r"\bsorry\b", txt)
     assert not re.search(r"^axiom\b", txt, re.M)
@@ -88,9 +88,9 @@ def test_pr_proof_gate_matrix_lean_parity_and_256_states() -> None:
     }
     for bits in range(256):
         vec = tuple(bool((bits >> i) & 1) for i in range(7, -1, -1))
-        expected = eos_proof.evaluate_pr_proof_gate(*vec)
+        expected = cns_proof.evaluate_pr_proof_gate(*vec)
         assert parsed[vec] == expected
-        assert expected in eos_proof.PR_PROOF_GATE_VERDICTS
+        assert expected in cns_proof.PR_PROOF_GATE_VERDICTS
 
 
 # ---------------------------------------------------------------------------
@@ -132,13 +132,13 @@ def test_fuzz_diff_paths_and_blast_radius_protected_non_bypass_320_trials(tmp_pa
         raw_bad = rng.choice(bad_inputs)
         if trial % 3 == 0 and not raw_bad.startswith(("/", "\\")) and ":" not in raw_bad:
             raw_bad = raw_bad.replace("/", "\\")
-        with pytest.raises(eos_proof.ProofPathError):
-            eos_proof.normalize_diff_path(raw_bad, repo_root=repo)
+        with pytest.raises(cns_proof.ProofPathError):
+            cns_proof.normalize_diff_path(raw_bad, repo_root=repo)
 
     # Protected paths can NEVER be bypassed via broad owns_paths wildcards or allowed_unowned_globs
     protected_samples = [
         ".github/workflows/ci.yml",
-        "eos/eos_repo_config.yaml",
+        "eos/cns_repo_config.yaml",
         ".eos-local/secrets.json",
         ".env",
         ".env.local",
@@ -153,7 +153,7 @@ def test_fuzz_diff_paths_and_blast_radius_protected_non_bypass_320_trials(tmp_pa
         normal_target = rng.choice(["src/app.py", "tests/test_app.py", "docs/guide.md"])
         owns_broad = rng.sample(broad_globs[:3], k=rng.randint(1, 3))
         allow_globs = rng.sample(broad_globs, k=rng.randint(1, 3)) + [prot_target]
-        res = eos_proof.classify_blast_radius(
+        res = cns_proof.classify_blast_radius(
             [prot_target, normal_target],
             owns_broad,
             allowed_unowned_globs=allow_globs,
@@ -161,7 +161,7 @@ def test_fuzz_diff_paths_and_blast_radius_protected_non_bypass_320_trials(tmp_pa
         )
         assert res["protected_outside_owns"] is True
         assert prot_target in res["protected_escapes"]
-        assert eos_proof.evaluate_pr_proof_gate(
+        assert cns_proof.evaluate_pr_proof_gate(
             has_linked_cards=True,
             all_cards_done=True,
             receipts_valid_and_fresh=True,
@@ -217,7 +217,7 @@ def test_fuzz_forged_receipts_and_head_drift_120_trials(tmp_path: Path) -> None:
         actual_hash = epic_mod.hash_evidence_target(rec_path)
         recorded_hash = "sha256:" + ("0" * 64) if mode == 4 else actual_hash
 
-        parsed = eos_proof.parse_verify_receipt(
+        parsed = cns_proof.parse_verify_receipt(
             rec_path,
             f"evidence/{rec_path.name}",
             recorded_hash,
@@ -229,7 +229,7 @@ def test_fuzz_forged_receipts_and_head_drift_120_trials(tmp_path: Path) -> None:
             assert parsed["valid"] is False
         else:
             assert parsed["valid"] is True
-            drifted, dfiles, _ = eos_proof._check_git_head_drift(
+            drifted, dfiles, _ = cns_proof._check_git_head_drift(
                 repo,
                 parsed["git_head"],
                 "HEAD",
@@ -242,7 +242,7 @@ def test_fuzz_forged_receipts_and_head_drift_120_trials(tmp_path: Path) -> None:
             # Ensure non-receipt file names without EOS header return None
             bogus = tmp_path / f"notes-{trial}.txt"
             bogus.write_text("arbitrary log", encoding="utf-8")
-            assert eos_proof.parse_verify_receipt(bogus, bogus.name, actual_hash) is None
+            assert cns_proof.parse_verify_receipt(bogus, bogus.name, actual_hash) is None
 
 
 def test_fuzz_private_redaction_and_malformed_pr_metadata_150_trials(tmp_path: Path) -> None:
@@ -255,17 +255,17 @@ def test_fuzz_private_redaction_and_malformed_pr_metadata_150_trials(tmp_path: P
 
     (repo / ".gitignore").write_text(".eos-local/\n", encoding="utf-8")
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: priv-pr-fuzz\n"
         "streams:\n"
         "  - id: priv-stream\n"
         "    title: Private Stream\n"
         "    path: .eos-local/streams/priv\n"
-        "    kind: eos_epics\n"
+        "    kind: cns_epics\n"
         "    private: true\n",
         encoding="utf-8",
     )
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml")
     _git(repo, "commit", "-m", "config")
 
     ep_dir = repo / ".eos-local" / "streams" / "priv" / "EPIC_001_PRV"
@@ -296,11 +296,11 @@ def test_fuzz_private_redaction_and_malformed_pr_metadata_150_trials(tmp_path: P
             },
         ]
         pr_meta = rng.choice(bad_shapes)
-        ids = eos_proof._extract_pr_card_ids(pr_meta if isinstance(pr_meta, dict) else None)
+        ids = cns_proof._extract_pr_card_ids(pr_meta if isinstance(pr_meta, dict) else None)
         if isinstance(pr_meta, dict) and isinstance(pr_meta.get("title"), str):
             assert "S1-01" in ids
 
-        res = eos_proof.run_pr_proof_check(
+        res = cns_proof.run_pr_proof_check(
             repo,
             epic_path=ep_dir,
             card_ids=["S1-01"],
@@ -324,7 +324,7 @@ def test_fuzz_private_redaction_and_malformed_pr_metadata_150_trials(tmp_path: P
 
 def test_shipped_workflow_security_ratchet_positive_and_negative(tmp_path: Path) -> None:
     live_errs: list[str] = []
-    check_eos_invariants.check_shipped_workflow_security_ratchet(live_errs, repo_root=ROOT)
+    check_cns_invariants.check_shipped_workflow_security_ratchet(live_errs, repo_root=ROOT)
     assert live_errs == []
 
     bad_repo = tmp_path / "bad_wf_repo"
@@ -333,7 +333,7 @@ def test_shipped_workflow_security_ratchet_positive_and_negative(tmp_path: Path)
     (bad_repo / "examples" / "ci").mkdir(parents=True)
 
     # 1. pull_request_target + head checkout -> MUST fail
-    (bad_repo / ".github" / "workflows" / "eos-pr-proof-reusable.yml").write_text(
+    (bad_repo / ".github" / "workflows" / "cns-pr-proof-reusable.yml").write_text(
         "name: Bad PR Target\n"
         "on:\n"
         "  pull_request_target:\n"
@@ -371,7 +371,7 @@ def test_shipped_workflow_security_ratchet_positive_and_negative(tmp_path: Path)
     )
 
     bad_errs: list[str] = []
-    check_eos_invariants.check_shipped_workflow_security_ratchet(bad_errs, repo_root=bad_repo)
+    check_cns_invariants.check_shipped_workflow_security_ratchet(bad_errs, repo_root=bad_repo)
     assert any("pull_request_target" in e for e in bad_errs)
     assert any("script-injection" in e for e in bad_errs)
     assert not any("Safe Action" in e or "action.yml" in e for e in bad_errs)

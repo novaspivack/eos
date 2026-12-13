@@ -1,7 +1,7 @@
 """Zero-Tax Non-Autopilot + Full v1.9.0 Stranger Subprocess End-to-End Suite (S3-03).
 
 Every EOS operation in this suite runs strictly via real ``subprocess.run``
-invocations of ``framework/epic.py`` and ``plugins/antigravity-eos/hooks/eos_board_poll.py``
+invocations of ``framework/epic.py`` and ``plugins/antigravity-swarmcns/hooks/cns_board_poll.py``
 in fresh ``git init -b main`` repositories with an isolated ``HOME``.
 No internal Python state helpers are imported or called to mutate state.
 """
@@ -22,31 +22,31 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EPIC_PY = REPO_ROOT / "framework" / "epic.py"
-BOARD_POLL_PY = REPO_ROOT / "plugins" / "antigravity-eos" / "hooks" / "eos_board_poll.py"
+BOARD_POLL_PY = REPO_ROOT / "plugins" / "antigravity-swarmcns" / "hooks" / "cns_board_poll.py"
 
 
 def _isolated_cli_env(fake_home: Path) -> dict[str, str]:
     fake_home.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["HOME"] = str(fake_home)
-    env["EOS_GLOBAL_HOME"] = str(fake_home / ".eos")
+    env["CNS_GLOBAL_HOME"] = str(fake_home / ".eos")
     env["PLUGIN_DATA"] = str(fake_home / ".plugin_data")
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     for var in (
-        "EOS_CONFIG",
-        "EOS_MASTER_POLICY_PATH",
-        "EOS_TRUSTED_RUNTIME",
-        "EOS_PACKAGE_INSTALL",
-        "EOS_AGENT_ID",
-        "EOS_AGENT",
-        "EOS_SESSION_ID",
-        "EOS_SESSION_TOOL",
-        "EOS_CHAT_TITLE",
-        "EOS_MODEL_FAMILY",
-        "EOS_GLOBAL_SETTINGS_PATH",
-        "EOS_AUTO_HOOK",
-        "EOS_ALLOW_INSECURE_AUTOPILOT",
+        "CNS_CONFIG",
+        "CNS_MASTER_POLICY_PATH",
+        "CNS_TRUSTED_RUNTIME",
+        "CNS_PACKAGE_INSTALL",
+        "CNS_AGENT_ID",
+        "CNS_AGENT",
+        "CNS_SESSION_ID",
+        "CNS_SESSION_TOOL",
+        "CNS_CHAT_TITLE",
+        "CNS_MODEL_FAMILY",
+        "CNS_GLOBAL_SETTINGS_PATH",
+        "CNS_AUTO_HOOK",
+        "CNS_ALLOW_INSECURE_AUTOPILOT",
     ):
         env.pop(var, None)
 
@@ -125,7 +125,7 @@ def test_v190_zero_tax_non_autopilot_stranger_e2e(tmp_path: Path) -> None:
     init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
     epic_dir = repo / "specs" / "EPIC_000_EOS"
-    assert (epic_dir / "_eos" / "EPIC.md").is_file()
+    assert (epic_dir / "_cns" / "EPIC.md").is_file()
     assert not (repo / "eos" / "mandates.yaml").exists()
 
     assert _git(repo, env, "add", ".").returncode == 0
@@ -138,7 +138,7 @@ def test_v190_zero_tax_non_autopilot_stranger_e2e(tmp_path: Path) -> None:
     doc19_findings = [f for f in (doc_payload.get("findings") or []) if f.get("code") == "DOC-19"]
     assert doc19_findings == [], f"Unexpected DOC-19 noise on unconfigured repo: {doc19_findings}"
 
-    # 3. eos_board_poll.py hook must emit ZERO mandate/decision noise
+    # 3. cns_board_poll.py hook must emit ZERO mandate/decision noise
     hook_in = json.dumps({"cwd": str(repo), "conversation_id": "conv-zero-tax"})
     hook_proc = subprocess.run(
         [sys.executable, str(BOARD_POLL_PY)],
@@ -658,7 +658,7 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
     ).returncode == 0
 
     # Tamper acceptance criteria in S1-04.md AFTER verify
-    cpath = epic_dir / "_eos" / "work" / "S1-04.md"
+    cpath = epic_dir / "_cns" / "work" / "S1-04.md"
     cpath.write_text(cpath.read_text(encoding="utf-8") + "\n- [ ] Weakened acceptance\n", encoding="utf-8")
     assert _eos(
         repo,

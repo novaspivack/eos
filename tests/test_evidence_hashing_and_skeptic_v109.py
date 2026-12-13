@@ -15,8 +15,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_config  # noqa: E402
-import eos_orchestrator  # noqa: E402
+import cns_config  # noqa: E402
+import cns_orchestrator  # noqa: E402
 import epic  # noqa: E402
 import streams  # noqa: E402
 
@@ -47,8 +47,8 @@ def _setup_repo(tmp_path: Path, config_extra: str = "") -> tuple[Path, Path]:
     _git(repo, "init")
     _git(repo, "config", "user.email", "dev@example.com")
     _git(repo, "config", "user.name", "Dev")
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     cfg_text = (
         "repo_id: test-v109\n"
         "approval_authority: Test Owner\n"
@@ -61,7 +61,7 @@ def _setup_repo(tmp_path: Path, config_extra: str = "") -> tuple[Path, Path]:
         "    category: epics\n"
         + config_extra
     )
-    (eos_dir / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic.init_epic(ep_dir, "EPIC_001_TST", "Test Epic v109", light=False, scope="Test v1.0.9 features.")
     return repo, ep_dir
@@ -149,11 +149,11 @@ def test_evidence_directory_hash_and_new_card_done_and_reopen(tmp_path: Path) ->
     _make_clean_card(ep, "S1-02", evidence=["evidence/bundle"], status="done")
     card = epic.parse_card(ep.work / "S1-02.md")
     assert "evidence/bundle" in card.evidence_hashes
-    assert streams.scan_repo_stale_evidence(repo, config_path=repo / "eos" / "eos_repo_config.yaml", epic_mod=epic) == []
+    assert streams.scan_repo_stale_evidence(repo, config_path=repo / "eos" / "cns_repo_config.yaml", epic_mod=epic) == []
 
     # Mutating a file inside the evidence directory flags stale
     (ev_dir / "b.txt").write_text("beta\n", encoding="utf-8")
-    stale_rows = streams.scan_repo_stale_evidence(repo, config_path=repo / "eos" / "eos_repo_config.yaml", epic_mod=epic)
+    stale_rows = streams.scan_repo_stale_evidence(repo, config_path=repo / "eos" / "cns_repo_config.yaml", epic_mod=epic)
     assert len(stale_rows) == 1
     assert "hash mismatch" in stale_rows[0]["reasons"][0]
 
@@ -162,7 +162,7 @@ def test_evidence_directory_hash_and_new_card_done_and_reopen(tmp_path: Path) ->
     reopened = epic.parse_card(ep.work / "S1-02.md")
     assert reopened.evidence_hashes == {}
     epic.set_status(ep, "S1-02", "done", note="Re-verified updated bundle")
-    assert streams.scan_repo_stale_evidence(repo, config_path=repo / "eos" / "eos_repo_config.yaml", epic_mod=epic) == []
+    assert streams.scan_repo_stale_evidence(repo, config_path=repo / "eos" / "cns_repo_config.yaml", epic_mod=epic) == []
 
 
 def test_legacy_unhashed_done_card_warns_and_backfill_pins_hashes(tmp_path: Path) -> None:
@@ -218,7 +218,7 @@ def test_legacy_unhashed_done_card_warns_and_backfill_pins_hashes(tmp_path: Path
 
 
 def test_doctor_suggests_optional_backfill_without_failing_strict(tmp_path: Path) -> None:
-    import eos_doctor
+    import cns_doctor
 
     repo, ep_dir = _setup_repo(tmp_path)
     ep = epic.load_epic(ep_dir)
@@ -229,7 +229,7 @@ def test_doctor_suggests_optional_backfill_without_failing_strict(tmp_path: Path
     cpath = _make_clean_card(ep, "S1-01", evidence=["evidence/legacy_doc.txt"], status="todo")
     cpath.write_text(cpath.read_text(encoding="utf-8").replace("status: todo", "status: done"), encoding="utf-8")
 
-    report = eos_doctor.run_doctor(repo, include_global=False)
+    report = cns_doctor.run_doctor(repo, include_global=False)
     doc07 = [f for f in report["findings"] if f.get("code") == "DOC-07"]
     assert len(doc07) == 1
     assert doc07[0]["severity"] == "info"
@@ -237,7 +237,7 @@ def test_doctor_suggests_optional_backfill_without_failing_strict(tmp_path: Path
     assert report["counts"]["errors"] == 0
 
     epic.backfill_evidence_hashes(repo)
-    report_after = eos_doctor.run_doctor(repo, include_global=False)
+    report_after = cns_doctor.run_doctor(repo, include_global=False)
     assert not [f for f in report_after["findings"] if f.get("code") == "DOC-07"]
 
 
@@ -279,12 +279,12 @@ def test_skeptic_solo_default_disabled_and_solo_opt_in(tmp_path: Path) -> None:
     _make_clean_card(ep, "S1-01", status="done", acceptance="- [ ] Unchecked item")
 
     # Default solo mode: skeptic_audit is disabled unless opted in or allow_solo=True
-    res_default = eos_orchestrator.skeptic_audit(repo)
+    res_default = cns_orchestrator.skeptic_audit(repo)
     assert res_default["enabled"] is False
     assert res_default["audited_count"] == 0
 
     # Explicit --solo / allow_solo=True runs immediately in solo mode
-    res_solo = eos_orchestrator.skeptic_audit(repo, allow_solo=True)
+    res_solo = cns_orchestrator.skeptic_audit(repo, allow_solo=True)
     assert res_solo["enabled"] is True
     assert res_solo["audited_count"] == 1
     assert res_solo["flagged_count"] == 1
@@ -345,7 +345,7 @@ def test_skeptic_require_different_agent_and_monotonic_master_lock(tmp_path: Pat
     epic.release_card(ep, "S1-01", status="done", agent="codex-worker", note="Verified pytest")
 
     # Same agent auditing its own card -> flagged self_audit_not_allowed
-    res_same = eos_orchestrator.skeptic_audit(repo, by="codex-worker")
+    res_same = cns_orchestrator.skeptic_audit(repo, by="codex-worker")
     assert res_same["enabled"] is True
     assert res_same["flagged_count"] == 1
     assert res_same["preferred_model"] == "claude-opus"
@@ -354,7 +354,7 @@ def test_skeptic_require_different_agent_and_monotonic_master_lock(tmp_path: Pat
     assert "claude-opus" in res_same["findings"][0]["defects"][0]["message"]
 
     # Different agent/model auditing the card -> clean!
-    res_diff = eos_orchestrator.skeptic_audit(repo, by="claude-skeptic")
+    res_diff = cns_orchestrator.skeptic_audit(repo, by="claude-skeptic")
     assert res_diff["enabled"] is True
     assert res_diff["flagged_count"] == 0
     assert res_diff["clean"] is True
@@ -362,7 +362,7 @@ def test_skeptic_require_different_agent_and_monotonic_master_lock(tmp_path: Pat
     # Master policy lock on require_different_agent cannot be weakened by project config
     master = tmp_path / "master_policy.yaml"
     master.write_text("skeptic:\n  require_different_agent: true\n", encoding="utf-8")
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: test-v109\n"
         "approval_authority: Test Owner\n"
         "tool_path: eos/epic.py\n"
@@ -371,7 +371,7 @@ def test_skeptic_require_different_agent_and_monotonic_master_lock(tmp_path: Pat
         "  require_different_agent: false\n",
         encoding="utf-8",
     )
-    pol = eos_orchestrator.effective_policy(repo, master_policy_path=master)
+    pol = cns_orchestrator.effective_policy(repo, master_policy_path=master)
     assert pol["skeptic"]["require_different_agent"] is True
 
 

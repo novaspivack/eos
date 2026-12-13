@@ -1,8 +1,8 @@
 # Optional worktree examples (Legacy Preview Helper)
 
-> **Migration note (`v1.5.0`):** EOS now ships first-class native Git worktree lifecycle management (`epic.py claim --worktree`, `epic.py worktree list|spawn|bind|check|gc`) and archive-before-reset time-travel rollback (`epic.py rewind`) in `framework/eos_worktree.py` and `framework/eos_rewind.py`. See the **[Worktree & `eos rewind` Handbook](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)** for full production usage; the standalone script below remains preserved as a lightweight preview/inspect example.
+> **Migration note (`v1.5.0`):** SwarmCNS now ships first-class native Git worktree lifecycle management (`epic.py claim --worktree`, `epic.py worktree list|spawn|bind|check|gc`) and archive-before-reset time-travel rollback (`epic.py rewind`) in `framework/cns_worktree.py` and `framework/cns_rewind.py`. See the **[Worktree & `eos rewind` Handbook](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)** for full production usage; the standalone script below remains preserved as a lightweight preview/inspect example.
 
-These examples support isolated agent tasks and explicit handoffs. They are generic preview helpers informed by EOS's worktree metadata and synthetic tests.
+These examples support isolated agent tasks and explicit handoffs. They are generic preview helpers informed by SwarmCNS's worktree metadata and synthetic tests.
 
 Use Python 3.10+ and Git 2.36+ on a trusted local macOS/Linux filesystem. The example
 uses Git's stable, NUL-delimited machine-readable output. Validation in this release
@@ -10,13 +10,13 @@ used the exact environment recorded in `docs/VERIFICATION.md`; other Git/platfor
 combinations have not been certified.
 
 **Keep `worktree.enabled: false` and `validate.worktree_check: false`.** This helper
-does not implement the core's missing worktree modules or checkpoint adapter. EOS
+does not implement the core's missing worktree modules or checkpoint adapter. SwarmCNS
 can still record `agent`, `worktree`, `branch` and `started` fields on a card. The
 helper prints suggested metadata; it never edits the card or declares work done.
 
 ## Inspect before starting
 
-Run from the EOS checkout, using the full path to a consuming project:
+Run from the SwarmCNS checkout, using the full path to a consuming project:
 
 ```sh
 python examples/worktrees/worktree_example.py list --repo /path/to/project
@@ -66,7 +66,7 @@ The helper itself does not fetch or push. If Git partly creates a branch or tree
 before failing, the helper leaves it intact for inspection instead of deleting it.
 It does not defend against a hostile process concurrently replacing directories.
 
-In the consuming project, associate the actual path with its own EOS work card:
+In the consuming project, associate the actual path with its own SwarmCNS work card:
 
 ```sh
 python eos/epic.py status S1-01 in_progress --epic specs/EPIC_001_DEM \
@@ -85,7 +85,7 @@ Keep their file scopes disjoint. A dependent task must wait for accepted prerequ
 or use an explicitly reviewed dependency commit; separate worktrees do not resolve
 semantic dependencies or merge conflicts.
 
-One orchestrator owns the authoritative EOS records. Linked Git worktrees share
+One orchestrator owns the authoritative SwarmCNS records. Linked Git worktrees share
 refs and repository configuration, but each has its own checked-out files. Do not
 let independent agents maintain divergent copies of the same authoritative card.
 Use the chosen control checkout for card updates, decisions and checkpoints.
@@ -146,4 +146,4 @@ without overwriting existing tools. Merge the relevant guidance from
 - [Git merge-base: ancestry checks](https://git-scm.com/docs/git-merge-base)
 
 Consulted 24 November 2026. These examples are local Git workflow helpers, not a
-distributed worker runtime or a substitute for EOS's source and approval discipline.
+distributed worker runtime or a substitute for SwarmCNS's source and approval discipline.

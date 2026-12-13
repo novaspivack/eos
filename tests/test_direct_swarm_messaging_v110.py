@@ -22,8 +22,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -66,7 +66,7 @@ def _setup_repo(tmp_path: Path, name: str = "direct_msg_repo") -> tuple[Path, Pa
 def test_to_epic_single_active_agent_and_path_normalization(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo, _ = _setup_repo(tmp_path, "single_agent")
     # Record presence with a full path variant
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="claude-api",
         role="standalone",
@@ -104,7 +104,7 @@ def test_to_epic_single_active_agent_and_path_normalization(tmp_path: Path, caps
     assert payload["offline_fallback"] is False
 
     # Reverse path normalization: presence stores bare ID, --to-epic passes specs/EPIC_001_MSG/_eos
-    eos_board.record_presence(repo, agent="codex-qa", role="standalone", epic="EPIC_002_UI")
+    cns_board.record_presence(repo, agent="codex-qa", role="standalone", epic="EPIC_002_UI")
     rc2 = epic_mod.main(
         [
             "board",
@@ -131,11 +131,11 @@ def test_to_epic_single_active_agent_and_path_normalization(tmp_path: Path, caps
 
 def test_to_epic_coordinator_preference_and_id_fallback(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "coord_pref")
-    eos_board.record_presence(repo, agent="worker-a", role="worker", epic="EPIC_001_MSG")
-    eos_board.record_presence(repo, agent="ag-lead", role="coordinator", epic="specs/EPIC_001_MSG")
-    eos_board.record_presence(repo, agent="worker-b", role="standalone", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="worker-a", role="worker", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="ag-lead", role="coordinator", epic="specs/EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="worker-b", role="standalone", epic="EPIC_001_MSG")
 
-    entry = eos_board.post_message(
+    entry = cns_board.post_message(
         repo,
         from_agent="program-lead",
         to_epic="EPIC_001_MSG",
@@ -149,9 +149,9 @@ def test_to_epic_coordinator_preference_and_id_fallback(tmp_path: Path) -> None:
     assert entry["offline_fallback"] is False
 
     # Agent ID containing "coordinator" also wins coordinator preference even if role is standalone
-    eos_board.record_presence(repo, agent="solo-helper", role="standalone", epic="EPIC_003_API")
-    eos_board.record_presence(repo, agent="api-coordinator", role="standalone", epic="EPIC_003_API")
-    entry2 = eos_board.post_message(
+    cns_board.record_presence(repo, agent="solo-helper", role="standalone", epic="EPIC_003_API")
+    cns_board.record_presence(repo, agent="api-coordinator", role="standalone", epic="EPIC_003_API")
+    entry2 = cns_board.post_message(
         repo,
         from_agent="owner",
         to_epic="EPIC_003_API",
@@ -163,12 +163,12 @@ def test_to_epic_coordinator_preference_and_id_fallback(tmp_path: Path) -> None:
 
 def test_to_epic_multi_non_coordinator_agents_targets_all_with_epic(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "multi_agents")
-    eos_board.record_presence(repo, agent="claude-1", role="standalone", epic="EPIC_001_MSG")
-    eos_board.record_presence(repo, agent="codex-1", role="worker", epic="specs/EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="claude-1", role="standalone", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="codex-1", role="worker", epic="specs/EPIC_001_MSG")
     # Unrelated epic agent must NOT be included
-    eos_board.record_presence(repo, agent="other-epic-agent", role="coordinator", epic="EPIC_999_OTHER")
+    cns_board.record_presence(repo, agent="other-epic-agent", role="coordinator", epic="EPIC_999_OTHER")
 
-    entry = eos_board.post_message(
+    entry = cns_board.post_message(
         repo,
         from_agent="owner",
         to_epic="EPIC_001_MSG",
@@ -184,11 +184,11 @@ def test_to_epic_multi_non_coordinator_agents_targets_all_with_epic(tmp_path: Pa
 
 def test_to_epic_excludes_sender_and_preserves_sender_presence_epic(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "exclude_sender")
-    eos_board.record_presence(repo, agent="coord-sender", role="coordinator", epic="EPIC_001_MSG")
-    eos_board.record_presence(repo, agent="peer-helper", role="standalone", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="coord-sender", role="coordinator", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="peer-helper", role="standalone", epic="EPIC_001_MSG")
 
     # Sender on EPIC_001_MSG is excluded, so recipient resolves to peer-helper
-    entry = eos_board.post_message(
+    entry = cns_board.post_message(
         repo,
         from_agent="coord-sender",
         to_epic="EPIC_001_MSG",
@@ -198,14 +198,14 @@ def test_to_epic_excludes_sender_and_preserves_sender_presence_epic(tmp_path: Pa
     assert entry["resolved_recipients"] == ["peer-helper"]
 
     # Sender on EPIC_002_SRC messaging --to-epic EPIC_001_MSG keeps its own EPIC_002_SRC presence
-    eos_board.record_presence(repo, agent="program-lead", role="program-lead", epic="EPIC_002_SRC")
-    eos_board.post_message(
+    cns_board.record_presence(repo, agent="program-lead", role="program-lead", epic="EPIC_002_SRC")
+    cns_board.post_message(
         repo,
         from_agent="program-lead",
         to_epic="EPIC_001_MSG",
         message="Cross-epic check",
     )
-    pres = {r["agent"]: r for r in eos_board.list_presence(repo)}
+    pres = {r["agent"]: r for r in cns_board.list_presence(repo)}
     assert pres["program-lead"]["epic"] == "EPIC_002_SRC"
 
 
@@ -213,12 +213,12 @@ def test_to_epic_ignores_released_offline_expired_and_fails_closed_unless_allow_
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, _ = _setup_repo(tmp_path, "offline_fail_closed")
-    eos_board.record_presence(repo, agent="done-agent", status="released", epic="EPIC_001_MSG")
-    eos_board.record_presence(repo, agent="off-agent", status="offline", epic="EPIC_001_MSG")
-    eos_board.record_presence(repo, agent="stale-agent", status="active", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="done-agent", status="released", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="off-agent", status="offline", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="stale-agent", status="active", epic="EPIC_001_MSG")
 
     # Age stale-agent beyond TTL
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     pres_path = bdir / "presence.json"
     data = json.loads(pres_path.read_text(encoding="utf-8"))
     old_ts = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat().replace("+00:00", "Z")
@@ -228,8 +228,8 @@ def test_to_epic_ignores_released_offline_expired_and_fails_closed_unless_allow_
     pres_path.write_text(json.dumps(data), encoding="utf-8")
 
     # Fail closed in Python API
-    with pytest.raises(eos_board.NoActiveEpicSessionError) as exc_info:
-        eos_board.post_message(
+    with pytest.raises(cns_board.NoActiveEpicSessionError) as exc_info:
+        cns_board.post_message(
             repo,
             from_agent="owner",
             to_epic="EPIC_001_MSG",
@@ -287,8 +287,8 @@ def test_to_epic_ignores_released_offline_expired_and_fails_closed_unless_allow_
     assert payload["offline_fallback"] is True
 
     # Paused session IS reachable by --to-epic so owner directives still route while paused
-    eos_board.record_presence(repo, agent="paused-coord", status="paused", role="coordinator", epic="EPIC_001_MSG")
-    paused_entry = eos_board.post_message(
+    cns_board.record_presence(repo, agent="paused-coord", status="paused", role="coordinator", epic="EPIC_001_MSG")
+    paused_entry = cns_board.post_message(
         repo,
         from_agent="owner",
         sender_type="human_owner",
@@ -303,7 +303,7 @@ def test_to_epic_ignores_released_offline_expired_and_fails_closed_unless_allow_
 
 def test_to_epic_rejects_conflicting_to_or_epic_flags(tmp_path: Path) -> None:
     repo, _ = _setup_repo(tmp_path, "conflicts")
-    eos_board.record_presence(repo, agent="ag-1", epic="EPIC_001_MSG")
+    cns_board.record_presence(repo, agent="ag-1", epic="EPIC_001_MSG")
 
     rc1 = epic_mod.main(
         [
@@ -343,12 +343,12 @@ def test_to_epic_rejects_conflicting_to_or_epic_flags(tmp_path: Path) -> None:
 
 
 def test_agent_rules_and_handbook_contain_direct_messaging_and_orchestrator_rules() -> None:
-    agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    agent_rules = (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")
     agents_example = (ROOT / "instructions" / "AGENTS.example.md").read_text(encoding="utf-8")
     handbook = (ROOT / "docs" / "handbooks" / "LOCAL_METASWARM_HANDBOOK.md").read_text(encoding="utf-8")
 
     for doc_name, txt in (
-        ("instructions/EOS_AGENT_RULES.md", agent_rules),
+        ("instructions/CNS_AGENT_RULES.md", agent_rules),
         ("instructions/AGENTS.example.md", agents_example),
     ):
         # 1. Direct-to-Live-Swarm Messaging Rule
@@ -390,13 +390,13 @@ def test_agent_rules_and_handbook_contain_direct_messaging_and_orchestrator_rule
 
 
 def test_founder_directives_addendum_and_agent_permissions_doc() -> None:
-    agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    agent_rules = (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")
     agents_example = (ROOT / "instructions" / "AGENTS.example.md").read_text(encoding="utf-8")
     handbook = (ROOT / "docs" / "handbooks" / "LOCAL_METASWARM_HANDBOOK.md").read_text(encoding="utf-8")
 
-    # Part A: All 4 founder directives present in EOS_AGENT_RULES.md, AGENTS.example.md, and LOCAL_METASWARM_HANDBOOK.md
+    # Part A: All 4 founder directives present in CNS_AGENT_RULES.md, AGENTS.example.md, and LOCAL_METASWARM_HANDBOOK.md
     for doc_name, txt in (
-        ("instructions/EOS_AGENT_RULES.md", agent_rules),
+        ("instructions/CNS_AGENT_RULES.md", agent_rules),
         ("instructions/AGENTS.example.md", agents_example),
         ("docs/handbooks/LOCAL_METASWARM_HANDBOOK.md", handbook),
     ):
@@ -564,7 +564,7 @@ def test_claim_with_multiline_owns_paths_inserts_claim_epoch_after_list(tmp_path
     )
     assert rc_new == 0
 
-    card_path = epic_dir / "_eos" / "work" / "S1-01.md"
+    card_path = epic_dir / "_cns" / "work" / "S1-01.md"
     raw = card_path.read_text(encoding="utf-8")
     # Replace inline owns_paths (if any) or insert multiline owns_paths before updated:/created:
     # and replace placeholders so strict validation also passes.
@@ -614,7 +614,7 @@ def test_claim_with_multiline_owns_paths_inserts_claim_epoch_after_list(tmp_path
 
     # Confirm valid YAML front matter & strict validation pass
     fm_end = after_lines.index("---", 1)
-    parsed_fm = eos_config.yaml_safe_load("\n".join(after_lines[1:fm_end]))
+    parsed_fm = cns_config.yaml_safe_load("\n".join(after_lines[1:fm_end]))
     assert parsed_fm["owns_paths"] == ["src/alpha.py", "src/beta.py"]
     assert parsed_fm["claim_epoch"] == 1
     assert parsed_fm["agent"] == "worker-yaml"
@@ -630,40 +630,40 @@ def test_board_watch_wake_on_message_preexisting_async_json_and_filtering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo, _ = _setup_repo(tmp_path, "wake_watch")
-    assert eos_board.EXIT_NEW_BOARD_MESSAGE == 12
+    assert cns_board.EXIT_NEW_BOARD_MESSAGE == 12
     assert epic_mod.EXIT_NEW_BOARD_MESSAGE == 12
 
     # 1. Pre-existing unread messages targeting @agent, @all, and @owner trigger exit 12 immediately;
     #    messages sent by --agent itself or targeting another agent are ignored.
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="program-lead",
         to="@owner",
         kind="note",
         message="Self-posted summary should be ignored",
     )
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="coord-1",
         to="@other-agent",
         kind="note",
         message="Unrelated peer message",
     )
-    m_direct = eos_board.post_message(
+    m_direct = cns_board.post_message(
         repo,
         from_agent="coord-1",
         to="@program-lead",
         kind="handoff",
         message="Wave 1 merged",
     )
-    m_all = eos_board.post_message(
+    m_all = cns_board.post_message(
         repo,
         from_agent="coord-2",
         to="@all",
         kind="warning",
         message="Schema frozen",
     )
-    m_owner = eos_board.post_message(
+    m_owner = cns_board.post_message(
         repo,
         from_agent="coord-3",
         to="@owner",
@@ -720,15 +720,15 @@ def test_board_watch_wake_on_message_preexisting_async_json_and_filtering(
 
     # 2. After acking, self/other-target messages do NOT wake watch; times out cleanly with exit 0
     #    and os.stat() gating avoids re-reading messages.jsonl when unchanged.
-    eos_board.ack_messages(repo, agent="program-lead")
-    eos_board.post_message(
+    cns_board.ack_messages(repo, agent="program-lead")
+    cns_board.post_message(
         repo,
         from_agent="program-lead",
         to="@all",
         kind="note",
         message="Self broadcast after ack",
     )
-    eos_board.post_message(
+    cns_board.post_message(
         repo,
         from_agent="coord-1",
         to="@coord-2",
@@ -737,14 +737,14 @@ def test_board_watch_wake_on_message_preexisting_async_json_and_filtering(
     )
 
     read_calls = 0
-    orig_read_msgs = eos_board._read_messages_readonly
+    orig_read_msgs = cns_board._read_messages_readonly
 
     def _counting_read_msgs(path: Path) -> list[dict[str, object]]:
         nonlocal read_calls
         read_calls += 1
         return orig_read_msgs(path)
 
-    monkeypatch.setattr(eos_board, "_read_messages_readonly", _counting_read_msgs)
+    monkeypatch.setattr(cns_board, "_read_messages_readonly", _counting_read_msgs)
     capsys.readouterr()
     rc_to = epic_mod.main(
         [
@@ -775,7 +775,7 @@ def test_board_watch_wake_on_message_preexisting_async_json_and_filtering(
     # 3. Asynchronous arrival from a background thread wakes watch immediately with exit 12
     def _post_later() -> None:
         time.sleep(0.08)
-        eos_board.post_message(
+        cns_board.post_message(
             repo,
             from_agent="owner",
             to="@program-lead",
@@ -818,7 +818,7 @@ def test_board_watch_wake_on_message_missing_board_dir_until_created(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     repo, _ = _setup_repo(tmp_path, "missing_board_wake")
-    bdir = eos_board.board_dir(repo)
+    bdir = cns_board.board_dir(repo)
     assert not bdir.exists()
 
     # Short timeout with missing .eos-board/ exits 0 without creating .eos-board/
@@ -844,7 +844,7 @@ def test_board_watch_wake_on_message_missing_board_dir_until_created(
     # Background creation of .eos-board/messages.jsonl wakes watcher immediately with exit 12
     def _create_board_and_post() -> None:
         time.sleep(0.08)
-        eos_board.post_message(
+        cns_board.post_message(
             repo,
             from_agent="coord-1",
             to="@all",
@@ -889,7 +889,7 @@ def test_board_watch_default_timeout_and_pause_transition(
         captured_timeouts.append(float(kwargs["timeout_seconds"]))  # type: ignore[arg-type]
         return (0, {"status": "TIMEOUT", "event": "TIMEOUT", "exit_code": 0, "pause_epoch": 0})
 
-    monkeypatch.setattr(eos_board, "watch_board", _fake_watch_board)
+    monkeypatch.setattr(cns_board, "watch_board", _fake_watch_board)
     assert epic_mod.main(["board", "watch", "--repo", str(repo), "--agent", "a1"]) == 0
     assert epic_mod.main(["board", "watch", "--repo", str(repo), "--agent", "a1", "--wake-on-message"]) == 0
     assert captured_timeouts == [30.0, 300.0]
@@ -898,11 +898,11 @@ def test_board_watch_default_timeout_and_pause_transition(
     # Mid-watch pause transition (even with post_broadcast=False) wakes watcher cleanly
     def _pause_soon() -> None:
         time.sleep(0.06)
-        eos_board.pause_board(repo, message="Emergency pause", by="owner", post_broadcast=False)
+        cns_board.pause_board(repo, message="Emergency pause", by="owner", post_broadcast=False)
 
     t = threading.Thread(target=_pause_soon, daemon=True)
     t.start()
-    rc_p, payload_p = eos_board.watch_board(
+    rc_p, payload_p = cns_board.watch_board(
         repo,
         agent="program-lead",
         timeout_seconds=2.0,
@@ -915,7 +915,7 @@ def test_board_watch_default_timeout_and_pause_transition(
 
 
 def test_program_orchestrator_ux_rules_and_wake_on_message_docs() -> None:
-    agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    agent_rules = (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")
     handbook = (ROOT / "docs" / "handbooks" / "LOCAL_METASWARM_HANDBOOK.md").read_text(encoding="utf-8")
 
     example_txt = (ROOT / "instructions" / "AGENTS.example.md").read_text(encoding="utf-8")
@@ -923,7 +923,7 @@ def test_program_orchestrator_ux_rules_and_wake_on_message_docs() -> None:
     assert "Pre-Push Last-Minute Directives Check" in example_txt
 
     for doc_name, txt in (
-        ("instructions/EOS_AGENT_RULES.md", agent_rules),
+        ("instructions/CNS_AGENT_RULES.md", agent_rules),
         ("docs/handbooks/LOCAL_METASWARM_HANDBOOK.md", handbook),
     ):
         # 1. Acknowledge-on-Pickup
@@ -997,28 +997,28 @@ def test_solo_local_identity_and_presence_handle_alignment(
 
     repo, _ = _setup_repo(tmp_path, "solo_align")
     _git(repo, "config", "user.name", "Alice Dev")
-    eos_board.clear_caches()
+    cns_board.clear_caches()
 
     # 1. Default solo fallback derives consistent handle from git/OS user
-    ident_git = eos_board.load_local_identity(repo)
+    ident_git = cns_board.load_local_identity(repo)
     assert ident_git["handle"] == "alice-dev"
     assert ident_git["source"] == "git_or_os_user"
-    rec_git = eos_board.record_presence(repo, agent="agent-1", role="standalone")
+    rec_git = cns_board.record_presence(repo, agent="agent-1", role="standalone")
     assert rec_git["user"] == "alice-dev"
-    snap = eos_board.collect_board_snapshot(repo)
+    snap = cns_board.collect_board_snapshot(repo)
     assert snap["local_identity"]["handle"] == "alice-dev"
     assert [p["user"] for p in snap["presence"]] == ["alice-dev"]
 
     # 2. team.leader takes precedence over git/OS user in solo mode
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "team:\n  mode: solo\n  leader: lead-bob\n",
         encoding="utf-8",
     )
-    eos_board.clear_caches()
-    ident_leader = eos_board.load_local_identity(repo)
+    cns_board.clear_caches()
+    ident_leader = cns_board.load_local_identity(repo)
     assert ident_leader["handle"] == "lead-bob"
     assert ident_leader["source"] == "team.leader"
-    rec_leader = eos_board.record_presence(repo, agent="agent-2", role="worker")
+    rec_leader = cns_board.record_presence(repo, agent="agent-2", role="worker")
     assert rec_leader["user"] == "lead-bob"
 
     # 3. Explicit .eos-local/identity.json overrides team.leader and git/OS user
@@ -1028,11 +1028,11 @@ def test_solo_local_identity_and_presence_handle_alignment(
         json.dumps({"uid": "u-alice", "handle": "alice", "display_name": "Alice", "role": "leader"}),
         encoding="utf-8",
     )
-    eos_board.clear_caches()
-    ident_local = eos_board.load_local_identity(repo)
+    cns_board.clear_caches()
+    ident_local = cns_board.load_local_identity(repo)
     assert ident_local["handle"] == "alice"
     assert ident_local["source"] == ".eos-local/identity.json"
-    rec_local = eos_board.record_presence(repo, agent="agent-3", role="coordinator")
+    rec_local = cns_board.record_presence(repo, agent="agent-3", role="coordinator")
     assert rec_local["user"] == "alice"
 
     # 4. Empty git/OS user falls back cleanly to "owner" for both local identity and presence
@@ -1047,11 +1047,11 @@ def test_solo_local_identity_and_presence_handle_alignment(
         capture_output=True,
         text=True,
     )
-    monkeypatch.setattr(eos_board, "_current_user", lambda _root: "unknown")
-    eos_board.clear_caches()
-    ident_owner = eos_board.load_local_identity(repo_empty)
+    monkeypatch.setattr(cns_board, "_current_user", lambda _root: "unknown")
+    cns_board.clear_caches()
+    ident_owner = cns_board.load_local_identity(repo_empty)
     assert ident_owner["handle"] == "owner"
-    rec_owner = eos_board.record_presence(repo_empty, agent="agent-4", role="standalone")
+    rec_owner = cns_board.record_presence(repo_empty, agent="agent-4", role="standalone")
     assert rec_owner["user"] == "owner"
     assert shutil.which("node") is not None
 

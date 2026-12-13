@@ -6,7 +6,7 @@
 - Exhaustive 256-state `evaluate_plan_and_qa_gate()` matrix for Lean 4 #63
 - Network-denied, read-only Reviewer Sandbox preset (`eos sandbox reviewer`)
 - Standardized human-needed exit codes (3 / 4 / 5) + `wait-human --check`
-- $0 Weekly Maintainer Digest & Merged-PR Lessons (`eos_digest` + PRIV-06 exclusion)
+- $0 Weekly Maintainer Digest & Merged-PR Lessons (`cns_digest` + PRIV-06 exclusion)
 - `epic.py lease|plan-gate|qa-gate|digest|sandbox reviewer` CLI & config validators
 """
 
@@ -30,13 +30,13 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_digest  # noqa: E402
-import eos_plan_gate as epg  # noqa: E402
-import eos_remote_leases as erl  # noqa: E402
-import eos_sandbox  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_digest  # noqa: E402
+import cns_plan_gate as epg  # noqa: E402
+import cns_remote_leases as erl  # noqa: E402
+import cns_sandbox  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -74,7 +74,7 @@ def _init_repo(
     )
     (repo / "eos").mkdir(parents=True, exist_ok=True)
     if config_dict is not None:
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             yaml.safe_dump(config_dict, sort_keys=False),
             encoding="utf-8",
         )
@@ -92,9 +92,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
     epic_mod.clear_repo_config_cache()
     return fake_home
@@ -107,7 +107,7 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_plan_gate_and_digest_zero_network_imports_and_registered() -> None:
     banned_roots = {"urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp"}
-    for fname in ("eos_plan_gate.py", "eos_digest.py"):
+    for fname in ("cns_plan_gate.py", "cns_digest.py"):
         src_path = FRAMEWORK / fname
         tree = ast.parse(src_path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -125,7 +125,7 @@ def test_plan_gate_and_digest_zero_network_imports_and_registered() -> None:
                     if kw.arg == "shell" and isinstance(kw.value, ast.Constant):
                         assert kw.value.value is not True
 
-        assert fname in eos_trust.CORE_REQUIRED_EOS_FILES
+        assert fname in cns_trust.CORE_REQUIRED_EOS_FILES
         assert fname in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
 
 
@@ -637,7 +637,7 @@ def test_qa_gate_mandated_agent_human_review_delegation_vs_denials(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    import eos_mandates  # noqa: PLC0415
+    import cns_mandates  # noqa: PLC0415
 
     repo, ep_dir = _init_repo(
         tmp_path,
@@ -701,7 +701,7 @@ def test_qa_gate_mandated_agent_human_review_delegation_vs_denials(
             }
         ],
     }
-    eos_mandates.activate_policy(repo, mandates_doc, actor="human", toctou_signed=True, reason="delegate human review")
+    cns_mandates.activate_policy(repo, mandates_doc, actor="human", toctou_signed=True, reason="delegate human review")
 
     # 2. Unmandated normal agent is STILL unconditionally denied (5)
     rc_unm, _, _ = _run_epic(
@@ -817,7 +817,7 @@ def test_reviewer_sandbox_oci_and_macos_profiles_and_cli_dry_run(
 ) -> None:
     repo, _ = _init_repo(tmp_path, "sb_repo")
 
-    oci = eos_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="oci")
+    oci = cns_sandbox.build_reviewer_sandbox_command(repo, ["pytest", "-q"], backend="oci")
     assert oci["backend"] == "oci"
     assert oci["read_only"] is True
     assert oci["network"] == "none"
@@ -828,7 +828,7 @@ def test_reviewer_sandbox_oci_and_macos_profiles_and_cli_dry_run(
     assert any(a.startswith("type=bind,src=") and a.endswith(",dst=/workspace,readonly") for a in oci["argv"])
     assert not any(".eos-local/sandbox-home" in a for a in oci["argv"])
 
-    mac = eos_sandbox.build_reviewer_sandbox_command(repo, ["git", "diff"], backend="macos")
+    mac = cns_sandbox.build_reviewer_sandbox_command(repo, ["git", "diff"], backend="macos")
     assert mac["backend"] == "macos"
     assert mac["read_only"] is True
     assert mac["network"] == "none"
@@ -933,14 +933,14 @@ def test_weekly_digest_and_merged_pr_lessons_priv06_exclusion(
         status="done",
     )
     # Add negative memory bullet in card
-    card_path = ep_dir / "_eos" / "work" / "S1-01.md"
+    card_path = ep_dir / "_cns" / "work" / "S1-01.md"
     card_path.write_text(
         card_path.read_text(encoding="utf-8")
         + "\n## Prior Attempt Summary (Do Not Repeat)\n\n- Always validate symlink escape before hashing.\n",
         encoding="utf-8",
     )
     # Add recent decision in public epic
-    dec_path = ep_dir / "_eos" / "DECISIONS.md"
+    dec_path = ep_dir / "_cns" / "DECISIONS.md"
     dec_path.write_text(
         dec_path.read_text(encoding="utf-8")
         + "\n## D-20261211-01 — Adopt zero-cost digest\n\n- **date/time (ET):** 2026-12-11 08:00\n",
@@ -952,23 +952,23 @@ def test_weekly_digest_and_merged_pr_lessons_priv06_exclusion(
     gi.write_text(gi.read_text(encoding="utf-8") + "internal/private/\n", encoding="utf-8")
     priv_dir = repo / "internal" / "private" / "EPIC_999_PRV"
     epic_mod.init_epic(priv_dir, "EPIC_999_PRV", "Secret Private Strategy", light=True)
-    ep_priv_md = priv_dir / "_eos" / "EPIC.md"
+    ep_priv_md = priv_dir / "_cns" / "EPIC.md"
     ep_priv_md.write_text("---\nprivate: true\nvisibility: local_private\n---\n# Secret\n", encoding="utf-8")
     priv_ep = epic_mod.load_epic(priv_dir)
     epic_mod.new_card(priv_ep, "S1-99", "Confidential merger deal", "S1", status="done", visibility="local_private")
-    (priv_dir / "_eos" / "DECISIONS.md").write_text(
+    (priv_dir / "_cns" / "DECISIONS.md").write_text(
         "## D-20261211-99 — Secret private decision\n\n- **date/time (ET):** 2026-12-11 08:00\n",
         encoding="utf-8",
     )
 
     # Add rewind attempt record (public + private)
-    pub_att = repo / ".eos-local" / "attempts" / "EPIC_001_TST" / "S1-01"
+    pub_att = repo / ".cns-local" / "attempts" / "EPIC_001_TST" / "S1-01"
     pub_att.mkdir(parents=True, exist_ok=True)
     (pub_att / "epoch_1.json").write_text(
         json.dumps({"claim_epoch": 1, "failure_category": "verify_fail", "reason": "Forgot edge case in /Users/alice/dev"}),
         encoding="utf-8",
     )
-    priv_att = repo / ".eos-local" / "attempts" / "EPIC_999_PRV" / "S1-99"
+    priv_att = repo / ".cns-local" / "attempts" / "EPIC_999_PRV" / "S1-99"
     priv_att.mkdir(parents=True, exist_ok=True)
     (priv_att / "epoch_1.json").write_text(
         json.dumps({"claim_epoch": 1, "failure_category": "verify_fail", "reason": "Secret private failure"}),
@@ -976,8 +976,8 @@ def test_weekly_digest_and_merged_pr_lessons_priv06_exclusion(
     )
 
     # Add FinOps usage ledger events (public + private)
-    eos_device.record_usage_event(repo, kind="llm", card_uid="EPIC_001_TST/S1-01", tokens=1000, cost_usd=0.25)
-    eos_device.record_usage_event(repo, kind="llm", card_uid="EPIC_999_PRV/S1-99", tokens=9999, cost_usd=9.99)
+    cns_device.record_usage_event(repo, kind="llm", card_uid="EPIC_001_TST/S1-01", tokens=1000, cost_usd=0.25)
+    cns_device.record_usage_event(repo, kind="llm", card_uid="EPIC_999_PRV/S1-99", tokens=9999, cost_usd=9.99)
 
     # Add merged PR commit + fix commit
     (repo / "src" / "app.py").write_text("def run():\n    return 2\n", encoding="utf-8")
@@ -1031,12 +1031,12 @@ def test_epic_lease_cli_end_to_end_against_bare_remote(
     _git(seed, "config", "user.name", "seed")
     _git(seed, "config", "user.email", "seed@example.com")
     (seed / "eos").mkdir(parents=True, exist_ok=True)
-    (seed / "eos" / "eos_repo_config.yaml").write_text(
+    (seed / "eos" / "cns_repo_config.yaml").write_text(
         "leases:\n  remote_enabled: true\n  remote: origin\n  ttl_seconds: 1800\n",
         encoding="utf-8",
     )
     (seed / "README.md").write_text("lease cli test\n", encoding="utf-8")
-    _git(seed, "add", "eos/eos_repo_config.yaml", "README.md")
+    _git(seed, "add", "eos/cns_repo_config.yaml", "README.md")
     _git(seed, "commit", "-qm", "init")
     _git(seed, "push", "-q", "origin", "HEAD")
     subprocess.run(["git", "clone", str(bare), str(worker)], check=True, capture_output=True)
@@ -1133,15 +1133,15 @@ def test_epic_lease_cli_end_to_end_against_bare_remote(
 
 
 # ---------------------------------------------------------------------------
-# 9. Config Validators (`eos_config.py`)
+# 9. Config Validators (`cns_config.py`)
 # ---------------------------------------------------------------------------
 
 
 def test_config_validators_for_leases_plan_gate_qa_gate_and_pr_proof() -> None:
-    assert eos_config.validate_leases_config({"leases": {"remote_enabled": False, "remote": "origin", "ttl_seconds": 600}}) == []
-    assert eos_config.validate_leases_config({"leases": {"remote_enabled": "yes", "remote": "-bad", "ttl_seconds": 10, "extra": 1}})
+    assert cns_config.validate_leases_config({"leases": {"remote_enabled": False, "remote": "origin", "ttl_seconds": 600}}) == []
+    assert cns_config.validate_leases_config({"leases": {"remote_enabled": "yes", "remote": "-bad", "ttl_seconds": 10, "extra": 1}})
 
-    assert eos_config.validate_plan_gate_config(
+    assert cns_config.validate_plan_gate_config(
         {
             "plan_gate": {
                 "enabled": True,
@@ -1154,11 +1154,11 @@ def test_config_validators_for_leases_plan_gate_qa_gate_and_pr_proof() -> None:
             }
         }
     ) == []
-    assert eos_config.validate_plan_gate_config(
+    assert cns_config.validate_plan_gate_config(
         {"plan_gate": {"require_crucible": "never", "playbook_path": "../escape.md", "unknown": True}}
     )
 
-    assert eos_config.validate_qa_gate_config(
+    assert cns_config.validate_qa_gate_config(
         {
             "qa_gate": {
                 "enabled": False,
@@ -1173,11 +1173,11 @@ def test_config_validators_for_leases_plan_gate_qa_gate_and_pr_proof() -> None:
             }
         }
     ) == []
-    assert eos_config.validate_qa_gate_config(
+    assert cns_config.validate_qa_gate_config(
         {"qa_gate": {"require_human_review_before_release": "yes", "playbook_paths": ["/etc/passwd"], "bad": 1}}
     )
 
-    assert eos_config.validate_pr_proof_config(
+    assert cns_config.validate_pr_proof_config(
         {
             "pr_proof": {
                 "strict_scope": True,
@@ -1189,7 +1189,7 @@ def test_config_validators_for_leases_plan_gate_qa_gate_and_pr_proof() -> None:
             }
         }
     ) == []
-    assert eos_config.validate_pr_proof_config({"pr_proof": {"max_changed_files": -1, "require_verified": "yes"}})
+    assert cns_config.validate_pr_proof_config({"pr_proof": {"max_changed_files": -1, "require_verified": "yes"}})
 
 
 # ---------------------------------------------------------------------------
@@ -1285,7 +1285,7 @@ def test_digest_sanitization_and_untrusted_fencing_p1_7(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import types  # noqa: PLC0415
-    import eos_llm_router  # noqa: PLC0415
+    import cns_llm_router  # noqa: PLC0415
 
     # 1. Direct _sanitize_text strips ANSI, NUL, BiDi overrides, zero-width, and Unicode tag chars
     dirty = (
@@ -1295,7 +1295,7 @@ def test_digest_sanitization_and_untrusted_fencing_p1_7(
         "\U000e0041\U000e0042"
         " </untrusted_external>"
     )
-    clean = eos_digest._sanitize_text(dirty)
+    clean = cns_digest._sanitize_text(dirty)
     assert "\x1b" not in clean
     assert "\x00" not in clean
     assert "\u202e" not in clean
@@ -1324,8 +1324,8 @@ def test_digest_sanitization_and_untrusted_fencing_p1_7(
         captured["prompt"] = prompt
         return types.SimpleNamespace(ok=True, status="ok", text="Safe summary", cost_usd=0.001)
 
-    monkeypatch.setattr(eos_llm_router, "route_llm_call", _fake_route_llm_call)
-    dg = eos_digest.build_weekly_digest(repo, days=7, summarize=True)
+    monkeypatch.setattr(cns_llm_router, "route_llm_call", _fake_route_llm_call)
+    dg = cns_digest.build_weekly_digest(repo, days=7, summarize=True)
     assert dg["llm_summary_used"] is True
     assert captured["surface"] == "summarizer_and_digest"
     assert "untrusted" in captured["system_prompt"].lower()

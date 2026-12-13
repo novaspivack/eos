@@ -23,8 +23,8 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import _atomic
-import eos_config
-import eos_site
+import cns_config
+import cns_site
 import epic
 import knowledge
 import streams
@@ -45,9 +45,9 @@ def _make_synthetic_repo(tmp_path: Path) -> tuple[Path, Path]:
     subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
     (repo / ".gitignore").write_text("private/\n.eos-local/\n", encoding="utf-8")
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
-    cfg_path = eos_dir / "eos_repo_config.yaml"
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
+    cfg_path = cns_dir / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: demo-workspace\n"
         "approval_authority: Test Owner\n"
@@ -103,7 +103,7 @@ def _make_synthetic_repo(tmp_path: Path) -> tuple[Path, Path]:
     )
 
     # Local gitignored private stream (CRM)
-    local_streams = eos_dir / "eos_local_streams.yaml"
+    local_streams = cns_dir / "cns_local_streams.yaml"
     local_streams.write_text(
         "streams:\n"
         "  - id: crm\n"
@@ -354,7 +354,7 @@ def test_site_build_and_cli_xss_safe(tmp_path):
     repo, cfg_path = _make_synthetic_repo(tmp_path)
     out_dir = repo / ".eos-site"
 
-    res = eos_site.build_site(repo, out_dir, config_path=cfg_path, epic_mod=epic)
+    res = cns_site.build_site(repo, out_dir, config_path=cfg_path, epic_mod=epic)
     html_text = res["index_path"].read_text(encoding="utf-8")
     snap_json = json.loads(res["snapshot_path"].read_text(encoding="utf-8"))
 
@@ -400,9 +400,9 @@ def test_live_server_loopback_only_and_read_only(tmp_path):
     repo, cfg_path = _make_synthetic_repo(tmp_path)
 
     with pytest.raises(ValueError, match="non-loopback"):
-        eos_site.create_live_server(repo, host="0.0.0.0", port=0, config_path=cfg_path, epic_mod=epic)
+        cns_site.create_live_server(repo, host="0.0.0.0", port=0, config_path=cfg_path, epic_mod=epic)
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, epic_mod=epic)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -455,25 +455,25 @@ def test_installer_upgrade_preserves_project_config_and_agents_md(tmp_path):
     target = installer.install(tmp_path)
 
     # Customize project-owned config, local streams, ENV_PREFIX, and custom footer
-    cfg = target / "eos_repo_config.yaml"
+    cfg = target / "cns_repo_config.yaml"
     cfg.write_text(cfg.read_text(encoding="utf-8").replace("example-project", "my-real-repo"), encoding="utf-8")
-    local_streams = target / "eos_local_streams.yaml"
+    local_streams = target / "cns_local_streams.yaml"
     local_streams.write_text("streams:\n  - id: crm\n    path: private/CRM\n", encoding="utf-8")
     env_prefix = target / "ENV_PREFIX"
     env_prefix.write_text("MYREPO\n", encoding="utf-8")
     custom_footer = target / "footers" / "portable.md"
     custom_footer.write_text("Custom project safety footer.\n", encoding="utf-8")
 
-    # Simulate older pre-v0.7 install (no EOS_MANIFEST.json) with older epic.py and absent discipline doc
-    (target / "EOS_MANIFEST.json").unlink(missing_ok=True)
+    # Simulate older pre-v0.7 install (no CNS_MANIFEST.json) with older epic.py and absent discipline doc
+    (target / "CNS_MANIFEST.json").unlink(missing_ok=True)
     (target / "epic.py").write_text("# older version\n", encoding="utf-8")
     (target / "EPIC_DEVELOPMENT_DISCIPLINE.md").unlink()
 
     res = installer.upgrade(tmp_path)
     assert "epic.py" in res["updated"]
     assert "EPIC_DEVELOPMENT_DISCIPLINE.md" in res["updated"]
-    assert "eos_repo_config.yaml" in res["preserved"]
-    assert "eos_local_streams.yaml" in res["preserved"]
+    assert "cns_repo_config.yaml" in res["preserved"]
+    assert "cns_local_streams.yaml" in res["preserved"]
     assert "ENV_PREFIX" in res["preserved"]
 
     # Verify all project-owned files stayed 100% intact
@@ -484,12 +484,12 @@ def test_installer_upgrade_preserves_project_config_and_agents_md(tmp_path):
     assert agents_md.read_text(encoding="utf-8") == "My custom project rules.\n"
     assert (target / "_atomic.py").is_file()
     assert (target / "streams.py").is_file()
-    assert (target / "eos_site.py").is_file()
+    assert (target / "cns_site.py").is_file()
     assert (target / "site_assets" / "index.html").is_file()
-    assert (target / "EOS_AGENT_RULES.md").is_file()
+    assert (target / "CNS_AGENT_RULES.md").is_file()
     assert (target / "EPIC_DEVELOPMENT_DISCIPLINE.md").is_file()
-    assert (target / "eos_templates" / "EOS_HOME.md").is_file()
-    assert (target / "eos_templates" / "WATCHLIST.md").is_file()
+    assert (target / "cns_templates" / "CNS_HOME.md").is_file()
+    assert (target / "cns_templates" / "WATCHLIST.md").is_file()
 
 
 def test_strip_md_inline_preserves_underscores_in_identifiers_and_labeled_evidence(tmp_path):
@@ -511,13 +511,13 @@ def test_installed_epic_site_build_resolves_owning_repo_from_foreign_git_cwd(tmp
     """An installed `<repo>/eos/epic.py site build` invoked from a different Git repo resolves its own repo."""
     repo, cfg_path = _make_synthetic_repo(tmp_path)
     saved_cfg = cfg_path.read_text(encoding="utf-8")
-    saved_local = (repo / "eos" / "eos_local_streams.yaml").read_text(encoding="utf-8")
+    saved_local = (repo / "eos" / "cns_local_streams.yaml").read_text(encoding="utf-8")
 
     # Install/upgrade full EOS framework into `repo/eos/` (preserves our synthetic multi-stream config)
     installer = _load_installer()
     installer.upgrade(repo)
     cfg_path.write_text(saved_cfg, encoding="utf-8")
-    (repo / "eos" / "eos_local_streams.yaml").write_text(saved_local, encoding="utf-8")
+    (repo / "eos" / "cns_local_streams.yaml").write_text(saved_local, encoding="utf-8")
 
     # Create a completely separate Git repo to use as CWD
     foreign_repo = tmp_path / "foreign_repo"
@@ -549,7 +549,7 @@ def test_installed_epic_site_build_resolves_owning_repo_from_foreign_git_cwd(tmp
 
 
 def test_site_build_explicit_repo_without_config_does_not_leak_foreign_config(tmp_path):
-    """Targeting a repo without eos_repo_config.yaml auto-discovers it instead of loading a foreign config."""
+    """Targeting a repo without cns_repo_config.yaml auto-discovers it instead of loading a foreign config."""
     plain_repo = tmp_path / "plain_repo"
     plain_repo.mkdir()
     (plain_repo / ".git").mkdir()
@@ -586,7 +586,7 @@ def test_site_build_explicit_repo_without_config_does_not_leak_foreign_config(tm
 
 def test_first_class_bug_cards_cli_validation_control_plane_and_snapshot(tmp_path):
     """Verify BUG-NN auto-ID, kind/severity validation, snapshot open_bugs counts, and control-plane bug capture."""
-    import eos_control
+    import cns_control
 
     repo, cfg_path = _make_synthetic_repo(tmp_path)
     ep1_dir = repo / "specs" / "IN-PROCESS" / "EPIC_001_ALP"
@@ -623,14 +623,14 @@ def test_first_class_bug_cards_cli_validation_control_plane_and_snapshot(tmp_pat
     assert epic.bug_severity(cards["BUG-01"]) == "P0"
     assert epic.validate_card_schema(cards["BUG-01"]) == []
 
-    with pytest.raises(epic.EosError, match="--severity"):
+    with pytest.raises(epic.CnsError, match="--severity"):
         epic.new_card(ep1, "BUG-99", "Bad sev", "BUG", kind="bug", severity="P9", scope="Nope.")
-    with pytest.raises(epic.EosError, match="--kind"):
+    with pytest.raises(epic.CnsError, match="--kind"):
         epic.new_card(ep1, "S1-99", "Bad kind", "S1", kind="invalid_kind", scope="Nope.")
 
     # 3. Control plane `quick_capture_card` creates BUG-02 atomically with kind=bug, severity=P1
     pre_snap = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 2))
-    res = eos_control.execute_action(
+    res = cns_control.execute_action(
         repo,
         pre_snap,
         "quick_capture_card",
@@ -657,7 +657,7 @@ def test_first_class_bug_cards_cli_validation_control_plane_and_snapshot(tmp_pat
     assert "bug" in bug1["tags"]
     assert bug1["updated_at"]
 
-    built = eos_site.build_site(repo, repo / ".eos-site-bugs", config_path=cfg_path, epic_mod=epic)
+    built = cns_site.build_site(repo, repo / ".eos-site-bugs", config_path=cfg_path, epic_mod=epic)
     html_text = built["index_path"].read_text(encoding="utf-8")
     assert 'id="cmdPalette"' in html_text
     assert 'rel="icon"' in html_text
@@ -741,7 +741,7 @@ def test_audit_claims_evaluate_cleanly_and_detect_drifted_hashes(tmp_path):
     assert any("EPIC_001_ALP audit:" in err for err in snap_bad["audit"]["parse_errors"])
 
 
-def test_eos_repo_root_snapshot_has_zero_parse_errors_with_example_audit_claims():
+def test_cns_repo_root_snapshot_has_zero_parse_errors_with_example_audit_claims():
     """Auto-discovering the EOS repository root excludes examples/ (BUG-01), while explicit examples/EPIC_001_DEM loads its audit claim with 0 parse errors."""
     snap = streams.collect_repo_snapshot(ROOT, epic_mod=epic)
     assert snap["audit"]["parse_errors"] == []

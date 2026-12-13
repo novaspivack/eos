@@ -15,8 +15,8 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_control
-import eos_site
+import cns_control
+import cns_site
 import epic
 import streams
 
@@ -26,9 +26,9 @@ def _make_control_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo.mkdir()
     (repo / ".git").mkdir()
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
-    cfg_path = eos_dir / "eos_repo_config.yaml"
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
+    cfg_path = cns_dir / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: ctrl-demo\n"
         "approval_authority: Nova\n"
@@ -158,7 +158,7 @@ def test_writable_server_csrf_claimed_lock_follow_on_and_agentic_chat(tmp_path, 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     repo, cfg_path = _make_control_repo(tmp_path)
 
-    server = eos_site.create_live_server(
+    server = cns_site.create_live_server(
         repo,
         host="127.0.0.1",
         port=0,
@@ -167,7 +167,7 @@ def test_writable_server_csrf_claimed_lock_follow_on_and_agentic_chat(tmp_path, 
         epic_mod=epic,
     )
     port = server.server_address[1]
-    csrf = server.eos_csrf_token
+    csrf = server.cns_csrf_token
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
@@ -175,7 +175,7 @@ def test_writable_server_csrf_claimed_lock_follow_on_and_agentic_chat(tmp_path, 
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         headers = {"Content-Type": "application/json"}
         if token is not None:
-            headers["X-EOS-CSRF"] = token
+            headers["X-SwarmCNS-CSRF"] = token
         if origin is not None:
             headers["Origin"] = origin
         conn.request("POST", path, body=json.dumps(payload).encode("utf-8"), headers=headers)
@@ -291,7 +291,7 @@ def test_session_auto_capture_and_live_transcript_peek_with_secret_redaction(tmp
         encoding="utf-8",
     )
     monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", conv_id)
-    monkeypatch.setenv("EOS_ANTIGRAVITY_BRAIN_DIR", str(brain_dir))
+    monkeypatch.setenv("CNS_ANTIGRAVITY_BRAIN_DIR", str(brain_dir))
 
     epic.set_status(ep, "S1-03", "in_progress", "Started work", agent="w-auto", chat_title="EOS Upgrade Swarm")
     cards, _ = epic.load_cards(ep)
@@ -301,7 +301,7 @@ def test_session_auto_capture_and_live_transcript_peek_with_secret_redaction(tmp
     assert epic.validate_card_schema(cards["S1-03"]) == []
 
     # Serve and fetch /api/transcript?uid=EPIC_001_CTL/S1-03
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, epic_mod=epic)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -325,7 +325,7 @@ def test_session_auto_capture_and_live_transcript_peek_with_secret_redaction(tmp
         server.server_close()
 
     # Path traversal session_id rejected cleanly
-    assert eos_control._resolve_transcript_file("antigravity", "../../../etc/passwd") is None
+    assert cns_control._resolve_transcript_file("antigravity", "../../../etc/passwd") is None
 
     # --clear-agent clears active agent lock while keeping session_id available for post-run transcript lookup
     epic.set_status(ep, "S1-03", "done", "Finished", clear_agent=True)

@@ -1,7 +1,7 @@
 # EOS Optional Module `trackers`: Selective Working-Set Tracker, CRM & Observability Bridge
 
-**Module:** `trackers` · **Status:** optional, opt-in · **Installs to:** `<EOS_DIR>/modules/trackers/`
-(`TRACKERS_RULES.md`, `__init__.py`, `bridge.py`, `observability.py`, `hooks.py`) and adds `trackers` to `modules:` in `<EOS_DIR>/eos_repo_config.yaml`.
+**Module:** `trackers` · **Status:** optional, opt-in · **Installs to:** `<CNS_DIR>/modules/trackers/`
+(`TRACKERS_RULES.md`, `__init__.py`, `bridge.py`, `observability.py`, `hooks.py`) and adds `trackers` to `modules:` in `<CNS_DIR>/cns_repo_config.yaml`.
 
 **When to install.** Install it in repositories that want deterministic, offline-testable working-set sync with external trackers, CRMs, or observability/CI failure feeds (`jira`, `linear`, `trello`, `notion`, `salesforce`, `hubspot`, `generic`, `sentry`, `datadog`, `ci-log`) without EOS ever storing third-party API keys or making network calls.
 

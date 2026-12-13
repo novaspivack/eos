@@ -1,7 +1,7 @@
 import Lake
 open Lake DSL
 
-package «eos_formal» where
+package «cns_formal» where
 
 @[default_target]
-lean_lib «EOSFormal» where
+lean_lib «CnsFormal» where

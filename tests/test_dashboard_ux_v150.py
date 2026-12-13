@@ -33,9 +33,9 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -52,11 +52,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -148,7 +148,7 @@ def _init_sample_repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, modules=[], with_starter=False)
 
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: ux-repo\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"
@@ -164,7 +164,7 @@ def _init_sample_repo(tmp_path: Path) -> Path:
 
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "UX Test Epic", light=False)
-    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-01.md").write_text(
         "---\n"
         "id: S1-01\n"
         'title: "Executed wave card"\n'
@@ -180,7 +180,7 @@ def _init_sample_repo(tmp_path: Path) -> Path:
         "- 2026-12-08 23:35 ET — verified → done\n",
         encoding="utf-8",
     )
-    (ep_dir / "_eos" / "work" / "S1-02.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-02.md").write_text(
         "---\n"
         "id: S1-02\n"
         'title: "Unclaimed ready card"\n'
@@ -222,15 +222,15 @@ def _run_node(script: str, *, env_extra: dict[str, str] | None = None) -> str:
 
 def test_server_version_status_detection_and_export_exclusion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _init_sample_repo(tmp_path)
-    fake_ver = tmp_path / "eos_version.py"
+    fake_ver = tmp_path / "cns_version.py"
     fake_js = tmp_path / "app.js"
-    fake_ver.write_text('EOS_VERSION = "1.4.0"\n', encoding="utf-8")
+    fake_ver.write_text('CNS_VERSION = "1.4.0"\n', encoding="utf-8")
     fake_js.write_text("// boot\n", encoding="utf-8")
 
-    monkeypatch.setattr(eos_site, "EOS_VERSION_PATH", fake_ver)
-    monkeypatch.setattr(eos_site, "APP_JS_PATH", fake_js)
+    monkeypatch.setattr(cns_site, "CNS_VERSION_PATH", fake_ver)
+    monkeypatch.setattr(cns_site, "APP_JS_PATH", fake_js)
 
-    srv = eos_site.create_live_server(repo, port=0, writable=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, writable=False, epic_mod=epic_mod)
     try:
         st, state_data = _dispatch(srv, "GET", "/api/state")
         assert st == 200
@@ -244,8 +244,8 @@ def test_server_version_status_detection_and_export_exclusion(tmp_path: Path, mo
         assert "site serve" in svs["restart_command"]
         assert str(repo.resolve()) in svs["restart_command"]
 
-        # Upgrade eos_version.py on disk -> server_restart_required flips True
-        fake_ver.write_text('EOS_VERSION = "1.5.0"\n', encoding="utf-8")
+        # Upgrade cns_version.py on disk -> server_restart_required flips True
+        fake_ver.write_text('CNS_VERSION = "1.5.0"\n', encoding="utf-8")
         fake_js.write_text("// upgraded asset\n", encoding="utf-8")
         st2, snap_data = _dispatch(srv, "GET", "/api/snapshot.json")
         assert st2 == 200
@@ -263,13 +263,13 @@ def test_server_version_status_detection_and_export_exclusion(tmp_path: Path, mo
 
     # Static and public exports MUST NEVER contain server_version_status
     static_out = tmp_path / "static_site"
-    built = eos_site.build_site(repo, static_out, epic_mod=epic_mod)
+    built = cns_site.build_site(repo, static_out, epic_mod=epic_mod)
     assert "server_version_status" not in built["snapshot"]
     snap_json = json.loads((static_out / "snapshot.json").read_text(encoding="utf-8"))
     assert "server_version_status" not in snap_json
 
     pub_out = tmp_path / "public_site"
-    pub = eos_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
+    pub = cns_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
     assert "server_version_status" not in pub["payload"]
 
 
@@ -280,7 +280,7 @@ def test_server_version_status_detection_and_export_exclusion(tmp_path: Path, mo
 
 def test_snapshot_enriches_execution_started_and_finished_timestamps(tmp_path: Path) -> None:
     repo = _init_sample_repo(tmp_path)
-    snap = eos_site.site_snapshot(repo, epic_mod=epic_mod, lite=True)
+    snap = cns_site.site_snapshot(repo, epic_mod=epic_mod, lite=True)
     by_id = {it["id"]: it for it in snap["items"] if it.get("item_kind") == "card"}
 
     # S1-01 was created 2026-12-08, claimed at 23:10 ET (04:10Z Dec 9), done at 23:35 ET (04:35Z Dec 9)
@@ -305,7 +305,7 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
     repo = _init_sample_repo(tmp_path)
 
     # Read-only server must reject POST /api/check-updates with 405
-    srv_ro = eos_site.create_live_server(repo, port=0, writable=False, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, port=0, writable=False, epic_mod=epic_mod)
     try:
         st_html, html_ro = _dispatch(srv_ro, "GET", "/")
         assert st_html == 200
@@ -315,7 +315,7 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
             "POST",
             "/api/check-updates",
             body_json={"force": True},
-            headers={"X-EOS-CSRF": csrf_ro},
+            headers={"X-SwarmCNS-CSRF": csrf_ro},
         )
         assert st_ro == 405
         assert err_ro["error"] == "read_only_server"
@@ -323,7 +323,7 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
         srv_ro.server_close()
 
     # Writable server: test CSRF + fixed URL + mocked SemVer + 0o600 cache + force + offline
-    srv_rw = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    srv_rw = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
     try:
         st_html, html_rw = _dispatch(srv_rw, "GET", "/")
         assert st_html == 200
@@ -357,11 +357,11 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
             return _FakeResp({
                 "tag_name": "v99.2.0",
                 "name": "EOS v99.2.0",
-                "html_url": "https://github.com/novaspivack/eos/releases/tag/v99.2.0",
+                "html_url": "https://github.com/swarmcns/swarmcns/releases/tag/v99.2.0",
                 "published_at": "2026-12-09T00:00:00Z",
             })
 
-        monkeypatch.setattr(eos_site.urllib.request, "urlopen", _mock_urlopen_newer)
+        monkeypatch.setattr(cns_site.urllib.request, "urlopen", _mock_urlopen_newer)
 
         # Pass an evil URL param in body -> MUST be ignored; calls ONLY UPSTREAM_LATEST_RELEASE_URL
         st1, res1 = _dispatch(
@@ -369,16 +369,16 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
             "POST",
             "/api/check-updates",
             body_json={"url": "http://169.254.169.254/latest", "force": False},
-            headers={"X-EOS-CSRF": csrf_rw},
+            headers={"X-SwarmCNS-CSRF": csrf_rw},
         )
         assert st1 == 200
         assert res1["ok"] is True
         assert res1["update_available"] is True
         assert res1["latest_version"] == "99.2.0"
         assert res1["cached"] is False
-        assert calls == [eos_site.UPSTREAM_LATEST_RELEASE_URL]
+        assert calls == [cns_site.UPSTREAM_LATEST_RELEASE_URL]
 
-        cache_file = repo / ".eos-local" / "update_check_cache.json"
+        cache_file = repo / ".cns-local" / "update_check_cache.json"
         assert cache_file.is_file()
         assert stat.S_IMODE(cache_file.stat().st_mode) == 0o600
 
@@ -388,7 +388,7 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
             "POST",
             "/api/check-updates",
             body_json={"force": False},
-            headers={"X-EOS-CSRF": csrf_rw},
+            headers={"X-SwarmCNS-CSRF": csrf_rw},
         )
         assert st2 == 200
         assert res2["ok"] is True
@@ -401,16 +401,16 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
             calls.append(req.full_url)
             return _FakeResp({
                 "tag_name": "v1.0.0",
-                "html_url": "https://github.com/novaspivack/eos/releases/tag/v1.0.0",
+                "html_url": "https://github.com/swarmcns/swarmcns/releases/tag/v1.0.0",
             })
 
-        monkeypatch.setattr(eos_site.urllib.request, "urlopen", _mock_urlopen_same)
+        monkeypatch.setattr(cns_site.urllib.request, "urlopen", _mock_urlopen_same)
         st3, res3 = _dispatch(
             srv_rw,
             "POST",
             "/api/check-updates",
             body_json={"force": True},
-            headers={"X-EOS-CSRF": csrf_rw},
+            headers={"X-SwarmCNS-CSRF": csrf_rw},
         )
         assert st3 == 200
         assert res3["ok"] is True
@@ -422,13 +422,13 @@ def test_post_check_updates_gates_caching_semver_and_offline(tmp_path: Path, mon
         def _mock_urlopen_offline(req: Any, timeout: float = 5) -> Any:
             raise urllib.error.URLError("DNS offline")
 
-        monkeypatch.setattr(eos_site.urllib.request, "urlopen", _mock_urlopen_offline)
+        monkeypatch.setattr(cns_site.urllib.request, "urlopen", _mock_urlopen_offline)
         st4, res4 = _dispatch(
             srv_rw,
             "POST",
             "/api/check-updates",
             body_json={"force": True},
-            headers={"X-EOS-CSRF": csrf_rw},
+            headers={"X-SwarmCNS-CSRF": csrf_rw},
         )
         assert st4 == 200
         assert res4["ok"] is False
@@ -845,8 +845,8 @@ const byId = {
 const storage = new Map();
 const sandbox = {
   window: {
-    __EOS_SNAPSHOT__: { meta: { eos_version: "1.4.0" }, epics: [], items: [], streams: [], decisions: [], audit: {} },
-    __EOS_RUNTIME__: { eos_version: "1.4.0", writable: true, check_updates_api: "/api/check-updates" },
+    __EOS_SNAPSHOT__: { meta: { cns_version: "1.4.0" }, epics: [], items: [], streams: [], decisions: [], audit: {} },
+    __EOS_RUNTIME__: { cns_version: "1.4.0", writable: true, check_updates_api: "/api/check-updates" },
     __EOS_I18N_EN__: JSON.parse(fs.readFileSync("framework/site_assets/i18n/en.json", "utf8")),
     __EOS_I18N_META__: JSON.parse(fs.readFileSync("framework/site_assets/i18n/locales.json", "utf8")),
     location: { port: "8765", hash: "", search: "", reload: () => {} },
@@ -899,7 +899,7 @@ const app = sandbox.module.exports;
 
 // 1. server_restart_required renders #serverUpgradeBanner with 1-click Copy Restart Command
 app.handleServerVersionPayload({
-  eos_version: "1.4.0",
+  cns_version: "1.4.0",
   server_version_status: {
     boot_version: "1.4.0",
     disk_version: "1.5.0",
@@ -909,13 +909,13 @@ app.handleServerVersionPayload({
 });
 assert.strictEqual(byId.serverUpgradeBanner.hidden, false);
 const flatUpgradeText = JSON.stringify(byId.serverUpgradeBanner);
-assert(flatUpgradeText.includes("Local EOS upgraded on disk"));
+assert(flatUpgradeText.includes("Local SwarmCNS upgraded on disk"));
 assert(flatUpgradeText.includes("Copy Restart Command"));
 assert(flatUpgradeText.includes("site serve --writable --port 8765"));
 
-// 2. Server restarted to newer eos_version -> #serverRestartBanner prompts Reload Tab
+// 2. Server restarted to newer cns_version -> #serverRestartBanner prompts Reload Tab
 app.handleServerVersionPayload({
-  eos_version: "1.5.0",
+  cns_version: "1.5.0",
   server_version_status: {
     boot_version: "1.5.0",
     disk_version: "1.5.0",
@@ -935,11 +935,11 @@ app.renderUpstreamReleaseBanner({
   current_version: "1.4.0",
   latest_version: "1.5.0",
   tag_name: "v1.5.0",
-  release_url: "https://github.com/novaspivack/eos/releases/tag/v1.5.0",
+  release_url: "https://github.com/swarmcns/swarmcns/releases/tag/v1.5.0",
 });
 assert.strictEqual(byId.upstreamReleaseBanner.hidden, false);
 const flatUpstream = JSON.stringify(byId.upstreamReleaseBanner);
-assert(flatUpstream.includes("EOS v1.5.0 available"));
+assert(flatUpstream.includes("SwarmCNS v1.5.0 available"));
 assert(flatUpstream.includes("Release Notes"));
 assert(flatUpstream.includes("Copy Upgrade Command"));
 
@@ -974,7 +974,7 @@ console.log("BANNERS_DOM_OK");
 def test_agent_color_mode_display_agent_resolution_and_gantt_labels(tmp_path: Path) -> None:
     """Addendum 7: Agent color-mode resolves completed_by / History / owner across Subway, Grid, Gantt, and Legend."""
     repo = _init_sample_repo(tmp_path)
-    cards_dir = repo / "specs" / "EPIC_001_TST" / "_eos" / "work"
+    cards_dir = repo / "specs" / "EPIC_001_TST" / "_cns" / "work"
 
     # Card A: done with completed_by (and agent: null)
     card_a = cards_dir / "S2-01.md"
@@ -1079,7 +1079,7 @@ Unassigned todo card.
         encoding="utf-8",
     )
 
-    snap = eos_site.site_snapshot(repo, epic_mod=epic_mod, lite=True)
+    snap = cns_site.site_snapshot(repo, epic_mod=epic_mod, lite=True)
     by_id = {it["id"]: it for it in snap.get("items", []) if it.get("item_kind") == "card"}
     assert by_id["S2-01"]["completed_by"] == "w2-dashboard-ui"
     assert by_id["S2-01"]["display_agent"] == "w2-dashboard-ui"
@@ -1175,20 +1175,20 @@ console.log("AGENT_COLOR_MODE_OK");
 def test_check_updates_rejects_get_and_static_export_omits_worktree_host_paths(tmp_path: Path) -> None:
     repo = _init_sample_repo(tmp_path)
     # 1. Inject a worktree host path onto a card and confirm build_site() static export strips it cleanly.
-    card_path = repo / "specs" / "EPIC_001_TST" / "_eos" / "work" / "S1-01.md"
+    card_path = repo / "specs" / "EPIC_001_TST" / "_cns" / "work" / "S1-01.md"
     raw = card_path.read_text(encoding="utf-8")
     fake_host_wt = "/Users/secret-dev/.gemini/antigravity/worktrees/conv-99/swarm-wt"
     card_path.write_text(
         raw.replace("status: done", f'status: done\nworktree: "{fake_host_wt}"'),
         encoding="utf-8",
     )
-    built = eos_site.build_site(repo, tmp_path / "static_out")
+    built = cns_site.build_site(repo, tmp_path / "static_out")
     s1_item = next(it for it in built["snapshot"]["items"] if it.get("uid") == "EPIC_001_TST/S1-01")
     assert s1_item["has_worktree"] is True
     assert "worktree" not in s1_item
     for node in (built["snapshot"].get("progress_map") or {}).get("nodes") or []:
         assert "worktree" not in node
-    eos_site.export_public_progress(repo, tmp_path / "public_out")
+    cns_site.export_public_progress(repo, tmp_path / "public_out")
     pub_files = [p for p in (tmp_path / "public_out").rglob("*") if p.is_file()]
     assert pub_files
     for pf in pub_files:
@@ -1197,9 +1197,9 @@ def test_check_updates_rejects_get_and_static_export_omits_worktree_host_paths(t
         assert "/Users/secret-dev" not in txt
 
     # 2. Verify GET /api/check-updates is rejected (POST-only route, zero GET handler).
-    site_src = (ROOT / "framework" / "eos_site.py").read_text(encoding="utf-8")
+    site_src = (ROOT / "framework" / "cns_site.py").read_text(encoding="utf-8")
     assert site_src.count('if route_path == "/api/check-updates":') == 1
-    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
     try:
         code_get, _payload_get = _dispatch(srv, "GET", "/api/check-updates")
         assert code_get == 404

@@ -1,11 +1,11 @@
 # EOS Optional Module `lean`: Large-Scale Lean 4 Proof Swarms
 
-**Module:** `lean` · **Status:** optional, opt-in · **Installs to:** `<EOS_DIR>/modules/lean/`
-(`hooks.py`, `lean_dag.py`, `lean_audit.py`, `LEAN_RULES.md`) and adds `lean` to `modules:` in `<EOS_DIR>/eos_repo_config.yaml`.
+**Module:** `lean` · **Status:** optional, opt-in · **Installs to:** `<CNS_DIR>/modules/lean/`
+(`hooks.py`, `lean_dag.py`, `lean_audit.py`, `LEAN_RULES.md`) and adds `lean` to `modules:` in `<CNS_DIR>/cns_repo_config.yaml`.
 
 **When to install.** Install it in repositories running Lean 4 formalization campaigns (5–100+ parallel prover and reviewer agents). Do **not** install it in repositories with no Lean 4 formalization work.
 
-**Precedence.** These rules extend `EOS_AGENT_RULES.md`. The repo's governing docs and core EOS rules take precedence wherever they differ.
+**Precedence.** These rules extend `CNS_AGENT_RULES.md`. The repo's governing docs and core EOS rules take precedence wherever they differ.
 
 ---
 
@@ -14,7 +14,7 @@
 Large Lean 4 swarms avoid merge gridlock and `.olean` rebuild storms by splitting every campaign into three strict layers:
 
 1. **Frozen Interface Layer (`*Defs.lean`, `*Stmt.lean`, and `lean.locked_paths`):**
-   - Definitions and target theorem statements are finalized first and locked in `eos/eos_repo_config.yaml` under `lean.locked_paths`.
+   - Definitions and target theorem statements are finalized first and locked in `eos/cns_repo_config.yaml` under `lean.locked_paths`.
    - Provers (`prover_tier: fast`, `lean-sorry-fill`) are **forbidden** from claiming or editing locked interface paths unless a human records an explicit `D-YYYYMMDD-NN` decision and cites it in `decisions:`.
 2. **Disjoint Leaf Proof Layer (`Proofs/<Sub>/<Lemma>.lean`):**
    - One lemma or tight lemma cluster per file, importing only frozen interfaces and audited upstream leaves.

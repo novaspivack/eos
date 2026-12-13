@@ -16,10 +16,10 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_backlog  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_hygiene  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_hygiene  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -28,9 +28,9 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -51,7 +51,7 @@ def _make_repo(tmp_path: Path, name: str = "hyg_repo") -> Path:
     _git(repo, "config", "user.name", "Test User")
     _git(repo, "config", "user.email", "test@example.com")
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
     return repo
@@ -102,7 +102,7 @@ def test_clean_repo_read_only_and_100_readiness(tmp_path: Path) -> None:
     epic_mod.render_epic(ep)
 
     before_bytes = {p: p.read_bytes() for p in (c1, c2, ep.eos / "STATE.md")}
-    report = eos_hygiene.audit_backlog_hygiene(repo, epic_mod=epic_mod)
+    report = cns_hygiene.audit_backlog_hygiene(repo, epic_mod=epic_mod)
 
     assert report["ok"] is True
     assert report["read_only"] is True
@@ -119,7 +119,7 @@ def test_clean_repo_read_only_and_100_readiness(tmp_path: Path) -> None:
     for p, raw in before_bytes.items():
         assert p.read_bytes() == raw
 
-    md = eos_hygiene.format_hygiene_markdown(report)
+    md = cns_hygiene.format_hygiene_markdown(report)
     assert "Readiness score:** 100 / 100" in md
 
 
@@ -194,7 +194,7 @@ def test_duplicate_clustering_stale_placeholder_gherkin_and_broken_dag(tmp_path:
     )
     _set_card_field(p_blocked, "updated", f'"{old_date}"')
 
-    report = eos_hygiene.audit_backlog_hygiene(
+    report = cns_hygiene.audit_backlog_hygiene(
         repo,
         stale_days=90,
         duplicate_threshold=0.55,
@@ -221,7 +221,7 @@ def test_duplicate_clustering_stale_placeholder_gherkin_and_broken_dag(tmp_path:
     assert "EPIC_002_BET/S1-02" not in gk_fail_uids
 
     # When check_gherkin=False, only cards with gherkin-ac-required tag (or ac_format: gherkin) run Gherkin check
-    report_opt = eos_hygiene.audit_backlog_hygiene(
+    report_opt = cns_hygiene.audit_backlog_hygiene(
         repo,
         check_gherkin=False,
         today=today,
@@ -231,7 +231,7 @@ def test_duplicate_clustering_stale_placeholder_gherkin_and_broken_dag(tmp_path:
     assert opt_gk_uids == {"EPIC_001_ALP/S1-03"}
 
     # epic_filter scopes report cleanly
-    filtered = eos_hygiene.audit_backlog_hygiene(
+    filtered = cns_hygiene.audit_backlog_hygiene(
         repo,
         epic_filter="EPIC_001_ALP",
         check_gherkin=False,
@@ -253,7 +253,7 @@ def test_hygiene_strict_priv06_disjoint_partitioning(tmp_path: Path) -> None:
     epic_mod.init_epic(priv_spec_dir, "EPIC_901_SEC", "Private Marked Epic", light=True)
 
     # Mark EPIC_901_SEC private in EPIC.md
-    ep901_md = priv_spec_dir / "_eos" / "EPIC.md"
+    ep901_md = priv_spec_dir / "_cns" / "EPIC.md"
     ep901_md.write_text(
         ep901_md.read_text(encoding="utf-8").replace("status: active", "status: active\nvisibility: private", 1),
         encoding="utf-8",
@@ -314,7 +314,7 @@ def test_hygiene_strict_priv06_disjoint_partitioning(tmp_path: Path) -> None:
     )
 
     # 1. Default exclude_private=True: zero private IDs, titles, or tokens anywhere
-    rep_default = eos_hygiene.audit_backlog_hygiene(repo, duplicate_threshold=0.45, epic_mod=epic_mod)
+    rep_default = cns_hygiene.audit_backlog_hygiene(repo, duplicate_threshold=0.45, epic_mod=epic_mod)
     blob_default = json.dumps(rep_default)
     assert rep_default["summary"]["total_cards"] == 1
     assert rep_default["summary"]["duplicates_count"] == 0
@@ -323,7 +323,7 @@ def test_hygiene_strict_priv06_disjoint_partitioning(tmp_path: Path) -> None:
         assert secret_tok not in blob_default
 
     # 2. include_private=True WITHOUT exclude_private=False must STILL stay public-only!
-    rep_half = eos_hygiene.audit_backlog_hygiene(
+    rep_half = cns_hygiene.audit_backlog_hygiene(
         repo,
         duplicate_threshold=0.45,
         include_private=True,
@@ -333,7 +333,7 @@ def test_hygiene_strict_priv06_disjoint_partitioning(tmp_path: Path) -> None:
     assert "EPIC_900_PRV" not in json.dumps(rep_half)
 
     # 3. Both include_private=True AND exclude_private=False -> separate private_findings, zero cross-partition leak
-    rep_both = eos_hygiene.audit_backlog_hygiene(
+    rep_both = cns_hygiene.audit_backlog_hygiene(
         repo,
         duplicate_threshold=0.45,
         exclude_private=False,
@@ -361,7 +361,7 @@ def test_hygiene_strict_priv06_disjoint_partitioning(tmp_path: Path) -> None:
     assert "EPIC_001_PUB/S1-01" not in priv_cluster_uids
 
 
-def test_eos_backlog_priv01_shipped_overlap_partitioning(tmp_path: Path) -> None:
+def test_cns_backlog_priv01_shipped_overlap_partitioning(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, "priv01_overlap")
     pub_def_dir = repo / "specs" / "DEFERRED" / "EPIC_002_IDE"
     pub_done_dir = repo / "specs" / "EPIC_010_PUB"
@@ -375,7 +375,7 @@ def test_eos_backlog_priv01_shipped_overlap_partitioning(tmp_path: Path) -> None
 
     # Mark EPIC_900_PRV and EPIC_901_PID as private epics via EPIC.md
     for p_dir in (priv_done_dir, priv_def_dir):
-        ep_md = p_dir / "_eos" / "EPIC.md"
+        ep_md = p_dir / "_cns" / "EPIC.md"
         ep_md.write_text(
             ep_md.read_text(encoding="utf-8").replace("status: active", "status: active\nvisibility: private", 1),
             encoding="utf-8",
@@ -429,9 +429,9 @@ def test_eos_backlog_priv01_shipped_overlap_partitioning(tmp_path: Path) -> None
     _set_epic_status(priv_done_ep, "complete")
 
     # Cross-partition matches MUST be zero!
-    rec_rep = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+    rec_rep = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
     assert rec_rep["shipped_overlap"] == []
-    doc12 = eos_backlog.doctor_backlog_findings(repo, epic_mod=epic_mod)
+    doc12 = cns_backlog.doctor_backlog_findings(repo, epic_mod=epic_mod)
     assert doc12 == []
 
     # Same-partition public-vs-public overlap MUST still be detected!
@@ -444,7 +444,7 @@ def test_eos_backlog_priv01_shipped_overlap_partitioning(tmp_path: Path) -> None
         tags=["quantum-ledger", "compaction"],
         scope="Public shipped compaction.",
     )
-    rec_pub = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+    rec_pub = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
     assert len(rec_pub["shipped_overlap"]) == 1
     ov = rec_pub["shipped_overlap"][0]
     assert ov["uid"] == "EPIC_002_IDE/IDE-01"
@@ -452,7 +452,7 @@ def test_eos_backlog_priv01_shipped_overlap_partitioning(tmp_path: Path) -> None
     assert "EPIC_900_PRV" not in json.dumps(rec_pub["shipped_overlap"])
 
     # Preserve exact 6-bool Lean 4 gate signature
-    sig = inspect.signature(eos_backlog.evaluate_backlog_promotion_gate)
+    sig = inspect.signature(cns_backlog.evaluate_backlog_promotion_gate)
     assert list(sig.parameters.keys()) == [
         "src_is_open",
         "has_moved_to",

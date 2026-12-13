@@ -14,14 +14,14 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_config  # noqa: E402
-import eos_orchestrator  # noqa: E402
+import cns_config  # noqa: E402
+import cns_orchestrator  # noqa: E402
 import epic  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def _isolate_master_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(tmp_path / "nonexistent_master_policy.yaml"))
 
 
 def _setup_repo(
@@ -36,7 +36,7 @@ def _setup_repo(
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "dev@example.com"], capture_output=True, check=False)
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Dev"], capture_output=True, check=False)
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: test-cross-model\n"
         "approval_authority: Test Owner\n"
         "tool_path: eos/epic.py\n"
@@ -96,38 +96,38 @@ def _run_cli(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_normalize_model_family_aliases() -> None:
-    assert eos_orchestrator.normalize_model_family("claude-sonnet-4-5") == "anthropic_claude"
-    assert eos_orchestrator.normalize_model_family("anthropic/claude-opus-4") == "anthropic_claude"
-    assert eos_orchestrator.normalize_model_family("claude-code") == "anthropic_claude"
+    assert cns_orchestrator.normalize_model_family("claude-sonnet-4-5") == "anthropic_claude"
+    assert cns_orchestrator.normalize_model_family("anthropic/claude-opus-4") == "anthropic_claude"
+    assert cns_orchestrator.normalize_model_family("claude-code") == "anthropic_claude"
 
-    assert eos_orchestrator.normalize_model_family("gemini-2.5-pro") == "google_gemini"
-    assert eos_orchestrator.normalize_model_family("google/gemini-2.5-flash") == "google_gemini"
-    assert eos_orchestrator.normalize_model_family("antigravity-neon") == "google_gemini"
-    assert eos_orchestrator.normalize_model_family("antigravity-hydrogen") == "google_gemini"
-    assert eos_orchestrator.normalize_model_family("antigravity-carbon") == "google_gemini"
+    assert cns_orchestrator.normalize_model_family("gemini-2.5-pro") == "google_gemini"
+    assert cns_orchestrator.normalize_model_family("google/gemini-2.5-flash") == "google_gemini"
+    assert cns_orchestrator.normalize_model_family("antigravity-neon") == "google_gemini"
+    assert cns_orchestrator.normalize_model_family("antigravity-hydrogen") == "google_gemini"
+    assert cns_orchestrator.normalize_model_family("antigravity-carbon") == "google_gemini"
 
-    assert eos_orchestrator.normalize_model_family("gpt-5") == "openai"
-    assert eos_orchestrator.normalize_model_family("openai/gpt-4o") == "openai"
-    assert eos_orchestrator.normalize_model_family("o1") == "openai"
-    assert eos_orchestrator.normalize_model_family("o3-mini") == "openai"
-    assert eos_orchestrator.normalize_model_family("o4-mini") == "openai"
-    assert eos_orchestrator.normalize_model_family("codex") == "openai"
-    assert eos_orchestrator.normalize_model_family("codex-cli") == "openai"
+    assert cns_orchestrator.normalize_model_family("gpt-5") == "openai"
+    assert cns_orchestrator.normalize_model_family("openai/gpt-4o") == "openai"
+    assert cns_orchestrator.normalize_model_family("o1") == "openai"
+    assert cns_orchestrator.normalize_model_family("o3-mini") == "openai"
+    assert cns_orchestrator.normalize_model_family("o4-mini") == "openai"
+    assert cns_orchestrator.normalize_model_family("codex") == "openai"
+    assert cns_orchestrator.normalize_model_family("codex-cli") == "openai"
 
-    assert eos_orchestrator.normalize_model_family("grok-4") == "xai_grok"
-    assert eos_orchestrator.normalize_model_family("xai/grok-3") == "xai_grok"
+    assert cns_orchestrator.normalize_model_family("grok-4") == "xai_grok"
+    assert cns_orchestrator.normalize_model_family("xai/grok-3") == "xai_grok"
 
-    assert eos_orchestrator.normalize_model_family("deepseek-r1") == "open_weights"
-    assert eos_orchestrator.normalize_model_family("qwen-2.5-coder") == "open_weights"
-    assert eos_orchestrator.normalize_model_family("llama-3.3-70b") == "open_weights"
-    assert eos_orchestrator.normalize_model_family("mistral-large") == "open_weights"
-    assert eos_orchestrator.normalize_model_family("ollama/llama3") == "open_weights"
+    assert cns_orchestrator.normalize_model_family("deepseek-r1") == "open_weights"
+    assert cns_orchestrator.normalize_model_family("qwen-2.5-coder") == "open_weights"
+    assert cns_orchestrator.normalize_model_family("llama-3.3-70b") == "open_weights"
+    assert cns_orchestrator.normalize_model_family("mistral-large") == "open_weights"
+    assert cns_orchestrator.normalize_model_family("ollama/llama3") == "open_weights"
 
     # Unrecognized or multi-model bare IDE name -> unknown
-    assert eos_orchestrator.normalize_model_family("custom-local-v1") == "unknown"
-    assert eos_orchestrator.normalize_model_family("antigravity") == "unknown"
-    assert eos_orchestrator.normalize_model_family("") == "unknown"
-    assert eos_orchestrator.normalize_model_family(None) == "unknown"
+    assert cns_orchestrator.normalize_model_family("custom-local-v1") == "unknown"
+    assert cns_orchestrator.normalize_model_family("antigravity") == "unknown"
+    assert cns_orchestrator.normalize_model_family("") == "unknown"
+    assert cns_orchestrator.normalize_model_family(None) == "unknown"
 
 
 def test_evaluate_cross_model_audit_gate_all_128_states() -> None:
@@ -141,7 +141,7 @@ def test_evaluate_cross_model_audit_gate_all_128_states() -> None:
                         for same_fam in (False, True):
                             for att_conflict in (False, True):
                                 state_count += 1
-                                verdict = eos_orchestrator.evaluate_cross_model_audit_gate(
+                                verdict = cns_orchestrator.evaluate_cross_model_audit_gate(
                                     req_cm,
                                     up_lock,
                                     skip_req,
@@ -150,7 +150,7 @@ def test_evaluate_cross_model_audit_gate_all_128_states() -> None:
                                     same_fam,
                                     att_conflict,
                                 )
-                                assert verdict in eos_orchestrator.CROSS_MODEL_AUDIT_GATE_VERDICTS
+                                assert verdict in cns_orchestrator.CROSS_MODEL_AUDIT_GATE_VERDICTS
                                 seen_verdicts.add(verdict)
                                 if not req_cm:
                                     assert verdict == "bypass_disabled"
@@ -165,11 +165,11 @@ def test_evaluate_cross_model_audit_gate_all_128_states() -> None:
                                 else:
                                     assert verdict == "pass_cross_model"
     assert state_count == 128
-    assert seen_verdicts == set(eos_orchestrator.CROSS_MODEL_AUDIT_GATE_VERDICTS)
+    assert seen_verdicts == set(cns_orchestrator.CROSS_MODEL_AUDIT_GATE_VERDICTS)
 
 
 def test_skeptic_and_pr_proof_config_defaults_and_validation() -> None:
-    sk_default = eos_config.load_skeptic_config({})
+    sk_default = cns_config.load_skeptic_config({})
     assert sk_default["require_different_model_family"] is False
     assert sk_default["allow_unknown_model_family"] is False
     assert sk_default["enforce_cross_model_attestation"] is True
@@ -178,7 +178,7 @@ def test_skeptic_and_pr_proof_config_defaults_and_validation() -> None:
     assert sk_default["recommended_auditor_model"] is None
     assert "google_gemini" in sk_default["recommended_pairings"]
 
-    bad_sk = eos_config.validate_skeptic_config(
+    bad_sk = cns_config.validate_skeptic_config(
         {
             "skeptic": {
                 "require_different_model_family": "yes",
@@ -190,7 +190,7 @@ def test_skeptic_and_pr_proof_config_defaults_and_validation() -> None:
     )
     assert len(bad_sk) == 4
 
-    assert eos_config.validate_pr_proof_config(
+    assert cns_config.validate_pr_proof_config(
         {
             "pr_proof": {
                 "strict_scope": True,
@@ -202,7 +202,7 @@ def test_skeptic_and_pr_proof_config_defaults_and_validation() -> None:
             }
         }
     ) == []
-    bad_pr = eos_config.validate_pr_proof_config(
+    bad_pr = cns_config.validate_pr_proof_config(
         {
             "pr_proof": {
                 "strict_scope": "yes",
@@ -316,7 +316,7 @@ def test_attestation_conflict_allowlists_and_unknown_policy(tmp_path: Path) -> N
     assert "disallowed_auditor_model" in codes
 
     # 2. allow_unknown_model_family: true allows distinct custom models
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: test-unknown\n"
         "approval_authority: Test Owner\n"
         "tool_path: eos/epic.py\n"
@@ -351,7 +351,7 @@ def test_master_policy_locks_cross_model_and_blocks_skip(tmp_path: Path, monkeyp
         "  enforce_cross_model_attestation: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(master))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(master))
 
     # Project tries to disable require_different_model_family and enforce_cross_model_attestation
     repo, ep_dir = _setup_repo(
@@ -364,7 +364,7 @@ def test_master_policy_locks_cross_model_and_blocks_skip(tmp_path: Path, monkeyp
             "  enforce_cross_model_attestation: false\n"
         ),
     )
-    pol = eos_orchestrator.effective_policy(repo, master_policy_path=master)
+    pol = cns_orchestrator.effective_policy(repo, master_policy_path=master)
     assert pol["skeptic"]["require_different_model_family"] is True
     assert pol["skeptic"]["enforce_cross_model_attestation"] is True
     assert "skeptic.require_different_model_family" in pol["upstream_locked_true"]
@@ -511,7 +511,7 @@ def test_disabled_cross_model_emits_nonblocking_self_audit_notice(tmp_path: Path
     epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
     epic.release_card(ep, "S1-01", status="done", agent="claude-dev", note="Verified")
 
-    res = eos_orchestrator.skeptic_audit(repo, by="claude-dev", auditor_model_family="claude-sonnet-4-5")
+    res = cns_orchestrator.skeptic_audit(repo, by="claude-dev", auditor_model_family="claude-sonnet-4-5")
     assert res["clean"] is True
     assert res["flagged_count"] == 0
     assert len(res["cross_model_notices"]) == 1
@@ -586,7 +586,7 @@ def test_cross_model_one_line_opt_in_and_skip_skeptic_locked_fail_closed(
         "  require_different_model_family: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(master))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(master))
     epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
     with pytest.raises(epic.SkepticQaError) as exc_skip_sk:
         epic.release_card(

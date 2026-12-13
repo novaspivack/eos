@@ -1,6 +1,6 @@
-# EOS Research and Theory Handbook
+# SwarmCNS™ Research and Theory Handbook
 
-This handbook explains how to use EOS and the optional `theory` module for scientific research, mathematics, formal proofs, simulations, and long-horizon theory programmes. It is written for both researchers new to Git-native reasoning graphs and principal investigators or multi-agent teams tracking hypotheses, derivations, refutations, and SHA-256 bound evidence.
+This handbook explains how to use SwarmCNS and the optional `theory` module for scientific research, mathematics, formal proofs, simulations, and long-horizon theory programmes. It is written for both researchers new to Git-native reasoning graphs and principal investigators or multi-agent teams tracking hypotheses, derivations, refutations, and SHA-256 bound evidence.
 
 ## Table of Contents
 
@@ -20,7 +20,7 @@ Research programmes fail in ways regular software projects do not. A promising h
 The optional **`theory` module** (`modules/theory/`) gives teams **hypothesis, refutation, and stale-premise tracking** inside plain Git-tracked Markdown and YAML files — with zero external graph databases or vendor lock-in:
 
 - **Hypothesis & negative-result memory:** Untested conjectures live as deferred `IDE-*` cards with revisit triggers, literature digests live as `NOT-*` notes, and disproved ideas are preserved permanently with `refutes` links rather than deleted.
-- **Typed reasoning graph (`relations.py`):** Five validated relations (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) connect cards, claims, and decisions across epics. When an upstream assumption is refuted or superseded, EOS automatically surfaces **`undermined`** or **`stale_premise`** review flags on every downstream item that depended on it.
+- **Typed reasoning graph (`relations.py`):** Five validated relations (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) connect cards, claims, and decisions across epics. When an upstream assumption is refuted or superseded, SwarmCNS automatically surfaces **`undermined`** or **`stale_premise`** review flags on every downstream item that depended on it.
 - **SHA-256 evidence binding (`audit_state.py`):** Scientific verdicts (`established`, `conditional`, `open`, `refuted`, `superseded`) live in `_eos/audit/claims.yaml`, cryptographically bound to the exact Markdown section carrying the derivation. Editing a bound section immediately flips the claim to `NEEDS_REVIEW` so stale proof summaries cannot pass silently.
 
 > [!IMPORTANT]
@@ -67,13 +67,13 @@ Imagine a research team investigating whether a Markov-chain spectral gap bounds
 
 ### Step 1: Install and Enable `--with-module theory`
 
-The `theory` module is **opt-in and off by default** ([Optional Modules Overview](../../modules/README.md)). Do **not** install it in code-only repositories — without `modules: [theory]` in `eos/eos_repo_config.yaml`, core EOS never imports it:
+The `theory` module is **opt-in and off by default** ([Optional Modules Overview](../../modules/README.md)). Do **not** install it in code-only repositories — without `modules: [theory]` in `eos/cns_repo_config.yaml`, core SwarmCNS never imports it:
 
 ```sh
-# 1. Fresh EOS install with the theory module enabled
+# 1. Fresh SwarmCNS install with the theory module enabled
 python3 scripts/install.py --destination /path/to/research-repo --with-module theory
 
-# 2. Add theory to an existing EOS repository
+# 2. Add theory to an existing SwarmCNS repository
 python3 scripts/install.py --destination /path/to/research-repo --upgrade --with-module theory
 
 # 3. Refresh an existing installation later (updates installed modules without adding new ones)
@@ -82,7 +82,7 @@ python3 scripts/install.py --destination /path/to/research-repo --upgrade
 
 Add the one-line module rule pointer to your `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`:
 
-> Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and support/refutation chains) follows `eos/modules/theory/THEORY_RULES.md` (EOS optional module `theory`).
+> Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and support/refutation chains) follows `eos/modules/theory/THEORY_RULES.md` (SwarmCNS optional module `theory`).
 
 ### Step 2: Create Hypothesis, Note, and Active Test Cards
 
@@ -118,7 +118,7 @@ python3 eos/modules/theory/relations.py relate S2-V2 supersedes S2-V1 --epic spe
 Compute the exact UTF-8 SHA-256 digest of each bound Markdown section for `_eos/audit/claims.yaml`, optionally build a lexical source inventory, and run strict validation:
 
 ```sh
-# 1. Compute exact UTF-8 SHA-256 digest for a bound argument section (use 'framework' inside the EOS repo)
+# 1. Compute exact UTF-8 SHA-256 digest for a bound argument section (use 'framework' inside the SwarmCNS repo)
 python3 -c "import sys; sys.path.insert(0, 'eos'); import audit_state; print(audit_state.section_hash('specs/EPIC_001_THY', {'path': 'evidence/round1.md', 'heading': 'Refutation of H1'}))"
 
 # 2. Index .tex, .md, .lean, .py, .bib, and .mdc declarations into .eos-knowledge (lexical-not-kernel-checked)
@@ -176,11 +176,11 @@ python3 eos/epic.py claim S2-T1 --agent worker-1 --epic specs/epics/EPIC_001_THY
 ### What `--with-module theory` Installs & Off-Default Guarantees
 
 1. **Module files:** Copies `modules/theory/` (`THEORY_RULES.md`, `relations.py`, `hooks.py`) into `<repo>/eos/modules/theory/`.
-2. **Config registration:** Adds `theory` to `modules:` in `<repo>/eos/eos_repo_config.yaml` without altering other settings.
+2. **Config registration:** Adds `theory` to `modules:` in `<repo>/eos/cns_repo_config.yaml` without altering other settings.
 3. **Rule pointer:** Prints the one-line pointer to add to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc` (and appends it to `AGENTS.eos.example.md` on fresh installs without overwriting `AGENTS.md`).
 
 > [!IMPORTANT]
-> **Off means off.** Removing `theory` from `modules:` in `eos/eos_repo_config.yaml` stops importing `modules/theory/hooks.py` immediately and rejects relation keys (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards as unknown front-matter keys. Conversely, listing `theory` without `eos/modules/theory/hooks.py` installed raises an `EosConfigError` prompting you to re-run the installer with `theory` enabled.
+> **Off means off.** Removing `theory` from `modules:` in `eos/cns_repo_config.yaml` stops importing `modules/theory/hooks.py` immediately and rejects relation keys (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards as unknown front-matter keys. Conversely, listing `theory` without `eos/modules/theory/hooks.py` installed raises an `SwarmCNSConfigError` prompting you to re-run the installer with `theory` enabled.
 
 ### Where Every Research Item Lives
 
@@ -198,15 +198,15 @@ Giving every research artifact one canonical home prevents derivations, open que
 | **New version of a result, card, or decision** | A **new** item carrying `supersedes` pointing to the old item (never overwrite in place) | — | `relations.py relate <NEW> supersedes <OLD>` |
 | **Decision** *(accepted assumption, ruling, method choice)* | `EPIC/_eos/DECISIONS.md` (`D-YYYYMMDD-NN`, append-only) | — | Append entry + cite via `--decisions` |
 | **Finding** *(result, dead end, lead, prediction, method, datum)* | Claim in `EPIC/_eos/audit/claims.yaml` bound to exact source section | — | `audit_state.py validate` |
-| **Separate major line of research** | New epic linked in `EOS_HOME.md`; cross-linked via `--related EPIC_ID/<card>` | — | `epic.py init` |
+| **Separate major line of research** | New epic linked in `CNS_HOME.md`; cross-linked via `--related EPIC_ID/<card>` | — | `epic.py init` |
 
 **Hypothesis Lifecycle:** (1) Record `IDE-H1` (`status: deferred`, revisit trigger in `## Remaining`); (2) Test via `S2-T1` with `--related IDE-H1` inside one epic (leaving `IDE-H1` open, since `moved` is refused inside one epic) or promote cross-epic via `status ... moved`; (3) Settle in `_eos/audit/claims.yaml` (`verdict: established` or `conditional`, or `refutes` link to mark the target `refuted`); (4) Mark `done` once settled (**never delete a hypothesis card, because refutations are valuable research results**; use `dropped` only if abandoned without a verdict).
 
-**Recommended Theory Card Sections:** Alongside standard EOS sections (`## Scope`, `## Acceptance`, `## Key facts`, `## History`, `## Remaining`), theory cards may include **`## Hypotheses retained`** (explicit assumptions), **`## Open questions`** (numbered `Q1`, `Q2`, ... with inline resolution + source), and **`## Result`** (concise summary naming resulting claim IDs).
+**Recommended Theory Card Sections:** Alongside standard SwarmCNS sections (`## Scope`, `## Acceptance`, `## Key facts`, `## History`, `## Remaining`), theory cards may include **`## Hypotheses retained`** (explicit assumptions), **`## Open questions`** (numbered `Q1`, `Q2`, ... with inline resolution + source), and **`## Result`** (concise summary naming resulting claim IDs).
 
 ### The Five Typed Reasoning Relations (`relations.py`)
 
-EOS rebuilds the reasoning graph directly from Git-tracked card front matter, `_eos/audit/claims.yaml`, and `_eos/DECISIONS.md` (decisions continue using `supersedes`) with zero external database:
+SwarmCNS rebuilds the reasoning graph directly from Git-tracked card front matter, `_eos/audit/claims.yaml`, and `_eos/DECISIONS.md` (decisions continue using `supersedes`) with zero external database:
 
 | Relation | Meaning (`A rel B`) | Validation Rules (Hard Errors if Violated) | Effect on Verdicts |
 | :--- | :--- | :--- | :--- |
@@ -260,9 +260,9 @@ When `modules: [theory]` is active, `hooks.site_snapshot()` populates `snapshot[
 4. Use an independent read-only `@verifier` (ideally on a separate model) to re-run checks, validate claims/relations, and verify `remaining` honesty.
 5. Link cross-epic programmes explicitly with `--related EPIC_002_SIM/S1-01` and run `relations.py validate` repo-wide.
 
-### Copy-Paste Templates (`eos_repo_config.yaml`, `IDE-H1.md`, `claims.yaml`, End-to-End CLI)
+### Copy-Paste Templates (`cns_repo_config.yaml`, `IDE-H1.md`, `claims.yaml`, End-to-End CLI)
 
-#### Repository Stream Configuration (`eos/eos_repo_config.yaml`)
+#### Repository Stream Configuration (`eos/cns_repo_config.yaml`)
 
 ```yaml
 repo_id: research-programme
@@ -284,7 +284,7 @@ brief:
 tool_path: eos/epic.py
 modules: [theory]
 site:
-  title: Research Programme EOS
+  title: Research Programme SwarmCNS
   auto_discover: false
 streams:
   - id: epics
@@ -420,7 +420,7 @@ python3 "$REL" contested --epic "$E"
 
 ### Honest Operational Boundaries
 
-- **Git is required:** EOS relies on Git history (`git HEAD`) to verify append-only `DECISIONS.md` and track card and claim evolution. Do not run EOS outside a Git repository.
+- **Git is required:** SwarmCNS relies on Git history (`git HEAD`) to verify append-only `DECISIONS.md` and track card and claim evolution. Do not run SwarmCNS outside a Git repository.
 - **Structural checks, not theorem proving:** `audit_state.py` and `relations.py` verify YAML schema, SHA-256 byte matches, graph acyclicity, and verdict-vs-link consistency. They do **not** run Lean 4 type-checking, verify mathematical soundness, or execute Python/Julia/R simulations.
 - **No automatic verdict propagation:** `depends_on` edges on claims and `supports`/`derives_from` edges produce review signals (`undermined`, `stale_premise`, `dependency_warnings`), never automatic verdict flips. Humans and reviewers must inspect affected derivations manually.
 - **Heading uniqueness rule:** `audit_state.section_hash()` requires each bound `heading` to appear **exactly once** in the target Markdown file (outside fenced code blocks). Duplicate headings in the same file fail validation until disambiguated.

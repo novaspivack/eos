@@ -1,7 +1,7 @@
 # EOS Optional Module `theory`: Theory and Reasoning Records
 
-**Module:** `theory` · **Status:** optional, opt-in · **Installs to:** `<EOS_DIR>/modules/theory/`
-(these rules, `relations.py`, `hooks.py`) and adds `modules: [theory]` to `<EOS_DIR>/eos_repo_config.yaml`.
+**Module:** `theory` · **Status:** optional, opt-in · **Installs to:** `<CNS_DIR>/modules/theory/`
+(these rules, `relations.py`, `hooks.py`) and adds `modules: [theory]` to `<CNS_DIR>/cns_repo_config.yaml`.
 
 **When to install.** Install it in repositories where theoretical reasoning
 happens, alone or alongside code: research programmes, mathematical or physical
@@ -18,7 +18,7 @@ validator checks; and provides query tools that walk supersession to the latest
 version, support chains to their end points, TTL / stale governance, and bounded
 downstream impact.
 
-**Precedence.** These rules add conventions on top of `EOS_AGENT_RULES.md`. The
+**Precedence.** These rules add conventions on top of `CNS_AGENT_RULES.md`. The
 repo's own `AGENTS.md` / `CLAUDE.md`, its governing docs and the core rulebook
 win wherever they differ. A repo may adopt parts; record which in its
 instruction file.
@@ -29,7 +29,7 @@ refuted anything. Verdicts live only in the claims registry, bound to the exact
 source section that carries the argument.
 
 Placeholders below: `PY` is the repo's Python (`<PYTHON_BIN>`), `EOS` is
-`<EOS_DIR>` (normally `eos`), `EPIC` is the epic folder that holds `_eos/`, and
+`<CNS_DIR>` (normally `eos`), `EPIC` is the epic folder that holds `_eos/`, and
 `REL` is `PY EOS/modules/theory/relations.py` (run from inside the repo).
 
 ---
@@ -48,7 +48,7 @@ Placeholders below: `PY` is the repo's Python (`<PYTHON_BIN>`), `EOS` is
 | **New version of a result, model, card or decision** | a new item with a `supersedes` link to the old one (§4); never edit the old one into the new. A new claim keeps its own verdict (`established`, `conditional` or `open`); the old claim's verdict becomes `superseded` | — | `REL relate <new card> supersedes <old card> --epic EPIC --note "..."` |
 | **Decision** (owner ruling, accepted assumption, choice of method) | `EPIC/_eos/DECISIONS.md`, append-only, `D-YYYYMMDD-NN`; cards that rely on it list it in `decisions:` | — | append the entry; add its ID with `--decisions` |
 | **Finding** (result, dead end, lead, prediction, method, datum) | a claim in `EPIC/_eos/audit/claims.yaml` bound to its source section; optional prose in `knowledge/` | — | §2 |
-| **Line of research too large for one epic** | a new epic, listed in `EOS_HOME.md`; cards link across epics with `--related EPIC_ID/<card>` | — | `PY EOS/epic.py init --epic specs/EPIC_00N_XXX --id EPIC_00N_XXX --title "..."` |
+| **Line of research too large for one epic** | a new epic, listed in `CNS_HOME.md`; cards link across epics with `--related EPIC_ID/<card>` | — | `PY EOS/epic.py init --epic specs/EPIC_00N_XXX --id EPIC_00N_XXX --title "..."` |
 
 Use stable tag names across the repo so ledgers can filter them. The suggested
 type tags are `hypothesis`, `idea`, `question`, `note`, `derivation`, `proof`,
@@ -416,7 +416,7 @@ python /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --w
 ```
 
 Both copy `modules/theory/` into `eos/modules/theory/` and add `theory` to the
-`modules:` line of `eos/eos_repo_config.yaml` (only that line is touched). After
+`modules:` line of `eos/cns_repo_config.yaml` (only that line is touched). After
 that, every plain `--upgrade` refreshes the module's files from EOS. Then add one
 line to the repo's agent instructions (`AGENTS.md`, `CLAUDE.md` or
 `.cursor/rules/eos.mdc`; the installer prints it and never edits those files):
@@ -448,11 +448,11 @@ user the `theory` module provides them, and install it (§8) only when they agre
 
 The Knowledge Factory organizes durable organizational and technical guidance into
 three explicit pillars (`knowledge_kind`), governed by `governs` edges, explicit
-TTL freshness, and `eos_v19_gates.evaluate_knowledge_curation_gate()`:
+TTL freshness, and `cns_v19_gates.evaluate_knowledge_curation_gate()`:
 
 | Pillar (`knowledge_kind`) | Purpose | Default Visibility | Layer-1 & Gate Rules |
 | :--- | :--- | :--- | :--- |
-| `skill` | Reusable agent skills / operational recipes | `tracked` (opt-in `public`/`private`) | Bridged via `eos_skills.index_knowledge_skills()`; rejects any target touching `LAYER1_IMMUTABLE_PATH_PATTERNS` or failing `evaluate_knowledge_curation_gate()` |
+| `skill` | Reusable agent skills / operational recipes | `tracked` (opt-in `public`/`private`) | Bridged via `cns_skills.index_knowledge_skills()`; rejects any target touching `LAYER1_IMMUTABLE_PATH_PATTERNS` or failing `evaluate_knowledge_curation_gate()` |
 | `domain_knowledge` | Architecture invariants, SOPs, domain notes | `tracked` (opt-in `public`/`private`) | Requires evidence/citations, TTL (`valid_until` or `ttl_days`), and `supersedes` lineage instead of silent overwrites |
 | `data_access` | Sensitive internal data-access guidance | **`private` (strict default)** | Denied by `evaluate_knowledge_curation_gate()` if set to `public` or `tracked`; stays isolated in private storage |
 
@@ -462,4 +462,4 @@ TTL freshness, and `eos_v19_gates.evaluate_knowledge_curation_gate()`:
 - **`ttl_expired(card, now_utc=None)`:** Returns `True` if explicit `valid_until` (ISO date/datetime) has passed or `updated`/`created` + `ttl_days` has elapsed (failing closed on malformed TTL values).
 - **`stale_governance(cards, now_utc=None)`:** Detects active (non-closed) cards or standing streams/paths governed by expired, superseded, or refuted knowledge cards.
 - **`impact(cards_or_graph, card_id, max_depth=8)`:** Computes bounded, cycle-safe transitive downstream impacted items across `governs`, `supports`, `derives_from`, and `supersedes` (useful via `REL impact <REF> --epic EPIC --depth 8`).
-- **`evaluate_knowledge_card_curation(card, now_utc=None)`:** Enforces `knowledge_kind in {"skill", "domain_knowledge", "data_access"}`, strict `data_access -> visibility: private`, evidence presence, clean Layer-1/trust scan, non-quarantined status, and valid TTL via `eos_v19_gates.evaluate_knowledge_curation_gate()`.
+- **`evaluate_knowledge_card_curation(card, now_utc=None)`:** Enforces `knowledge_kind in {"skill", "domain_knowledge", "data_access"}`, strict `data_access -> visibility: private`, evidence presence, clean Layer-1/trust scan, non-quarantined status, and valid TTL via `cns_v19_gates.evaluate_knowledge_curation_gate()`.

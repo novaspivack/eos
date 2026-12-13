@@ -1,6 +1,6 @@
-# EOS Integration Recipes
+# SwarmCNS™ Integration Recipes
 
-Copy-ready, zero-dependency integration guides connecting coding IDEs, autonomous agent harnesses, code-graph tools, trackers, and Software Factory rooms to **EOS (Epic Operating System)**.
+Copy-ready, zero-dependency integration guides connecting coding IDEs, autonomous agent harnesses, code-graph tools, trackers, and Software Factory rooms to **SwarmCNS**.
 
 ## Table of Contents
 
@@ -25,10 +25,10 @@ python3 scripts/install_plugin.py --target all --upgrade
 
 | Guide | Covered Clients & Features |
 | :--- | :--- |
-| **[Zed, Block Goose & Sourcegraph Amp Setup](wave2-clients-eos-setup.md)** | Native `--client zed\|goose\|amp` and `--target zed\|goose\|amp` bundles, `.rules` / `.goosehints` / `AGENTS.md` markers, and `eos_trust` trap rules. |
-| **[OpenCode Integration](opencode-eos-integration.md)** | `--target opencode`, `--client opencode` (`type: "local"`), `opencode.md` reversible markers, and `doctor` checks. |
-| **[Cline & Roo Code Integration](cline-roo-eos-integration.md)** | `--target cline` / `--target roo`, `.clinerules` / `.roo/rules/eos.md` reversible markers, and `mcpServers.eos` setup. |
-| **[Google Workspace Gemini & Gemini CLI](google-workspace-gemini-eos.md)** | `workspace.google.com/gemini` Studio Flows/Gems (`+eos-inbox`), `epic.py snapshot`, Apps Script `repository_dispatch`, and `--client gemini-cli`. |
+| **[Zed, Block Goose & Sourcegraph Amp Setup](wave2-clients-cns-setup.md)** | Native `--client zed\|goose\|amp` and `--target zed\|goose\|amp` bundles, `.rules` / `.goosehints` / `AGENTS.md` markers, and `cns_trust` trap rules. |
+| **[OpenCode Integration](opencode-cns-integration.md)** | `--target opencode`, `--client opencode` (`type: "local"`), `opencode.md` reversible markers, and `doctor` checks. |
+| **[Cline & Roo Code Integration](cline-roo-cns-integration.md)** | `--target cline` / `--target roo`, `.clinerules` / `.roo/rules/eos.md` reversible markers, and `mcpServers.eos` setup. |
+| **[Google Workspace Gemini & Gemini CLI](google-workspace-gemini-cns.md)** | `workspace.google.com/gemini` Studio Flows/Gems (`+cns-inbox`), `epic.py snapshot`, Apps Script `repository_dispatch`, and `--client gemini-cli`. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -38,10 +38,10 @@ python3 scripts/install_plugin.py --target all --upgrade
 
 | Guide | Covered Runtimes & Features |
 | :--- | :--- |
-| **[The Harness / Ghost Bot & ACP Editors](the-harness-and-acp.md)** | `EvolvingLMMs-Lab/the-harness`, Ghost Bot, and Zed ACP acting on EOS MCP with typed `effect_class` and `outcome_state`. |
+| **[The Harness / Ghost Bot & ACP Editors](the-harness-and-acp.md)** | `EvolvingLMMs-Lab/the-harness`, Ghost Bot, and Zed ACP acting on SwarmCNS MCP with typed `effect_class` and `outcome_state`. |
 | **[Factory Droid & Google Jules](factory-and-jules.md)** | Generic `stdio` MCP (`--client generic`), `AGENTS.md`, `epic.py verify`, and `epic.py check-pr` GitHub PR Proof Gates. |
-| **[Cognition Devin Integration](devin-eos-integration.md)** | Devin `AGENTS.md`, Pre-Tool/Pre-Push hooks, and explicit `--acus` FinOps usage tracking. |
-| **[OpenHands & OpenHands Cloud](openhands-eos-integration.md)** | Kernel-verified container detection (`openhands-cloud`), `--client generic` MCP, and multi-VM Git-ref sync. |
+| **[Cognition Devin Integration](devin-cns-integration.md)** | Devin `AGENTS.md`, Pre-Tool/Pre-Push hooks, and explicit `--acus` FinOps usage tracking. |
+| **[OpenHands & OpenHands Cloud](openhands-cns-integration.md)** | Kernel-verified container detection (`openhands-cloud`), `--client generic` MCP, and multi-VM Git-ref sync. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -51,10 +51,10 @@ python3 scripts/install_plugin.py --target all --upgrade
 
 | Guide | Covered Tools & Features |
 | :--- | :--- |
-| **[Alook & Discord Software Factory](alook-and-discord-factory.md)** | Live `#epic` rooms over `.eos-board/`, `eos_claim` / `epic.py verify --holdout` / `eos_check_pr_proof`, native worktrees, Typed Personas, and `<untrusted_peer_meta>` fencing. |
-| **[Repomix, DeepWiki & LangGraph (+ Recall)](code-graph-repomix-deepwiki-langgraph.md)** | Hybrid FTS5 `eos recall` / `eos_recall_related`, privacy-filtered `eos://` MCP resources, and `eos snapshot` SHA-256 bundles. |
-| **[Code-Graph & Agent Beacon Bridges](code-graph-eos-bridges.md)** | Companion `readonly` MCP resource bridge (`eos://decisions`, `eos://active-scope`, `eos://proof-packets`) for Repomix, DeepWiki, Agent Beacon, and LangGraph. |
-| **[SuperPlane `Verified by EOS` Integration](superplane-verified-by-eos.md)** | Wire `eos-pr-proof` as a required PR check in `.superplane/main.yml`. |
+| **[Alook & Discord Software Factory](alook-and-discord-factory.md)** | Live `#epic` rooms over `.eos-board/`, `cns_claim` / `epic.py verify --holdout` / `cns_check_pr_proof`, native worktrees, Typed Personas, and `<untrusted_peer_meta>` fencing. |
+| **[Repomix, DeepWiki & LangGraph (+ Recall)](code-graph-repomix-deepwiki-langgraph.md)** | Hybrid FTS5 `eos recall` / `cns_recall_related`, privacy-filtered `cns://` MCP resources, and `eos snapshot` SHA-256 bundles. |
+| **[Code-Graph & Agent Beacon Bridges](code-graph-cns-bridges.md)** | Companion `readonly` MCP resource bridge (`cns://decisions`, `cns://active-scope`, `cns://proof-packets`) for Repomix, DeepWiki, Agent Beacon, and LangGraph. |
+| **[SuperPlane `Verified by SwarmCNS` Integration](superplane-verified-by-cns.md)** | Wire `eos-pr-proof` as a required PR check in `.superplane/main.yml`. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -64,16 +64,16 @@ python3 scripts/install_plugin.py --target all --upgrade
 
 | Guide | Covered Workflows & Templates |
 | :--- | :--- |
-| **[Sentry & CI Bug Intake](sentry-ci-bug-intake.md)** | Automated `epic.py bug` / `eos_bug` intake from Sentry alerts and failing CI pipelines. |
+| **[Sentry & CI Bug Intake](sentry-ci-bug-intake.md)** | Automated `epic.py bug` / `cns_bug` intake from Sentry alerts and failing CI pipelines. |
 | **[Trello, Linear, Notion & Salesforce Sync](trello-linear-salesforce-sync.md)** | Selective working-set `epic.py sync` workflows and synthetic JSON templates. |
 | **[Mobile Approval Relay](mobile-approval-relay.md)** | Outbound webhook approval alerts with zero inbound open ports. |
-| **[Jira JQL GitHub Actions Sync](jira-jql-eos-sync.yml)** | Ready-to-copy GitHub Actions workflow for scheduled Jira JQL import/export. |
-| **[n8n Linear Sync Blueprint](n8n-eos-linear-sync.json)** | Importable n8n workflow verifying `X-EOS-Signature-256` webhooks and dispatching `repository_dispatch`. |
+| **[Jira JQL GitHub Actions Sync](jira-jql-cns-sync.yml)** | Ready-to-copy GitHub Actions workflow for scheduled Jira JQL import/export. |
+| **[n8n Linear Sync Blueprint](n8n-cns-linear-sync.json)** | Importable n8n workflow verifying `X-SwarmCNS-Signature-256` webhooks and dispatching `repository_dispatch`. |
 | **[Outbound Webhooks Example](webhooks.example.yaml)** | Starter `.eos-local/webhooks.yaml` template (`0o600`). |
-| **[Email-to-Inbox Pull & Cloudflare Bridge](inbox-email-pull-automation.md)** | `<mailbox>+eos-inbox[-<repo>]@<domain>` pull, `eos intake sync-email`, `$0` 60s `--watch-inbox`, and `_eos/AUTOMATIONS.md` recipe. |
-| **[Cloudflare Email Routing Worker](cloudflare-email-to-eos-inbox/README.md)** | Turnkey Cloudflare Email Worker (`worker.js`, `wrangler.toml.example`) with edge allowlist and HMAC-SHA256 replay protection. |
+| **[Email-to-Inbox Pull & Cloudflare Bridge](inbox-email-pull-automation.md)** | `<mailbox>+cns-inbox[-<repo>]@<domain>` pull, `eos intake sync-email`, `$0` 60s `--watch-inbox`, and `_eos/AUTOMATIONS.md` recipe. |
+| **[Cloudflare Email Routing Worker](cloudflare-email-to-cns-inbox/README.md)** | Turnkey Cloudflare Email Worker (`worker.js`, `wrangler.toml.example`) with edge allowlist and HMAC-SHA256 replay protection. |
 | **[Cloudflare Turnstile Contact Form](cloudflare-turnstile-contact-form/README.md)** | Accessible anti-bot static contact form + Cloudflare Worker (`siteverify`, per-IP rate limit, `<= 32 KiB` sanitization, HMAC-SHA256) routing to quarantined `#1 Inbox`. |
 | **[Recurring SRE Ops Round Automation](sre-ops-round-automation.md)** | Read-only multi-plane `sre-ops-round` `_eos/AUTOMATIONS.md` schedule template and clean chat handoff protocol. |
-| **[Hermes Plugin Catalog Entry](hermes-plugin-catalog-eos.yaml)** | Community catalog metadata for the pure-stdlib Hermes EOS plugin. |
+| **[Hermes Plugin Catalog Entry](hermes-plugin-catalog-swarmcns.yaml)** | Community catalog metadata for the pure-stdlib Hermes SwarmCNS plugin. |
 
 [↑ Back to Top](#table-of-contents)

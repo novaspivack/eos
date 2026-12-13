@@ -1,6 +1,6 @@
-# EOS Documentation Style Guide
+# SwarmCNS™ Documentation Style Guide
 
-This guide defines how all public-facing EOS documentation — `README.md`, `QUICKSTART.md`, `docs/*.md`, `docs/handbooks/*.md`, `SECURITY.md`, `modules/README.md`, GitHub Releases, and GitHub Discussions — should be written so that **both humans and AI agents** can read, scan, and act on it effortlessly.
+This guide defines how all public-facing SwarmCNS documentation — `README.md`, `QUICKSTART.md`, `docs/*.md`, `docs/handbooks/*.md`, `SECURITY.md`, `modules/README.md`, GitHub Releases, and GitHub Discussions — should be written so that **both humans and AI agents** can read, scan, and act on it effortlessly.
 
 ## Table of Contents
 
@@ -16,7 +16,7 @@ This guide defines how all public-facing EOS documentation — `README.md`, `QUI
 
 ## 1. Core Principle: Progressive Disclosure for Both Newcomers & Power Users
 
-EOS speaks to two audiences at once — **experienced engineers** who want exact flags, schemas, and guarantees, and **developers new to multi-agent / Git-native workflows** who need clear mental models first. Good documentation serves both without sacrificing either:
+SwarmCNS speaks to two audiences at once — **experienced engineers** who want exact flags, schemas, and guarantees, and **developers new to multi-agent / Git-native workflows** who need clear mental models first. Good documentation serves both without sacrificing either:
 
 - **Start plain, then go deep (progressive disclosure):** Open every guide and major section by unpacking **what** this feature is, **why** it is useful, and **how** to use it in plain English — before diving into edge cases and reference details.
 - **Never dumb down technical accuracy:** Give power users **all** the options, config keys, CLI flags, security boundaries, and exact behaviors — organized cleanly in Markdown tables and copy-ready code blocks rather than dense paragraphs.
@@ -32,7 +32,7 @@ EOS speaks to two audiences at once — **experienced engineers** who want exact
 - **Short paragraphs (2–4 sentences max):** Break up any paragraph longer than ~4–5 lines into shorter paragraphs, a scannable bullet list, or a table.
 - **No "code-pill soup" inside prose:** Avoid cramming 6–15 inline backtick identifiers (`foo_bar`, `--flag-a`, `ClassNameError`, `a|b|c`) into a single prose sentence or bullet. Explain the concept in plain English first, then show the exact command or config cleanly in a fenced code block or a 2-column table.
 - **Keep bullets crisp (1–2 lines ideal):** Start each bullet with a **bold lead-in**, followed by a clear plain-English explanation and (where helpful) a direct link to the detailed doc or handbook.
-- **Define EOS terms naturally on first use** in introductory guides, or link to [docs/VOCABULARY.md](VOCABULARY.md).
+- **Define SwarmCNS terms naturally on first use** in introductory guides, or link to [docs/VOCABULARY.md](VOCABULARY.md).
 - **Use active, direct voice:** Prefer *"Run this command to verify the repository"* over *"Verification of the repository can be performed by executing..."*.
 
 ---
@@ -40,7 +40,7 @@ EOS speaks to two audiences at once — **experienced engineers** who want exact
 ## 3. Commands & Code Blocks (Copy-Ready Rule)
 
 - **Put every runnable command on its own line inside a fenced code block** (` ```sh ` or ` ```bash `) so readers get a 1-click copy button on GitHub and in IDEs.
-- **Never bury multi-flag runnable commands inline inside a paragraph.** Inline backticks are fine for mentioning a short subcommand name (like `` `epic.py doctor` ``) or a file path (like `` `eos/eos_repo_config.yaml` ``), but any command a human is meant to run belongs in its own fenced block.
+- **Never bury multi-flag runnable commands inline inside a paragraph.** Inline backticks are fine for mentioning a short subcommand name (like `` `epic.py doctor` ``) or a file path (like `` `eos/cns_repo_config.yaml` ``), but any command a human is meant to run belongs in its own fenced block.
 - **Annotate multi-step blocks with short `#` comments** explaining what each step does:
 
 ```sh
@@ -80,7 +80,7 @@ Every operational handbook in `docs/handbooks/` follows a consistent **5-Part Pr
 
 1. **`## 1. Executive Summary`** — Plain-English explanation of *what* the capability is, *why* it matters, *who* it is for, and its key mental model and non-destructive defaults. Define EOS-specific terms on first use and keep prose free of backtick soup.
 2. **`## 2. Real-World Use Cases`** — Concrete scenarios (role or team, trigger, and practical outcome) presented in a crisp table or scannable bullet list.
-3. **`## 3. Concrete High-Level Worked Example`** — One realistic end-to-end walkthrough showing what the workflow actually looks like in EOS (cards, board messages, verification receipts, Dashboard views).
+3. **`## 3. Concrete High-Level Worked Example`** — One realistic end-to-end walkthrough showing what the workflow actually looks like in SwarmCNS (cards, board messages, verification receipts, Dashboard views).
 4. **`## 4. Step-by-Step Setup & Implementation Guide`** — Numbered, actionable steps (*Step 1*, *Step 2*, ...) with copy-ready fenced code blocks.
 5. **`## 5. Full Technical Specification & Reference Details`** — 100% of deep technical specifications, architecture internals, CLI flags, YAML/JSON schemas, MCP tools, security boundaries, troubleshooting, and honest operational limits organized cleanly under `###` subheadings (reorganized, never deleted).
 6. **`## Related Documentation`** — Cross-links to sibling handbooks and core reference docs, ending every `##` section cleanly with `[↑ Back to Top](#table-of-contents)`.
@@ -91,7 +91,7 @@ Every operational handbook in `docs/handbooks/` follows a consistent **5-Part Pr
 
 - **Brand casing:** Always write capital-`M` **Metaswarm** / **Metaswarms** in prose (lowercase `metaswarm` only inside code, filenames, or URLs).
 - **Zero internal devlog talk in public docs:** Never include internal epic IDs (e.g., `(EPIC_002_SEC)`, `(EPIC_006_TRB)`), internal spec filenames, or "changed from previous draft" meta-commentary in public headings or user-facing prose (keep release history strictly in `CHANGELOG.md` and verification logs in `docs/VERIFICATION.md`).
-- **Keep version numbers synchronized** across `framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`, `README.md`, and `QUICKSTART.md`.
+- **Keep version numbers synchronized** across `framework/cns_version.py`, `framework/CNS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`, `README.md`, and `QUICKSTART.md`.
 - **Keep examples universal:** Never introduce real personal/private repo names, credentials, or non-synthetic project data.
 
 ---
@@ -102,7 +102,7 @@ Before committing documentation updates, run:
 
 ```sh
 python -m pytest -q tests/test_readme_and_quickstart.py
-python scripts/check_eos_invariants.py
+python scripts/check_cns_invariants.py
 ```
 
 Confirm:

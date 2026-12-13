@@ -17,10 +17,10 @@ from datetime import datetime, timezone
 import audit_state
 import claim_store
 
-import eos_config
+import cns_config
 DEFAULT = None
-REPO = eos_config.load_config().get('repo_id', 'example-project')
-AUTHORITY = eos_config.load_config().get('approval_authority', 'Project Owner')
+REPO = cns_config.load_config().get('repo_id', 'example-project')
+AUTHORITY = cns_config.load_config().get('approval_authority', 'Project Owner')
 
 def canonical(x): return json.dumps(x, ensure_ascii=False, sort_keys=True, indent=2).encode() + b'\n'
 def digest(x): return hashlib.sha256(x).hexdigest()

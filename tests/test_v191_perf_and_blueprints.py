@@ -27,9 +27,9 @@ if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 
 import epic  # noqa: E402
-import eos_blueprints  # noqa: E402
-import eos_config  # noqa: E402
-import eos_mandates  # noqa: E402
+import cns_blueprints  # noqa: E402
+import cns_config  # noqa: E402
+import cns_mandates  # noqa: E402
 import paper_trail  # noqa: E402
 import streams  # noqa: E402
 import test_readme_and_quickstart as rq_helpers  # noqa: E402
@@ -63,7 +63,7 @@ def _build_synthetic_repo(
             "    path: internal/private-epics\n"
             "    private: true\n"
         )
-    (root / "eos" / "eos_repo_config.yaml").write_text(cfg_txt, encoding="utf-8")
+    (root / "eos" / "cns_repo_config.yaml").write_text(cfg_txt, encoding="utf-8")
 
     specs = root / "specs"
     specs.mkdir(parents=True, exist_ok=True)
@@ -119,7 +119,7 @@ def test_streams_cold_50x500_eliminates_config_and_module_call_storms(tmp_path: 
     snap: dict = {}
     for _ in range(3):
         streams.clear_caches()
-        eos_config.clear_module_hook_cache()
+        cns_config.clear_module_hook_cache()
         t0 = time.perf_counter()
         snap = streams.collect_repo_snapshot(repo, lite=False)
         times_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -128,12 +128,12 @@ def test_streams_cold_50x500_eliminates_config_and_module_call_storms(tmp_path: 
     assert len(snap["items"]) == 500
     assert statistics.median(times_ms) < 2000.0, f"Cold 50x500 snapshot too slow: {times_ms}"
 
-    # Verify cProfile call counts to underlying eos_config functions are O(1), not O(2000+)
+    # Verify cProfile call counts to underlying cns_config functions are O(1), not O(2000+)
     streams.clear_caches()
-    eos_config.clear_module_hook_cache()
-    orig_load_cfg = eos_config.load_repo_config
-    orig_enabled_mods = eos_config.enabled_modules
-    orig_hooks_by_name = eos_config.module_hooks_by_name
+    cns_config.clear_module_hook_cache()
+    orig_load_cfg = cns_config.load_repo_config
+    orig_enabled_mods = cns_config.enabled_modules
+    orig_hooks_by_name = cns_config.module_hooks_by_name
 
     pr = cProfile.Profile()
     pr.enable()
@@ -150,9 +150,9 @@ def test_streams_cold_50x500_eliminates_config_and_module_call_storms(tmp_path: 
     assert counts_by_name.get("module_hooks_by_name", 0) <= 10
 
     # Ensure scoped patch was cleanly restored after return
-    assert eos_config.load_repo_config is orig_load_cfg
-    assert eos_config.enabled_modules is orig_enabled_mods
-    assert eos_config.module_hooks_by_name is orig_hooks_by_name
+    assert cns_config.load_repo_config is orig_load_cfg
+    assert cns_config.enabled_modules is orig_enabled_mods
+    assert cns_config.module_hooks_by_name is orig_hooks_by_name
 
 
 def test_streams_snapshot_parity_privacy_fresh_invalidation_and_thread_isolation(tmp_path: Path) -> None:
@@ -169,8 +169,8 @@ def test_streams_snapshot_parity_privacy_fresh_invalidation_and_thread_isolation
     assert "EPIC_001_SYN/S1-01" not in pub_uids  # card-level visibility: private excluded
     assert "EPIC_900_PRV/S1-01" not in pub_uids
 
-    # Edit eos_repo_config.yaml between calls WITHOUT calling clear_caches() -> zero stale cross-call state
-    (repo_b / "eos" / "eos_repo_config.yaml").write_text(
+    # Edit cns_repo_config.yaml between calls WITHOUT calling clear_caches() -> zero stale cross-call state
+    (repo_b / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: syn-perf\ntool_path: eos/epic.py\nsite:\n  title: Freshly Updated Title\n",
         encoding="utf-8",
     )
@@ -243,38 +243,38 @@ def test_pyproject_toml_pyyaml_and_windows_classifier() -> None:
 
 
 def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path) -> None:
-    tpls = eos_blueprints.list_card_templates()
+    tpls = cns_blueprints.list_card_templates()
     assert len(tpls) == 28
     tpl_by_name = {t["name"]: t for t in tpls}
 
     assert tpl_by_name["autoresearch-run"]["required_modules"] == ["experiments"]
     for name in ("lean-audit", "lean-sorry-fill"):
-        raw = yaml.safe_load((FRAMEWORK / "eos_templates" / "cards" / f"{name}.yaml").read_text(encoding="utf-8"))
+        raw = yaml.safe_load((FRAMEWORK / "cns_templates" / "cards" / f"{name}.yaml").read_text(encoding="utf-8"))
         assert raw["recommended_modules"] == ["lean"]
 
     # autoresearch-run rejects repos lacking the experiments module
     plain_repo = tmp_path / "plain_tpl"
     plain_repo.mkdir()
     (plain_repo / "eos").mkdir()
-    (plain_repo / "eos" / "eos_repo_config.yaml").write_text("repo_id: plain\n", encoding="utf-8")
-    eos_config.clear_module_hook_cache()
-    with pytest.raises(eos_blueprints.BlueprintError, match="experiments"):
-        eos_blueprints.render_card_from_template("autoresearch-run", repo_root=plain_repo)
+    (plain_repo / "eos" / "cns_repo_config.yaml").write_text("repo_id: plain\n", encoding="utf-8")
+    cns_config.clear_module_hook_cache()
+    with pytest.raises(cns_blueprints.BlueprintError, match="experiments"):
+        cns_blueprints.render_card_from_template("autoresearch-run", repo_root=plain_repo)
 
     # Strengthened templates render cleanly with zero leftover {{var}} tokens
     for tpl_name in ("human-gate", "ui-showcase-deck", "cross-seam-hunt", "lean-audit", "lean-sorry-fill"):
-        rendered = eos_blueprints.render_card_from_template(tpl_name, repo_root=plain_repo)
+        rendered = cns_blueprints.render_card_from_template(tpl_name, repo_root=plain_repo)
         assert "{{" not in rendered["title"] and "{{" not in rendered["scope"]
         assert len(rendered["scope"]) >= 250
 
-    bps = eos_blueprints.list_blueprints()
+    bps = cns_blueprints.list_blueprints()
     assert len(bps) == 19
     bp_by_name = {b["name"]: b for b in bps}
     assert "knowledge-curator-loop" in bp_by_name
     assert "evaluator-optimizer" in bp_by_name
 
     for bp in bps:
-        raw_bp = eos_blueprints.load_blueprint(bp["name"])
+        raw_bp = cns_blueprints.load_blueprint(bp["name"])
         cards = raw_bp["cards"]
         keys = {c["key"] for c in cards}
         assert len(keys) == len(cards)
@@ -284,8 +284,8 @@ def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path
             if c.get("template"):
                 assert c["template"] in tpl_by_name
 
-    # Validate all 9 mandate templates against eos_mandates linter
-    mandate_files = sorted((FRAMEWORK / "eos_templates" / "mandates").glob("*.yaml"))
+    # Validate all 9 mandate templates against cns_mandates linter
+    mandate_files = sorted((FRAMEWORK / "cns_templates" / "mandates").glob("*.yaml"))
     assert len(mandate_files) == 9
     primary_count = 0
     for mf in mandate_files:
@@ -295,7 +295,7 @@ def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path
         assert len(doc.get("rules") or []) >= 4
         if doc.get("preset_group") == "guided_primary":
             primary_count += 1
-        lint = eos_mandates.lint_policy(doc)
+        lint = cns_mandates.lint_policy(doc)
         assert lint["ok"] is True, f"Mandate {mf.name} lint errors: {lint['errors']}"
     assert primary_count == 3
 

@@ -18,13 +18,13 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_blueprints  # noqa: E402
-import eos_config  # noqa: E402
-import eos_methodologies  # noqa: E402
-import eos_skills  # noqa: E402
+import cns_blueprints  # noqa: E402
+import cns_config  # noqa: E402
+import cns_methodologies  # noqa: E402
+import cns_skills  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
-TEMPLATES = FRAMEWORK / "eos_templates"
+TEMPLATES = FRAMEWORK / "cns_templates"
 NEW_CARD_TEMPLATES = ("design-precedent-audit", "design-direction-portfolio", "design-pattern-spine")
 NEW_TEMPLATE_FILES = tuple(
     [TEMPLATES / "cards" / f"{n}.yaml" for n in NEW_CARD_TEMPLATES]
@@ -57,7 +57,7 @@ def _init_repo(tmp_path: Path, name: str = "dds-repo") -> tuple[Path, Path]:
     _git(repo, "config", "user.name", "Owner")
     (repo / ".gitignore").write_text(".eos-board/\n.eos-local/\n.eos-site/\n", encoding="utf-8")
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: dds-test\nworktree:\n  enabled: false\nvalidate:\n  worktree_check: false\n",
         encoding="utf-8",
     )
@@ -71,7 +71,7 @@ def _init_repo(tmp_path: Path, name: str = "dds-repo") -> tuple[Path, Path]:
 
 def _ensure_design_studio_team(repo: Path) -> None:
     """Workflow ``team: design_studio`` must resolve; stub it repo-locally if the built-in is absent."""
-    if (eos_blueprints.BUILTIN_TEMPLATES_ROOT / "teams" / "design_studio.yaml").is_file():
+    if (cns_blueprints.BUILTIN_TEMPLATES_ROOT / "teams" / "design_studio.yaml").is_file():
         return
     team_dir = repo / "eos" / "templates" / "teams"
     team_dir.mkdir(parents=True, exist_ok=True)
@@ -94,9 +94,9 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -125,19 +125,19 @@ def _write_skill(root: Path, slug: str, desc: str = "Local test skill.") -> Path
 
 
 def test_new_card_templates_load_render_and_encode_core_invariants() -> None:
-    by_name = {t["name"]: t for t in eos_blueprints.list_card_templates()}
+    by_name = {t["name"]: t for t in cns_blueprints.list_card_templates()}
     for slug in NEW_CARD_TEMPLATES:
         assert slug in by_name
         raw = yaml.safe_load((TEMPLATES / "cards" / f"{slug}.yaml").read_text(encoding="utf-8"))
         _assert_no_forbidden_keys(raw)
-        card = eos_blueprints.render_card_from_template(
+        card = cns_blueprints.render_card_from_template(
             slug, variables={"surface": "Orders Console", "product": "Acme", "precedent_source": "mobbin"}
         )
         assert "{{" not in card["title"] + card["scope"] + card["acceptance"]
         assert "Orders Console" in card["title"] or "Acme" in card["title"]
         assert card["status"] == "todo"
 
-    audit = eos_blueprints.render_card_from_template(
+    audit = cns_blueprints.render_card_from_template(
         "design-precedent-audit",
         variables={"surface": "Orders", "precedent_source": "auto", "refs_dir": "design/refs"},
     )
@@ -158,7 +158,7 @@ def test_new_card_templates_load_render_and_encode_core_invariants() -> None:
         assert anchor in text, anchor
     assert "never name an external product" in text.lower()
 
-    portfolio = eos_blueprints.render_card_from_template("design-direction-portfolio", variables={"surface": "Orders"})
+    portfolio = cns_blueprints.render_card_from_template("design-direction-portfolio", variables={"surface": "Orders"})
     ptext = portfolio["scope"] + "\n" + portfolio["acceptance"]
     for anchor in (
         "Current (Before)",
@@ -173,7 +173,7 @@ def test_new_card_templates_load_render_and_encode_core_invariants() -> None:
     ):
         assert anchor in ptext, anchor
 
-    spine = eos_blueprints.render_card_from_template("design-pattern-spine", variables={"product": "Acme"})
+    spine = cns_blueprints.render_card_from_template("design-pattern-spine", variables={"product": "Acme"})
     stext = spine["scope"] + "\n" + spine["acceptance"]
     for anchor in ("100%", "shared primitives", "token contract", "Do not start until"):
         assert anchor.lower() in stext.lower(), anchor
@@ -186,7 +186,7 @@ def test_new_template_files_are_universal_offline_and_trap_clean() -> None:
         raw = path.read_text(encoding="utf-8")
         assert "/Users/" not in raw and "Nova" not in raw
         assert not re.search(r"https?://", raw), f"{path.name} must not embed network URLs"
-        scan = eos_skills.scan_skill_content(raw)
+        scan = cns_skills.scan_skill_content(raw)
         assert scan["clean"] is True, f"{path.name}: {scan}"
 
 
@@ -196,7 +196,7 @@ def test_new_template_files_are_universal_offline_and_trap_clean() -> None:
 
 
 def test_blueprint_loads_with_documented_vars_and_cards() -> None:
-    bp = eos_blueprints.load_blueprint("design-direction-sprint")
+    bp = cns_blueprints.load_blueprint("design-direction-sprint")
     _assert_no_forbidden_keys(bp)
     assert bp["vars"]["precedent_source"] == "auto"
     assert bp["vars"]["refs_dir"] == ""
@@ -211,7 +211,7 @@ def test_blueprint_loads_with_documented_vars_and_cards() -> None:
     assert by_key["app_wide_pattern_spine"]["when"] == "include_app_wide_spine=true"
     for key in ("precedent_ia_audit", "direction_portfolio", "app_wide_pattern_spine"):
         assert by_key[key]["persona"] == "product_designer"
-    summary = {b["name"]: b for b in eos_blueprints.list_blueprints()}["design-direction-sprint"]
+    summary = {b["name"]: b for b in cns_blueprints.list_blueprints()}["design-direction-sprint"]
     assert summary["card_count"] == 6
 
 
@@ -220,7 +220,7 @@ def test_blueprint_loads_with_documented_vars_and_cards() -> None:
 def test_blueprint_apply_dry_run_matrix(tmp_path: Path, precedent_source: str, spine: str) -> None:
     _repo, ep_dir = _init_repo(tmp_path, f"matrix_{precedent_source}_{spine}")
     ep = epic_mod.load_epic(ep_dir)
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         ep,
         "design-direction-sprint",
         epic_mod=epic_mod,
@@ -259,7 +259,7 @@ def test_blueprint_apply_dry_run_matrix(tmp_path: Path, precedent_source: str, s
 def test_blueprint_precedent_variables_reach_audit_card_and_has_ui_gates_visual_qa(tmp_path: Path) -> None:
     _repo, ep_dir = _init_repo(tmp_path, "vars")
     ep = epic_mod.load_epic(ep_dir)
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         ep,
         "design-direction-sprint",
         epic_mod=epic_mod,
@@ -274,7 +274,7 @@ def test_blueprint_precedent_variables_reach_audit_card_and_has_ui_gates_visual_
     )
     assert len(res["cards"]) == 5
     assert not any("Visual QA" in c["title"] for c in res["cards"])
-    audit_scope = (ep_dir / "_eos" / "work" / f"{res['cards'][0]['id']}.md").read_text(encoding="utf-8")
+    audit_scope = (ep_dir / "_cns" / "work" / f"{res['cards'][0]['id']}.md").read_text(encoding="utf-8")
     assert "precedent_source=refs_dir" in audit_scope
     assert 'refs_dir="design/refs"' in audit_scope
     pick = next(c for c in res["cards"] if "Direction Pick" in c["title"])
@@ -286,7 +286,7 @@ def test_blueprint_real_apply_writes_valid_cards_and_gates_on_both_spine_modes(t
     for spine, count in (("true", 6), ("false", 5)):
         _repo, ep_dir = _init_repo(tmp_path, f"apply_{spine}")
         ep = epic_mod.load_epic(ep_dir)
-        res = eos_blueprints.apply_blueprint(
+        res = cns_blueprints.apply_blueprint(
             ep,
             "design-direction-sprint",
             epic_mod=epic_mod,
@@ -327,14 +327,14 @@ def _ancestors(cards: list[dict[str, Any]], card_id: str) -> set[str]:
 
 def test_design_to_delivery_workflow_plan_is_bounded_and_streamlined(tmp_path: Path) -> None:
     repo, _ep_dir = _init_repo(tmp_path, "wf")
-    wf = eos_blueprints.load_workflow("design-to-delivery", repo_root=repo)
+    wf = cns_blueprints.load_workflow("design-to-delivery", repo_root=repo)
     _assert_no_forbidden_keys(wf)
     assert wf["team"] == "design_studio"
-    listed = {w["name"]: w for w in eos_blueprints.list_workflows(include_blueprints=False, repo_root=repo)}
+    listed = {w["name"]: w for w in cns_blueprints.list_workflows(include_blueprints=False, repo_root=repo)}
     assert listed["design-to-delivery"]["kind"] == "workflow"
     assert listed["design-to-delivery"]["has_includes"] is True
 
-    plan = eos_blueprints.plan_workflow(
+    plan = cns_blueprints.plan_workflow(
         "design-to-delivery",
         repo_root=repo,
         variables={"product": "Acme", "feature": "Orders UX", "surface": "Orders Console"},
@@ -346,7 +346,7 @@ def test_design_to_delivery_workflow_plan_is_bounded_and_streamlined(tmp_path: P
     assert plan["max_depth"] == 4
     assert plan["included_workflows"] == ["design-direction-sprint", "rigorous-design-loop"]
     assert plan["card_count"] == len(plan["cards"]) == 11
-    assert plan["card_count"] <= eos_blueprints.HARD_MAX_WORKFLOW_CARDS
+    assert plan["card_count"] <= cns_blueprints.HARD_MAX_WORKFLOW_CARDS
     assert not any(w.startswith("Unknown workflow variable") for w in plan["warnings"])
 
     titles = [c["title"] for c in plan["cards"]]
@@ -363,7 +363,7 @@ def test_design_to_delivery_workflow_plan_is_bounded_and_streamlined(tmp_path: P
     assert pick["id"] in _ancestors(plan["cards"], critic["id"]), "design review must wait behind the direction pick"
     assert gates[1]["depends_on"]
 
-    lean = eos_blueprints.plan_workflow(
+    lean = cns_blueprints.plan_workflow(
         "design-to-delivery",
         repo_root=repo,
         variables={"feature": "Orders UX", "include_app_wide_spine": "false", "has_ui": "false"},
@@ -373,8 +373,8 @@ def test_design_to_delivery_workflow_plan_is_bounded_and_streamlined(tmp_path: P
     lean_pick = next(c for c in lean["cards"] if "Direction Pick" in c["title"])
     lean_critic = next(c for c in lean["cards"] if "Multi-Critic" in c["title"])
     assert lean_pick["id"] in lean_critic["depends_on"]
-    with pytest.raises(eos_blueprints.BlueprintError, match="max_depth=0"):
-        eos_blueprints.plan_workflow("design-to-delivery", repo_root=repo, max_depth=0)
+    with pytest.raises(cns_blueprints.BlueprintError, match="max_depth=0"):
+        cns_blueprints.plan_workflow("design-to-delivery", repo_root=repo, max_depth=0)
 
 
 # ---------------------------------------------------------------------------
@@ -387,7 +387,7 @@ def test_detect_capabilities_mobbin_and_craft_skill_present(tmp_path: Path) -> N
     home = tmp_path / "home"
     _write_skill(repo / ".agents" / "skills", "mobbin-search", "Look up shipped product screens.")
     _write_skill(home / ".gemini" / "config" / "skills", "modern-web-guidance", "Modern web craft guidance.")
-    caps = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=home)
+    caps = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=home)
     assert caps["mobbin_available"] is True
     assert caps["mobbin_skills"] == ["mobbin-search"]
     assert caps["craft_skills"] == ["modern-web-guidance"]
@@ -400,7 +400,7 @@ def test_detect_capabilities_mobbin_found_via_plugin_directory_name(tmp_path: Pa
     repo.mkdir()
     home = tmp_path / "home"
     _write_skill(home / ".gemini" / "config" / "plugins" / "mobbin" / "skills", "search-screens", "Screens.")
-    caps = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=home)
+    caps = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=home)
     assert caps["mobbin_available"] is True
     assert caps["recommended_precedent_mode"] == "mobbin"
 
@@ -408,27 +408,27 @@ def test_detect_capabilities_mobbin_found_via_plugin_directory_name(tmp_path: Pa
 def test_detect_capabilities_only_craft_skill_gives_polite_tip_and_fallback_mode(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     _write_skill(repo / ".claude" / "skills", "modern-web-guidance")
-    caps = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "empty_home")
+    caps = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "empty_home")
     assert caps["mobbin_available"] is False
     assert caps["craft_skills"] == ["modern-web-guidance"]
     assert caps["recommended_precedent_mode"] == "refs_dir_or_first_principles"
     tip = caps["mobbin_install_tip"]
     assert tip.startswith("Tip: Install the Mobbin MCP/plugin")
     assert "refs_dir" in tip and "first-principles" in tip and "offline" in tip
-    assert tip == eos_methodologies.DESIGN_SPRINT_MOBBIN_TIP
+    assert tip == cns_methodologies.DESIGN_SPRINT_MOBBIN_TIP
 
 
 def test_detect_capabilities_neither_present_still_returns_clean_offline_fallback(tmp_path: Path) -> None:
     repo = tmp_path / "bare"
     repo.mkdir()
-    caps = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "no_home")
+    caps = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "no_home")
     assert caps["mobbin_available"] is False
     assert caps["mobbin_skills"] == [] and caps["craft_skills"] == []
     assert caps["recommended_precedent_mode"] == "refs_dir_or_first_principles"
     assert caps["mobbin_install_tip"]
     # The whole sprint still plans and applies with nothing installed.
     _r, ep_dir = _init_repo(tmp_path, "offline")
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         epic_mod.load_epic(ep_dir),
         "design-direction-sprint",
         epic_mod=epic_mod,
@@ -443,7 +443,7 @@ def test_detect_capabilities_extra_roots_and_symlink_safety(tmp_path: Path) -> N
     repo.mkdir()
     extra = tmp_path / "extra_skills"
     _write_skill(extra, "ui-design-kit")
-    caps = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "h", extra_roots=[extra])
+    caps = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "h", extra_roots=[extra])
     assert caps["craft_skills"] == ["ui-design-kit"]
 
     # A symlinked skills root must be ignored (never followed).
@@ -451,7 +451,7 @@ def test_detect_capabilities_extra_roots_and_symlink_safety(tmp_path: Path) -> N
     _write_skill(outside, "mobbin-evil")
     (repo / ".agents").mkdir()
     (repo / ".agents" / "skills").symlink_to(outside, target_is_directory=True)
-    caps2 = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "h")
+    caps2 = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=tmp_path / "h")
     assert caps2["mobbin_available"] is False
 
 
@@ -460,13 +460,13 @@ def test_detect_capabilities_can_skip_user_homes(tmp_path: Path) -> None:
     repo.mkdir()
     home = tmp_path / "home"
     _write_skill(home / ".agents" / "skills", "mobbin-search")
-    assert eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=home)["mobbin_available"] is True
-    skipped = eos_methodologies.detect_design_sprint_capabilities(repo, home_dir=home, include_user_homes=False)
+    assert cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=home)["mobbin_available"] is True
+    skipped = cns_methodologies.detect_design_sprint_capabilities(repo, home_dir=home, include_user_homes=False)
     assert skipped["mobbin_available"] is False and skipped["user_homes_scanned"] is False
 
 
 def test_methodologies_module_stays_stdlib_offline_and_subprocess_free() -> None:
-    tree = ast.parse((FRAMEWORK / "eos_methodologies.py").read_text(encoding="utf-8"))
+    tree = ast.parse((FRAMEWORK / "cns_methodologies.py").read_text(encoding="utf-8"))
     banned = {"subprocess", "socket", "urllib", "http", "requests", "httpx", "aiohttp", "ftplib", "smtplib"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -493,9 +493,9 @@ def test_methodologies_module_stays_stdlib_offline_and_subprocess_free() -> None
 def test_recommend_routes_design_direction_queries(tmp_path: Path, query: str) -> None:
     repo = tmp_path / "bare"
     repo.mkdir()
-    recs = eos_methodologies.recommend_methodologies(repo, query, include_user_homes=False)
+    recs = cns_methodologies.recommend_methodologies(repo, query, include_user_homes=False)
     ids = [r["id"] for r in recs]
-    assert len(recs) <= eos_methodologies.MAX_RECOMMEND_LIMIT
+    assert len(recs) <= cns_methodologies.MAX_RECOMMEND_LIMIT
     assert "blueprint:design-direction-sprint" in ids, ids
     assert "composable_workflow:design-to-delivery" in ids, ids
     routed = [
@@ -503,7 +503,7 @@ def test_recommend_routes_design_direction_queries(tmp_path: Path, query: str) -
     ]
     assert all(r["verdict"] == "allow_direct" for r in routed)
     assert all(r["capability_note"].startswith("mobbin:") for r in routed)
-    footer = eos_methodologies.format_methodology_recommendations(recs)
+    footer = cns_methodologies.format_methodology_recommendations(recs)
     assert 1 <= len(footer.splitlines()) <= 3
     assert "mobbin:" in footer
 
@@ -511,11 +511,11 @@ def test_recommend_routes_design_direction_queries(tmp_path: Path, query: str) -
 def test_recommend_surfaces_mobbin_available_note_and_ignores_unrelated_queries(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     _write_skill(repo / ".agents" / "skills", "mobbin-search")
-    recs = eos_methodologies.recommend_methodologies(repo, "design sprint visual direction", include_user_homes=False)
+    recs = cns_methodologies.recommend_methodologies(repo, "design sprint visual direction", include_user_homes=False)
     notes = {r["capability_note"] for r in recs if "capability_note" in r}
     assert notes == {"mobbin: available"}
 
-    unrelated = eos_methodologies.recommend_methodologies(repo, "fix flaky database migration test", include_user_homes=False)
+    unrelated = cns_methodologies.recommend_methodologies(repo, "fix flaky database migration test", include_user_homes=False)
     assert all("capability_note" not in r for r in unrelated)
     assert not {r["id"] for r in unrelated} & {
         "blueprint:design-direction-sprint",
@@ -525,13 +525,13 @@ def test_recommend_surfaces_mobbin_available_note_and_ignores_unrelated_queries(
 
 def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path: Path) -> None:
     """Every product_designer card materialized by design-direction-sprint passes read-only claim containment."""
-    import eos_config  # noqa: PLC0415
-    import eos_security  # noqa: PLC0415
+    import cns_config  # noqa: PLC0415
+    import cns_security  # noqa: PLC0415
     import epic  # noqa: PLC0415
 
     repo, ep_dir = _init_repo(tmp_path, "pd_claim_ok")
     ep = epic.load_epic(ep_dir)
-    res = eos_blueprints.apply_blueprint(
+    res = cns_blueprints.apply_blueprint(
         ep,
         "design-direction-sprint",
         epic_mod=epic,
@@ -540,7 +540,7 @@ def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path:
         dry_run=False,
     )
     assert "product_designer" in res["enabled_personas"]
-    cfg = eos_config.load_repo_config(repo_root=repo)
+    cfg = cns_config.load_repo_config(repo_root=repo)
     ep_after = epic.load_epic(ep_dir)
     cards_map, errs = epic.load_cards(ep_after)
     assert errs == []
@@ -550,7 +550,7 @@ def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path:
     for card in pd_cards:
         owns = card.lst("owns_paths")
         assert owns, f"{card.id} must have explicit non-empty owns_paths"
-        chk = eos_security.check_persona_claim_permission(
+        chk = cns_security.check_persona_claim_permission(
             "product_designer",
             owns,
             cfg,
@@ -561,7 +561,7 @@ def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path:
         assert chk["allowed"] is True, f"{card.id} owns={owns} rejected: {chk}"
 
     # Production code and raw HTML files remain strictly blocked for read-only product_designer.
-    blocked_html = eos_security.check_persona_claim_permission(
+    blocked_html = cns_security.check_persona_claim_permission(
         "product_designer",
         ["specs/design_sprint/portfolio/index.html"],
         cfg,
@@ -570,7 +570,7 @@ def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path:
         enforce_empty_owns=True,
     )
     assert blocked_html["allowed"] is False
-    blocked_py = eos_security.check_persona_claim_permission(
+    blocked_py = cns_security.check_persona_claim_permission(
         "product_designer",
         ["framework/epic.py"],
         cfg,
@@ -593,7 +593,7 @@ def test_detect_design_sprint_capabilities_blocks_traversal_and_symlink_extra_ro
     except (OSError, NotImplementedError):
         pytest.skip("symlinks unsupported on this filesystem")
 
-    caps_trav = eos_methodologies.detect_design_sprint_capabilities(
+    caps_trav = cns_methodologies.detect_design_sprint_capabilities(
         repo,
         extra_roots=["../outside/skills"],
         include_user_homes=False,
@@ -601,7 +601,7 @@ def test_detect_design_sprint_capabilities_blocks_traversal_and_symlink_extra_ro
     assert caps_trav["mobbin_available"] is False
     assert caps_trav["mobbin_skills"] == []
 
-    caps_sym = eos_methodologies.detect_design_sprint_capabilities(
+    caps_sym = cns_methodologies.detect_design_sprint_capabilities(
         repo,
         extra_roots=["link_parent/skills"],
         include_user_homes=False,
@@ -611,11 +611,11 @@ def test_detect_design_sprint_capabilities_blocks_traversal_and_symlink_extra_ro
 
     # recommend_methodologies with untrusted repo-configured skill_roots must also block escape.
     (repo / "eos").mkdir(parents=True, exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "methodologies:\n  skill_roots:\n    - ../outside/skills\n    - link_parent/skills\n",
         encoding="utf-8",
     )
-    recs = eos_methodologies.recommend_methodologies(
+    recs = cns_methodologies.recommend_methodologies(
         repo,
         "run a design sprint visual direction",
         include_user_homes=False,
@@ -627,7 +627,7 @@ def test_detect_design_sprint_capabilities_blocks_traversal_and_symlink_extra_ro
 def test_product_designer_git_claim_write_release_new_subdir_and_blocks_code(tmp_path: Path) -> None:
     """Real git repo: product_designer can claim, write untracked specs/design_sprint/*.md, and release."""
     import subprocess  # noqa: PLC0415
-    import eos_security  # noqa: PLC0415
+    import cns_security  # noqa: PLC0415
     import epic  # noqa: PLC0415
 
     repo, ep_dir = _init_repo(tmp_path, "pd_git_release")
@@ -637,7 +637,7 @@ def test_product_designer_git_claim_write_release_new_subdir_and_blocks_code(tmp
     (repo / ".gitignore").write_text(".eos-board/\n.eos-site/\n.eos-local/\n", encoding="utf-8")
 
     ep = epic.load_epic(ep_dir)
-    eos_blueprints.apply_blueprint(
+    cns_blueprints.apply_blueprint(
         ep,
         "design-direction-sprint",
         epic_mod=epic,
@@ -677,7 +677,7 @@ def test_product_designer_git_claim_write_release_new_subdir_and_blocks_code(tmp
     epic.claim_card(epic.load_epic(ep_dir), portfolio_card.id, agent="product_designer")
     bad_html = repo / "specs" / "design_sprint" / "leak.html"
     bad_html.write_text("<script>alert(1)</script>", encoding="utf-8")
-    with pytest.raises(eos_security.PersonaPermissionError):
+    with pytest.raises(cns_security.PersonaPermissionError):
         epic.release_card(
             epic.load_epic(ep_dir),
             portfolio_card.id,

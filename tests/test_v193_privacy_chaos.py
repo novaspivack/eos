@@ -6,7 +6,7 @@ Pure Python 3.9+ stdlib + PyYAML + pytest + sibling EOS modules (zero third-part
   3. Symlink & path-traversal fuzzing against `add_privacy_exception`, `pin_repo_privacy_posture`,
      `run_publish_audit`, and `move_card_to_private_stream`.
   4. Randomized `PRIV-06` one-way public/private reference fuzzing (zero false negatives; valid Private -> Public passes).
-  5. Unified `eos_secret_patterns` + `check_eos_invariants.SECRET_PATTERNS` fuzzing (synthetic tokens, DB URLs,
+  5. Unified `cns_secret_patterns` + `check_cns_invariants.SECRET_PATTERNS` fuzzing (synthetic tokens, DB URLs,
      PEMs, Luhn-valid/invalid PANs, SSNs, local home paths — zero raw echo).
   6. Positive, negative, and valid-pass unit tests for `check_always_on_context_budget()`,
      unified `check_public_secret_hygiene()`, and `check_v193_privacy_post_guards()`.
@@ -36,12 +36,12 @@ for _p in (REPO_ROOT, FRAMEWORK_DIR, SCRIPTS_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants as inv  # noqa: E402
-import eos_config  # noqa: E402
-import eos_init  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_publish_audit  # noqa: E402
-import eos_secret_patterns  # noqa: E402
+import check_cns_invariants as inv  # noqa: E402
+import cns_config  # noqa: E402
+import cns_init  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_publish_audit  # noqa: E402
+import cns_secret_patterns  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -58,10 +58,10 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -91,14 +91,14 @@ def _init_git_repo(
     if remote_url:
         _git(repo, "remote", "add", "origin", remote_url)
     install_mod.install(repo, with_starter=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg["repo_id"] = name
     if posture:
         cfg["privacy"] = {"repo_posture": posture}
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     (repo / ".gitignore").write_text(
-        "\n".join([*eos_init.REQUIRED_GITIGNORE_ENTRIES, ".eos-local/", ".eos-board/", "internal/private/"]) + "\n",
+        "\n".join([*cns_init.REQUIRED_GITIGNORE_ENTRIES, ".eos-local/", ".eos-board/", "internal/private/"]) + "\n",
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
@@ -130,9 +130,9 @@ def test_chaos_visibility_exception_gate_384_states_and_hostile_inputs() -> None
     rng = random.Random(20261211)
     all_states = list(
         itertools.product(
-            eos_privacy.VISIBILITY_GATE_POSTURES,
-            eos_privacy.VISIBILITY_GATE_CONTENT_CLASSES,
-            eos_privacy.VISIBILITY_GATE_SURFACES,
+            cns_privacy.VISIBILITY_GATE_POSTURES,
+            cns_privacy.VISIBILITY_GATE_CONTENT_CLASSES,
+            cns_privacy.VISIBILITY_GATE_SURFACES,
             (False, True),
             (False, True),
             (False, True),
@@ -142,10 +142,10 @@ def test_chaos_visibility_exception_gate_384_states_and_hostile_inputs() -> None
     rng.shuffle(all_states)
 
     for posture, content_cls, surface, pin_ok, floor_blocked, exc_ok in all_states:
-        dec = eos_privacy.evaluate_visibility_exception_gate(
+        dec = cns_privacy.evaluate_visibility_exception_gate(
             posture, content_cls, surface, pin_ok, floor_blocked, exc_ok
         )
-        assert dec in eos_privacy.VISIBILITY_GATE_DECISIONS
+        assert dec in cns_privacy.VISIBILITY_GATE_DECISIONS
         if content_cls == "raw_credential_or_eos_local_secret":
             assert dec == "deny_hard_never_commit"
         if not pin_ok and content_cls == "confidential_business_or_pii" and surface == "git_tracked":
@@ -173,13 +173,13 @@ def test_chaos_visibility_exception_gate_384_states_and_hostile_inputs() -> None
         bad = rng.choice(hostile_vals)
         axis = rng.randrange(3)
         args: list[Any] = [
-            rng.choice(eos_privacy.VISIBILITY_GATE_POSTURES),
-            rng.choice(eos_privacy.VISIBILITY_GATE_CONTENT_CLASSES),
-            rng.choice(eos_privacy.VISIBILITY_GATE_SURFACES),
+            rng.choice(cns_privacy.VISIBILITY_GATE_POSTURES),
+            rng.choice(cns_privacy.VISIBILITY_GATE_CONTENT_CLASSES),
+            rng.choice(cns_privacy.VISIBILITY_GATE_SURFACES),
         ]
         args[axis] = bad
         with pytest.raises(ValueError):
-            eos_privacy.evaluate_visibility_exception_gate(
+            cns_privacy.evaluate_visibility_exception_gate(
                 args[0], args[1], args[2], rng.choice((False, True)), rng.choice((False, True)), rng.choice((False, True))
             )
 
@@ -192,7 +192,7 @@ def test_chaos_visibility_exception_gate_384_states_and_hostile_inputs() -> None
 def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path: Path) -> None:
     rng = random.Random(20261212)
     repo = _init_git_repo(tmp_path, "chaos_perm_repo", remote_url="https://github.com/example/chaos.git")
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
 
     target_doc = repo / "docs" / "notes.md"
     target_doc.parent.mkdir(parents=True, exist_ok=True)
@@ -204,7 +204,7 @@ def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path
         "raw_credential",
         "raw_credential_or_eos_local_secret",
         "secret",
-        "eos_local_secret",
+        "cns_local_secret",
         "ssn",
         "payment_pan",
         "pem_private_key",
@@ -219,27 +219,27 @@ def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path
     bad_surfaces = ["mcp", "agent", "autopilot", "cron", "webhook", "", "cli", "ADMIN"]
     for _ in range(40):
         l0 = rng.choice(layer0_rules)
-        with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_info:
-            eos_privacy.add_privacy_exception(
+        with pytest.raises(cns_privacy.PrivacyPolicyError) as exc_info:
+            cns_privacy.add_privacy_exception(
                 repo, "docs/notes.md", l0, "attempt bypass", caller_surface=rng.choice(("cli_tty", "dashboard_human"))
             )
         assert exc_info.value.decision == "deny_hard_never_commit"
 
         bad_surf = rng.choice(bad_surfaces)
-        with pytest.raises(eos_privacy.PrivacyPolicyError) as surf_exc:
-            eos_privacy.add_privacy_exception(
+        with pytest.raises(cns_privacy.PrivacyPolicyError) as surf_exc:
+            cns_privacy.add_privacy_exception(
                 repo, "docs/notes.md", "PRIV-02", "agent attempt", caller_surface=bad_surf
             )
         assert surf_exc.value.decision == "deny_human_only_wall"
 
     # Seeded trials across postures x master policy x tamper x TOCTOU mutation
     for trial in range(12):
-        posture = rng.choice(eos_privacy.VALID_REPO_POSTURES)
-        pin_res = eos_privacy.pin_repo_privacy_posture(repo, posture, by="human", update_config=True)
+        posture = rng.choice(cns_privacy.VALID_REPO_POSTURES)
+        pin_res = cns_privacy.pin_repo_privacy_posture(repo, posture, by="human", update_config=True)
         assert pin_res["ok"] is True
 
         floor_cat = f"floor_cat_{trial}"
-        other_posture = rng.choice([p for p in eos_privacy.VALID_REPO_POSTURES if p != posture])
+        other_posture = rng.choice([p for p in cns_privacy.VALID_REPO_POSTURES if p != posture])
         posture_cat = f"posture_cat_{trial}"
         other_cat = f"other_cat_{trial}"
         master_policy = {
@@ -254,22 +254,22 @@ def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path
                 },
             }
         }
-        pol = eos_privacy.load_privacy_policy(repo, master_policy=master_policy)
+        pol = cns_privacy.load_privacy_policy(repo, master_policy=master_policy)
         assert pol["repo_posture"] == posture
         assert posture_cat in pol["force_private_categories"]
         assert other_cat not in pol["force_private_categories"]
         assert floor_cat in pol["hard_floor_categories"]
-        assert eos_privacy.card_matches_private_policy(stream_category=floor_cat, policy=pol, repo_root=repo) is True
+        assert cns_privacy.card_matches_private_policy(stream_category=floor_cat, policy=pol, repo_root=repo) is True
 
         # repo_private matches private policy ONLY when posture is public or private_may_publish
-        rp_match = eos_privacy.card_matches_private_policy(visibility="repo_private", policy=pol, repo_root=repo)
+        rp_match = cns_privacy.card_matches_private_policy(visibility="repo_private", policy=pol, repo_root=repo)
         assert rp_match is (posture in ("public", "private_may_publish"))
         # local_private ALWAYS matches private policy
-        assert eos_privacy.card_matches_private_policy(visibility="local_private", policy=pol, repo_root=repo) is True
+        assert cns_privacy.card_matches_private_policy(visibility="local_private", policy=pol, repo_root=repo) is True
 
         # Valid TOCTOU exception binds to exact SHA-256
         target_doc.write_text(f"Trial {trial} confidential memo v1\n", encoding="utf-8")
-        exc = eos_privacy.add_privacy_exception(
+        exc = cns_privacy.add_privacy_exception(
             repo,
             "docs/notes.md",
             "PRIV-02",
@@ -277,16 +277,16 @@ def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path
             expires_at="2099-12-31T23:59:59Z",
             caller_surface=rng.choice(("cli_tty", "dashboard_human")),
         )
-        assert eos_privacy.has_valid_privacy_exception(repo, "docs/notes.md", "PRIV-02")["valid"] is True
+        assert cns_privacy.has_valid_privacy_exception(repo, "docs/notes.md", "PRIV-02")["valid"] is True
 
         # Mutate file content -> TOCTOU MUST invalidate
         target_doc.write_text(f"Trial {trial} confidential memo v2 + secret\n", encoding="utf-8")
-        inv_chk = eos_privacy.has_valid_privacy_exception(repo, "docs/notes.md", "PRIV-02")
+        inv_chk = cns_privacy.has_valid_privacy_exception(repo, "docs/notes.md", "PRIV-02")
         assert inv_chk["valid"] is False
         assert inv_chk["reason"] == "content_sha256_mismatch"
 
         # Expired exception MUST fail
-        exp_exc = eos_privacy.add_privacy_exception(
+        exp_exc = cns_privacy.add_privacy_exception(
             repo,
             "docs/notes.md",
             "PRIV-02",
@@ -294,15 +294,15 @@ def test_chaos_posture_master_policy_pin_tamper_and_toctou_permutations(tmp_path
             expires_at="2020-01-01T00:00:00Z",
             caller_surface="cli_tty",
         )
-        assert eos_privacy.has_valid_privacy_exception(repo, "docs/notes.md", "PRIV-02")["reason"] == "expired"
-        assert eos_privacy.revoke_privacy_exception(repo, exc["id"]) is True
-        assert eos_privacy.revoke_privacy_exception(repo, exp_exc["id"]) is True
+        assert cns_privacy.has_valid_privacy_exception(repo, "docs/notes.md", "PRIV-02")["reason"] == "expired"
+        assert cns_privacy.revoke_privacy_exception(repo, exc["id"]) is True
+        assert cns_privacy.revoke_privacy_exception(repo, exp_exc["id"]) is True
 
         # Config tamper MUST break pin verification fail-closed
         cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
         cfg["privacy"]["repo_posture"] = other_posture
         cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-        tamper = eos_privacy.verify_repo_privacy_pin(repo, policy=pol)
+        tamper = cns_privacy.verify_repo_privacy_pin(repo, policy=pol)
         assert tamper["valid"] is False
         assert tamper["reason"] == "deny_policy_pin_tampered"
 
@@ -323,7 +323,7 @@ def test_chaos_symlink_and_path_traversal_across_privacy_and_audit(tmp_path: Pat
     # Create private stream for move_card_to_private_stream tests
     priv_epic_dir = repo / ".eos-local" / "streams" / "crm" / "EPIC_099_CRM"
     epic_mod.init_epic(priv_epic_dir, "EPIC_099_CRM", "Private CRM", light=True)
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: crm\n    title: CRM\n    kind: epic_stream\n    category: crm\n"
         f"    path: {priv_epic_dir.relative_to(repo).as_posix()}\n    private: true\n",
         encoding="utf-8",
@@ -357,41 +357,41 @@ def test_chaos_symlink_and_path_traversal_across_privacy_and_audit(tmp_path: Pat
         traversal_paths.append(f"{seg}payload_{rng.randint(1, 999)}.md")
 
     for bad_rel in traversal_paths:
-        with pytest.raises((eos_privacy.PrivacyPolicyError, ValueError)):
-            eos_privacy.add_privacy_exception(
+        with pytest.raises((cns_privacy.PrivacyPolicyError, ValueError)):
+            cns_privacy.add_privacy_exception(
                 repo, bad_rel, "PRIV-02", "fuzz traversal", caller_surface="cli_tty"
             )
-        with pytest.raises((eos_privacy.PrivacyPolicyError, ValueError)):
-            eos_privacy.move_card_to_private_stream(
+        with pytest.raises((cns_privacy.PrivacyPolicyError, ValueError)):
+            cns_privacy.move_card_to_private_stream(
                 repo, card_path=bad_rel, target_stream_id="crm"
             )
 
     # Pinning with symlinked out-of-band ledger file (~/.eos/repo_privacy_ledger.json) MUST fail closed
-    eos_home_dir = Path(os.environ["EOS_GLOBAL_HOME"])
-    eos_home_dir.mkdir(parents=True, exist_ok=True)
-    default_ledger = eos_home_dir / "repo_privacy_ledger.json"
+    cns_home_dir = Path(os.environ["CNS_GLOBAL_HOME"])
+    cns_home_dir.mkdir(parents=True, exist_ok=True)
+    default_ledger = cns_home_dir / "repo_privacy_ledger.json"
     default_ledger.symlink_to(outside / "ledger_target.json")
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_privacy.pin_repo_privacy_posture(repo, "public")
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_privacy.pin_repo_privacy_posture(repo, "public")
     default_ledger.unlink()
 
     # Pinning with invalid posture MUST fail closed
     for bad_posture in ("", "public_private", "open", "../public", "invalid_posture"):
-        with pytest.raises(eos_privacy.PrivacyPolicyError):
-            eos_privacy.pin_repo_privacy_posture(repo, bad_posture)
+        with pytest.raises(cns_privacy.PrivacyPolicyError):
+            cns_privacy.pin_repo_privacy_posture(repo, bad_posture)
 
     # run_publish_audit handles symlinked output_path / tracked output_path safely & ignores outside escapes
     sym_out = tmp_path / "sym_audit_out.md"
     sym_out.symlink_to(outside / "audit_out.md")
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_publish_audit.run_publish_audit(repo, output_path=sym_out, write_report=True)
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_publish_audit.run_publish_audit(repo, output_path=sym_out, write_report=True)
 
     tracked_out = repo / "README.md"
-    with pytest.raises(eos_privacy.PrivacyPolicyError):
-        eos_publish_audit.run_publish_audit(repo, output_path=tracked_out, write_report=True, allow_tracked_output=False)
+    with pytest.raises(cns_privacy.PrivacyPolicyError):
+        cns_publish_audit.run_publish_audit(repo, output_path=tracked_out, write_report=True, allow_tracked_output=False)
 
     # Clean audit completes cleanly without crashing on working-tree symlinks
-    audit_rep = eos_publish_audit.run_publish_audit(repo, write_report=False)
+    audit_rep = cns_publish_audit.run_publish_audit(repo, write_report=False)
     assert "verdict" in audit_rep
     assert "TOP_SECRET" not in json.dumps(audit_rep)
 
@@ -408,7 +408,7 @@ def test_chaos_priv06_one_way_reference_fuzzing(tmp_path: Path) -> None:
     priv_epic_id = "EPIC_098_SEC"
     priv_epic_dir = repo / ".eos-local" / "streams" / "vault" / priv_epic_id
     epic_mod.init_epic(priv_epic_dir, priv_epic_id, "Private Vault", light=True)
-    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+    (repo / ".eos-local" / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: vault\n    title: Vault\n    kind: epic_stream\n    category: crm\n"
         f"    path: {priv_epic_dir.relative_to(repo).as_posix()}\n    private: true\n",
         encoding="utf-8",
@@ -418,7 +418,7 @@ def test_chaos_priv06_one_way_reference_fuzzing(tmp_path: Path) -> None:
     clean_card = epic_mod.new_card(pub_epic, "S1-10", "Public Safe Card", "S1", scope="Public API.", status="todo")
 
     # Valid opaque companion boolean on public card passes PRIV-06
-    assert eos_privacy.check_priv06_references(
+    assert cns_privacy.check_priv06_references(
         repo,
         card_path=clean_card,
         meta={"id": "S1-10", "visibility": "public", "has_private_companion": True},
@@ -435,7 +435,7 @@ def test_chaos_priv06_one_way_reference_fuzzing(tmp_path: Path) -> None:
         scope="Internal companion.",
         status="todo",
     )
-    assert eos_privacy.check_priv06_references(
+    assert cns_privacy.check_priv06_references(
         repo,
         card_path=priv_card,
         meta={"id": "CRM-01", "visibility": "private", "public_ref": "EPIC_000_EOS/S1-10"},
@@ -469,12 +469,12 @@ def test_chaos_priv06_one_way_reference_fuzzing(tmp_path: Path) -> None:
             # Inline code is flagged for configured private stream paths & private epic IDs
             target = rng.choice([f".eos-local/streams/vault/{priv_epic_id}/_eos/work/CRM-01.md", f"{priv_epic_id}/CRM-01"])
             body = f"Linked to `{target}` in notes."
-        hits = eos_privacy.check_priv06_references(repo, card_path=clean_card, meta=meta, body=body)
+        hits = cns_privacy.check_priv06_references(repo, card_path=clean_card, meta=meta, body=body)
         assert hits and hits[0]["code"] == "PRIV-06", f"PRIV-06 missed leak mode={mode} target={target!r}"
 
 
 # ---------------------------------------------------------------------------
-# 5. Unified eos_secret_patterns + check_eos_invariants.SECRET_PATTERNS Fuzzing
+# 5. Unified cns_secret_patterns + check_cns_invariants.SECRET_PATTERNS Fuzzing
 # ---------------------------------------------------------------------------
 
 
@@ -506,35 +506,35 @@ def test_chaos_unified_secret_patterns_fuzzing_and_redaction() -> None:
         ]
         for tok in tokens:
             line = f"config_val={tok} # trailing"
-            hits = eos_secret_patterns.scan_secrets(line)
+            hits = cns_secret_patterns.scan_secrets(line)
             assert hits, f"scan_secrets missed {tok!r}"
-            assert eos_secret_patterns.has_raw_credential(line) is True
+            assert cns_secret_patterns.has_raw_credential(line) is True
             assert tok not in json.dumps(hits), f"Raw secret echoed in scan_secrets preview for {tok!r}"
-            redacted = eos_secret_patterns.redact_secrets(line)
+            redacted = cns_secret_patterns.redact_secrets(line)
             assert tok not in redacted, f"Raw secret echoed after redact_secrets for {tok!r}"
             assert "[REDACTED]" in redacted
             assert any(pat.search(line) for _lbl, pat in inv.SECRET_PATTERNS), (
-                f"check_eos_invariants.SECRET_PATTERNS missed {tok!r}"
+                f"check_cns_invariants.SECRET_PATTERNS missed {tok!r}"
             )
 
         # Synthetic SSN and Luhn-valid vs Luhn-invalid PAN
         ssn = f"{rng.randint(100, 899)}-{rng.randint(10, 99)}-{rng.randint(1000, 9999)}"
-        assert eos_secret_patterns.has_raw_credential(f"ssn={ssn}") is True
-        assert ssn not in eos_secret_patterns.redact_secrets(f"ssn={ssn}")
+        assert cns_secret_patterns.has_raw_credential(f"ssn={ssn}") is True
+        assert ssn not in cns_secret_patterns.redact_secrets(f"ssn={ssn}")
 
         pan_prefix = "4" + "".join(str(rng.randrange(10)) for _ in range(14))
         valid_pan = _luhn_complete(pan_prefix)
         last_d = (int(valid_pan[-1]) + 1) % 10
         invalid_pan = valid_pan[:-1] + str(last_d)
-        assert eos_secret_patterns.has_raw_credential(f"pan={valid_pan}") is True
-        assert eos_secret_patterns.has_raw_credential(f"pan={invalid_pan}") is False
-        assert valid_pan not in eos_secret_patterns.redact_secrets(f"pan={valid_pan}")
+        assert cns_secret_patterns.has_raw_credential(f"pan={valid_pan}") is True
+        assert cns_secret_patterns.has_raw_credential(f"pan={invalid_pan}") is False
+        assert valid_pan not in cns_secret_patterns.redact_secrets(f"pan={valid_pan}")
 
         # Local home paths (/Users/... and /home/...)
         home_sample = rng.choice(["/Users/", "/home/"]) + f"user_{_rand_tok(6)}/repo/secret.key"
-        assert eos_secret_patterns.LOCAL_HOME_PATH_PATTERN.search(home_sample)
+        assert cns_secret_patterns.LOCAL_HOME_PATH_PATTERN.search(home_sample)
         assert any(pat.search(home_sample) for _lbl, pat in inv.SECRET_PATTERNS)
-        assert home_sample not in eos_secret_patterns.redact_secrets(home_sample)
+        assert home_sample not in cns_secret_patterns.redact_secrets(home_sample)
 
 
 # ---------------------------------------------------------------------------
@@ -552,13 +552,13 @@ def test_always_on_context_budget_ratchet_positive_negative_and_repo_pass(tmp_pa
     # 2. Valid pass on compliant synthetic fixture
     fixture = tmp_path / "compliant_repo"
     (fixture / "instructions").mkdir(parents=True)
-    (fixture / "plugins" / "antigravity-eos" / "rules").mkdir(parents=True)
-    (fixture / "plugins" / "antigravity-eos" / "skills" / "eos-demo").mkdir(parents=True)
+    (fixture / "plugins" / "antigravity-swarmcns" / "rules").mkdir(parents=True)
+    (fixture / "plugins" / "antigravity-swarmcns" / "skills" / "eos-demo").mkdir(parents=True)
     (fixture / "AGENTS.md").write_text("a" * 1000, encoding="utf-8")
-    (fixture / "instructions" / "EOS_AGENT_RULES.md").write_text("b" * 2000, encoding="utf-8")
+    (fixture / "instructions" / "CNS_AGENT_RULES.md").write_text("b" * 2000, encoding="utf-8")
     (fixture / "instructions" / "AGENTS.example.md").write_text("c" * 1500, encoding="utf-8")
-    (fixture / "plugins" / "antigravity-eos" / "rules" / "AGENTS.md").write_text("d" * 500, encoding="utf-8")
-    (fixture / "plugins" / "antigravity-eos" / "skills" / "eos-demo" / "SKILL.md").write_text(
+    (fixture / "plugins" / "antigravity-swarmcns" / "rules" / "AGENTS.md").write_text("d" * 500, encoding="utf-8")
+    (fixture / "plugins" / "antigravity-swarmcns" / "skills" / "eos-demo" / "SKILL.md").write_text(
         "---\nname: eos-demo\ndescription: Short pointer.\n---\n\nBody.\n", encoding="utf-8"
     )
     ok_errors: list[str] = []
@@ -577,7 +577,7 @@ def test_always_on_context_budget_ratchet_positive_negative_and_repo_pass(tmp_pa
     # 4. Negative: missing YAML frontmatter & individual SKILL.md frontmatter > 450 chars
     bad_fm_root = tmp_path / "bad_fm"
     shutil.copytree(fixture, bad_fm_root)
-    (bad_fm_root / "plugins" / "antigravity-eos" / "skills" / "eos-demo" / "SKILL.md").write_text(
+    (bad_fm_root / "plugins" / "antigravity-swarmcns" / "skills" / "eos-demo" / "SKILL.md").write_text(
         "# No frontmatter\n", encoding="utf-8"
     )
     fm_errs: list[str] = []
@@ -587,7 +587,7 @@ def test_always_on_context_budget_ratchet_positive_negative_and_repo_pass(tmp_pa
     over_skill_root = tmp_path / "over_skill"
     shutil.copytree(fixture, over_skill_root)
     long_desc = "x" * 440
-    (over_skill_root / "plugins" / "antigravity-eos" / "skills" / "eos-demo" / "SKILL.md").write_text(
+    (over_skill_root / "plugins" / "antigravity-swarmcns" / "skills" / "eos-demo" / "SKILL.md").write_text(
         f"---\nname: eos-demo\ndescription: {long_desc}\n---\n", encoding="utf-8"
     )
     skill_errs: list[str] = []
@@ -597,7 +597,7 @@ def test_always_on_context_budget_ratchet_positive_negative_and_repo_pass(tmp_pa
     # 5. Negative: total skill frontmatter > 5,000 chars across multiple <= 450-char skills
     over_total_root = tmp_path / "over_total"
     shutil.copytree(fixture, over_total_root)
-    skills_base = over_total_root / "plugins" / "antigravity-eos" / "skills"
+    skills_base = over_total_root / "plugins" / "antigravity-swarmcns" / "skills"
     for i in range(13):
         sdir = skills_base / f"eos-extra-{i:02d}"
         sdir.mkdir(parents=True, exist_ok=True)
@@ -654,7 +654,7 @@ def test_unified_secret_hygiene_and_v193_post_guards_ratchets(tmp_path: Path) ->
 
     bad_site_root = tmp_path / "bad_site_repo"
     (bad_site_root / "framework").mkdir(parents=True)
-    (bad_site_root / "framework" / "eos_site.py").write_text(
+    (bad_site_root / "framework" / "cns_site.py").write_text(
         "class Handler:\n"
         "    def _handle_post(self):\n"
         "        if not self._check_host():\n"

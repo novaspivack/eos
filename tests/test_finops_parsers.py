@@ -20,11 +20,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_finops  # noqa: E402
-import eos_finops_parsers  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_finops  # noqa: E402
+import cns_finops_parsers  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -33,8 +33,8 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     return fake_home
 
 
@@ -72,7 +72,7 @@ def _write_card(
     claim_epoch: int | None = None,
     evidence: list[str] | None = None,
 ) -> Path:
-    work_dir = ep_dir / "_eos" / "work"
+    work_dir = ep_dir / "_cns" / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     meta: dict[str, Any] = {
         "id": card_id,
@@ -140,7 +140,7 @@ def test_parse_claude_jsonl_usage_partial_trailing_and_warnings(tmp_path: Path) 
     raw_bytes = ("\n".join(complete_lines) + "\n" + partial_tail).encode("utf-8")
     log_path.write_bytes(raw_bytes)
 
-    res1 = eos_finops_parsers.parse_claude_jsonl(log_path, offset=0, allowed_root=tmp_path / "claude")
+    res1 = cns_finops_parsers.parse_claude_jsonl(log_path, offset=0, allowed_root=tmp_path / "claude")
     assert len(res1["events"]) == 1
     ev = res1["events"][0]
     assert ev["tool"] == "claude"
@@ -166,7 +166,7 @@ def test_parse_claude_jsonl_usage_partial_trailing_and_warnings(tmp_path: Path) 
     with log_path.open("ab") as fh:
         fh.write(rest_of_line.encode("utf-8"))
 
-    res2 = eos_finops_parsers.parse_claude_jsonl(
+    res2 = cns_finops_parsers.parse_claude_jsonl(
         log_path,
         offset=res1["new_offset"],
         allowed_root=tmp_path / "claude",
@@ -237,7 +237,7 @@ def test_parse_codex_jsonl_flat_and_date_nested_layouts(tmp_path: Path) -> None:
         ],
     )
 
-    res = eos_finops_parsers.parse_codex_jsonl(nested, allowed_root=codex_root)
+    res = cns_finops_parsers.parse_codex_jsonl(nested, allowed_root=codex_root)
     assert len(res["events"]) == 2
     ev0, ev1 = res["events"]
     assert ev0["tool"] == "codex"
@@ -268,7 +268,7 @@ def test_parse_codex_jsonl_flat_and_date_nested_layouts(tmp_path: Path) -> None:
         ],
     )
     first_line_len = len(flat.read_bytes().splitlines(keepends=True)[0])
-    tail_res = eos_finops_parsers.parse_codex_jsonl(flat, offset=first_line_len, allowed_root=codex_root)
+    tail_res = cns_finops_parsers.parse_codex_jsonl(flat, offset=first_line_len, allowed_root=codex_root)
     assert len(tail_res["events"]) == 1
     assert tail_res["events"][0]["session_id"] == "sess-codex-flat"
     assert tail_res["events"][0]["model"] == "o3"
@@ -301,7 +301,7 @@ def test_deferred_tools_return_structured_warning_without_touching_pb_or_sqlite(
     # v1.6.0 promoted opencode (isolated RO-SQLite) and antigravity (OTLP JSONL)
     # into SUPPORTED_INGEST_TOOLS while preserving BINARY_LOG_SUFFIXES so the
     # JSONL scanner never opens .pb or .sqlite via Path.open.
-    res = eos_finops_parsers.ingest_local_sessions(
+    res = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("opencode", "antigravity", "devin"),
         search_roots={"opencode": opencode_dir, "antigravity": ag_dir},
@@ -309,8 +309,8 @@ def test_deferred_tools_return_structured_warning_without_touching_pb_or_sqlite(
     assert res["ingested_events"] == 0
     assert res["by_tool"]["devin"]["supported"] is False
     assert res["by_tool"]["devin"]["deferred"] is False
-    assert ".sqlite" in eos_finops_parsers.BINARY_LOG_SUFFIXES
-    assert ".pb" in eos_finops_parsers.BINARY_LOG_SUFFIXES
+    assert ".sqlite" in cns_finops_parsers.BINARY_LOG_SUFFIXES
+    assert ".pb" in cns_finops_parsers.BINARY_LOG_SUFFIXES
 
     warn_tools = {w["tool"]: w for w in res["warnings"]}
     assert warn_tools["devin"]["code"] == "explicit_only_tool"
@@ -359,7 +359,7 @@ def test_symlink_escape_refused_and_binary_skipped_and_reads_bounded(tmp_path: P
     # Also drop a binary .pb file inside claude_root (must be skipped cleanly)
     (claude_root / "proj" / "ignored.pb").write_bytes(b"\x00\x01\x02")
 
-    res = eos_finops_parsers.ingest_local_sessions(
+    res = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
@@ -370,12 +370,12 @@ def test_symlink_escape_refused_and_binary_skipped_and_reads_bounded(tmp_path: P
     assert len(symlink_warns) >= 2
 
     # Direct parse_claude_jsonl with allowed_root also refuses escaping symlink
-    direct_refusal = eos_finops_parsers.parse_claude_jsonl(escape_file_link, allowed_root=claude_root)
+    direct_refusal = cns_finops_parsers.parse_claude_jsonl(escape_file_link, allowed_root=claude_root)
     assert direct_refusal["events"] == []
     assert any(w["code"] == "symlink_rejected" for w in direct_refusal["parse_warnings"])
 
     # Direct binary .pb refusal
-    pb_res = eos_finops_parsers.parse_claude_jsonl(claude_root / "proj" / "ignored.pb", allowed_root=claude_root)
+    pb_res = cns_finops_parsers.parse_claude_jsonl(claude_root / "proj" / "ignored.pb", allowed_root=claude_root)
     assert pb_res["events"] == []
     assert any(w["code"] == "binary_file_skipped" for w in pb_res["parse_warnings"])
 
@@ -392,7 +392,7 @@ def test_symlink_escape_refused_and_binary_skipped_and_reads_bounded(tmp_path: P
             for i in range(5)
         ],
     )
-    bounded = eos_finops_parsers.parse_claude_jsonl(many_file, max_lines_per_file=2, allowed_root=claude_root)
+    bounded = cns_finops_parsers.parse_claude_jsonl(many_file, max_lines_per_file=2, allowed_root=claude_root)
     assert len(bounded["events"]) == 2
     assert any(w["code"] == "max_lines_reached" for w in bounded["parse_warnings"])
 
@@ -422,7 +422,7 @@ def test_cursor_idempotency_append_tailing_and_0600_mode(tmp_path: Path) -> None
     )
 
     # Dry run must not mutate ledger or ingest_state.json
-    dry = eos_finops_parsers.ingest_local_sessions(
+    dry = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
@@ -430,31 +430,31 @@ def test_cursor_idempotency_append_tailing_and_0600_mode(tmp_path: Path) -> None
     )
     assert dry["dry_run"] is True
     assert dry["ingested_events"] == 2
-    assert not eos_finops_parsers.ingest_state_path(repo).exists()
-    assert eos_device.load_usage_ledger(repo)["events"] == []
+    assert not cns_finops_parsers.ingest_state_path(repo).exists()
+    assert cns_device.load_usage_ledger(repo)["events"] == []
 
     # First real ingest
-    r1 = eos_finops_parsers.ingest_local_sessions(
+    r1 = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
     )
     assert r1["ingested_events"] == 2
     assert r1["skipped_duplicates"] == 0
-    state_path = eos_finops_parsers.ingest_state_path(repo)
+    state_path = cns_finops_parsers.ingest_state_path(repo)
     assert state_path.is_file()
     assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 2
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 2
 
     # Second ingest: zero new lines, zero duplicates added
-    r2 = eos_finops_parsers.ingest_local_sessions(
+    r2 = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
     )
     assert r2["ingested_events"] == 0
     assert r2["skipped_duplicates"] == 0
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 2
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 2
 
     # Append 1 new line: ingests ONLY the 1 new line
     with log_file.open("a", encoding="utf-8") as fh:
@@ -467,24 +467,24 @@ def test_cursor_idempotency_append_tailing_and_0600_mode(tmp_path: Path) -> None
             })
             + "\n"
         )
-    r3 = eos_finops_parsers.ingest_local_sessions(
+    r3 = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
     )
     assert r3["ingested_events"] == 1
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 3
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 3
 
     # Layer-2 idempotency: reset ingest_state.json and verify source_fingerprint deduplicates all 3
-    eos_finops_parsers._save_ingest_state(repo, {"version": 1, "files": {}})
-    r4 = eos_finops_parsers.ingest_local_sessions(
+    cns_finops_parsers._save_ingest_state(repo, {"version": 1, "files": {}})
+    r4 = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         search_roots={"claude": claude_root},
     )
     assert r4["ingested_events"] == 0
     assert r4["skipped_duplicates"] == 3
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 3
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 3
 
 
 def test_unambiguous_vs_ambiguous_card_attribution(tmp_path: Path) -> None:
@@ -493,7 +493,7 @@ def test_unambiguous_vs_ambiguous_card_attribution(tmp_path: Path) -> None:
     _write_card(ep_dir, "S1-01", claimed_session_id="sess-yaml-only", agent="worker-a", claim_epoch=1)
     # 2. Unambiguous via .eos-board/presence.json
     _write_card(ep_dir, "S2-02", stage="S2")
-    eos_board.record_presence(
+    cns_board.record_presence(
         repo,
         agent="worker-b",
         status="active",
@@ -544,7 +544,7 @@ def test_unambiguous_vs_ambiguous_card_attribution(tmp_path: Path) -> None:
         ],
     )
 
-    res = eos_finops_parsers.ingest_local_sessions(
+    res = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude", "codex"),
         search_roots={"claude": claude_root, "codex": codex_root},
@@ -552,7 +552,7 @@ def test_unambiguous_vs_ambiguous_card_attribution(tmp_path: Path) -> None:
     assert res["ingested_events"] == 4
     assert any(w["code"] == "ambiguous_session_attribution" for w in res["warnings"])
 
-    by_sid = {ev["session_id"]: ev for ev in eos_device.load_usage_ledger(repo)["events"]}
+    by_sid = {ev["session_id"]: ev for ev in cns_device.load_usage_ledger(repo)["events"]}
     assert by_sid["sess-yaml-only"]["card_uid"] == "EPIC_000_EOS/S1-01"
     assert by_sid["sess-yaml-only"]["stage"] == "S1"
     assert by_sid["sess-yaml-only"]["actor"] == "worker-a"
@@ -589,14 +589,14 @@ def test_pricing_fallback_override_and_subscription_zero_cost(tmp_path: Path) ->
             }
         ],
     )
-    res_fb = eos_finops_parsers.ingest_local_sessions(
+    res_fb = cns_finops_parsers.ingest_local_sessions(
         repo_fb,
         tools=("claude",),
         search_roots={"claude": claude_root},
     )
     assert res_fb["ingested_events"] == 1
     assert res_fb["pricing_warnings"]
-    ev_fb = eos_device.load_usage_ledger(repo_fb)["events"][0]
+    ev_fb = cns_device.load_usage_ledger(repo_fb)["events"][0]
     assert ev_fb["cost_source"] == "estimated_fallback"
     assert ev_fb["cost_usd"] == pytest.approx(3.0)
 
@@ -604,7 +604,7 @@ def test_pricing_fallback_override_and_subscription_zero_cost(tmp_path: Path) ->
     repo_ov, ep_ov = _init_repo(tmp_path, "repo_ov")
     _write_card(ep_ov, "S1-01", status="done", session_id="sess-sub", evidence=["verify: pytest"])
     _write_card(ep_ov, "S1-02", status="done", session_id="sess-api", evidence=["verify: pytest"])
-    pricing_path = eos_finops.local_pricing_path(repo_ov)
+    pricing_path = cns_finops.local_pricing_path(repo_ov)
     pricing_path.parent.mkdir(parents=True, exist_ok=True)
     pricing_path.write_text(
         json.dumps({
@@ -655,7 +655,7 @@ def test_pricing_fallback_override_and_subscription_zero_cost(tmp_path: Path) ->
             }
         ],
     )
-    res_ov = eos_finops_parsers.ingest_local_sessions(
+    res_ov = cns_finops_parsers.ingest_local_sessions(
         repo_ov,
         tools=("claude", "codex"),
         search_roots={"claude": claude_ov, "codex": codex_ov},
@@ -663,7 +663,7 @@ def test_pricing_fallback_override_and_subscription_zero_cost(tmp_path: Path) ->
     assert res_ov["ingested_events"] == 2
     assert res_ov["pricing_warnings"] == []
 
-    evs = {ev["session_id"]: ev for ev in eos_device.load_usage_ledger(repo_ov)["events"]}
+    evs = {ev["session_id"]: ev for ev in cns_device.load_usage_ledger(repo_ov)["events"]}
     assert evs["sess-sub"]["cost_usd"] == 0.0
     assert evs["sess-sub"]["tokens"] == 600_000
     assert evs["sess-sub"]["cost_source"] == "user_pricing_table"
@@ -673,14 +673,14 @@ def test_pricing_fallback_override_and_subscription_zero_cost(tmp_path: Path) ->
     assert evs["sess-api"]["cost_source"] == "user_pricing_table"
 
     # Leaderboard integration check
-    lb = eos_finops.compute_finops_leaderboard(repo_ov)
+    lb = cns_finops.compute_finops_leaderboard(repo_ov)
     assert lb["summary"]["total_verified_cards"] == 2
     assert lb["summary"]["verified_cost_usd"] == pytest.approx(3.0)
 
 
 def test_record_explicit_usage_helper(tmp_path: Path) -> None:
     repo, _ep = _init_repo(tmp_path)
-    out_exp = eos_finops_parsers.record_explicit_usage(
+    out_exp = cns_finops_parsers.record_explicit_usage(
         repo,
         card_uid="EPIC_000_EOS/S1-05",
         tool="devin",
@@ -696,7 +696,7 @@ def test_record_explicit_usage_helper(tmp_path: Path) -> None:
     assert out_exp["event"]["model_family"] == "devin"
     assert out_exp["event"]["cost_usd"] == pytest.approx(2.25)
 
-    out_est = eos_finops_parsers.record_explicit_usage(
+    out_est = cns_finops_parsers.record_explicit_usage(
         repo,
         card_uid="EPIC_000_EOS/S2-01",
         tool="claude",
@@ -720,13 +720,13 @@ def test_since_hours_and_max_file_bytes_bounds(tmp_path: Path) -> None:
             {
                 "type": "assistant",
                 "sessionId": "sess-old",
-                "timestamp": eos_finops._utc_iso(now_ep - 48 * 3600),
+                "timestamp": cns_finops._utc_iso(now_ep - 48 * 3600),
                 "message": {"model": "claude-sonnet-4-5", "usage": {"input_tokens": 100, "output_tokens": 10}},
             },
             {
                 "type": "assistant",
                 "sessionId": "sess-new",
-                "timestamp": eos_finops._utc_iso(now_ep - 1800),
+                "timestamp": cns_finops._utc_iso(now_ep - 1800),
                 "message": {"model": "claude-sonnet-4-5", "usage": {"input_tokens": 200, "output_tokens": 20}},
             },
         ],
@@ -739,13 +739,13 @@ def test_since_hours_and_max_file_bytes_bounds(tmp_path: Path) -> None:
             {
                 "type": "assistant",
                 "sessionId": "sess-stale-file",
-                "timestamp": eos_finops._utc_iso(now_ep - 1800),
+                "timestamp": cns_finops._utc_iso(now_ep - 1800),
                 "message": {"model": "claude-sonnet-4-5", "usage": {"input_tokens": 999, "output_tokens": 99}},
             }
         ],
     )
     os.utime(stale_file, (now_ep - 48 * 3600, now_ep - 48 * 3600))
-    res = eos_finops_parsers.ingest_local_sessions(
+    res = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools=("claude",),
         since_hours=24,
@@ -753,13 +753,13 @@ def test_since_hours_and_max_file_bytes_bounds(tmp_path: Path) -> None:
         now_epoch=now_ep,
     )
     assert res["ingested_events"] == 1
-    events = eos_device.load_usage_ledger(repo)["events"]
+    events = cns_device.load_usage_ledger(repo)["events"]
     assert len(events) == 1
     assert events[0]["session_id"] == "sess-new"
 
     # max_file_bytes stops cleanly on line boundary without advancing over cut line
     line1_len = len(log_file.read_bytes().splitlines(keepends=True)[0])
-    bounded = eos_finops_parsers.parse_claude_jsonl(
+    bounded = cns_finops_parsers.parse_claude_jsonl(
         log_file,
         max_file_bytes=line1_len + 10,
         allowed_root=claude_root,

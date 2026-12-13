@@ -1,6 +1,6 @@
 # Multi-User Metaswarm Admin Handbook: Cross-Device Sync & Team Governance
 
-Scale EOS beyond a single computer—either across your own second laptop and cloud nodes (`solo` mode) or across a full multi-user team (`multi_user` mode) with expiring invites, supply-chain verification, joiner sandboxing, moderation, and crash recovery. This guide is for multi-device solo developers, repository Team Leaders, and contributing teammates.
+Scale SwarmCNS™ beyond a single computer—either across your own second laptop and cloud nodes (`solo` mode) or across a full multi-user team (`multi_user` mode) with expiring invites, supply-chain verification, joiner sandboxing, moderation, and crash recovery. This guide is for multi-device solo developers, repository Team Leaders, and contributing teammates.
 
 ## Table of Contents
 
@@ -17,9 +17,9 @@ Scale EOS beyond a single computer—either across your own second laptop and cl
 
 ### What It Is
 
-EOS **Multi-User Metaswarm Administration** is the coordination and governance layer that lets AI agent teams operate across multiple machines or multiple human contributors on one Git repository without any central coordination server.
+SwarmCNS **Multi-User Metaswarm Administration** is the coordination and governance layer that lets AI agent teams operate across multiple machines or multiple human contributors on one Git repository without any central coordination server.
 
-EOS separates **single-owner multi-device sync** (**Track A**) from **multi-user team governance** (**Track B**) so solo users get zero security ceremony across their own machines while multi-human teams get full zero-trust protection.
+SwarmCNS separates **single-owner multi-device sync** (**Track A**) from **multi-user team governance** (**Track B**) so solo users get zero security ceremony across their own machines while multi-human teams get full zero-trust protection.
 
 ### What Problem It Solves
 
@@ -28,7 +28,7 @@ Local OS file locks only protect one workstation at a time. When you move work o
 - **Cross-machine collisions without cluttering `main`:** Polling and presence heartbeats should never pollute your repository's main commit history, yet agents on separate hosts still need to see who claimed which card.
 - **Supply-chain, prompt-injection, and host-execution risks:** In a multi-user repository, a remote peer's push or board message is untrusted external input until verified. Without hard boundaries, a peer card could target IDE configs or run dangerous shell commands on a collaborator's machine.
 
-EOS solves both problems using hidden Git sibling refs for serverless sync, read-only out-of-repo verification for joiners, canonical SHA-256 human card consent, mandatory container sandboxes for joiners, and a causal global pause lattice.
+SwarmCNS solves both problems using hidden Git sibling refs for serverless sync, read-only out-of-repo verification for joiners, canonical SHA-256 human card consent, mandatory container sandboxes for joiners, and a causal global pause lattice.
 
 ### Who It Is For
 
@@ -38,11 +38,11 @@ EOS solves both problems using hidden Git sibling refs for serverless sync, read
 
 ### Key Mental Model & Core Terms
 
-Think of EOS multi-host coordination as **two tracks built on plain Git objects**:
+Think of SwarmCNS multi-host coordination as **two tracks built on plain Git objects**:
 
-- **Metaswarm:** Multiple independent AI coding sessions, IDEs, or machines collaborating on the same EOS repository and epic.
+- **Metaswarm:** Multiple independent AI coding sessions, IDEs, or machines collaborating on the same SwarmCNS repository and epic.
 - **Hidden Git Sibling Refs:** Orphan Git references outside `main` (such as `refs/eos/board`, `refs/eos/users/<handle>`, and `refs/eos/control`) used as a zero-server sync bus without cluttering your branch history.
-- **Global Trusted CLI:** A read-only installation of EOS (`~/.eos/bin/eos`) in your home directory that verifies an external repository before any repo-local script can execute.
+- **Global Trusted CLI:** A read-only installation of SwarmCNS (`~/.eos/bin/eos`) in your home directory that verifies an external repository before any repo-local script can execute.
 - **Canonical Card Consent:** A local SHA-256 approval recorded by a human before claiming a peer-authored card, ensuring remote edits cannot silently expand execution scope.
 - **SETI@home Quotas:** Contributor-controlled daily card, concurrency, token, and dollar limits stored locally so no shared Metaswarm can exhaust your machine or budget.
 
@@ -56,7 +56,7 @@ Think of EOS multi-host coordination as **two tracks built on plain Git objects*
 
 ### Do You Strictly Need Invites If Everyone Already Has GitHub Access?
 
-**No — invites are optional for basic async Git workflows, but strongly recommended for concurrent multi-user Metaswarms.** Two teammates with Git push/pull access can run EOS in default `solo` mode and still share `_eos/work/` card state whenever they push and pull `main`.
+**No — invites are optional for basic async Git workflows, but strongly recommended for concurrent multi-user Metaswarms.** Two teammates with Git push/pull access can run SwarmCNS in default `solo` mode and still share `_eos/work/` card state whenever they push and pull `main`.
 
 However, enabling `team.mode: multi_user` with `team invite` → `team join` unlocks six team-safety guarantees that `solo` mode does not provide:
 
@@ -89,10 +89,10 @@ However, enabling `team.mode: multi_user` with `team invite` → `team join` unl
 
 Follow how a Team Leader (**Alice**) and a new contributor (**Bob**) run a safe multi-user Metaswarm on `my-project`:
 
-1. **Leader configures governance:** Alice enables `team.mode: multi_user` with `messaging_policy: moderated` in `eos/eos_repo_config.yaml`, registers her SSH signing key in `eos/allowed_signers`, checks her monotonic policy via `orchestrator policy --json`, and pushes to `main`.
+1. **Leader configures governance:** Alice enables `team.mode: multi_user` with `messaging_policy: moderated` in `eos/cns_repo_config.yaml`, registers her SSH signing key in `eos/allowed_signers`, checks her monotonic policy via `orchestrator policy --json`, and pushes to `main`.
 2. **Serverless 10-minute invite:** Alice generates a single-use `eos-invite://v1/...` URI for Bob and pushes its SHA-256 `token_hash` to `refs/eos/control` via `board sync --push-only`. No plaintext invite secret ever lands in Git.
-3. **Out-of-repo verification & sandboxed join:** Bob clones the repo with Git hooks disabled, runs `~/.eos/bin/eos verify-repo --strict` using his Global Trusted CLI, pulls `refs/eos/control`, and redeems the invite (`team join`) with his SSH public key. EOS automatically locks Bob's local policy to require an OCI sandbox and caps him at 1 concurrent agent and 5 cards per day.
-4. **Acceptance & canonical card consent:** Alice pulls Bob's join request, runs `team accept-join` (which adds Bob's key to `eos/allowed_signers`), and pushes. When Bob picks up peer card `S1-03`, EOS halts with `ConsentRequiredError` until Bob inspects the card and approves its canonical SHA-256 hash (`trust approve S1-03`).
+3. **Out-of-repo verification & sandboxed join:** Bob clones the repo with Git hooks disabled, runs `~/.eos/bin/eos verify-repo --strict` using his Global Trusted CLI, pulls `refs/eos/control`, and redeems the invite (`team join`) with his SSH public key. SwarmCNS automatically locks Bob's local policy to require an OCI sandbox and caps him at 1 concurrent agent and 5 cards per day.
+4. **Acceptance & canonical card consent:** Alice pulls Bob's join request, runs `team accept-join` (which adds Bob's key to `eos/allowed_signers`), and pushes. When Bob picks up peer card `S1-03`, SwarmCNS halts with `ConsentRequiredError` until Bob inspects the card and approves its canonical SHA-256 hash (`trust approve S1-03`).
 5. **Moderation, pause & offline reclaim:** Bob posts a status update on the board; it lands in Alice's Dashboard **Board & Swarms** Moderation Queue for approval. Later, when Bob's laptop goes offline mid-card on `S1-04`, Alice checks 4-signal liveness (`reclaim --check-stalls`), reclaims `S1-04` cleanly, and knows that when Bob reconnects, his stale session cannot overwrite the reassigned card.
 
 [↑ Back to Top](#table-of-contents)
@@ -121,7 +121,7 @@ For actual card status changes in `_eos/work/<ID>.md`, always follow **Pull → 
 
 ### Step 2: Configure Team Governance as Team Leader (Track B)
 
-EOS has **no** separate `eos team init` subcommand. Enable multi-user governance directly in `eos/eos_repo_config.yaml` (and manage ongoing policies in the Dashboard **Identity & Team Governance** modal):
+SwarmCNS has **no** separate `eos team init` subcommand. Enable multi-user governance directly in `eos/cns_repo_config.yaml` (and manage ongoing policies in the Dashboard **Identity & Team Governance** modal):
 
 ```yaml
 repo_id: my-project
@@ -168,8 +168,8 @@ python3 eos/epic.py orchestrator policy --json
 
 # 2. Validate active epic and commit governance config to main
 python3 eos/epic.py validate --strict --epic specs/<ACTIVE_EPIC>
-git add eos/eos_repo_config.yaml eos/allowed_signers
-git commit -m "Enable multi-user EOS Metaswarm governance"
+git add eos/cns_repo_config.yaml eos/allowed_signers
+git commit -m "Enable multi-user SwarmCNS Metaswarm governance"
 git push origin main
 ```
 
@@ -189,7 +189,7 @@ python3 eos/epic.py team invites
 python3 eos/epic.py team invites --all
 ```
 
-Send the printed `eos-invite://v1/...` notice (which includes provenance warnings and the official EOS URL `https://github.com/novaspivack/eos`) to the invitee over a private channel.
+Send the printed `eos-invite://v1/...` notice (which includes provenance warnings and the official SwarmCNS URL `https://github.com/swarmcns/swarmcns`) to the invitee over a private channel.
 
 #### Joiner: Verify Out-of-Repo First, Then Redeem the Invite
 
@@ -206,7 +206,7 @@ Then clone with Git hooks disabled, run strict supply-chain verification, fetch 
 # 1. Clone without executing repo hooks
 git clone -c core.hooksPath=/dev/null <repo-url> target-repo
 
-# 2. Verify EOS_MANIFEST.json, .git/config, IDE tasks, DevContainer, MCP configs, and Unicode tags
+# 2. Verify CNS_MANIFEST.json, .git/config, IDE tasks, DevContainer, MCP configs, and Unicode tags
 ~/.eos/bin/eos verify-repo --strict --repo target-repo
 
 # 3. Fetch refs/eos/control so the invite hash is present locally
@@ -235,7 +235,7 @@ python3 eos/epic.py team accept-join INV-20261206-120000-a1b2c3
 python3 eos/epic.py board sync
 ```
 
-Remember to also add the member to `team.members` in `eos/eos_repo_config.yaml` and commit `eos/allowed_signers` + `eos/eos_repo_config.yaml` to `main` for tracked membership and SSH signing verification.
+Remember to also add the member to `team.members` in `eos/cns_repo_config.yaml` and commit `eos/allowed_signers` + `eos/cns_repo_config.yaml` to `main` for tracked membership and SSH signing verification.
 
 ### Step 4: Approve Peer Cards, Track Quotas, Moderate, and Pause
 
@@ -296,7 +296,7 @@ python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 # Reclaim a specific offline/stalled card (returns remote_offline to todo by default)
 python3 eos/epic.py reclaim S1-04 --by alice --reason "Teammate laptop offline > 60m" --epic specs/EPIC_001_APP
 
-# Sweep all stalled cards under eos_repo_config.yaml `reclaim:` thresholds
+# Sweep all stalled cards under cns_repo_config.yaml `reclaim:` thresholds
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
 
 # Revoke member access and sync the revocation control record
@@ -319,11 +319,11 @@ python3 eos/epic.py board sync
 
 ### Team Roles, Authority Ranks & SSH Commit Signing
 
-Every participant holds one of four ranked roles enforced by `MESSAGING_POLICY_MATRIX` and EOS governance checks:
+Every participant holds one of four ranked roles enforced by `MESSAGING_POLICY_MATRIX` and SwarmCNS governance checks:
 
 | Role | Rank | Capabilities |
 | :--- | :---: | :--- |
-| **`leader`** | `3` | Full governance: issue/accept invites (`team invite`, `team accept-join`), revoke members (`team kick`), moderate messages/inbox (`board approve`/`reject`, `inbox approve`/`resolve`), resume pauses (`board resume`), `--force` reclaim, and edit `eos/eos_repo_config.yaml`. |
+| **`leader`** | `3` | Full governance: issue/accept invites (`team invite`, `team accept-join`), revoke members (`team kick`), moderate messages/inbox (`board approve`/`reject`, `inbox approve`/`resolve`), resume pauses (`board resume`), `--force` reclaim, and edit `eos/cns_repo_config.yaml`. |
 | **`member`** | `2` | Claim and release cards, post board messages (subject to `messaging_policy`), sync own `refs/eos/users/<handle>`, and propose directives. |
 | **`contributor`** | `1` | Same board and card participation as `member`, with lower directive authority rank during Owner Inbox arbitration. |
 | **`observer`** | `0` | Read-only participation; `MESSAGING_POLICY_MATRIX` denies board posts across all messaging policies. |
@@ -337,7 +337,7 @@ When `team.require_signed_board: true` is set — or whenever `eos/allowed_signe
 
 In `multi_user` mode, the **Metaswarm Master Orchestrator** (`orchestrator.enabled`) defaults to **`true`** with conservative defaults (`leader_type: human`, `escalation_target: human`, `max_escalation_depth: 3`). Every participant's local `~/.eos/master_policy.yaml` monotonically caps project policy so no repo config can widen authority or delegate Root Human Escapes (`team kick`, `team leave`, `accept-application`, `decline-application`, `trust revoke`, `allow-unsandboxed`).
 
-To disable outer-loop orchestrator ticks with a single switch, add `orchestrator: {enabled: false}` to `eos/eos_repo_config.yaml` (see the [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+To disable outer-loop orchestrator ticks with a single switch, add `orchestrator: {enabled: false}` to `eos/cns_repo_config.yaml` (see the [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
 ### Joiner Provisioning & Local Execution Sovereignty Gates
 
@@ -355,7 +355,7 @@ Three independent local gates protect your host, credentials, and LLM budget:
 
 | Protection Category | Paths / Patterns Blocked by Default |
 | :--- | :--- |
-| **EOS & Git Internals** | `eos/**`, `.eos-local/**`, `.eos-board/**`, `.git/**`, `.github/**`, `.gitmodules`, `.gitattributes` |
+| **SwarmCNS & Git Internals** | `eos/**`, `.eos-local/**`, `.eos-board/**`, `.git/**`, `.github/**`, `.gitmodules`, `.gitattributes` |
 | **Agent Rules & IDE Configs** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/**`, `.vscode/**`, `.gemini/**`, `.claude/**`, `.codex/**` |
 | **Containers, MCP & Secrets** | `.devcontainer/**`, `.devcontainer.json`, `.mcp.json`, `.env`, `.env.*`, plus custom `security.protected_paths` |
 | **High-Risk Shell / Exfil Patterns** | `curl|sh`, `~/.ssh`, `~/.aws`, `.env`, `base64 -d`, `/dev/tcp`, `nc -e`, and rule-override phrases |
@@ -365,33 +365,33 @@ Three independent local gates protect your host, credentials, and LLM budget:
 | Quota Key | Joiner Default | Meaning |
 | :--- | :---: | :--- |
 | `max_concurrent_agents` | `1` | Max simultaneous active local claims on this repo |
-| `max_subagents_per_card` | `2` | Exported as `EOS_MAX_SUBAGENTS` inside sandboxes |
+| `max_subagents_per_card` | `2` | Exported as `CNS_MAX_SUBAGENTS` inside sandboxes |
 | `max_cards_per_day` | `5` | Max `claim` events allowed in a rolling 24-hour window |
 | `max_daily_tokens` | `null` *(unlimited)* | Max tokens logged in a rolling 24-hour window |
 | `max_daily_cost_usd` | `null` *(unlimited)* | Max USD cost logged in a rolling 24-hour window |
 
 ### Peer Message Firewall, Moderation Queue & Causal Control Lattice
 
-- **Deterministic sanitizer:** Every non-`local_self` board message and peer card passes through a deterministic sanitizer before your agents or Dashboard see it. EOS strips ANSI/VT100 escapes, C0/C1 control characters, bidi overrides, and `U+E0000..U+E007F` Unicode tags, stamps `peer_cannot_authorize_execution: true`, and wraps the text in `<untrusted_peer_content>` delimiters.
+- **Deterministic sanitizer:** Every non-`local_self` board message and peer card passes through a deterministic sanitizer before your agents or Dashboard see it. SwarmCNS strips ANSI/VT100 escapes, C0/C1 control characters, bidi overrides, and `U+E0000..U+E007F` Unicode tags, stamps `peer_cannot_authorize_execution: true`, and wraps the text in `<untrusted_peer_content>` delimiters.
 - **Moderation queue:** When `team.messaging_policy` is `moderated` (or `leader_only` for targeted non-broadcast posts), non-leader messages enter `.eos-board/moderation.json` (`pending_moderation`). The Team Leader reviews them in the Dashboard **Board & Swarms** tab (**Moderation Queue**, paired with opt-in **`🔔 Alerts`** desktop notifications) or via the CLI.
 - **Owner Inbox arbitration:** Lower-rank directives in `multi_user` mode land in `pending_moderation` until approved by the Team Leader. When two equal-rank peers issue conflicting scoped directives (`conflict_held`), `claim` blocks affected cards until the Leader picks a winner (`inbox resolve`).
-- **Causal control lattice:** When the Team Leader (or solo owner) pauses the Metaswarm, the pause signal propagates via `refs/eos/control` (`.eos-board/control.json` schema v2 carrying `pause_epoch`, `control_id`, `supersedes_control_id`, `authority_rank`, and `paused`). Concurrent control merges obey a formally verified **causal control lattice** (`EOSControlSync.tla`, `2.9M+` states): **Pause always beats concurrent Resume**, and corrupt `control.json` files fail closed (`paused: true`) with quarantine. Only the **Team Leader** can lift a global pause (`board resume`), unless a local participant sets `"ignore_remote_pause": true` in their own `.eos-local/policy.json` (which affects only local claims and never overrides `refs/eos/control`).
+- **Causal control lattice:** When the Team Leader (or solo owner) pauses the Metaswarm, the pause signal propagates via `refs/eos/control` (`.eos-board/control.json` schema v2 carrying `pause_epoch`, `control_id`, `supersedes_control_id`, `authority_rank`, and `paused`). Concurrent control merges obey a formally verified **causal control lattice** (`CnsControlSync.tla`, `2.9M+` states): **Pause always beats concurrent Resume**, and corrupt `control.json` files fail closed (`paused: true`) with quarantine. Only the **Team Leader** can lift a global pause (`board resume`), unless a local participant sets `"ignore_remote_pause": true` in their own `.eos-local/policy.json` (which affects only local claims and never overrides `refs/eos/control`).
 
 ### Reclaim Liveness Signals, Atomic Member Revocation & Leadership Transfer
 
-- **4-signal liveness & reclaim:** EOS inspects claim age, board presence `last_seen`, local transcript mtime, and OS `owner_pid` + dirty tree check. In `multi_user` mode, only `team.leader` can pass `--force` to reclaim a card whose holder appears healthy. Reclaimed blocking cards automatically move to top-of-queue priority when `reclaim.boost_blocking_priority` is `true` (default). Reclaim increments `claim_epoch`; when an offline laptop later reconnects, any stale write fails closed with `StaleClaimEpochError`.
-- **Atomic `team kick`:** Verified across `CommunityMembershipMatrix.lean` (`288` states) and `EOSCommunityApplicationFlow.tla` (`401` states), `team kick` atomically:
+- **4-signal liveness & reclaim:** SwarmCNS inspects claim age, board presence `last_seen`, local transcript mtime, and OS `owner_pid` + dirty tree check. In `multi_user` mode, only `team.leader` can pass `--force` to reclaim a card whose holder appears healthy. Reclaimed blocking cards automatically move to top-of-queue priority when `reclaim.boost_blocking_priority` is `true` (default). Reclaim increments `claim_epoch`; when an offline laptop later reconnects, any stale write fails closed with `StaleClaimEpochError`.
+- **Atomic `team kick`:** Verified across `CommunityMembershipMatrix.lean` (`288` states) and `CnsCommunityApplicationFlow.tla` (`401` states), `team kick` atomically:
   1. **Records revocation:** Adds the member to `control.revoked_members` (bumping `pause_epoch` and `control_id`) so peers immediately stop ingesting `refs/eos/users/<handle>`.
   2. **Invalidates invites:** Marks any open invites for the member as `revoked`.
   3. **Strips SSH keys:** Removes the member's keys from `eos/allowed_signers` and clears `.eos-board/verified_refs.json`.
-  4. **Cleans active locks & prompts GitHub check:** Drops active reservations, marks the member `offline`, reclaims active claimed cards, and prints your GitHub repository Access Settings URL so you remember to revoke Git push access on GitHub as well. *(Remember to commit and push updated `eos/allowed_signers` and remove the user from `team.members` in `eos/eos_repo_config.yaml`.)*
-- **Transferring leadership:** The current `team.leader` can transfer leadership from the Dashboard **Identity & Team Governance** modal (which invokes `update_team_governance(transfer_leader_to=...)` to atomically update `team.leader` and member roles in `eos/eos_repo_config.yaml`), or by editing `team.leader` and `team.members` directly, committing to `main`, and running `board sync`.
+  4. **Cleans active locks & prompts GitHub check:** Drops active reservations, marks the member `offline`, reclaims active claimed cards, and prints your GitHub repository Access Settings URL so you remember to revoke Git push access on GitHub as well. *(Remember to commit and push updated `eos/allowed_signers` and remove the user from `team.members` in `eos/cns_repo_config.yaml`.)*
+- **Transferring leadership:** The current `team.leader` can transfer leadership from the Dashboard **Identity & Team Governance** modal (which invokes `update_team_governance(transfer_leader_to=...)` to atomically update `team.leader` and member roles in `eos/cns_repo_config.yaml`), or by editing `team.leader` and `team.members` directly, committing to `main`, and running `board sync`.
 
 ### Honest Async Consistency Boundaries & Anti-DoS Bounds
 
 - **Git-ref sync is asynchronous / eventual:** `refs/eos/users/<handle>` and `refs/eos/control` do not provide real-time distributed locks across disconnected machines. Two offline teammates can claim the same card locally before syncing; `board sync` surfaces `reservation_conflicts` deterministically, and *Pull → Claim → Push* on `main` prevents silent overwrites.
 - **Git host access control matters:** Anyone with Git push access to the repository can write refs on the remote. Enabling `require_signed_board: true` ensures peers only ingest SSH-signed commits matching `eos/allowed_signers`, and `team kick` reminds you to revoke Git host permissions too.
-- **Built-in anti-DoS and clock-skew bounds (`framework/eos_board.py`):**
+- **Built-in anti-DoS and clock-skew bounds (`framework/cns_board.py`):**
 
 | Guard Constant / Limit | Value | Purpose |
 | :--- | :---: | :--- |
@@ -406,24 +406,24 @@ Three independent local gates protect your host, credentials, and LLM budget:
 
 Teams needing millisecond cross-host sync (over Redis, NATS, or an internal HTTP relay) can implement a `BoardTransport` subclass (`on_presence_updated`, `on_message_posted`, `pull_remote`):
 
-1. Configure `board.transport: "my_pkg.eos_transport:RedisBoardTransport"` in `eos/eos_repo_config.yaml`.
+1. Configure `board.transport: "my_pkg.cns_transport:RedisBoardTransport"` in `eos/cns_repo_config.yaml`.
 2. Because Git-tracked config can never authorize arbitrary Python imports, **every participant** must explicitly allowlist that exact `module:Class` string in their local gitignored `.eos-local/policy.json` (or `~/.eos/local_policy.json`, mode `0600`). Unallowlisted transports fail closed with `BoardPolicyError`:
 
 ```json
 {
   "allowed_transports": [
-    "my_pkg.eos_transport:RedisBoardTransport"
+    "my_pkg.cns_transport:RedisBoardTransport"
   ]
 }
 ```
 
 ### Cross-User Rule and Naming Alignment (4-Layer Precedence)
 
-When multiple contributors bring different personal IDE rules (`~/.cursor/`, `~/.claude/`, `~/.gemini/`), EOS prevents cross-user schema drift using a strict 4-layer precedence order:
+When multiple contributors bring different personal IDE rules (`~/.cursor/`, `~/.claude/`, `~/.gemini/`), SwarmCNS prevents cross-user schema drift using a strict 4-layer precedence order:
 
 1. **Local Host Safety:** A contributor's own zero-trust protections (`~/.eos/bin/eos`, `verify-repo --strict`, container sandbox, `DangerousCardError`, local SETI@home quotas) always win on their machine.
-2. **EOS Mechanical Invariants:** `epic.py` and `validate --strict` reject incompatible card IDs (`CARD_ID_RE`), decision IDs (`D-YYYYMMDD-NN`), edited past decisions, or missing fields mechanically — a teammate's personal rule cannot corrupt the EOS graph.
-3. **Shared Repo Contract:** Committed `eos/eos_repo_config.yaml`, `AGENTS.md`, `_eos/EPIC.md`, and `_eos/DECISIONS.md` define one team-wide epic/spec naming and workflow contract (defaulting to unique-keyed `EPIC_<EEE>_<XXX>` / `<EEE>_<NNN>_<XXX>_<NAME>.md` for new work).
+2. **SwarmCNS Mechanical Invariants:** `epic.py` and `validate --strict` reject incompatible card IDs (`CARD_ID_RE`), decision IDs (`D-YYYYMMDD-NN`), edited past decisions, or missing fields mechanically — a teammate's personal rule cannot corrupt the SwarmCNS graph.
+3. **Shared Repo Contract:** Committed `eos/cns_repo_config.yaml`, `AGENTS.md`, `_eos/EPIC.md`, and `_eos/DECISIONS.md` define one team-wide epic/spec naming and workflow contract (defaulting to unique-keyed `EPIC_<EEE>_<XXX>` / `<EEE>_<NNN>_<XXX>_<NAME>.md` for new work).
 4. **Personal User Rules:** Personal ergonomics apply only where they do not conflict with Layers 1–3; agents flag any clash immediately with a recommended resolution instead of silently diverging.
 
 [↑ Back to Top](#table-of-contents)
@@ -433,9 +433,9 @@ When multiple contributors bring different personal IDE rules (`~/.cursor/`, `~/
 ## Related Documentation
 
 - [Security Model](../../SECURITY.md)
-- [EOS User Guide](../USER_GUIDE.md)
-- [EOS FAQ](../FAQ.md)
-- [EOS Vocabulary](../VOCABULARY.md)
+- [SwarmCNS User Guide](../USER_GUIDE.md)
+- [SwarmCNS FAQ](../FAQ.md)
+- [SwarmCNS Vocabulary](../VOCABULARY.md)
 - [Verification Matrix](../VERIFICATION.md)
 - [Cloud Workers & Sandboxes Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
 - [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)

@@ -19,9 +19,9 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_recall  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_recall  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 _USER_SITE = str(Path(yaml.__file__).resolve().parent.parent)
@@ -36,9 +36,9 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -108,10 +108,10 @@ def _make_card(
 
 
 def test_schema_v2_constants_and_zero_modules_imports() -> None:
-    assert eos_recall.SCHEMA_VERSION == 2
-    assert eos_recall.RECALL_SCHEMA_VERSION == 2
+    assert cns_recall.SCHEMA_VERSION == 2
+    assert cns_recall.RECALL_SCHEMA_VERSION == 2
 
-    src_path = FRAMEWORK / "eos_recall.py"
+    src_path = FRAMEWORK / "cns_recall.py"
     tree = ast.parse(src_path.read_text(encoding="utf-8"))
     modules_dir = ROOT / "modules"
     mod_names = {p.name for p in modules_dir.iterdir() if p.is_dir()} if modules_dir.is_dir() else set()
@@ -147,7 +147,7 @@ def test_v1_to_v2_migration_doc_chunks_and_edge_indexes(tmp_path: Path) -> None:
     # Create a legacy v1 SQLite database lacking doc_chunks and idx_edges_src
     local_dir = repo / ".eos-local"
     local_dir.mkdir(parents=True, exist_ok=True)
-    db_path = eos_recall.recall_index_path(repo)
+    db_path = cns_recall.recall_index_path(repo)
     con = sqlite3.connect(str(db_path))
     con.executescript(
         """
@@ -171,7 +171,7 @@ def test_v1_to_v2_migration_doc_chunks_and_edge_indexes(tmp_path: Path) -> None:
     con.close()
 
     # Even query_recall(refresh=False) auto-migrates v1 -> v2 cleanly
-    res = eos_recall.query_recall(repo, "needle_chunk_token_xyz", refresh=False)
+    res = cns_recall.query_recall(repo, "needle_chunk_token_xyz", refresh=False)
     assert res["meta"]["schema_version"] == 2
     assert any(a["card_id"] == "S2-01" for a in res["anchors"])
 
@@ -218,11 +218,11 @@ def test_5000_node_on_path_bucket_scaling_and_ppr_benchmark(tmp_path: Path) -> N
         (work_dir / f"{cid}.md").write_text(content, encoding="utf-8")
 
     t0 = time.monotonic()
-    summary = eos_recall.build_or_refresh_recall_index(repo)
+    summary = cns_recall.build_or_refresh_recall_index(repo)
     index_elapsed = time.monotonic() - t0
 
     t1 = time.monotonic()
-    res = eos_recall.query_recall(repo, "scale_needle_target_999", refresh=False, graph_weight=0.4)
+    res = cns_recall.query_recall(repo, "scale_needle_target_999", refresh=False, graph_weight=0.4)
     query_elapsed = time.monotonic() - t1
 
     assert summary["total_docs"] == 5000
@@ -269,7 +269,7 @@ def test_pre_redirection_privacy_blocks_private_supersedes_and_ppr(tmp_path: Pat
     _make_card(ep, "S2-08", title="Cycle H", body="cyclos_probe node h", supersedes=["S2-07"])
 
     # 1. Public query on prism_token MUST NOT redirect to S2-02 (private) or jump via S2-02 to S2-03
-    res_pub = eos_recall.query_recall(repo, "prism_token", exclude_private=True)
+    res_pub = cns_recall.query_recall(repo, "prism_token", exclude_private=True)
     pub_ids = {a["card_id"] for a in res_pub["anchors"]}
     assert "S2-01" in pub_ids
     assert "S2-02" not in pub_ids
@@ -279,13 +279,13 @@ def test_pre_redirection_privacy_blocks_private_supersedes_and_ppr(tmp_path: Pat
     assert "SECRET_PRIVATE_HEAD_XYZ" not in blob_pub
 
     # 2. Local private query (exclude_private=False) CAN follow the full chain to S2-03
-    res_priv = eos_recall.query_recall(repo, "prism_token", exclude_private=False)
+    res_priv = cns_recall.query_recall(repo, "prism_token", exclude_private=False)
     priv_ids = {a["card_id"] for a in res_priv["anchors"]}
     assert "S2-03" in priv_ids
     assert "S2-01" not in priv_ids
 
     # 3. Pure public chain redirects S2-04 -> S2-06 (live terminal head)
-    res_chain = eos_recall.query_recall(repo, "helios_chain", exclude_private=True)
+    res_chain = cns_recall.query_recall(repo, "helios_chain", exclude_private=True)
     chain_ids = [a["card_id"] for a in res_chain["anchors"]]
     assert "S2-06" in chain_ids
     assert "S2-04" not in chain_ids
@@ -293,7 +293,7 @@ def test_pre_redirection_privacy_blocks_private_supersedes_and_ppr(tmp_path: Pat
     assert "card:EPIC_020_PRV/S2-04" in head_hit["redirected_from"]
 
     # 4. Cycle terminates safely
-    res_cyc = eos_recall.query_recall(repo, "cyclos_probe", exclude_private=True)
+    res_cyc = cns_recall.query_recall(repo, "cyclos_probe", exclude_private=True)
     assert len(res_cyc["anchors"]) >= 1
 
 
@@ -304,8 +304,8 @@ def test_results_ledger_salience_and_tombstoned_by_rollback(tmp_path: Path) -> N
     for cid in ("S2-01", "S2-02", "S2-03", "S2-04"):
         _make_card(ep, cid, title=f"Salience Candidate {cid}", body="salience_probe_token uniform content", status="done")
 
-    # Write both .eos-local/results_ledger.json and .eos-local/results_ledger.jsonl
-    local_dir = repo / ".eos-local"
+    # Write both .cns-local/results_ledger.json and .cns-local/results_ledger.jsonl
+    local_dir = repo / ".cns-local"
     local_dir.mkdir(parents=True, exist_ok=True)
     (local_dir / "results_ledger.json").write_text(
         json.dumps(
@@ -331,7 +331,7 @@ def test_results_ledger_salience_and_tombstoned_by_rollback(tmp_path: Path) -> N
         encoding="utf-8",
     )
 
-    res = eos_recall.query_recall(repo, "salience_probe_token", exclude_private=True, no_decay=True)
+    res = cns_recall.query_recall(repo, "salience_probe_token", exclude_private=True, no_decay=True)
     order = [a["card_id"] for a in res["anchors"]]
     by_id = {a["card_id"]: a for a in res["anchors"]}
 
@@ -342,7 +342,7 @@ def test_results_ledger_salience_and_tombstoned_by_rollback(tmp_path: Path) -> N
     assert by_id["S2-03"]["salience"] < 1.0
     assert by_id["S2-04"]["tombstoned_by_rollback"] is True
     assert by_id["S2-04"]["salience"] < by_id["S2-03"]["salience"]
-    assert "[rolled_back]" in eos_recall.format_recall_text(res)
+    assert "[rolled_back]" in cns_recall.format_recall_text(res)
 
 
 def test_ppr_relation_weights_contradicts_refutes_and_graph_weight_blending(tmp_path: Path) -> None:
@@ -398,16 +398,16 @@ def test_ppr_relation_weights_contradicts_refutes_and_graph_weight_blending(tmp_
         body="anchor_crystal_xyz unrelated isolated footnote",
     )
 
-    eos_recall.build_or_refresh_recall_index(repo)
+    cns_recall.build_or_refresh_recall_index(repo)
 
     # graph_weight = 0.0: purely lexical (zero-lexical S2-02 is absent)
-    res_lex = eos_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=0.0, refresh=False, no_decay=True)
+    res_lex = cns_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=0.0, refresh=False, no_decay=True)
     lex_ids = {a["card_id"] for a in res_lex["anchors"]}
     assert lex_ids == {"S2-01", "S2-07"}
     assert res_lex["meta"]["graph_weight"] == 0.0
 
     # graph_weight = 0.8: PPR surfaces S2-02 (governs) > S2-03 (supports) > S2-04 (owns_paths)
-    res_graph = eos_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=0.8, refresh=False, no_decay=True)
+    res_graph = cns_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=0.8, refresh=False, no_decay=True)
     by_id = {a["card_id"]: a for a in res_graph["anchors"]}
     assert res_graph["meta"]["graph_weight"] == 0.8
     assert 1 <= res_graph["meta"]["ppr_iters"] <= 15
@@ -423,12 +423,12 @@ def test_ppr_relation_weights_contradicts_refutes_and_graph_weight_blending(tmp_
     assert "card:EPIC_040_GRP/S2-06" in seed_hit["refuted_by"]
     assert len(res_graph["meta"]["contradictions"]) >= 1
     assert len(res_graph["meta"]["refutations"]) >= 1
-    rendered = eos_recall.format_recall_text(res_graph)
+    rendered = cns_recall.format_recall_text(res_graph)
     assert "[refuted contested]" in rendered
 
     # Out-of-bounds graph_weight clamps cleanly
-    res_clamp_hi = eos_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=2.5, refresh=False)
-    res_clamp_lo = eos_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=-1.0, refresh=False)
+    res_clamp_hi = cns_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=2.5, refresh=False)
+    res_clamp_lo = cns_recall.query_recall(repo, "anchor_crystal_xyz", graph_weight=-1.0, refresh=False)
     assert res_clamp_hi["meta"]["graph_weight"] == 1.0
     assert res_clamp_lo["meta"]["graph_weight"] == 0.0
 
@@ -442,11 +442,11 @@ def test_superseded_by_derives_from_and_symlink_ledger_fail_closed(tmp_path: Pat
     _make_card(ep, "S2-04", title="Old Draft", body="superseded_by_probe_token", superseded_by=["S2-05"])
     _make_card(ep, "S2-05", title="Final Draft", body="replacement live doc", status="done")
 
-    res_drv = eos_recall.query_recall(repo, "derivation_seed_token", graph_weight=0.8, no_decay=True)
+    res_drv = cns_recall.query_recall(repo, "derivation_seed_token", graph_weight=0.8, no_decay=True)
     by_id = {a["card_id"]: a for a in res_drv["anchors"]}
     assert by_id["S2-02"]["ppr_score"] > by_id["S2-03"]["ppr_score"]
 
-    res_sb = eos_recall.query_recall(repo, "superseded_by_probe_token", refresh=False)
+    res_sb = cns_recall.query_recall(repo, "superseded_by_probe_token", refresh=False)
     sb_ids = {a["card_id"] for a in res_sb["anchors"]}
     assert "S2-05" in sb_ids
     assert "S2-04" not in sb_ids
@@ -454,9 +454,9 @@ def test_superseded_by_derives_from_and_symlink_ledger_fail_closed(tmp_path: Pat
     # Symlinked results_ledger.jsonl fails closed
     outside = tmp_path / "outside.jsonl"
     outside.write_text('{"outcome":"win"}\n', encoding="utf-8")
-    (repo / ".eos-local" / "results_ledger.jsonl").symlink_to(outside)
-    with pytest.raises(eos_recall.RecallSecurityError):
-        eos_recall.query_recall(repo, "derivation_seed_token", refresh=False)
+    (repo / ".cns-local" / "results_ledger.jsonl").symlink_to(outside)
+    with pytest.raises(cns_recall.RecallSecurityError):
+        cns_recall.query_recall(repo, "derivation_seed_token", refresh=False)
 
 
 def test_doc_chunks_graceful_table_fallback_when_fts5_unavailable(
@@ -484,8 +484,8 @@ def test_doc_chunks_graceful_table_fallback_when_fts5_unavailable(
         )
         return "table"
 
-    monkeypatch.setattr(eos_recall, "_create_chunk_tables", _force_table_fallback)
-    eos_recall.build_or_refresh_recall_index(repo, force=True)
+    monkeypatch.setattr(cns_recall, "_create_chunk_tables", _force_table_fallback)
+    cns_recall.build_or_refresh_recall_index(repo, force=True)
 
-    res = eos_recall.query_recall(repo, "fallback_chunk_probe_abc", exclude_private=True, refresh=False)
+    res = cns_recall.query_recall(repo, "fallback_chunk_probe_abc", exclude_private=True, refresh=False)
     assert [a["card_id"] for a in res["anchors"]] == ["S2-01"]

@@ -1,5 +1,5 @@
 """Comprehensive tests for EPIC_010_LEN (`modules/lean/`), anti-vacuity, dead-branch pruning,
-Lakefile RCE supply-chain traps (`eos_trust._scan_lean_traps`), and multi-module composition.
+Lakefile RCE supply-chain traps (`cns_trust._scan_lean_traps`), and multi-module composition.
 """
 
 from __future__ import annotations
@@ -22,9 +22,9 @@ for _p in (str(FRAMEWORK), str(SCRIPTS), str(MODULES_LEAN)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_config  # noqa: E402
-import eos_security  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_config  # noqa: E402
+import cns_security  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import lean_audit  # noqa: E402
@@ -46,10 +46,10 @@ def _reset_caches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
     epic_mod.clear_path_caches()
 
 
@@ -70,7 +70,7 @@ def _init_lean_repo(
     mods = list(with_modules if with_modules is not None else ["lean"])
     install_mod.install(repo, modules=mods)
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_lines = cfg_path.read_text(encoding="utf-8").rstrip().splitlines()
     cfg_lines.extend(
         [
@@ -105,7 +105,7 @@ def _init_lean_repo(
 
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init lean repo")
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     epic_mod.clear_path_caches()
     return repo, ep, lean_dir
 
@@ -506,9 +506,9 @@ def test_validate_soundness_gate_blocks_done_card_with_cheat_or_sorry(tmp_path: 
 
 def test_scan_lean_traps_catches_lakefile_rce_and_unpinned_deps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # 1. Protected paths cover lakefile.lean & lakefile.toml
-    assert "lakefile.lean" in eos_security.DEFAULT_PROTECTED_PATHS
-    assert "lakefile.toml" in eos_security.DEFAULT_PROTECTED_PATHS
-    assert "lakefile.lean" in eos_config.DEFAULT_PROTECTED_PATHS
+    assert "lakefile.lean" in cns_security.DEFAULT_PROTECTED_PATHS
+    assert "lakefile.toml" in cns_security.DEFAULT_PROTECTED_PATHS
+    assert "lakefile.lean" in cns_config.DEFAULT_PROTECTED_PATHS
 
     # 2. Clean Lakefile with pinned 40-char SHA passes verify_repo_security()
     clean_repo, _ep, clean_lean = _init_lean_repo(tmp_path, name="clean_lake")
@@ -518,7 +518,7 @@ def test_scan_lean_traps_catches_lakefile_rce_and_unpinned_deps(tmp_path: Path, 
         "package «demo» where\n",
         encoding="utf-8",
     )
-    rep_clean = eos_trust.verify_repo_security(clean_repo)
+    rep_clean = cns_trust.verify_repo_security(clean_repo)
     assert rep_clean["ok"] is True, rep_clean["critical_findings"]
     assert rep_clean["warnings"] == []
 
@@ -536,7 +536,7 @@ def test_scan_lean_traps_catches_lakefile_rce_and_unpinned_deps(tmp_path: Path, 
     for label, snippet in lean_traps:
         r, _, ldir = _init_lean_repo(tmp_path, name=f"trap_lean_{label}")
         (ldir / "lakefile.lean").write_text("import Lake\nopen Lake DSL\n" + snippet + "\n", encoding="utf-8")
-        rep = eos_trust.verify_repo_security(r)
+        rep = cns_trust.verify_repo_security(r)
         assert rep["ok"] is False, f"Expected critical finding for lakefile.lean trap {label}"
         assert any("lakefile.lean" in f for f in rep["critical_findings"])
 
@@ -567,7 +567,7 @@ def test_scan_lean_traps_catches_lakefile_rce_and_unpinned_deps(tmp_path: Path, 
 def test_cli_snapshot_kg_edges_and_theory_composition(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # 1. Off-default: repo without modules: [lean] sees no LN stage and no snapshot["modules"]["lean"]
     plain_repo, _ep_plain, _ = _init_lean_repo(tmp_path, name="plain_no_lean", with_modules=[])
-    assert "LN" not in eos_config.all_stages(repo_root=plain_repo)
+    assert "LN" not in cns_config.all_stages(repo_root=plain_repo)
     snap_plain = streams.collect_repo_snapshot(plain_repo, epic_mod=epic_mod, lite=True)
     assert "lean" not in (snap_plain.get("modules") or {})
 
@@ -580,13 +580,13 @@ def test_cli_snapshot_kg_edges_and_theory_composition(tmp_path: Path, capsys: py
     )
     _write_3layer_project(lean_dir, with_dead_branch=True, with_sorry=True)
 
-    assert "LN" in eos_config.all_stages(repo_root=repo)
-    schema = eos_config.module_card_schema(repo_root=repo)
+    assert "LN" in cns_config.all_stages(repo_root=repo)
+    schema = cns_config.module_card_schema(repo_root=repo)
     assert "lean_file" in schema and "supersedes" in schema
 
     # Invalid typed field caught by validate_card_schema
-    assert eos_config.validate_typed_field("prover_tier", "bogus", schema["prover_tier"]) is not None
-    assert eos_config.validate_typed_field("sorry_count", True, schema["sorry_count"]) is not None
+    assert cns_config.validate_typed_field("prover_tier", "bogus", schema["prover_tier"]) is not None
+    assert cns_config.validate_typed_field("sorry_count", True, schema["sorry_count"]) is not None
 
     # CLI: epic.py lean sync | status | audit | prune
     assert epic_mod.main(["lean", "sync", "--epic", str(ep.root), "--goals", "Demo.MainTheorem", "--json"]) == 0
@@ -622,7 +622,7 @@ def test_cli_snapshot_kg_edges_and_theory_composition(tmp_path: Path, capsys: py
 
     kg_rels = {e["rel"] for e in snap["knowledge"]["edges"]}
     assert "audits" in kg_rels
-    lean_hooks = next(mod for name, mod in eos_config.module_hooks_by_name(repo_root=repo) if name == "lean")
+    lean_hooks = next(mod for name, mod in cns_config.module_hooks_by_name(repo_root=repo) if name == "lean")
     cards_loaded, _ = epic_mod.load_cards(ep)
     sample_reviewer = next(c for c in cards_loaded.values() if c.meta.get("prover_tier") == "smart")
     direct_kg = {e["rel"] for e in lean_hooks.card_kg_edges(ep.name, sample_reviewer.id, sample_reviewer.meta)}
@@ -656,7 +656,7 @@ def test_lean_handbook_toc_and_anchors_valid() -> None:
 
 
 def test_p03_char_literal_and_raw_string_smuggling_prevented(tmp_path: Path) -> None:
-    # 1. '\"' char-literal + comment smuggling in lakefile.lean (eos_trust._strip_lean_comments_only)
+    # 1. '\"' char-literal + comment smuggling in lakefile.lean (cns_trust._strip_lean_comments_only)
     repo, _ep, lean_dir = _init_lean_repo(tmp_path, name="char_smuggle_repo")
     (lean_dir / "lakefile.lean").write_text(
         'import Lake\nopen Lake DSL\n'
@@ -665,11 +665,11 @@ def test_p03_char_literal_and_raw_string_smuggling_prevented(tmp_path: Path) -> 
         "  return 0\n",
         encoding="utf-8",
     )
-    rep_char = eos_trust.verify_repo_security(repo)
+    rep_char = cns_trust.verify_repo_security(repo)
     assert rep_char["ok"] is False
     assert any("script" in f.lower() for f in rep_char["critical_findings"])
 
-    # 2. r#"\"# raw-string smuggling in lakefile.lean (eos_trust._strip_lean_comments_only)
+    # 2. r#"\"# raw-string smuggling in lakefile.lean (cns_trust._strip_lean_comments_only)
     repo_raw, _ep2, lean_dir_raw = _init_lean_repo(tmp_path, name="raw_smuggle_lake")
     (lean_dir_raw / "lakefile.lean").write_text(
         'import Lake\nopen Lake DSL\n'
@@ -678,7 +678,7 @@ def test_p03_char_literal_and_raw_string_smuggling_prevented(tmp_path: Path) -> 
         '-- "\n',
         encoding="utf-8",
     )
-    rep_raw = eos_trust.verify_repo_security(repo_raw)
+    rep_raw = cns_trust.verify_repo_security(repo_raw)
     assert rep_raw["ok"] is False
     assert any("IO.Process" in f or "spawn" in f for f in rep_raw["critical_findings"])
 
@@ -817,7 +817,7 @@ def test_p03_expanded_lakefile_traps_and_multiline_require(tmp_path: Path) -> No
     for label, snippet in lean_traps:
         r, _, ldir = _init_lean_repo(tmp_path, name=f"exp_lean_{label}")
         (ldir / "lakefile.lean").write_text("import Lake\nopen Lake DSL\n" + snippet + "\n", encoding="utf-8")
-        rep = eos_trust.verify_repo_security(r)
+        rep = cns_trust.verify_repo_security(r)
         assert rep["ok"] is False, f"Expected critical finding for {label}"
 
     # 2. Clean multi-line SHA-pinned require passes
@@ -829,7 +829,7 @@ def test_p03_expanded_lakefile_traps_and_multiline_require(tmp_path: Path) -> No
         "package «demo» where\n",
         encoding="utf-8",
     )
-    rep_ok = eos_trust.verify_repo_security(ok_repo)
+    rep_ok = cns_trust.verify_repo_security(ok_repo)
     assert rep_ok["ok"] is True, rep_ok["critical_findings"]
 
     # 3. Expanded lakefile.toml traps
@@ -845,7 +845,7 @@ def test_p03_expanded_lakefile_traps_and_multiline_require(tmp_path: Path) -> No
         r, _, ldir = _init_lean_repo(tmp_path, name=f"exp_toml_{label}")
         (ldir / "lakefile.lean").rename(ldir / "lakefile.lean.bak")
         (ldir / "lakefile.toml").write_text('name = "evil"\n' + snippet, encoding="utf-8")
-        rep = eos_trust.verify_repo_security(r)
+        rep = cns_trust.verify_repo_security(r)
         assert rep["ok"] is False, f"Expected critical finding for lakefile.toml {label}"
 
 

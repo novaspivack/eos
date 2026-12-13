@@ -23,16 +23,16 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_backlog  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_init  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_recall  # noqa: E402
-import eos_site  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_init  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_recall  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -52,16 +52,16 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
-    eos_mandates._GOV_CACHE.clear()
+    cns_mandates._GOV_CACHE.clear()
     return fake_home
 
 
@@ -91,7 +91,7 @@ def _init_git_repo(
     if remote_url:
         _git(repo, "remote", "add", "origin", remote_url)
     install_mod.install(repo, with_starter=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_doc = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_doc["repo_id"] = name
     if modules:
@@ -100,7 +100,7 @@ def _init_git_repo(
         cfg_doc["privacy"] = {"repo_posture": posture}
     cfg_path.write_text(yaml.safe_dump(cfg_doc, sort_keys=False), encoding="utf-8")
     (repo / ".gitignore").write_text(
-        "\n".join([*eos_init.REQUIRED_GITIGNORE_ENTRIES, ".eos-local/", ".eos-board/", "private-epics/", "internal/private/"]) + "\n",
+        "\n".join([*cns_init.REQUIRED_GITIGNORE_ENTRIES, ".eos-local/", ".eos-board/", "private-epics/", "internal/private/"]) + "\n",
         encoding="utf-8",
     )
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
@@ -155,7 +155,7 @@ def _dispatch_site(
         return status_code, text
 
 
-def _call_mcp_tool(server: eos_mcp.EosMcpServer, name: str, args: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
+def _call_mcp_tool(server: cns_mcp.EosMcpServer, name: str, args: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
     resp = server.handle_message(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}
     )
@@ -165,7 +165,7 @@ def _call_mcp_tool(server: eos_mcp.EosMcpServer, name: str, args: dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
-# 1. Seam #3: eos_site & streams (fail-closed card check, meta.repo_posture,
+# 1. Seam #3: cns_site & streams (fail-closed card check, meta.repo_posture,
 #    repo_private export-public strip, build_site warning, Dashboard APIs)
 # ---------------------------------------------------------------------------
 
@@ -173,37 +173,37 @@ def _call_mcp_tool(server: eos_mcp.EosMcpServer, name: str, args: dict[str, Any]
 def test_is_private_visibility_card_file_fails_closed_and_handles_tiers(tmp_path: Path) -> None:
     unclosed = tmp_path / "unclosed.md"
     unclosed.write_text("---\nid: S1-01\nvisibility: public\n", encoding="utf-8")
-    assert eos_site._is_private_visibility_card_file(unclosed) is True
+    assert cns_site._is_private_visibility_card_file(unclosed) is True
 
     bad_yaml = tmp_path / "bad_yaml.md"
     bad_yaml.write_text("---\n: [broken\n---\n", encoding="utf-8")
-    assert eos_site._is_private_visibility_card_file(bad_yaml) is True
+    assert cns_site._is_private_visibility_card_file(bad_yaml) is True
 
     bad_vis = tmp_path / "bad_vis.md"
     bad_vis.write_text("---\nvisibility: unknown_tier\n---\n", encoding="utf-8")
-    assert eos_site._is_private_visibility_card_file(bad_vis) is True
+    assert cns_site._is_private_visibility_card_file(bad_vis) is True
 
     local_priv = tmp_path / "local_priv.md"
     local_priv.write_text("---\nvisibility: local_private\n---\n", encoding="utf-8")
-    assert eos_site._is_private_visibility_card_file(local_priv) is True
+    assert cns_site._is_private_visibility_card_file(local_priv) is True
 
     repo_priv = tmp_path / "repo_priv.md"
     repo_priv.write_text("---\nvisibility: repo_private\n---\n", encoding="utf-8")
-    assert eos_site._is_private_visibility_card_file(repo_priv, include_repo_private=False) is False
-    assert eos_site._is_private_visibility_card_file(repo_priv, include_repo_private=True) is True
+    assert cns_site._is_private_visibility_card_file(repo_priv, include_repo_private=False) is False
+    assert cns_site._is_private_visibility_card_file(repo_priv, include_repo_private=True) is True
 
     sym = tmp_path / "sym.md"
     sym.symlink_to(tmp_path / "missing_target.md")
-    assert eos_site._is_private_visibility_card_file(sym) is True
+    assert cns_site._is_private_visibility_card_file(sym) is True
 
     pub = tmp_path / "pub.md"
     pub.write_text("---\nvisibility: public\n---\n", encoding="utf-8")
-    assert eos_site._is_private_visibility_card_file(pub, include_repo_private=True) is False
+    assert cns_site._is_private_visibility_card_file(pub, include_repo_private=True) is False
 
 
 def test_streams_meta_posture_and_export_public_strips_repo_private_and_build_site_warns(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "pub_export_repo", remote_url="https://github.com/org/repo.git", posture="private_team")
-    eos_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
+    cns_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
 
     pub_ep_dir = repo / "specs" / "EPIC_010_PUB"
     epic_mod.init_epic(pub_ep_dir, "EPIC_010_PUB", "Public Epic", light=True)
@@ -216,14 +216,14 @@ def test_streams_meta_posture_and_export_public_strips_repo_private_and_build_si
     team_ep = epic_mod.load_epic(team_stream_dir)
     epic_mod.new_card(team_ep, "S1-01", "Team Stream Secret Card", "S1")
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg["streams"] = [
         {"id": "specs", "title": "Specs", "path": "specs", "kind": "epics_dir", "visibility": "public"},
         {"id": "team_ops", "title": "Team Ops", "path": "team_ops", "kind": "epics_dir", "visibility": "repo_private"},
     ]
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    eos_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
+    cns_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
 
     snap = streams.collect_repo_snapshot(repo, exclude_private=False, epic_mod=epic_mod, lite=True)
     assert snap["meta"]["repo_posture"] == "private_team"
@@ -233,11 +233,11 @@ def test_streams_meta_posture_and_export_public_strips_repo_private_and_build_si
 
     # evaluate_public_export_filter unconditionally strips repo_private, tracked, local_private
     for vis in ("repo_private", "tracked", "local_private", "private", "ops"):
-        assert eos_site.evaluate_public_export_filter(vis, "public_summary", "core", "public") == "strip"
+        assert cns_site.evaluate_public_export_filter(vis, "public_summary", "core", "public") == "strip"
 
     # export_public_progress excludes repo_private streams, epics, and cards
     pub_out = tmp_path / "public_export"
-    exp_res = eos_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
+    exp_res = cns_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
     serialized_pub = json.dumps(exp_res["payload"])
     assert "Public Card Visible" in serialized_pub
     assert "Team Confidential Card Secret" not in serialized_pub
@@ -248,15 +248,15 @@ def test_streams_meta_posture_and_export_public_strips_repo_private_and_build_si
     static_out = tmp_path / "static_site"
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        built = eos_site.build_site(repo, static_out, exclude_private=False, epic_mod=epic_mod)
+        built = cns_site.build_site(repo, static_out, exclude_private=False, epic_mod=epic_mod)
     assert built["warnings"]
     assert any("exclude_private=False" in str(w.message) for w in caught)
 
-    # Public hygiene scanner consumes eos_secret_patterns (sk-proj-* & sntrys_*)
+    # Public hygiene scanner consumes cns_secret_patterns (sk-proj-* & sntrys_*)
     syn_proj = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz12"
-    assert eos_site.check_public_secret_hygiene({"note": syn_proj})
+    assert cns_site.check_public_secret_hygiene({"note": syn_proj})
     syn_sntry = "sntrys_" + "AbCdEfGhIjKlMnOpQrStUvWxYz123456"
-    assert eos_site.check_public_secret_hygiene({"note": syn_sntry})
+    assert cns_site.check_public_secret_hygiene({"note": syn_sntry})
 
 
 def test_dashboard_privacy_http_apis_and_security_guards(tmp_path: Path) -> None:
@@ -267,16 +267,16 @@ def test_dashboard_privacy_http_apis_and_security_guards(tmp_path: Path) -> None
     c_path = epic_mod.new_card(ep, "S1-01", "Tracked Card", "S1")
     rel_card = c_path.relative_to(repo).as_posix()
 
-    secret_card = repo / "specs" / "EPIC_001_PRV" / "_eos" / "work" / "S1-02.md"
+    secret_card = repo / "specs" / "EPIC_001_PRV" / "_cns" / "work" / "S1-02.md"
     secret_card.write_text(
         "---\nid: S1-02\ntitle: Leak\nstage: S1\nstatus: todo\n---\n\nkey=" + "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz12\n",
         encoding="utf-8",
     )
 
-    ro_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
-    wr_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    ro_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
+    wr_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": wr_srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_srv.cns_csrf_token}
 
         # GET /api/privacy/posture
         st, posture_get = _dispatch_site(wr_srv, "GET", "/api/privacy/posture")
@@ -284,7 +284,7 @@ def test_dashboard_privacy_http_apis_and_security_guards(tmp_path: Path) -> None
         assert posture_get["ok"] is True
         assert posture_get["repo_posture"] == "private_may_publish"
         assert posture_get["has_remote"] is True
-        assert set(posture_get["valid_postures"]) == set(eos_privacy.VALID_REPO_POSTURES)
+        assert set(posture_get["valid_postures"]) == set(cns_privacy.VALID_REPO_POSTURES)
 
         # Read-only & CSRF & Host guards on POST routes
         for route, body in (
@@ -292,9 +292,9 @@ def test_dashboard_privacy_http_apis_and_security_guards(tmp_path: Path) -> None
             ("/api/privacy/exception", {"rel_path": rel_card, "rule_code": "PRIV-02", "reason": "ok"}),
             ("/api/privacy/exception-revoke", {"exception_id": "exc_missing"}),
         ):
-            st_ro, _ = _dispatch_site(ro_srv, "POST", route, body_json=body, headers={"X-EOS-CSRF": ro_srv.eos_csrf_token})
+            st_ro, _ = _dispatch_site(ro_srv, "POST", route, body_json=body, headers={"X-SwarmCNS-CSRF": ro_srv.cns_csrf_token})
             assert st_ro == 405
-            st_csrf, _ = _dispatch_site(wr_srv, "POST", route, body_json=body, headers={"X-EOS-CSRF": "bad-token"})
+            st_csrf, _ = _dispatch_site(wr_srv, "POST", route, body_json=body, headers={"X-SwarmCNS-CSRF": "bad-token"})
             assert st_csrf == 403
             st_host, _ = _dispatch_site(wr_srv, "POST", route, body_json=body, headers=hdrs, host_header="evil.example:8765")
             assert st_host == 403
@@ -323,7 +323,7 @@ def test_dashboard_privacy_http_apis_and_security_guards(tmp_path: Path) -> None
             wr_srv,
             "POST",
             "/api/privacy/exception",
-            body_json={"rel_path": "specs/EPIC_001_PRV/_eos/work/S1-02.md", "rule_code": "PRIV-02", "reason": "bad"},
+            body_json={"rel_path": "specs/EPIC_001_PRV/_cns/work/S1-02.md", "rule_code": "PRIV-02", "reason": "bad"},
             headers=hdrs,
         )
         assert st_sec == 400
@@ -358,7 +358,7 @@ def test_dashboard_privacy_http_apis_and_security_guards(tmp_path: Path) -> None
 
 
 # ---------------------------------------------------------------------------
-# 2. Seam #5: eos_mcp.py (decision visibility, source_visibility enum,
+# 2. Seam #5: cns_mcp.py (decision visibility, source_visibility enum,
 #    HTTP exclude_private default, HUMAN_ONLY_ESCAPE_TOOLS)
 # ---------------------------------------------------------------------------
 
@@ -397,9 +397,9 @@ def test_mcp_decision_visibility_http_defaults_schema_and_escape_wall(tmp_path: 
     priv_ep = epic_mod.load_epic(priv_dir)
     epic_mod.new_card(priv_ep, "S1-99", "Secret Private Stream Card", "S1")
 
-    # 1. Per-decision visibility honored in eos://decisions when exclude_private=True
-    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly")
-    decs_res = eos_mcp._read_resource_decisions(ro_srv, exclude_private_requested=True)
+    # 1. Per-decision visibility honored in cns://decisions when exclude_private=True
+    ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly")
+    decs_res = cns_mcp._read_resource_decisions(ro_srv, exclude_private_requested=True)
     dec_ids = {d["id"] for d in decs_res["decisions"]}
     assert "D-20261210-01" in dec_ids
     assert "D-20261210-02" not in dec_ids
@@ -409,36 +409,36 @@ def test_mcp_decision_visibility_http_defaults_schema_and_escape_wall(tmp_path: 
 
     # 2. HTTP transport enforces fail-closed exclude_private=True default when omitted,
     # while solo owner_readonly explicit exclude_private=False remains permitted
-    http_oro = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
-    http_oro.eos_mcp_http_profile = "owner_readonly"  # type: ignore[attr-defined]
-    is_err, ready_default = _call_mcp_tool(http_oro, "eos_ready", {})
+    http_oro = cns_mcp.EosMcpServer(repo, profile="owner_readonly")
+    http_oro.cns_mcp_http_profile = "owner_readonly"  # type: ignore[attr-defined]
+    is_err, ready_default = _call_mcp_tool(http_oro, "cns_ready", {})
     assert not is_err
     assert "Secret Private Stream Card" not in json.dumps(ready_default)
 
-    is_err2, ready_explicit = _call_mcp_tool(http_oro, "eos_ready", {"exclude_private": False})
+    is_err2, ready_explicit = _call_mcp_tool(http_oro, "cns_ready", {"exclude_private": False})
     assert not is_err2
     assert "Secret Private Stream Card" in json.dumps(ready_explicit)
 
-    is_err3, rec_default = _call_mcp_tool(http_oro, "eos_recall_related", {"query": "Secret"})
+    is_err3, rec_default = _call_mcp_tool(http_oro, "cns_recall_related", {"query": "Secret"})
     assert not is_err3
     assert rec_default["exclude_private"] is True
 
     # 3. source_visibility enum includes private_email & internal_private
-    kf_schema = eos_mcp.TOOL_REGISTRY["eos_knowledge_flag"].input_schema
+    kf_schema = cns_mcp.TOOL_REGISTRY["cns_knowledge_flag"].input_schema
     src_enum = kf_schema["properties"]["source_visibility"]["enum"]
     assert "private_email" in src_enum
     assert "internal_private" in src_enum
 
     # 4. Privacy relaxation / exception / history rewrite actions remain human-only escapes
-    for esc in ("eos_privacy_exception_grant", "eos_privacy_relax", "eos_privacy_pin", "eos_git_history_rewrite"):
-        assert esc in eos_mcp.HUMAN_ONLY_ESCAPE_TOOLS
-        err_flag, err_payload = _call_mcp_tool(eos_mcp.EosMcpServer(repo, profile="full"), esc, {})
+    for esc in ("cns_privacy_exception_grant", "cns_privacy_relax", "cns_privacy_pin", "cns_git_history_rewrite"):
+        assert esc in cns_mcp.HUMAN_ONLY_ESCAPE_TOOLS
+        err_flag, err_payload = _call_mcp_tool(cns_mcp.EosMcpServer(repo, profile="full"), esc, {})
         assert err_flag is True
         assert err_payload["error_type"] == "HumanOnlyEscapeDenied"
 
 
 # ---------------------------------------------------------------------------
-# 3. Seam #6: eos_backlog.py & eos_recall.py (PRIV-06 one-way references)
+# 3. Seam #6: cns_backlog.py & cns_recall.py (PRIV-06 one-way references)
 # ---------------------------------------------------------------------------
 
 
@@ -452,7 +452,7 @@ def test_backlog_promote_public_to_private_enforces_priv06_and_recall_strips_com
     priv_dir = repo / ".eos-local" / "streams" / "EPIC_900_PRV"
     epic_mod.init_epic(priv_dir, "EPIC_900_PRV", "Confidential Stream", light=True)
 
-    res = eos_backlog.promote_card(
+    res = cns_backlog.promote_card(
         repo,
         src_card_id="IDE-01",
         from_epic="EPIC_001_PUB",
@@ -477,7 +477,7 @@ def test_backlog_promote_public_to_private_enforces_priv06_and_recall_strips_com
     assert dest_card.opt("promoted_from") == "EPIC_001_PUB/IDE-01"
 
     # Backlog reconciliation passes cleanly on PRIV-06 split
-    rec_rep = eos_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
+    rec_rep = cns_backlog.audit_backlog_reconciliation(repo, strict=True, epic_mod=epic_mod)
     assert rec_rep["ok"] is True, rec_rep
 
     # Also create a repo_private card in public epic and verify recall excludes it from fts_public
@@ -491,7 +491,7 @@ def test_backlog_promote_public_to_private_enforces_priv06_and_recall_strips_com
     )
     assert repo_priv_card.is_file()
 
-    idx_info = eos_recall.build_or_refresh_recall_index(repo, force=True)
+    idx_info = cns_recall.build_or_refresh_recall_index(repo, force=True)
     db_path = Path(idx_info["db_path"])
     with sqlite3.connect(str(db_path)) as conn:
         fts_pub_rows = conn.execute("SELECT doc_id, title, body, tokens_meta FROM fts_public").fetchall()
@@ -501,12 +501,12 @@ def test_backlog_promote_public_to_private_enforces_priv06_and_recall_strips_com
         assert "Quarterly margin target" not in pub_blob
         assert "public_ref" not in pub_blob
 
-    recall_pub = eos_recall.query_recall(repo, "margin", exclude_private=True)
+    recall_pub = cns_recall.query_recall(repo, "margin", exclude_private=True)
     assert recall_pub["anchors"] == []
-    recall_split = eos_recall.query_recall(repo, "EPIC_900_PRV", exclude_private=True)
+    recall_split = cns_recall.query_recall(repo, "EPIC_900_PRV", exclude_private=True)
     assert recall_split["anchors"] == []
     # Querying the public stub card must never traverse public_ref backward into EPIC_900_PRV
-    recall_stub = eos_recall.query_recall(repo, "Confidential Partner Evaluation", exclude_private=True)
+    recall_stub = cns_recall.query_recall(repo, "Confidential Partner Evaluation", exclude_private=True)
     assert "EPIC_900_PRV" not in json.dumps(recall_stub)
 
     # Promoting a public card with a private depends_on/spec pointer into another public epic fails closed (PRIV-06)
@@ -520,8 +520,8 @@ def test_backlog_promote_public_to_private_enforces_priv06_and_recall_strips_com
         status="deferred",
         depends_on=["EPIC_900_PRV/S1-01"],
     )
-    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_info:
-        eos_backlog.promote_card(
+    with pytest.raises(cns_privacy.PrivacyPolicyError) as exc_info:
+        cns_backlog.promote_card(
             repo,
             src_card_id="IDE-02",
             from_epic="EPIC_001_PUB",
@@ -567,7 +567,7 @@ def test_trackers_split_secret_vs_pii_blocks_raw_secret_even_with_allow_pii_priv
     assert plan_sec["gate_verdict"] == "deny_raw_secret"
     assert plan_sec["summary"]["blocked_pii"] == 1
 
-    with pytest.raises(epic_mod.EosError, match="deny_raw_secret"):
+    with pytest.raises(epic_mod.CnsError, match="deny_raw_secret"):
         trk_bridge.sync_import(
             priv_ep,
             "linear",
@@ -588,7 +588,7 @@ def test_trackers_split_secret_vs_pii_blocks_raw_secret_even_with_allow_pii_priv
 
 def test_ops_posture_parameterized_repo_private_crm_and_always_block_secrets(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path, "ops_posture_repo", remote_url="https://github.com/org/ops.git", posture="private_team", modules=("ops",))
-    eos_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
+    cns_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
 
     ep_dir = repo / "specs" / "EPIC_001_CRM"
     epic_mod.init_epic(ep_dir, "EPIC_001_CRM", "Team CRM", light=True)
@@ -636,14 +636,14 @@ def test_ops_posture_parameterized_repo_private_crm_and_always_block_secrets(tmp
     c2.unlink()
     _git(repo, "rm", "-q", str(c2))
     _git(repo, "commit", "-m", "remove CRM-02")
-    eos_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
+    cns_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
     scan_pub = ops_mod.pii_scan(repo, strict=True)
     assert scan_pub["ok"] is False
     assert any(v["id"] == "CRM-01" for v in scan_pub["violations"])
 
 
 # ---------------------------------------------------------------------------
-# 6. Seam #8: eos_doctor.py PRIV-05 dedup, local_only+remote warning, pin tamper, runtime health
+# 6. Seam #8: cns_doctor.py PRIV-05 dedup, local_only+remote warning, pin tamper, runtime health
 # ---------------------------------------------------------------------------
 
 
@@ -666,9 +666,9 @@ def test_doctor_priv05_dedup_local_only_remote_warning_pin_tamper_and_runtime_he
     _git(repo, "remote", "add", "origin", "https://github.com/org/later-remote.git")
 
     # Pin private_team first, then tamper config back to local_only without re-pinning
-    eos_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
+    cns_privacy.pin_repo_privacy_posture(repo, "private_team", by="human", update_config=False)
 
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
 
     # PRIV-05 must appear ONLY under DOC-19, never duplicated under DOC-11
     priv05_doc19 = [
@@ -703,22 +703,22 @@ def test_privacy_posture_api_exclude_private_redacts_banner_and_paths(tmp_path: 
     """Delta Verifier P2 regression: GET /api/privacy/posture under exclude_private=True never leaks local-private paths or exception counts."""
     home = tmp_path / "home"
     home.mkdir()
-    monkeypatch.setenv("EOS_HOME", str(home))
+    monkeypatch.setenv("CNS_HOME", str(home))
     repo = tmp_path / "pub_banner_repo"
     (repo / "eos").mkdir(parents=True)
     (repo / "docs").mkdir()
     (repo / "docs" / "note.md").write_text("# Note\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text("privacy:\n  repo_posture: private_may_publish\n", encoding="utf-8")
-    eos_privacy.pin_repo_privacy_posture(repo, "private_may_publish", update_config=False)
-    eos_privacy.add_privacy_exception(repo, "docs/note.md", "PRIV-02", "human approved", caller_surface="dashboard_human")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("privacy:\n  repo_posture: private_may_publish\n", encoding="utf-8")
+    cns_privacy.pin_repo_privacy_posture(repo, "private_may_publish", update_config=False)
+    cns_privacy.add_privacy_exception(repo, "docs/note.md", "PRIV-02", "human approved", caller_surface="dashboard_human")
 
-    ctx = eos_site._RepoContext(
+    ctx = cns_site._RepoContext(
         repo_id="pub_banner_repo",
         raw_repo_id="pub_banner_repo",
         repo_name="pub_banner_repo",
         repo_root=repo,
-        config_path=repo / "eos" / "eos_repo_config.yaml",
+        config_path=repo / "eos" / "cns_repo_config.yaml",
         extra_streams_path=None,
         exclude_private=True,
         requested_writable=False,
@@ -730,31 +730,31 @@ def test_privacy_posture_api_exclude_private_redacts_banner_and_paths(tmp_path: 
         epic_mod=epic_mod,
         is_multi_repo=False,
     )
-    payload = eos_site._collect_privacy_posture_payload(ctx)
+    payload = cns_site._collect_privacy_posture_payload(ctx)
     assert payload["ok"] is True
     assert payload["exceptions"] == []
     assert "ledger_path" not in payload["pin"]
     assert ".eos-local/" not in payload["banner"]
     assert "internal/private/" not in payload["banner"]
     assert "Active exceptions" not in payload["banner"]
-    assert payload["banner"] == "EOS Privacy Posture: private_may_publish"
+    assert payload["banner"] == "SwarmCNS Privacy Posture: private_may_publish"
 
 
 def test_custom_stream_crud_preserves_pinned_public_posture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Delta Verifier P1 regression: creating & deleting a custom stream on a pinned public repo preserves repo_posture='public'."""
     home = tmp_path / "home"
     home.mkdir()
-    monkeypatch.setenv("EOS_HOME", str(home))
+    monkeypatch.setenv("CNS_HOME", str(home))
     repo = tmp_path / "pinned_pub_crud"
     (repo / "eos").mkdir(parents=True)
     (repo / "specs").mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text("privacy:\n  repo_posture: public\nstreams:\n  - id: epics\n    kind: epics_dir\n    path: specs\n", encoding="utf-8")
-    eos_privacy.pin_repo_privacy_posture(repo, "public", update_config=False)
-    assert eos_privacy.verify_repo_privacy_pin(repo)["valid"] is True
+    cns_privacy.pin_repo_privacy_posture(repo, "public", update_config=False)
+    assert cns_privacy.verify_repo_privacy_pin(repo)["valid"] is True
 
-    ctx = eos_site._RepoContext(
+    ctx = cns_site._RepoContext(
         repo_id="pinned_pub_crud",
         raw_repo_id="pinned_pub_crud",
         repo_name="pinned_pub_crud",
@@ -771,14 +771,14 @@ def test_custom_stream_crud_preserves_pinned_public_posture(tmp_path: Path, monk
         epic_mod=epic_mod,
         is_multi_repo=False,
     )
-    created = eos_site._create_custom_stream(ctx, {"title": "Docs Stream", "id": "docs-stream"}, epic_mod=epic_mod)
+    created = cns_site._create_custom_stream(ctx, {"title": "Docs Stream", "id": "docs-stream"}, epic_mod=epic_mod)
     assert created["ok"] is True
-    pin_after_create = eos_privacy.verify_repo_privacy_pin(repo)
+    pin_after_create = cns_privacy.verify_repo_privacy_pin(repo)
     assert pin_after_create["valid"] is True, pin_after_create
     assert pin_after_create["repo_posture"] == "public"
 
-    deleted = eos_site._delete_custom_stream(ctx, {"stream_id": "docs-stream", "confirm": True}, epic_mod=epic_mod)
+    deleted = cns_site._delete_custom_stream(ctx, {"stream_id": "docs-stream", "confirm": True}, epic_mod=epic_mod)
     assert deleted["ok"] is True
-    pin_after_delete = eos_privacy.verify_repo_privacy_pin(repo)
+    pin_after_delete = cns_privacy.verify_repo_privacy_pin(repo)
     assert pin_after_delete["valid"] is True, pin_after_delete
     assert pin_after_delete["repo_posture"] == "public"

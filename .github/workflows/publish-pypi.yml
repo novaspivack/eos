@@ -46,12 +46,13 @@ jobs:
 
       - name: Smoke-test installed wheel outside repository
         run: |
-          python -m venv /tmp/eos-wheel-smoke
-          /tmp/eos-wheel-smoke/bin/pip install dist/*.whl
+          python -m venv /tmp/cns-wheel-smoke
+          /tmp/cns-wheel-smoke/bin/pip install dist/*.whl
           cd /tmp
-          /tmp/eos-wheel-smoke/bin/eos --version
-          /tmp/eos-wheel-smoke/bin/eos --help >/dev/null
-          /tmp/eos-wheel-smoke/bin/python - <<'PY'
+          /tmp/cns-wheel-smoke/bin/cns --version
+          /tmp/cns-wheel-smoke/bin/cns --help >/dev/null
+          /tmp/cns-wheel-smoke/bin/eos --version
+          /tmp/cns-wheel-smoke/bin/python - <<'PY'
           import json, subprocess
           req = json.dumps({
               "jsonrpc": "2.0",
@@ -64,7 +65,7 @@ jobs:
               },
           }) + "\n"
           proc = subprocess.run(
-              ["/tmp/eos-wheel-smoke/bin/eos-mcp", "--profile", "readonly"],
+              ["/tmp/cns-wheel-smoke/bin/cns-mcp", "--profile", "readonly"],
               input=req,
               text=True,
               capture_output=True,
@@ -76,7 +77,7 @@ jobs:
           assert lines, f"Expected JSON-RPC initialize reply, got empty stdout (stderr={proc.stderr!r})"
           resp = json.loads(lines[0])
           assert resp.get("id") == 1 and "result" in resp, resp
-          print("OK: installed eos-mcp stdio initialize succeeded:", resp["result"].get("serverInfo"))
+          print("OK: installed cns-mcp stdio initialize succeeded:", resp["result"].get("serverInfo"))
           PY
 
       - name: Attest build provenance for wheel and sdist
@@ -87,7 +88,7 @@ jobs:
       - name: Upload built distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: eos-python-package-dists
+          name: cns-python-package-dists
           path: dist/
 
   publish-pypi:
@@ -96,14 +97,14 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/epic-operating-system
+      url: https://pypi.org/p/swarmcns
     permissions:
       id-token: write
     steps:
       - name: Download built distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: eos-python-package-dists
+          name: cns-python-package-dists
           path: dist/
 
       - name: Publish package to PyPI

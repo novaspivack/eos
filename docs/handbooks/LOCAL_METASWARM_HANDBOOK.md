@@ -28,7 +28,7 @@ Run multiple AI coding sessions in parallel on the same repository and epic — 
 
 A single coding chat works well for one task, but larger features quickly exceed one context window or benefit from running different AI tools side by side. A **Local Metaswarm** lets independent chats and IDEs share one live state on your machine so they never double-claim cards or clobber each other's files.
 
-EOS does not replace your IDE's native swarm or subagent orchestrator. Instead, it gives independent swarms a shared, crash-safe nervous system grounded in plain Git-tracked `_eos/` cards, gitignored `.eos-board/` coordination files, and optional `git worktree` checkouts.
+SwarmCNS™ does not replace your IDE's native swarm or subagent orchestrator. Instead, it gives independent swarms a shared, crash-safe nervous system grounded in plain Git-tracked `_eos/` cards, gitignored `.eos-board/` coordination files, and optional `git worktree` checkouts.
 
 | Mode | Scope | Coordination Layer |
 | :--- | :--- | :--- |
@@ -65,7 +65,7 @@ Keeping internal subagent chatter separate from cross-session coordination preve
 
 1. **Pre-Dispatch Claim (`ag-auth`):** Before spawning subagents inside an Antigravity `/swarm` chat, the coordinator runs `epic.py claim S1-01 --agent ag-auth --owns-paths src/auth/ --branch feat/s1-01`. In the Dashboard **Overview Subway Map**, `S1-01` immediately shows a pulsing live-train ring.
 2. **Parallel Worktree Claim (`claude-api`):** In a separate terminal, a Claude Code session runs `epic.py ready`. Because `S1-01` is locked, Claude Code creates a sibling `git worktree` and claims `S1-02` (`--owns-paths src/billing/ --worktree ../repo-wt-s1-02 --branch feat/s1-02`).
-3. **Cross-Session Contract Question:** `ag-auth` posts a quick schema question to `@claude-api` on the EOS board (`board post --kind question`). `claude-api` checks `board read --for claude-api --unread`, replies in-thread (`--kind answer`), and both sessions stay in their own file scopes.
+3. **Cross-Session Contract Question:** `ag-auth` posts a quick schema question to `@claude-api` on the SwarmCNS board (`board post --kind question`). `claude-api` checks `board read --for claude-api --unread`, replies in-thread (`--kind answer`), and both sessions stay in their own file scopes.
 4. **Live Owner Steering & Clean Merge:** Midway through the run, the human posts a high-priority directive straight to the active swarm (`board post --to-epic EPIC_001_APP --kind directive`) and watches progress on `http://127.0.0.1:8765`. Once `ag-auth` and `claude-api` verify and merge their feature branches, the coordinator runs `epic.py checkpoint` once on `main` and broadcasts `--done`.
 
 ```text
@@ -162,7 +162,7 @@ The sections below provide the complete technical reference for Local Metaswarms
 
 ## Zero-Invite Automatic Coordination on One Device
 
-When every chat and IDE runs on **your own machine**, coordination works out of the box with no `team:` configuration or invites. EOS detects your primary checkout automatically, serializes state mutations at the OS level, and stays completely quiet until a second session joins.
+When every chat and IDE runs on **your own machine**, coordination works out of the box with no `team:` configuration or invites. SwarmCNS detects your primary checkout automatically, serializes state mutations at the OS level, and stays completely quiet until a second session joins.
 
 | Mechanism | How It Works Under the Hood |
 | :--- | :--- |
@@ -178,11 +178,11 @@ When every chat and IDE runs on **your own machine**, coordination works out of 
 
 ## Mixing Tools and Multiple Chats Safely
 
-Because EOS operates through plain files and a pure-Python CLI (`eos/epic.py`), you can freely combine **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **Windsurf**, and terminal scripts in the same Metaswarm. Giving each session a clear handle lets EOS track who owns what, detect your tool automatically, and protect card order against races.
+Because SwarmCNS operates through plain files and a pure-Python CLI (`eos/epic.py`), you can freely combine **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **Windsurf**, and terminal scripts in the same Metaswarm. Giving each session a clear handle lets SwarmCNS track who owns what, detect your tool automatically, and protect card order against races.
 
 ### Unique Agent Identifiers and Session Auto-Capture
 
-Give each independent chat or CLI window a distinct `--agent` handle (such as `ag-auth`, `ag-ui`, `claude-api`, `codex-tests`, or `cursor-docs`). When you run `epic.py claim` or `epic.py status ... in_progress`, EOS automatically reads ambient session environment variables to record where the session lives:
+Give each independent chat or CLI window a distinct `--agent` handle (such as `ag-auth`, `ag-ui`, `claude-api`, `codex-tests`, or `cursor-docs`). When you run `epic.py claim` or `epic.py status ... in_progress`, SwarmCNS automatically reads ambient session environment variables to record where the session lives:
 
 | Coding Tool | Ambient Env Vars Inspected | Recorded `session_tool` |
 | :--- | :--- | :--- |
@@ -202,7 +202,7 @@ python3 eos/epic.py claim S1-03 --agent codex-tests --epic specs/EPIC_001_APP \
 
 ### Queue Precedence and Compare-and-Swap Fencing
 
-When multiple chats pull from the same epic, EOS enforces strict ordering and optimistic concurrency checks so no session jumps the queue or overwrites a newer claim:
+When multiple chats pull from the same epic, SwarmCNS enforces strict ordering and optimistic concurrency checks so no session jumps the queue or overwrites a newer claim:
 
 | Safeguard | Error / Flag | Exact Behavior |
 | :--- | :--- | :--- |
@@ -216,9 +216,9 @@ When multiple chats pull from the same epic, EOS enforces strict ordering and op
 
 ## Partitioning File Scopes vs. Git Worktrees
 
-Two chats editing different files on one checkout can coordinate purely with declared file scopes (`--owns-paths`), while two chats running parallel builds or test suites need separate `git worktree` directories so `.git/index` and build artifacts never collide. EOS supports both modes and lets you combine them.
+Two chats editing different files on one checkout can coordinate purely with declared file scopes (`--owns-paths`), while two chats running parallel builds or test suites need separate `git worktree` directories so `.git/index` and build artifacts never collide. SwarmCNS supports both modes and lets you combine them.
 
-| Scenario | Recommended Isolation | How EOS Enforces It |
+| Scenario | Recommended Isolation | How SwarmCNS Enforces It |
 | :--- | :--- | :--- |
 | **Strict disjoint files, sequential commits** | Shared working tree + `--owns-paths` | `claim` hard-refuses any overlapping file, directory, or glob claim or reservation. |
 | **Parallel editing, building, or testing** | Isolated `git worktree` per card/swarm + `--worktree` + `--branch` | Prevents `.git/index` and build-artifact collisions; path overlaps warn by default. |
@@ -264,7 +264,7 @@ Why this rule matters:
 - **Real-time collision lock:** Setting `status: in_progress`, `agent:`, and `owns_paths` up front prevents a second chat or tool from claiming the same card while your workers are mid-flight.
 - **Live Dashboard visibility:** Active claims light up **Overview Subway Map** pulsing live-train halo rings and Dashboard presence immediately instead of appearing idle until merge.
 
-Standard `git worktree add` works cleanly out of the box even while `worktree.enabled: false` stays set in `eos/eos_repo_config.yaml`. *(To enforce hard file-scope locks even across separate worktrees, add `strict_path_locks: true` at top level or under `coordination:` in `eos/eos_repo_config.yaml`, or pass `--strict-paths` to `claim`.)*
+Standard `git worktree add` works cleanly out of the box even while `worktree.enabled: false` stays set in `eos/cns_repo_config.yaml`. *(To enforce hard file-scope locks even across separate worktrees, add `strict_path_locks: true` at top level or under `coordination:` in `eos/cns_repo_config.yaml`, or pass `--strict-paths` to `claim`.)*
 
 [↑ Back to Top](#table-of-contents)
 
@@ -336,7 +336,7 @@ python3 eos/epic.py inbox ack OI-20261206-121000-001 --epic specs/EPIC_001_APP \
 
 Never ask a human to copy-paste an update, approval, or ops finding into an already-running swarm chat when you can deliver it straight to that swarm's message board. Always inspect live sessions with `epic.py board presence` first, then route directly by epic with `--to-epic` (or click **`💬 Message @<agent>`** in the Dashboard card inspector).
 
-When `--to-epic <EPIC_ID>` is passed, EOS inspects active sessions in `.eos-board/presence.json` (normalizing paths like `specs/EPIC_001_APP` to `EPIC_001_APP` and excluding the sender):
+When `--to-epic <EPIC_ID>` is passed, SwarmCNS inspects active sessions in `.eos-board/presence.json` (normalizing paths like `specs/EPIC_001_APP` to `EPIC_001_APP` and excluding the sender):
 
 | Active Presence on `<EPIC_ID>` | Resolved `to` Target | Behavior |
 | :--- | :--- | :--- |
@@ -363,7 +363,7 @@ python3 eos/epic.py board post --from owner --sender-type human_owner \
 Follow this **3-step mid-run routing ladder** whenever a human adds an item, approval, or change while swarms are running (always inspect `epic.py board presence` first):
 
 1. **Orchestrator active (`--role program-lead`):** Route the item directly to `@program-lead` via `epic.py board post` (send immediately if already authorized/requested, or state clearly that you will post it directly on approval).
-2. **No Orchestrator running:** Route directly to the right active swarm via `epic.py board post --to-epic <EPIC_ID>` (or `@coordinator`) and report the posted `MSG-...` ID and resolved live recipient(s). If human approval is needed first, state under `## Decisions for you` that once approved you will post directly to the running swarm's EOS message board with no copy-pasting needed.
+2. **No Orchestrator running:** Route directly to the right active swarm via `epic.py board post --to-epic <EPIC_ID>` (or `@coordinator`) and report the posted `MSG-...` ID and resolved live recipient(s). If human approval is needed first, state under `## Decisions for you` that once approved you will post directly to the running swarm's SwarmCNS message board with no copy-pasting needed.
 3. **Two or more swarms with no Orchestrator yet:** When `>= 2` swarms are active or Sentinel-chained and no `--role program-lead` session is running, also offer the optional Program Orchestrator (stay in this chat vs. open a fresh chat vs. skip).
 
 Reserve copy-paste prompts for launching a **brand-new** session, when `board presence` shows no live session on that epic, or when a hard boundary prevents direct delivery (explicitly explaining why). Running swarm coordinators check unread board messages (`epic.py board read --for <you> --unread`) between waves alongside automatic `📣 OWNER PRIORITY DIRECTIVES` banners.
@@ -458,11 +458,11 @@ python3 eos/epic.py renumber S1-05 S1-09 --epic specs/EPIC_001_APP --note "Resol
 
 Modern AI IDEs and CLIs — including **Antigravity `v2.39.0`** (*"Fork in Current Folder"* and *"Fork in New Git Worktree"*) and CLI `/fork` commands — let you split an active conversation into a second parallel branch at any point. While convenient, a forked chat starts with a **new `session_id`** while inheriting the parent chat's transcript memory of previously claimed cards, branches, and `--agent` handles.
 
-Without explicit fencing, a forked session can mistakenly believe it still owns the parent chat's active card, collide on the shared working tree, launch a duplicate `/swarm` coordinator, or release a card the parent session is still editing. EOS prevents these collisions mechanically and procedurally.
+Without explicit fencing, a forked session can mistakenly believe it still owns the parent chat's active card, collide on the shared working tree, launch a duplicate `/swarm` coordinator, or release a card the parent session is still editing. SwarmCNS prevents these collisions mechanically and procedurally.
 
 ### Mechanical `session_id` Fencing (`ForkedSessionError`, Exit Code `2`)
 
-Whenever `epic.py claim` runs, EOS auto-detects the caller's session ID (`ANTIGRAVITY_CONVERSATION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `CURSOR_SESSION_ID`, or explicit `--session-id`) and stores it on the card (`claimed_session_id` / `session_id`) as well as in `.eos-board/presence.json`.
+Whenever `epic.py claim` runs, SwarmCNS auto-detects the caller's session ID (`ANTIGRAVITY_CONVERSATION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `CURSOR_SESSION_ID`, or explicit `--session-id`) and stores it on the card (`claimed_session_id` / `session_id`) as well as in `.eos-board/presence.json`.
 
 Both `claim_card()` (when re-claiming or expanding `--owns-paths` on an active card) and `release_card()` enforce `evaluate_forked_session_gate()`:
 
@@ -506,18 +506,18 @@ python3 eos/epic.py reclaim S1-01 --by ag-fork-01 --reason "Parent chat closed b
 
 Checking only whether an OS process is alive (`pid_alive`) and whether its transcript file was modified recently (`transcript_age_seconds`) has a classic blind spot: an agent trapped in a tight retry loop — executing the exact same failing test, linter, or shell command over and over — keeps its process alive and keeps updating its transcript timestamp until optional token or wall-time caps run out.
 
-EOS closes that blind spot inside `assess_card_liveness()` by pairing mtime liveness with bounded retry-loop inspection across local JSONL/NDJSON transcripts (**Antigravity** `transcript.jsonl`/`.ndjson`, **Claude Code** `~/.claude/projects/*/<sid>.jsonl`, and **OpenAI Codex** `~/.codex/sessions/<sid>.jsonl`; binary `.pb` files are skipped).
+SwarmCNS closes that blind spot inside `assess_card_liveness()` by pairing mtime liveness with bounded retry-loop inspection across local JSONL/NDJSON transcripts (**Antigravity** `transcript.jsonl`/`.ndjson`, **Claude Code** `~/.claude/projects/*/<sid>.jsonl`, and **OpenAI Codex** `~/.codex/sessions/<sid>.jsonl`; binary `.pb` files are skipped).
 
 ### How Bounded Tail Inspection Works
 
 - **Constant-memory 64 KB tail scan:** `detect_transcript_retry_loop()` reads at most the trailing **64 KB** (`65,536` bytes) of the session's active JSONL transcript, so long multi-hour sessions never slow down `reclaim --check-stalls`.
 - **Normalized failure signatures:** Consecutive failing tool or command results are normalized into a canonical `(tool, target_or_cmd, error_preview)` signature after stripping ephemeral ISO timestamps, times, UUIDs, hex addresses, PIDs, request IDs, durations, and large numbers.
 - **Instant reset on progress:** Any successful tool call (`exit_code == 0`, `is_error: false`, or `ok`/`success`/`completed`) — or switching to a different command or error — resets the failure streak counter back to zero.
-- **Early reclaim override:** When consecutive identical failures reach `reclaim.retry_loop_threshold` (default **`5`**), EOS overrides `transcript_fresh` even while `pid_alive` is `True`, flagging `retry_loop_detected: true` and reclaiming the card safely (**`blocked`** if uncommitted dirty code files exist, or **`todo`** if clean).
+- **Early reclaim override:** When consecutive identical failures reach `reclaim.retry_loop_threshold` (default **`5`**), SwarmCNS overrides `transcript_fresh` even while `pid_alive` is `True`, flagging `retry_loop_detected: true` and reclaiming the card safely (**`blocked`** if uncommitted dirty code files exist, or **`todo`** if clean).
 
 ### Configuration & Inspection Commands
 
-Tune or disable retry-loop detection per repository under `reclaim:` in `eos/eos_repo_config.yaml` (set `0` to disable):
+Tune or disable retry-loop detection per repository under `reclaim:` in `eos/cns_repo_config.yaml` (set `0` to disable):
 
 ```yaml
 reclaim:
@@ -548,7 +548,7 @@ python3 eos/epic.py reclaim --sweep --by owner --epic specs/EPIC_001_APP
 
 ## Chaining Overnight and Sequential Swarms With Sentinels
 
-Inside an epic, `depends_on:` edges sequence cards cleanly. When you want to chain **two or more separate overnight or multi-epic swarm chats sequentially** — where Chat A finishes Series 1, pushes, and waits for green CI before Chat B automatically starts Series 2 — use EOS's native **Swarm Chaining Sentinels** (`epic.py sentinel`, stored atomically in gitignored `.eos-board/sentinels/<slug>.json`).
+Inside an epic, `depends_on:` edges sequence cards cleanly. When you want to chain **two or more separate overnight or multi-epic swarm chats sequentially** — where Chat A finishes Series 1, pushes, and waits for green CI before Chat B automatically starts Series 2 — use SwarmCNS's native **Swarm Chaining Sentinels** (`epic.py sentinel`, stored atomically in gitignored `.eos-board/sentinels/<slug>.json`).
 
 Why Sentinels complement cards:
 
@@ -592,7 +592,7 @@ python3 eos/epic.py sentinel set series-a-complete \
 
 ### 2. Downstream Chat (Zero-Interference Watcher)
 
-While waiting, the downstream chat edits **zero** files and runs **zero** Git commands — it only polls `sentinel check` on a recurring schedule (for example, every 5 minutes via your IDE's scheduler or Chief of Staff MCP `eos_sentinel_check`):
+While waiting, the downstream chat edits **zero** files and runs **zero** Git commands — it only polls `sentinel check` on a recurring schedule (for example, every 5 minutes via your IDE's scheduler or Chief of Staff MCP `cns_sentinel_check`):
 
 ```sh
 # Poll Sentinel status cleanly (exit 0 = READY, 2 = wait, 3 = BLOCKED)
@@ -615,14 +615,14 @@ When planning, epics, and cards are locked, giving each fresh session a clean, t
 
 Tailor fresh-session launch prompts to the user's coding tool rather than forcing IDE-specific jargon:
 
-- **Claude Code, Cursor, Codex, Windsurf, Cline, or CLI:** Use plain-English task prompts referencing the exact EOS entrypoint (`specs/EOS_HOME.md`), epic/card IDs, pre-dispatch `epic.py claim` step, and verification gates.
+- **Claude Code, Cursor, Codex, Windsurf, Cline, or CLI:** Use plain-English task prompts referencing the exact SwarmCNS entrypoint (`specs/CNS_HOME.md`), epic/card IDs, pre-dispatch `epic.py claim` step, and verification gates.
 - **Antigravity:** Prefix multi-agent prompts with `/swarm` (or `/boost` for thorough verification) so Antigravity spawns workers automatically.
 - **2–3+ Sentinel-Chained Prompts + 1-Chat Override:** For large multi-wave roadmaps (`>= 3` epics or distinct foundation → UI/QA → formal verification/release phases), emit 2–3 fresh-session prompts chained via `epic.py sentinel check` **plus** an effortless 1-chat fallback note (*"Or paste Waves 1–3 into one chat to run everything sequentially in a single session"*).
 
 ```text
 # Example Fresh-Session Prompt (Wave 2 — Plain English / Tool-Agnostic; prefix with /swarm in Antigravity)
 First wait until `python3 eos/epic.py sentinel check wave-1-complete --require-ci --verify-head` exits 0 (exit 3 = BLOCKED, stop and report).
-Rehydrate from `specs/EOS_HOME.md` and `specs/EPIC_002_UI/_eos/STATE.md`.
+Rehydrate from `specs/CNS_HOME.md` and `specs/EPIC_002_UI/_eos/STATE.md`.
 Claim each ready card via `eos/epic.py claim` BEFORE dispatching parallel branches/worktrees, verify UI + pytest + `validate --strict`, merge & checkpoint on `main`, push, confirm CI green, and emit `eos/epic.py sentinel set wave-2-complete --status READY --ci-green`.
 ```
 
@@ -633,7 +633,7 @@ Do **not** suggest an extra watcher automation for a single standalone swarm cha
 - **Strict read-only scope (`~10-minute` cadence):** Monitors active Sentinels (`sentinel list`), Board control and escalations (`board status`), per-epic card counts (`ready` / `overview`), and remote CI run status. Never edits repo files, never runs `git commit` or `git push`, and never claims cards.
 - **Auto-cancel on completion or blocker:** Stops automatically as soon as the final wave's Sentinel flips `READY` with CI green, or alerts the user immediately if any Sentinel reports `BLOCKED`, `board status` reports `paused`, or an escalation hits `@owner`.
 - **Wire via native IDE/CLI scheduler:** Use whatever recurring scheduler the user's environment supports — Antigravity Automations / `/schedule`, Claude scheduled tasks, OpenClaw cron, GitHub Actions `schedule:`, or local `cron`/`launchd` — and offer domain-specific automations when relevant (such as Master Orchestrator `orchestrator tick` watchdogs, community PR stewards, or morning `ops due` / `cos_daily_briefing` digests).
-- **Persist in `_eos/AUTOMATIONS.md`:** Record every active automation's name/ID, cadence, source session, cursor, and auto-stop rule in `<EPIC_DIR>/_eos/AUTOMATIONS.md` (using [`framework/eos_templates/AUTOMATIONS.md`](../../framework/eos_templates/AUTOMATIONS.md)) so handoffs never leak or duplicate timers.
+- **Persist in `_eos/AUTOMATIONS.md`:** Record every active automation's name/ID, cadence, source session, cursor, and auto-stop rule in `<EPIC_DIR>/_eos/AUTOMATIONS.md` (using [`framework/cns_templates/AUTOMATIONS.md`](../../framework/cns_templates/AUTOMATIONS.md)) so handoffs never leak or duplicate timers.
 
 ### 3. Proactive Multi-Swarm Program Orchestrator (`--role program-lead`)
 
@@ -673,10 +673,10 @@ python3 eos/epic.py board post --from program-lead --role program-lead \
 
 When running as a `--role program-lead` Orchestrator (or coordinating `@coordinator` handoffs), follow these five conventions so chat and the visual Dashboard stay synchronized with zero noisy polling:
 
-- **Orchestrator First-Turn Dashboard Command:** Always include a copy-ready fenced code block on your first turn showing how to launch the visual EOS Dashboard for both the active repository and Multi-Repo Portfolio mode:
+- **Orchestrator First-Turn Dashboard Command:** Always include a copy-ready fenced code block on your first turn showing how to launch the visual SwarmCNS Dashboard for both the active repository and Multi-Repo Portfolio mode:
 
 ```sh
-# Launch the writable EOS Dashboard for the current repository
+# Launch the writable SwarmCNS Dashboard for the current repository
 python3 eos/epic.py site serve --writable --port 8765
 
 # Or launch Multi-Repo Portfolio mode across several repositories
@@ -697,7 +697,7 @@ python3 eos/epic.py board post --from program-lead --role program-lead --to @own
   - *User (via chat) -> Dashboard symmetry:* Also mirror user-initiated chat messages, approvals, and instructions sent to the Orchestrator onto `.eos-board/` with honest sender attribution (for example, `User (via chat) -> @program-lead: <summary>`, passing `--reply-to <MSG-ID>` when answering a board prompt), followed by the Orchestrator's response so the two-way Human <-> Orchestrator log stays 100% in sync.
   - *Reply in either place:* If the human replies in the Dashboard, `program-lead` picks it up via `board read`, posts a 1-line `--kind answer` ack on the board, and reflects it in the next chat update; if the human replies in chat, `program-lead` posts a 1-line `--kind answer` or `--kind note` resolution (`--reply-to <MSG-ID>`) on the board so the Dashboard inbox never shows a stale unanswered prompt.
 
-- **Multi-User / Multi-Device Metaswarm 'State of Play' Rollups:** In multi-user or multi-device Metaswarms, on periodic check-ins (after `epic.py board sync` when remote refs exist, and only when relevant updates occurred), deliver a concise, attributed **"Running State of Play"** in chat (mirrored to `@owner` on the Dashboard). Attribute every update clearly by `@user`, device/host, swarm/tool, epic, and card — highlighting cross-user dependencies, handoffs, blocks, and pending approvals while strictly preserving EOS zero-trust fencing (informational status only; never auto-execute peer cards without local consent).
+- **Multi-User / Multi-Device Metaswarm 'State of Play' Rollups:** In multi-user or multi-device Metaswarms, on periodic check-ins (after `epic.py board sync` when remote refs exist, and only when relevant updates occurred), deliver a concise, attributed **"Running State of Play"** in chat (mirrored to `@owner` on the Dashboard). Attribute every update clearly by `@user`, device/host, swarm/tool, epic, and card — highlighting cross-user dependencies, handoffs, blocks, and pending approvals while strictly preserving SwarmCNS zero-trust fencing (informational status only; never auto-execute peer cards without local consent).
 
 - **Reactive Zero-Token Wakeup (`board watch --wake-on-message`):** Instead of burning LLM tokens in tight polling loops, run `board watch --wake-on-message` in the background. It polls `.eos-board/messages.jsonl` and `.eos-board/control.json` using pure-stdlib `os.stat()` (zero LLM tokens) and wakes you only when something relevant happens:
 
@@ -716,7 +716,7 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 | **`0`** | `TIMEOUT` | `--timeout` elapsed with zero matching unread messages. Run a quiet periodic stall/CI/State-of-Play check without noisy chat chatter unless an update occurred. |
 | **`11`** | `STILL_PAUSED_TIMEOUT` | Board control transitioned to `paused` during the watch; follow pause-mode check-in rules. |
 
-EOS also supports bounded `64 KiB` JSONL transcript retry-loop stall detection across Wave-2 clients (`opencode`, `openhands`, `cline`, `roo`, and `goose`) alongside Antigravity, Claude Code, and Codex.
+SwarmCNS also supports bounded `64 KiB` JSONL transcript retry-loop stall detection across Wave-2 clients (`opencode`, `openhands`, `cline`, `roo`, and `goose`) alongside Antigravity, Claude Code, and Codex.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -733,12 +733,12 @@ EOS also supports bounded `64 KiB` JSONL transcript retry-loop stall detection a
 - [ ] Workers inside a single IDE swarm stay on their native IDE board and never write `_eos/**` or `eos/**`.
 - [ ] `eos/epic.py checkpoint` runs once on `main` after merging feature branches.
 - [ ] Multi-wave Sentinel chains have clean launch prompts (plus a 1-chat override), a Program Orchestrator (`--role program-lead`) choice when `>= 2` swarms run together, and any approved Read-Only Executive Chain Watcher recorded in `_eos/AUTOMATIONS.md`.
-- [ ] Optional Master Orchestrator: `orchestrator.enabled` defaults to **`false`** in `solo` mode (zero overhead). Add `orchestrator: {enabled: true}` in `eos/eos_repo_config.yaml` for multi-worktree or overnight watchdogs bounded monotonically by `~/.eos/master_policy.yaml` — see the [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
+- [ ] Optional Master Orchestrator: `orchestrator.enabled` defaults to **`false`** in `solo` mode (zero overhead). Add `orchestrator: {enabled: true}` in `eos/cns_repo_config.yaml` for multi-worktree or overnight watchdogs bounded monotonically by `~/.eos/master_policy.yaml` — see the [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 ### Honest Operational Boundaries
 
-- **Local POSIX filesystem required:** Advisory `flock` and atomic `os.replace` rely on a macOS or Linux local POSIX filesystem (`--git-common-dir` linking worktrees on the same host). Core EOS is not validated for shared network filesystems (NFS/SMB) or Windows `flock` semantics.
-- **No distributed locking across separate machines locally:** Single-machine Metaswarms enjoy machine-checked `EOSClaimReorder.tla` (`11,448` states) guarantees and pass the 6-process OS collision simulator ([Collision Lab](../../examples/collision-lab/README.md)). Once you add a second laptop or remote cloud pod, use cross-device sync (see the [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)).
+- **Local POSIX filesystem required:** Advisory `flock` and atomic `os.replace` rely on a macOS or Linux local POSIX filesystem (`--git-common-dir` linking worktrees on the same host). Core SwarmCNS is not validated for shared network filesystems (NFS/SMB) or Windows `flock` semantics.
+- **No distributed locking across separate machines locally:** Single-machine Metaswarms enjoy machine-checked `CnsClaimReorder.tla` (`11,448` states) guarantees and pass the 6-process OS collision simulator ([Collision Lab](../../examples/collision-lab/README.md)). Once you add a second laptop or remote cloud pod, use cross-device sync (see the [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)).
 - **Explicit override escapes exist:** Passing `--allow-overlap` or `--ack-precedence` is intentionally permitted for human/coordinator judgment calls and is logged to card history and the board.
 
 [↑ Back to Top](#table-of-contents)
@@ -747,12 +747,12 @@ EOS also supports bounded `64 KiB` JSONL transcript retry-loop stall detection a
 
 ## Related Documentation
 
-- [EOS User Guide](../USER_GUIDE.md)
-- [EOS FAQ](../FAQ.md)
-- [EOS Vocabulary](../VOCABULARY.md)
+- [SwarmCNS User Guide](../USER_GUIDE.md)
+- [SwarmCNS FAQ](../FAQ.md)
+- [SwarmCNS Vocabulary](../VOCABULARY.md)
 - [Security Model](../../SECURITY.md)
 - [Verification Matrix](../VERIFICATION.md)
-- [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
+- [SwarmCNS Agent Operating Rules](../../instructions/CNS_AGENT_RULES.md)
 - [30-Second Collision Lab](../../examples/collision-lab/README.md)
 - [Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)
 - [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)

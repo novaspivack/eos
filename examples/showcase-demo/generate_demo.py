@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 DEMO_ROOT = Path(__file__).resolve().parent
-EOS_REPO_ROOT = DEMO_ROOT.parents[1]
-FRAMEWORK_DIR = EOS_REPO_ROOT / "framework"
+CNS_REPO_ROOT = DEMO_ROOT.parents[1]
+FRAMEWORK_DIR = CNS_REPO_ROOT / "framework"
 
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
@@ -92,7 +92,7 @@ streams:
 
 DEMO_README = """# Demo Project — EOS Showcase Repository
 
-This directory contains a 100% synthetic, large-scale **Epic Operating System (EOS)**
+This directory contains a 100% synthetic, large-scale **SwarmCNS**
 demonstration for **Meridian**, a fictional open-source distributed AI workflow &
 agent orchestration engine (`meridian-oss.example`).
 
@@ -802,14 +802,14 @@ def _clean_scope(title: str, spec_ref: str) -> str:
 
 def generate_showcase(as_of: date) -> dict[str, Any]:
     """Generate the complete Meridian showcase repository under DEMO_ROOT."""
-    # Ensure config exists before importing epic so eos_config loads Meridian's settings
-    cfg_path = DEMO_ROOT / "eos" / "eos_repo_config.yaml"
+    # Ensure config exists before importing epic so cns_config loads Meridian's settings
+    cfg_path = DEMO_ROOT / "eos" / "cns_repo_config.yaml"
     _write_text(cfg_path, REPO_CONFIG_YAML)
     _write_text(DEMO_ROOT / "README.md", DEMO_README)
 
     os.environ["EXAMPLE_EOS_CONFIG"] = str(cfg_path)
-    import eos_config
-    eos_config._CONFIG = None  # reset cached config if re-invoked in-process
+    import cns_config
+    cns_config._CONFIG = None  # reset cached config if re-invoked in-process
     import epic as epic_mod
     import streams as streams_mod
 
@@ -1830,10 +1830,10 @@ class MeridianSpan:
     created_epics.append(obs_dir)
 
     # ------------------------------------------------------------------
-    # 7. specs/EOS_HOME.md
+    # 7. specs/CNS_HOME.md
     # ------------------------------------------------------------------
     _write_text(
-        specs_root / "EOS_HOME.md",
+        specs_root / "CNS_HOME.md",
         f"""# Meridian — EOS Home
 
 > Synthetic EOS Demo Project repository (sample multi-epic engineering workspace).

@@ -19,10 +19,10 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_config  # noqa: E402
-import eos_device  # noqa: E402
-import eos_finops  # noqa: E402
-import eos_finops_parsers  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_finops  # noqa: E402
+import cns_finops_parsers  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -39,10 +39,10 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
     for key in (
-        "EOS_TOOL",
-        "EOS_MODEL",
+        "CNS_TOOL",
+        "CNS_MODEL",
         "ANTHROPIC_MODEL",
         "CLAUDE_MODEL",
         "OPENAI_MODEL",
@@ -51,7 +51,7 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "GOOGLE_MODEL",
     ):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
     return fake_home
 
 
@@ -81,7 +81,7 @@ def _write_card(
     writer_tool: str | None = None,
     writer_model: str | None = None,
 ) -> Path:
-    work_dir = ep_dir / "_eos" / "work"
+    work_dir = ep_dir / "_cns" / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     meta: dict[str, Any] = {
         "id": card_id,
@@ -105,7 +105,7 @@ def _write_card(
 
 
 def _ledger_events(repo: Path) -> list[dict[str, Any]]:
-    return list(eos_device.load_usage_ledger(repo).get("events") or [])
+    return list(cns_device.load_usage_ledger(repo).get("events") or [])
 
 
 # ---------------------------------------------------------------------------
@@ -121,18 +121,18 @@ def _init_epic_repo(tmp_path: Path) -> tuple[Path, Path]:
     _git(repo, "config", "user.email", "owner@example.com")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text("schema_version: 1\nrepo_id: ide-life\n", encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text("schema_version: 1\nrepo_id: ide-life\n", encoding="utf-8")
     ep_root = repo / "specs" / "EPIC_001_TST"
-    eos_dir = ep_root / "_eos"
-    (eos_dir / "work").mkdir(parents=True)
-    (eos_dir / "EPIC.md").write_text(
+    cns_dir = ep_root / "_eos"
+    (cns_dir / "work").mkdir(parents=True)
+    (cns_dir / "EPIC.md").write_text(
         "---\nid: EPIC_001_TST\ntitle: Test Epic\nstatus: active\nowner: owner\nscope: s\n"
         "supersedes: []\nsuperseded_by: []\ntracked_by:\n  - _eos/STATE.md\nopen_items: []\n---\n\n# Test Epic\n",
         encoding="utf-8",
     )
-    (eos_dir / "STATE.md").write_text("# STATE\n\n<!-- eos:auto:start -->\n<!-- eos:auto:end -->\n", encoding="utf-8")
-    (eos_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
-    (eos_dir / "work" / "S1-01.md").write_text(
+    (cns_dir / "STATE.md").write_text("# STATE\n\n<!-- eos:auto:start -->\n<!-- eos:auto:end -->\n", encoding="utf-8")
+    (cns_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
+    (cns_dir / "work" / "S1-01.md").write_text(
         "---\nid: S1-01\ntitle: Card S1-01\nstage: S1\nstatus: todo\ndepends_on: []\nowns_paths: []\n"
         "evidence: []\ncreated: \"2026-12-10\"\nupdated: \"2026-12-10\"\n---\n\n# S1-01\n\n## History\n\n- 2026-12-10 — created.\n",
         encoding="utf-8",
@@ -166,7 +166,7 @@ def test_lifecycle_marker_attribution_propagates_card_and_env_tool_model(monkeyp
     assert attrib == {"stage": "BUG", "tool": "cursor", "model": "gpt-5.4", "model_family": "openai"}
 
     # No card metadata: stage inferred from the card id; tool/model come from env for ANY IDE.
-    monkeypatch.setenv("EOS_TOOL", "windsurf")
+    monkeypatch.setenv("CNS_TOOL", "windsurf")
     monkeypatch.setenv("CLAUDE_MODEL", "claude-sonnet-5-5-high")
     attrib2 = epic_mod._lifecycle_marker_attribution("EPIC_X/S2-04", None, "")
     assert attrib2["stage"] == "S2"
@@ -174,7 +174,7 @@ def test_lifecycle_marker_attribution_propagates_card_and_env_tool_model(monkeyp
     assert attrib2["model"] == "claude-sonnet-5-5-high"
 
     # Nothing known -> nothing fabricated.
-    monkeypatch.delenv("EOS_TOOL")
+    monkeypatch.delenv("CNS_TOOL")
     monkeypatch.delenv("CLAUDE_MODEL")
     attrib3 = epic_mod._lifecycle_marker_attribution("EPIC_X/S2-04", {}, "")
     assert attrib3["tool"] == "" and attrib3["model"] == ""
@@ -186,7 +186,7 @@ def test_legacy_release_reclaim_marker_stages_defer_to_card_stage(tmp_path: Path
     _write_card(ep_dir, "S2-01", stage="S2")
     _write_card(ep_dir, "BUG-01", stage="BUG")
     for cid, legacy_stage in (("S1-01", "RELEASE"), ("S2-01", "RECLAIM"), ("BUG-01", "release")):
-        eos_device.record_usage_event(
+        cns_device.record_usage_event(
             repo,
             kind="usage",
             card_uid=f"EPIC_000_EOS/{cid}",
@@ -196,7 +196,7 @@ def test_legacy_release_reclaim_marker_stages_defer_to_card_stage(tmp_path: Path
             attempt_outcome="verified_done",
             cost_source="explicit",
         )
-    lb = eos_finops.compute_finops_leaderboard(repo)
+    lb = cns_finops.compute_finops_leaderboard(repo)
     stages = {s["stage"] for s in lb["by_stage"]}
     assert {"S1", "S2", "BUG"} <= stages
     assert not stages & {"RELEASE", "RECLAIM"}
@@ -210,7 +210,7 @@ def test_legacy_release_reclaim_marker_stages_defer_to_card_stage(tmp_path: Path
 def test_unmetered_lifecycle_markers_are_not_explicit_zero_dollar(tmp_path: Path) -> None:
     repo, ep_dir = _init_repo(tmp_path)
     _write_card(ep_dir, "S1-01", stage="S1", writer_tool="antigravity", writer_model="gemini-4-neon-high")
-    eos_finops_parsers.record_explicit_usage(
+    cns_finops_parsers.record_explicit_usage(
         repo,
         card_uid="EPIC_000_EOS/S1-01",
         tokens=0,
@@ -225,7 +225,7 @@ def test_unmetered_lifecycle_markers_are_not_explicit_zero_dollar(tmp_path: Path
     assert ev["cost_source"] == "unattributed"
     assert ev["model"] == "gemini-4-neon-high"
 
-    lb = eos_finops.compute_finops_leaderboard(repo)
+    lb = cns_finops.compute_finops_leaderboard(repo)
     assert lb["summary"]["has_cost_telemetry"] is False
     assert lb["summary"]["unmetered_cards"] == 1
     assert lb["rows"], "verified card must still produce a row"
@@ -241,13 +241,13 @@ def test_unmetered_lifecycle_markers_are_not_explicit_zero_dollar(tmp_path: Path
 def test_invalid_explicit_cost_source_override_is_rejected(tmp_path: Path) -> None:
     repo, _ep_dir = _init_repo(tmp_path)
     with pytest.raises(ValueError, match="cost_source"):
-        eos_finops_parsers.record_explicit_usage(repo, tokens=0, cost_usd=0.0, cost_source="bogus")
+        cns_finops_parsers.record_explicit_usage(repo, tokens=0, cost_usd=0.0, cost_source="bogus")
 
 
 def test_genuine_telemetry_keeps_explicit_source_and_flags_true(tmp_path: Path) -> None:
     repo, ep_dir = _init_repo(tmp_path)
     _write_card(ep_dir, "S1-01", stage="S1")
-    eos_finops_parsers.record_explicit_usage(
+    cns_finops_parsers.record_explicit_usage(
         repo,
         card_uid="EPIC_000_EOS/S1-01",
         tokens=0,
@@ -258,7 +258,7 @@ def test_genuine_telemetry_keeps_explicit_source_and_flags_true(tmp_path: Path) 
         stage="S1",
         attempt_outcome="verified_done",
     )
-    eos_finops_parsers.record_explicit_usage(
+    cns_finops_parsers.record_explicit_usage(
         repo,
         card_uid="EPIC_000_EOS/S1-01",
         tokens=12000,
@@ -267,7 +267,7 @@ def test_genuine_telemetry_keeps_explicit_source_and_flags_true(tmp_path: Path) 
         model="claude-sonnet-4-5",
         stage="S1",
     )
-    lb = eos_finops.compute_finops_leaderboard(repo)
+    lb = cns_finops.compute_finops_leaderboard(repo)
     assert lb["summary"]["has_cost_telemetry"] is True
     assert lb["summary"]["unmetered_cards"] == 0
     row = lb["rows"][0]
@@ -310,7 +310,7 @@ def test_genuine_telemetry_keeps_explicit_source_and_flags_true(tmp_path: Path) 
 def test_modern_multi_provider_pricing_and_effort_suffix_lookup(
     tmp_path: Path, raw_model: str, expected_key: str
 ) -> None:
-    est = eos_finops.estimate_event_cost(
+    est = cns_finops.estimate_event_cost(
         tmp_path,
         model=raw_model,
         tool="any-ide",
@@ -323,7 +323,7 @@ def test_modern_multi_provider_pricing_and_effort_suffix_lookup(
 
 
 def test_unknown_model_stays_unattributed_not_guessed(tmp_path: Path) -> None:
-    est = eos_finops.estimate_event_cost(tmp_path, model="totally-unknown-model-high", tool="x", input_tokens=10)
+    est = cns_finops.estimate_event_cost(tmp_path, model="totally-unknown-model-high", tool="x", input_tokens=10)
     assert est["cost_source"] == "unattributed"
     assert est["matched_model"] == ""
 
@@ -391,7 +391,7 @@ def _write_transcript(brain: Path, conv_id: str, lines: list[str]) -> Path:
 def test_parse_antigravity_transcript_is_metric_only(tmp_path: Path) -> None:
     brain = tmp_path / "brain"
     path = _write_transcript(brain, "conv-metric-1", _transcript_lines("c", mention_repo=None))
-    parsed = eos_finops_parsers.parse_antigravity_transcript_jsonl(path, allowed_root=brain)
+    parsed = cns_finops_parsers.parse_antigravity_transcript_jsonl(path, allowed_root=brain)
     events = parsed["events"]
     assert len(events) == 2
     first = events[0]
@@ -411,13 +411,13 @@ def test_parse_antigravity_transcript_is_metric_only(tmp_path: Path) -> None:
         "line_number", "byte_offset", "source_fingerprint",
     }
     # Fingerprints are stable across re-parses.
-    again = eos_finops_parsers.parse_antigravity_transcript_jsonl(path, allowed_root=brain)
+    again = cns_finops_parsers.parse_antigravity_transcript_jsonl(path, allowed_root=brain)
     assert [e["source_fingerprint"] for e in again["events"]] == [e["source_fingerprint"] for e in events]
     assert is_path_ok(path)
 
 
 def is_path_ok(path: Path) -> bool:
-    return eos_finops_parsers.is_antigravity_transcript_path(path) and not eos_finops_parsers.is_antigravity_transcript_path(
+    return cns_finops_parsers.is_antigravity_transcript_path(path) and not cns_finops_parsers.is_antigravity_transcript_path(
         path.parent / "transcript_full.jsonl"
     )
 
@@ -431,7 +431,7 @@ def test_ingest_antigravity_transcripts_repo_scoped_idempotent_and_priced(tmp_pa
     _write_card(ep_dir, "S1-07", status="in_progress", stage="S1", session_id="conv-by-session-id")
     _write_transcript(brain, "conv-by-session-id", _transcript_lines("c", mention_repo=None))
 
-    res = eos_finops_parsers.ingest_local_sessions(repo, tools=("antigravity",), search_roots={"antigravity": [brain]})
+    res = cns_finops_parsers.ingest_local_sessions(repo, tools=("antigravity",), search_roots={"antigravity": [brain]})
     stats = res["by_tool"]["antigravity"]
     assert stats["supported"] is True
     assert stats["ingested_events"] == 4  # 2 events x 2 in-scope conversations
@@ -448,14 +448,14 @@ def test_ingest_antigravity_transcripts_repo_scoped_idempotent_and_priced(tmp_pa
         assert secret not in ledger_text
 
     # Idempotent: identical re-run adds nothing.
-    res2 = eos_finops_parsers.ingest_local_sessions(repo, tools=("antigravity",), search_roots={"antigravity": [brain]})
+    res2 = cns_finops_parsers.ingest_local_sessions(repo, tools=("antigravity",), search_roots={"antigravity": [brain]})
     assert res2["ingested_events"] == 0
     assert len(_ledger_events(repo)) == 4
 
     # Idempotent even when cursor state is lost (fingerprint dedup against the ledger).
-    state_path = eos_finops_parsers.ingest_state_path(repo)
+    state_path = cns_finops_parsers.ingest_state_path(repo)
     state_path.unlink()
-    res3 = eos_finops_parsers.ingest_local_sessions(repo, tools=("antigravity",), search_roots={"antigravity": [brain]})
+    res3 = cns_finops_parsers.ingest_local_sessions(repo, tools=("antigravity",), search_roots={"antigravity": [brain]})
     assert res3["ingested_events"] == 0
     assert res3["skipped_duplicates"] == 4
     assert len(_ledger_events(repo)) == 4
@@ -466,7 +466,7 @@ def test_ingest_antigravity_transcript_appends_only_new_turns(tmp_path: Path) ->
     brain = tmp_path / "brain"
     path = _write_transcript(brain, "conv-grow", _transcript_lines("g", mention_repo=repo))
     roots = {"antigravity": [brain]}
-    r1 = eos_finops_parsers.ingest_local_sessions(repo, tools="antigravity", search_roots=roots)
+    r1 = cns_finops_parsers.ingest_local_sessions(repo, tools="antigravity", search_roots=roots)
     assert r1["ingested_events"] == 2
     new_turn = {
         "step_index": 9,
@@ -480,7 +480,7 @@ def test_ingest_antigravity_transcript_appends_only_new_turns(tmp_path: Path) ->
     }
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(new_turn) + "\n")
-    r2 = eos_finops_parsers.ingest_local_sessions(repo, tools="antigravity", search_roots=roots)
+    r2 = cns_finops_parsers.ingest_local_sessions(repo, tools="antigravity", search_roots=roots)
     assert r2["ingested_events"] == 1
 
 
@@ -491,7 +491,7 @@ def test_ingest_antigravity_transcript_appends_only_new_turns(tmp_path: Path) ->
 
 def test_ingest_all_tools_discovers_claude_codex_antigravity_opencode(tmp_path: Path) -> None:
     repo, _ep_dir = _init_repo(tmp_path)
-    assert eos_finops_parsers.SUPPORTED_INGEST_TOOLS == ("claude", "codex", "antigravity", "opencode")
+    assert cns_finops_parsers.SUPPORTED_INGEST_TOOLS == ("claude", "codex", "antigravity", "opencode")
 
     claude_dir = tmp_path / "claude"
     claude_dir.mkdir()
@@ -529,7 +529,7 @@ def test_ingest_all_tools_discovers_claude_codex_antigravity_opencode(tmp_path: 
     conn.commit()
     conn.close()
 
-    res = eos_finops_parsers.ingest_local_sessions(
+    res = cns_finops_parsers.ingest_local_sessions(
         repo,
         tools="all",
         search_roots={
@@ -548,7 +548,7 @@ def test_ingest_all_tools_discovers_claude_codex_antigravity_opencode(tmp_path: 
 
 
 def test_default_search_roots_cover_every_local_tool(_isolate_env: Path) -> None:
-    roots = eos_finops_parsers.default_search_roots()
+    roots = cns_finops_parsers.default_search_roots()
     assert set(roots) >= {"claude", "codex", "antigravity", "opencode"}
     assert roots["antigravity"] == [_isolate_env / ".gemini" / "antigravity" / "brain"]
 

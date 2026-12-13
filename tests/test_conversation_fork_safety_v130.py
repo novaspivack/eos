@@ -24,12 +24,13 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_rules_lint  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_rules_lint  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 _SESSION_ENV_VARS = (
-    "EOS_SESSION_ID",
+    "CNS_SESSION_ID",
     "ANTIGRAVITY_CONVERSATION_ID",
     "CLAUDE_SESSION_ID",
     "CLAUDE_CODE_SESSION_ID",
@@ -154,7 +155,7 @@ def test_detect_session_context_resolution(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "ag-parent-1111")
     assert epic_mod._detect_session_context() == "ag-parent-1111"
 
-    monkeypatch.setenv("EOS_SESSION_ID", "eos-override-2222")
+    monkeypatch.setenv("CNS_SESSION_ID", "eos-override-2222")
     assert epic_mod._detect_session_context() == "eos-override-2222"
 
     assert epic_mod._detect_session_context("  explicit-3333  ") == "explicit-3333"
@@ -446,7 +447,7 @@ def test_board_presence_records_and_surfaces_distinct_forked_sessions(
     )
     assert hb.returncode == 0, hb.stderr
 
-    pres_file = repo / ".eos-board" / "presence.json"
+    pres_file = cns_config.resolve_repo_state_dir(repo, ".cns-board") / "presence.json"
     raw_pres = json.loads(pres_file.read_text(encoding="utf-8"))
     sessions = raw_pres["sessions"]
     assert len(sessions) == 2
@@ -466,9 +467,9 @@ def test_board_presence_records_and_surfaces_distinct_forked_sessions(
     assert "sid:conv-fork-22" in pres_cli.stdout
 
     # active_peer_summary treats two distinct session_ids on same agent as >= 2 active sessions
-    summary = eos_board.active_peer_summary(repo, for_agent="antigravity-1")
+    summary = cns_board.active_peer_summary(repo, for_agent="antigravity-1")
     assert summary["should_surface"] is True
-    banner = "\n".join(eos_board.format_peer_banner(summary))
+    banner = "\n".join(cns_board.format_peer_banner(summary))
     assert "ACTIVE CROSS-SESSION PRESENCE (2):" in banner
     assert "sid:conv-parent-" in banner
     assert "sid:conv-fork-22" in banner
@@ -476,9 +477,9 @@ def test_board_presence_records_and_surfaces_distinct_forked_sessions(
 
 def test_fork_aware_rules_text_and_check_rules_strict() -> None:
     doc_paths = [
-        ROOT / "instructions" / "EOS_AGENT_RULES.md",
+        ROOT / "instructions" / "CNS_AGENT_RULES.md",
         ROOT / "instructions" / "AGENTS.example.md",
-        ROOT / "plugins" / "antigravity-eos" / "skills" / "eos-workflow" / "SKILL.md",
+        ROOT / "plugins" / "antigravity-swarmcns" / "skills" / "cns-workflow" / "SKILL.md",
     ]
     for path in doc_paths:
         txt = path.read_text(encoding="utf-8")
@@ -492,7 +493,7 @@ def test_fork_aware_rules_text_and_check_rules_strict() -> None:
         assert "/swarm" in txt, path
         assert "DOC-08" in txt, path
 
-    report = eos_rules_lint.lint_repo_rules(
+    report = cns_rules_lint.lint_repo_rules(
         ROOT,
         extra_files=[str(p) for p in doc_paths],
     )
@@ -514,7 +515,7 @@ def test_sessionless_claim_clears_stale_session_id_from_prior_claim(
 
     # 2. Legacy Agent B claims WITHOUT a session_id — stale session_id must be cleared
     epic_mod.claim_card(ep, "S1-01", agent="agent-B")
-    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     assert card.opt("claimed_session_id") is None
     assert card.opt("session_id") is None
 

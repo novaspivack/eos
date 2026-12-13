@@ -1,0 +1,36 @@
+# SwarmCNS™ Plugin for Nous Research Hermes Agent
+
+Connect Nous Research Hermes Agent to **SwarmCNS** via the out-of-repo Global Trusted CLI (`~/.cns/bin/cns mcp serve --profile cos`).
+
+## Prerequisites
+
+Install the Global Trusted SwarmCNS CLI once before enabling the plugin:
+
+```sh
+python3 /path/to/cns/scripts/install_global.py
+~/.cns/bin/cns --version
+```
+
+## MCP Profiles
+
+| Profile | Tools | Capabilities |
+| :--- | :---: | :--- |
+| **`readonly`** | 33 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
+| **`owner_readonly`** | 33 | Owner read-only surface (same 33 read-only inspection tools without mutations) |
+| **`inbox_only`** | 1 | Blind write-only intake drop profile (`cns_intake_add` only; zero read or execution access) |
+| **`cos`** *(default)* | 67 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification |
+| **`full`** | 69 | Full local operator surface (human-only constitutional security escapes remain excluded) |
+
+## Python Entrypoint
+
+```python
+import importlib.util
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("cns_hermes", Path("plugins/hermes-swarmcns/__init__.py"))
+cns_hermes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cns_hermes)
+cfg = cns_hermes.get_mcp_server_config(profile="cos")
+```
+
+See [hermes-plugin-catalog-swarmcns.yaml](../../examples/integrations/hermes-plugin-catalog-swarmcns.yaml) for the catalog submission template.

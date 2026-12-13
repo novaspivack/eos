@@ -16,7 +16,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_config  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -46,7 +46,7 @@ def _init_git_repo_with_epic(tmp_path: Path, name: str = "repo", *, strict_path_
         check=True,
     )
     assert install.returncode == 0
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_text = cfg_path.read_text(encoding="utf-8")
     if strict_path_locks:
         cfg_text += "\nstrict_path_locks: true\n"
@@ -164,7 +164,7 @@ def test_claim_and_release_from_inside_linked_worktree_lock_primary_checkout(tmp
     assert r1.returncode == 0, r1.stderr
 
     # Primary checkout's card MUST show codex-wt's claim, and a second agent on primary MUST be refused!
-    primary_card = (epic_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    primary_card = (epic_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
     assert "agent: codex-wt" in primary_card
     r2 = subprocess.run(
         [sys.executable, str(repo / "eos" / "epic.py"), "claim", "S1-01", "--agent", "claude-main", "--epic", str(epic_dir)],
@@ -183,7 +183,7 @@ def test_claim_and_release_from_inside_linked_worktree_lock_primary_checkout(tmp
         text=True,
     )
     assert r3.returncode == 0, r3.stderr
-    assert "status: done" in (epic_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    assert "status: done" in (epic_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
 
 
 def test_release_warns_when_working_tree_modifies_another_active_cards_owns_paths(tmp_path: Path) -> None:
@@ -213,7 +213,7 @@ def test_dynamic_midflight_path_expansion_blocks_second_agent_until_release(tmp_
     # Mid-flight, claude-code-1 discovers it also needs to touch app/shared.py and expands its claim atomically
     exp1 = subprocess.run([sys.executable, epic_py, "claim", "S1-01", "--agent", "claude-code-1", "--owns-paths", "app/shared.py", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True)
     assert exp1.returncode == 0, exp1.stderr
-    card_text = (epic_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    card_text = (epic_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
     assert "app/scoring.py" in card_text and "app/shared.py" in card_text
 
     # codex-1 also discovers app/shared.py -> hard-refused until claude-code-1 releases S1-01!

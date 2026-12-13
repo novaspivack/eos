@@ -1,12 +1,12 @@
 """End-to-end integration tests for EOS v1.9.0 operational add-ons (card S3-02g wiring).
 
 Covers:
-1. Core manifests & immutability (eos_trust, install, eos_skills, eos_mandates)
+1. Core manifests & immutability (cns_trust, install, cns_skills, cns_mandates)
 2. Core CLI commands (wait-human, resume-human, decide register, archive/unarchive/trash/restore/purge,
    site export-snapshot, intake init-local/watch-email, service install-launchd, brief methodologies,
    human-wait liveness exemption, mcp serve --transport http dispatch)
-3. MCP profiles & privacy isolation (owner_readonly vs readonly, eos_request_human_permission,
-   eos_trash_purge denied across all 5 profiles, eos_card_read brief methodology pointers)
+3. MCP profiles & privacy isolation (owner_readonly vs readonly, cns_request_human_permission,
+   cns_trash_purge denied across all 5 profiles, cns_card_read brief methodology pointers)
 4. Autopilot, Orchestrator, ACP, Reflex & Webhooks wiring
 5. 14-locale Dashboard HTTP routes (resume-human, lifecycle, archive, unarchive, trash, restore, purge)
    with Host, CSRF, writable, human-only, confirm_purge, and privacy boundary guards.
@@ -35,21 +35,21 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_acp  # noqa: E402
-import eos_autopilot_kernel  # noqa: E402
-import eos_board  # noqa: E402
-import eos_card_lifecycle  # noqa: E402
-import eos_config  # noqa: E402
-import eos_human_wait  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_site  # noqa: E402
-import eos_skills  # noqa: E402
-import eos_trust  # noqa: E402
-import eos_webhooks  # noqa: E402
+import cns_acp  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_board  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_config  # noqa: E402
+import cns_human_wait  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_site  # noqa: E402
+import cns_skills  # noqa: E402
+import cns_trust  # noqa: E402
+import cns_webhooks  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -57,12 +57,12 @@ import streams  # noqa: E402
 _USER_SITE = str(Path(yaml.__file__).resolve().parent.parent)
 
 SIX_NEW_MODULES = (
-    "eos_control_loops.py",
-    "eos_methodologies.py",
-    "eos_human_wait.py",
-    "eos_mcp_http.py",
-    "eos_card_lifecycle.py",
-    "eos_email_cos.py",
+    "cns_control_loops.py",
+    "cns_methodologies.py",
+    "cns_human_wait.py",
+    "cns_mcp_http.py",
+    "cns_card_lifecycle.py",
+    "cns_email_cos.py",
 )
 
 
@@ -75,14 +75,14 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_mandates.clear_governance_cache()
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_mandates.clear_governance_cache()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -111,7 +111,7 @@ def _init_repo(
 
     install_mod.install(repo)
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg_data["repo_id"] = name
     cfg_data["orchestrator"] = {"enabled": True, "mode": "metaswarm"}
@@ -130,7 +130,7 @@ def _init_repo(
         )
     cfg_data["streams"] = streams_cfg
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
-    eos_config._CONFIG = None
+    cns_config._CONFIG = None
     streams.clear_caches()
 
     ep_dir = repo / "specs" / "EPIC_001_ADD"
@@ -175,7 +175,7 @@ def _init_repo(
     _git(repo, "commit", "-m", "init repo for v1.9.0 operational addons")
 
     epic_mod.render_epic(ep)
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return repo, ep
@@ -250,12 +250,12 @@ def _run_cli(
 
 def test_manifests_and_immutability_register_all_six_modules() -> None:
     for mod_name in SIX_NEW_MODULES:
-        assert mod_name in eos_trust.CORE_REQUIRED_EOS_FILES
+        assert mod_name in cns_trust.CORE_REQUIRED_EOS_FILES
         assert mod_name in install_mod.REQUIRED_PACKAGED_RUNTIME_ASSETS
-        assert f"framework/{mod_name}" in eos_mandates.CONSTITUTIONAL_IMMUTABLE_PATHS
-        assert f"framework/{mod_name}" in eos_mandates.TIER_LOCKED_PATHS["L0"]
-        assert any(mod_name in pat for pat in eos_skills.LAYER1_IMMUTABLE_PATH_PATTERNS)
-    assert "permanent_purge_trash" in eos_mandates.CONSTITUTIONAL_HUMAN_ONLY_WALLS
+        assert f"framework/{mod_name}" in cns_mandates.CONSTITUTIONAL_IMMUTABLE_PATHS
+        assert f"framework/{mod_name}" in cns_mandates.TIER_LOCKED_PATHS["L0"]
+        assert any(mod_name in pat for pat in cns_skills.LAYER1_IMMUTABLE_PATH_PATTERNS)
+    assert "permanent_purge_trash" in cns_mandates.CONSTITUTIONAL_HUMAN_ONLY_WALLS
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +294,7 @@ def test_cli_wait_human_resume_and_liveness_exemption(
     assert card.meta["awaiting"] == "owner"
     assert card.meta["awaiting_kind"] == "permission"
     assert card.meta["human_wait_paused"] is True
-    assert "Need GitHub token permission" in (ep.root / "_eos" / "OWNER_INBOX.md").read_text(encoding="utf-8")
+    assert "Need GitHub token permission" in (ep.root / "_cns" / "OWNER_INBOX.md").read_text(encoding="utf-8")
 
     # Exempt from stale-claim reclaim while awaiting human permission
     from datetime import timedelta
@@ -349,19 +349,19 @@ def test_cli_decide_register_and_card_lifecycle(
         ],
     )
     assert rc == 0, out
-    listed_decs = eos_mandates.list_decisions(repo)
+    listed_decs = cns_mandates.list_decisions(repo)
     assert any(d.get("id") == "DEC-901" and d.get("title") == "Approve billing gateway" for d in listed_decs)
 
     # Archive -> unarchive -> trash -> restore -> trash -> purge requires --confirm-purge
     assert _run_cli(repo, monkeypatch, capsys, ["archive", "S1-02", "--epic", str(ep.root), "--reason", "defer"])[0] == 0
-    assert (ep.root / "_eos" / "archive" / "S1-02.md").is_file()
+    assert (ep.root / "_cns" / "archive" / "S1-02.md").is_file()
     assert not (ep.work / "S1-02.md").exists()
 
     assert _run_cli(repo, monkeypatch, capsys, ["unarchive", "S1-02", "--epic", str(ep.root)])[0] == 0
     assert (ep.work / "S1-02.md").is_file()
 
     assert _run_cli(repo, monkeypatch, capsys, ["trash", "S1-02", "--epic", str(ep.root), "--reason", "obsolete"])[0] == 0
-    assert (ep.root / "_eos" / "trash" / "S1-02.md").is_file()
+    assert (ep.root / "_cns" / "trash" / "S1-02.md").is_file()
 
     assert _run_cli(repo, monkeypatch, capsys, ["restore", "S1-02", "--epic", str(ep.root)])[0] == 0
     assert (ep.work / "S1-02.md").is_file()
@@ -369,11 +369,11 @@ def test_cli_decide_register_and_card_lifecycle(
     assert _run_cli(repo, monkeypatch, capsys, ["trash", "S1-02", "--epic", str(ep.root)])[0] == 0
     rc_no_conf, _ = _run_cli(repo, monkeypatch, capsys, ["purge", "S1-02", "--epic", str(ep.root)])
     assert rc_no_conf != 0
-    assert (ep.root / "_eos" / "trash" / "S1-02.md").is_file()
+    assert (ep.root / "_cns" / "trash" / "S1-02.md").is_file()
 
     rc_purge, _ = _run_cli(repo, monkeypatch, capsys, ["purge", "S1-02", "--epic", str(ep.root), "--confirm-purge"])
     assert rc_purge == 0
-    assert not (ep.root / "_eos" / "trash" / "S1-02.md").exists()
+    assert not (ep.root / "_cns" / "trash" / "S1-02.md").exists()
 
 
 def test_cli_export_snapshot_intake_launchd_brief_and_http_dispatch(
@@ -426,8 +426,8 @@ def test_cli_export_snapshot_intake_launchd_brief_and_http_dispatch(
     assert isinstance(brief, str) and len(brief) > 0
     assert "## Recommended Methodologies & Sandboxed Skills ($0)" in brief
 
-    # mcp serve --transport http routes cleanly to eos_mcp_http.serve_mcp_http
-    import eos_mcp_http
+    # mcp serve --transport http routes cleanly to cns_mcp_http.serve_mcp_http
+    import cns_mcp_http
 
     called: dict[str, Any] = {}
 
@@ -436,7 +436,7 @@ def test_cli_export_snapshot_intake_launchd_brief_and_http_dispatch(
         called.update(kwargs)
         return 0
 
-    monkeypatch.setattr(eos_mcp_http, "serve_mcp_http", _fake_serve_mcp_http)
+    monkeypatch.setattr(cns_mcp_http, "serve_mcp_http", _fake_serve_mcp_http)
     rc_http, _ = _run_cli(
         repo,
         monkeypatch,
@@ -470,11 +470,11 @@ def test_cli_export_snapshot_intake_launchd_brief_and_http_dispatch(
 def test_mcp_owner_readonly_counts_human_wait_tool_and_purge_lock(tmp_path: Path) -> None:
     repo, ep = _init_repo(tmp_path, with_private_stream=True)
 
-    def _list_tools(srv: eos_mcp.EosMcpServer) -> list[str]:
+    def _list_tools(srv: cns_mcp.EosMcpServer) -> list[str]:
         resp = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         return [t["name"] for t in ((resp or {}).get("result") or {}).get("tools") or []]
 
-    def _call_tool(srv: eos_mcp.EosMcpServer, name: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+    def _call_tool(srv: cns_mcp.EosMcpServer, name: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
         resp = srv.handle_message(
             {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
         )
@@ -487,7 +487,7 @@ def test_mcp_owner_readonly_counts_human_wait_tool_and_purge_lock(tmp_path: Path
             payload = {"raw": text}
         return (not is_err and bool(payload.get("ok", True))), payload
 
-    counts = {p: len(_list_tools(eos_mcp.EosMcpServer(repo, profile=p))) for p in eos_mcp.VALID_MCP_PROFILES}
+    counts = {p: len(_list_tools(cns_mcp.EosMcpServer(repo, profile=p))) for p in cns_mcp.VALID_MCP_PROFILES}
     assert counts == {
         "readonly": 33,
         "owner_readonly": 33,
@@ -495,41 +495,41 @@ def test_mcp_owner_readonly_counts_human_wait_tool_and_purge_lock(tmp_path: Path
         "cos": 67,
         "full": 69,
     }
-    assert "eos_trash_purge" in eos_mcp.HUMAN_ONLY_ESCAPE_TOOLS
-    assert "eos_request_human_permission" in _list_tools(eos_mcp.EosMcpServer(repo, profile="cos"))
+    assert "cns_trash_purge" in cns_mcp.HUMAN_ONLY_ESCAPE_TOOLS
+    assert "cns_request_human_permission" in _list_tools(cns_mcp.EosMcpServer(repo, profile="cos"))
 
-    for prof in eos_mcp.VALID_MCP_PROFILES:
-        assert eos_mcp.evaluate_mcp_tool_gate(prof, "human_only_escape") == "deny_human_only"
+    for prof in cns_mcp.VALID_MCP_PROFILES:
+        assert cns_mcp.evaluate_mcp_tool_gate(prof, "human_only_escape") == "deny_human_only"
 
     # Privacy isolation: readonly hides private stream, owner_readonly sees it read-only
-    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly")
-    oro_srv = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
+    ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly")
+    oro_srv = cns_mcp.EosMcpServer(repo, profile="owner_readonly")
 
-    ok_ro_priv, _ = _call_tool(ro_srv, "eos_card_read", {"epic": "private-epics/EPIC_099_PRV", "card_id": "S1-99"})
-    ok_oro_priv, oro_priv = _call_tool(oro_srv, "eos_card_read", {"epic": "private-epics/EPIC_099_PRV", "card_id": "S1-99"})
+    ok_ro_priv, _ = _call_tool(ro_srv, "cns_card_read", {"epic": "private-epics/EPIC_099_PRV", "card_id": "S1-99"})
+    ok_oro_priv, oro_priv = _call_tool(oro_srv, "cns_card_read", {"epic": "private-epics/EPIC_099_PRV", "card_id": "S1-99"})
     assert ok_ro_priv is False
     assert ok_oro_priv is True and oro_priv.get("card_id") == "S1-99"
 
     # owner_readonly denies write tools
     ok_denied, _ = _call_tool(
         oro_srv,
-        "eos_request_human_permission",
+        "cns_request_human_permission",
         {"epic": ep.name, "card_id": "S1-01", "awaiting_kind": "login", "reason": "Need SSO"},
     )
     assert ok_denied is False
 
-    # cos allows eos_request_human_permission and transitions card cleanly
-    cos_srv = eos_mcp.EosMcpServer(repo, profile="cos")
+    # cos allows cns_request_human_permission and transitions card cleanly
+    cos_srv = cns_mcp.EosMcpServer(repo, profile="cos")
     ok_req, req_res = _call_tool(
         cos_srv,
-        "eos_request_human_permission",
+        "cns_request_human_permission",
         {"epic": ep.name, "card_id": "S1-01", "awaiting_kind": "login", "reason": "Need SSO"},
     )
     assert ok_req is True and req_res.get("ok") is True
     assert epic_mod.parse_card(ep.work / "S1-01.md").meta["awaiting_kind"] == "login"
 
-    # eos_card_read(..., include_brief=True) attaches compact methodology_recommendations (<=3)
-    ok_read, card_read = _call_tool(oro_srv, "eos_card_read", {"epic": ep.name, "card_id": "S1-01", "include_brief": True})
+    # cns_card_read(..., include_brief=True) attaches compact methodology_recommendations (<=3)
+    ok_read, card_read = _call_tool(oro_srv, "cns_card_read", {"epic": ep.name, "card_id": "S1-01", "include_brief": True})
     assert ok_read is True and card_read.get("card_id") == "S1-01"
     brief_recs = card_read.get("methodology_recommendations") or []
     assert isinstance(brief_recs, list) and len(brief_recs) <= 3
@@ -544,10 +544,10 @@ def test_autopilot_orchestrator_acp_reflex_and_webhooks_wiring(tmp_path: Path) -
     repo, ep = _init_repo(tmp_path)
 
     # Webhook event registration
-    assert "human_permission_required" in eos_webhooks.SUPPORTED_EVENTS
+    assert "human_permission_required" in cns_webhooks.SUPPORTED_EVENTS
 
     # Autopilot StartupContextMiddleware attaches methodology_recommendations (<=3)
-    ctx_mw = eos_autopilot_kernel.StartupContextMiddleware(repo)
+    ctx_mw = cns_autopilot_kernel.StartupContextMiddleware(repo)
     startup_ctx = ctx_mw.build_context(
         active_card={"epic_id": ep.name, "id": "S1-01", "title": "Public ready card"},
         active_epic={"id": ep.name},
@@ -556,13 +556,13 @@ def test_autopilot_orchestrator_acp_reflex_and_webhooks_wiring(tmp_path: Path) -
     assert len(startup_ctx["methodology_recommendations"]) <= 3
 
     # Control-loop authority gate blocks unauthorized topology/agent self-resume and cyclic loops
-    allowed_ok, dec_ok = eos_autopilot_kernel.evaluate_autopilot_dispatch_gate(
+    allowed_ok, dec_ok = cns_autopilot_kernel.evaluate_autopilot_dispatch_gate(
         True, False, False, True, True, True, True, True,
         topology="autopilot_reflex", actor="autopilot",
     )
     assert allowed_ok is True and dec_ok == "allow_dispatch"
 
-    blocked_loop, dec_loop = eos_autopilot_kernel.evaluate_autopilot_dispatch_gate(
+    blocked_loop, dec_loop = cns_autopilot_kernel.evaluate_autopilot_dispatch_gate(
         True, False, False, True, True, True, True, True,
         cyclic_loop_detected=True,
     )
@@ -570,25 +570,25 @@ def test_autopilot_orchestrator_acp_reflex_and_webhooks_wiring(tmp_path: Path) -
 
     # Human wait wall-clock pause subtraction
     epic_mod.wait_human_card(ep, "S1-01", awaiting_kind="manual_action", reason="Approve DNS")
-    eff_min_while_paused = eos_autopilot_kernel.compute_effective_wall_minutes_for_card(
+    eff_min_while_paused = cns_autopilot_kernel.compute_effective_wall_minutes_for_card(
         repo, ep.name, "S1-01", total_elapsed_seconds=3600.0, now_ts=time.time() + 3600.0
     )
     assert eff_min_while_paused < 1.0
 
     # Reflex emits single deduplicated $0 human-wait reminder after threshold, and evaluates cyclic guard
-    first_rx = eos_reflex.evaluate_reflexes(repo, dry_run=False, now=time.time() + 4000.0)
+    first_rx = cns_reflex.evaluate_reflexes(repo, dry_run=False, now=time.time() + 4000.0)
     assert len(first_rx.get("human_wait_reminders") or []) == 1
     assert "cyclic_deadlocks_detected" in first_rx
-    second_rx = eos_reflex.evaluate_reflexes(repo, dry_run=False, now=time.time() + 4100.0)
+    second_rx = cns_reflex.evaluate_reflexes(repo, dry_run=False, now=time.time() + 4100.0)
     assert len(second_rx.get("human_wait_reminders") or []) == 0
 
     # Orchestrator & ACP status surface methodology_recommendations + control_loop_routing
-    orch = eos_orchestrator.orchestrator_tick(repo, epic=ep.name)
+    orch = cns_orchestrator.orchestrator_tick(repo, epic=ep.name)
     assert orch.get("ok") is True
     assert isinstance(orch.get("methodology_recommendations"), list)
     assert "control_loop_routing" in orch
 
-    acp_srv = eos_acp.AcpServer(repo, mode="readonly")
+    acp_srv = cns_acp.AcpServer(repo, mode="readonly")
     new_sess = acp_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"mode": "readonly"}})
     sid = (new_sess or {}).get("result", {}).get("sessionId")
     assert sid
@@ -609,8 +609,8 @@ def test_dashboard_human_wait_and_card_lifecycle_routes_and_guards(tmp_path: Pat
     repo, ep = _init_repo(tmp_path, with_private_stream=True)
 
     # Confirm rendered HTML includes new API endpoints in __EOS_RUNTIME__
-    snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
-    html_doc = eos_site.render_site_html(snap, live_api_url="/api/snapshot.json", writable=True, csrf_token="tok")
+    snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    html_doc = cns_site.render_site_html(snap, live_api_url="/api/snapshot.json", writable=True, csrf_token="tok")
     rt_match = re.search(r"window\.__EOS_RUNTIME__\s*=\s*(\{.*?\});", html_doc)
     assert rt_match is not None
     rt = json.loads(rt_match.group(1))
@@ -629,19 +629,19 @@ def test_dashboard_human_wait_and_card_lifecycle_routes_and_guards(tmp_path: Pat
     epic_mod.wait_human_card(ep, "S1-01", awaiting_kind="permission", reason="Grant AWS OIDC")
 
     # Read-only server rejects POSTs with 405
-    ro_srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
+    ro_srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
     st_ro, _ = _http_call(
         ro_srv,
         "POST",
         "/api/cards/resume-human",
-        headers={"X-EOS-CSRF": ro_srv.eos_csrf_token},
+        headers={"X-SwarmCNS-CSRF": ro_srv.cns_csrf_token},
         body_json={"epic_id": ep.name, "card_id": "S1-01"},
     )
     assert st_ro == 405
 
     # Writable server with exclude_private=True enforces Host, CSRF, actor wall, confirm_purge, privacy
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, exclude_private=True, writable=True, epic_mod=epic_mod)
-    csrf_hdr = {"X-EOS-CSRF": srv.eos_csrf_token}
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, exclude_private=True, writable=True, epic_mod=epic_mod)
+    csrf_hdr = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
     # Bad Host -> 403
     st_host, _ = _http_call(
@@ -736,4 +736,4 @@ def test_dashboard_human_wait_and_card_lifecycle_routes_and_guards(tmp_path: Pat
     )
     assert st_purge == 200
     assert purge_res["count"] == 1
-    assert not (ep.root / "_eos" / "trash" / "S1-02.md").exists()
+    assert not (ep.root / "_cns" / "trash" / "S1-02.md").exists()

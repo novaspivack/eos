@@ -1,7 +1,7 @@
 """Tests for EOS v1.9.0 Addons Lean 4 Gate Matrices (49 -> 56 Modules, S3-02g).
 
 Verifies 100% exhaustive live-Python parity, zero ``sorry`` / ``axiom``,
-import wiring in ``formal/lean/EOSFormal.lean``, required safety theorems,
+import wiring in ``formal/lean/CnsFormal.lean``, required safety theorems,
 and exporter tamper detection across all 7 newly formalized operational-addon
 gates:
   1. ControlLoopAuthorityGateMatrix (400 states)
@@ -31,13 +31,13 @@ for _p in (FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_card_lifecycle  # noqa: E402
-import eos_control_loops  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_human_wait  # noqa: E402
-import eos_mcp_http  # noqa: E402
-import eos_methodologies  # noqa: E402
-import export_eos_tables_to_lean as exporter  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_control_loops  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_human_wait  # noqa: E402
+import cns_mcp_http  # noqa: E402
+import cns_methodologies  # noqa: E402
+import export_cns_tables_to_lean as exporter  # noqa: E402
 
 
 def _assert_theorems_present(lean_text: str, theorem_names: tuple[str, ...]) -> None:
@@ -46,8 +46,8 @@ def _assert_theorems_present(lean_text: str, theorem_names: tuple[str, ...]) -> 
 
 
 def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity() -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
     assert len(all_mods) == 63
     assert len(exporter.generate_lean_files()) == 63
 
@@ -66,11 +66,11 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         "OwnerEmailCosGateMatrix",
     )
     for mod in addon_mods:
-        assert re.search(rf"^import\s+EOSFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
-        assert (LEAN_DIR / "EOSFormal" / f"{mod}.lean").is_file()
+        assert re.search(rf"^import\s+CnsFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
+        assert (LEAN_DIR / "CnsFormal" / f"{mod}.lean").is_file()
 
     # 1. ControlLoopAuthorityGateMatrix (400 states)
-    cl_txt = (LEAN_DIR / "EOSFormal" / "ControlLoopAuthorityGateMatrix.lean").read_text(encoding="utf-8")
+    cl_txt = (LEAN_DIR / "CnsFormal" / "ControlLoopAuthorityGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         cl_txt,
         (
@@ -95,15 +95,15 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         (topo, actor, q == "true", pv == "true", cyc == "true", w == "true"): dec
         for topo, actor, q, pv, cyc, w, dec in cl_arms
     }
-    for topo in eos_control_loops.TOPOLOGIES:
-        for actor in eos_control_loops.CONTROL_ACTORS:
+    for topo in cns_control_loops.TOPOLOGIES:
+        for actor in cns_control_loops.CONTROL_ACTORS:
             for combo in itertools.product((False, True), repeat=4):
-                assert cl_map[(topo, actor, *combo)] == eos_control_loops.evaluate_control_loop_authority_gate(
+                assert cl_map[(topo, actor, *combo)] == cns_control_loops.evaluate_control_loop_authority_gate(
                     topo, actor, *combo
                 )
 
     # 2. SkillPolicySandboxGateMatrix (64 states)
-    sp_txt = (LEAN_DIR / "EOSFormal" / "SkillPolicySandboxGateMatrix.lean").read_text(encoding="utf-8")
+    sp_txt = (LEAN_DIR / "CnsFormal" / "SkillPolicySandboxGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         sp_txt,
         (
@@ -123,10 +123,10 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
     assert len(sp_arms) == 64
     sp_map = {tuple(x == "true" for x in row[:6]): row[6] for row in sp_arms}
     for combo in itertools.product((False, True), repeat=6):
-        assert sp_map[combo] == eos_methodologies.evaluate_skill_policy_sandbox_gate(*combo)
+        assert sp_map[combo] == cns_methodologies.evaluate_skill_policy_sandbox_gate(*combo)
 
     # 3. HumanWaitGateMatrix (160 states)
-    hw_txt = (LEAN_DIR / "EOSFormal" / "HumanWaitGateMatrix.lean").read_text(encoding="utf-8")
+    hw_txt = (LEAN_DIR / "CnsFormal" / "HumanWaitGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         hw_txt,
         (
@@ -149,12 +149,12 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         (act, vk == "true", w == "true", ih == "true", rem == "true", el == "true"): dec
         for act, vk, w, ih, rem, el, dec in hw_arms
     }
-    for act in eos_human_wait.VALID_HUMAN_WAIT_GATE_ACTIONS:
+    for act in cns_human_wait.VALID_HUMAN_WAIT_GATE_ACTIONS:
         for combo in itertools.product((False, True), repeat=5):
-            assert hw_map[(act, *combo)] == eos_human_wait.evaluate_human_wait_gate(act, *combo)
+            assert hw_map[(act, *combo)] == cns_human_wait.evaluate_human_wait_gate(act, *combo)
 
     # 4. CapabilityPreflightGateMatrix (48 states)
-    cp_txt = (LEAN_DIR / "EOSFormal" / "CapabilityPreflightGateMatrix.lean").read_text(encoding="utf-8")
+    cp_txt = (LEAN_DIR / "CnsFormal" / "CapabilityPreflightGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         cp_txt,
         (
@@ -175,12 +175,12 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         (env, br == "true", kc == "true", lg == "true", gui == "true"): dec
         for env, br, kc, lg, gui, dec in cp_arms
     }
-    for env in eos_human_wait.VALID_EXECUTION_ENVS:
+    for env in cns_human_wait.VALID_EXECUTION_ENVS:
         for combo in itertools.product((False, True), repeat=4):
-            assert cp_map[(env, *combo)] == eos_human_wait.evaluate_capability_preflight_gate(env, *combo)
+            assert cp_map[(env, *combo)] == cns_human_wait.evaluate_capability_preflight_gate(env, *combo)
 
     # 5. McpHttpAuthGateMatrix (64 states)
-    mh_txt = (LEAN_DIR / "EOSFormal" / "McpHttpAuthGateMatrix.lean").read_text(encoding="utf-8")
+    mh_txt = (LEAN_DIR / "CnsFormal" / "McpHttpAuthGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         mh_txt,
         (
@@ -202,10 +202,10 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
     assert len(mh_arms) == 64
     mh_map = {tuple(x == "true" for x in row[:6]): row[6] for row in mh_arms}
     for combo in itertools.product((False, True), repeat=6):
-        assert mh_map[combo] == eos_mcp_http.evaluate_mcp_http_auth_gate(*combo)
+        assert mh_map[combo] == cns_mcp_http.evaluate_mcp_http_auth_gate(*combo)
 
     # 6. CardArchiveTrashGateMatrix (160 states)
-    ca_txt = (LEAN_DIR / "EOSFormal" / "CardArchiveTrashGateMatrix.lean").read_text(encoding="utf-8")
+    ca_txt = (LEAN_DIR / "CnsFormal" / "CardArchiveTrashGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         ca_txt,
         (
@@ -228,12 +228,12 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
         (act, ih == "true", cl == "true", it == "true", cp == "true", pb == "true"): dec
         for act, ih, cl, it, cp, pb, dec in ca_arms
     }
-    for act in eos_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS:
+    for act in cns_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS:
         for combo in itertools.product((False, True), repeat=5):
-            assert ca_map[(act, *combo)] == eos_card_lifecycle.evaluate_card_archive_trash_gate(act, *combo)
+            assert ca_map[(act, *combo)] == cns_card_lifecycle.evaluate_card_archive_trash_gate(act, *combo)
 
     # 7. OwnerEmailCosGateMatrix (64 states)
-    oe_txt = (LEAN_DIR / "EOSFormal" / "OwnerEmailCosGateMatrix.lean").read_text(encoding="utf-8")
+    oe_txt = (LEAN_DIR / "CnsFormal" / "OwnerEmailCosGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         oe_txt,
         (
@@ -256,12 +256,12 @@ def test_lean_56_modules_zero_sorry_zero_axiom_and_7_addon_matrices_live_parity(
     assert len(oe_arms) == 64
     oe_map = {tuple(x == "true" for x in row[:6]): row[6] for row in oe_arms}
     for combo in itertools.product((False, True), repeat=6):
-        assert oe_map[combo] == eos_email_cos.evaluate_owner_email_cos_gate(*combo)
+        assert oe_map[combo] == cns_email_cos.evaluate_owner_email_cos_gate(*combo)
 
 
 def test_lean_exporter_check_and_tamper_detection_v190_addons(tmp_path: Path) -> None:
     check_live = subprocess.run(
-        [sys.executable, str(SCRIPTS / "export_eos_tables_to_lean.py"), "--check"],
+        [sys.executable, str(SCRIPTS / "export_cns_tables_to_lean.py"), "--check"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -311,7 +311,7 @@ def test_lean_exporter_check_and_tamper_detection_v190_addons(tmp_path: Path) ->
         ),
     )
     for fname, old_tok, new_tok in tamper_targets:
-        target = tmp_lean / "EOSFormal" / fname
+        target = tmp_lean / "CnsFormal" / fname
         orig = target.read_text(encoding="utf-8")
         mutated = orig.replace(old_tok, new_tok, 1)
         assert mutated != orig, fname

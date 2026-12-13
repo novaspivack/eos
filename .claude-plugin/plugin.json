@@ -1,17 +1,17 @@
 {
-  "name": "eos",
-  "version": "1.10.4",
-  "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
+  "name": "cns",
+  "version": "2.0.0",
+  "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
   "author": {
     "name": "Nova Spivack",
     "url": "https://github.com/novaspivack"
   },
-  "homepage": "https://github.com/novaspivack/eos",
-  "repository": "https://github.com/novaspivack/eos",
-  "license": "AGPL-3.0",
+  "homepage": "https://swarmcns.ai",
+  "repository": "https://github.com/swarmcns/swarmcns",
+  "license": "Apache-2.0",
   "keywords": [
+    "cns",
     "eos",
-    "epic-operating-system",
     "metaswarm",
     "mcp",
     "orchestration",
@@ -19,12 +19,12 @@
     "multi-agent"
   ],
   "skills": [
-    "./.agents/skills/eos-workflow",
-    "./.agents/skills/eos-govern"
+    "./.agents/skills/cns-workflow",
+    "./.agents/skills/cns-govern"
   ],
   "mcpServers": {
-    "eos": {
-      "command": "~/.eos/bin/eos",
+    "cns": {
+      "command": "~/.cns/bin/cns",
       "args": [
         "mcp",
         "serve",

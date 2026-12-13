@@ -23,12 +23,12 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
-    if (_cand / "eos_autopilot_kernel.py").is_file():
+    if (_cand / "cns_autopilot_kernel.py").is_file():
         if str(_cand) not in sys.path:
             sys.path.insert(0, str(_cand))
         break
 
-import eos_autopilot_kernel  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
 
 try:
     from . import runners  # noqa: E402
@@ -42,7 +42,7 @@ DEFAULT_POLL_INTERVAL = 0.025
 DEFAULT_MAX_TAIL_BYTES = 8192
 DEFAULT_HEARTBEAT_SECONDS = 60.0
 DEFAULT_POST_KILL_QUIET_SECONDS = 0.20
-_QUIET_SKIP_DIRS = frozenset({".git", ".eos-local", ".eos-board", ".eos-chat", ".eos-site", "__pycache__"})
+_QUIET_SKIP_DIRS = frozenset({".git", ".cns-local", ".cns-board", ".cns-chat", ".cns-site", ".eos-local", ".eos-board", ".eos-chat", ".eos-site", "__pycache__"})
 
 
 def _drain_stream(stream: Any, chunks: list[bytes], max_keep_bytes: int) -> None:
@@ -75,7 +75,7 @@ def _decode_tail(chunks: list[bytes], max_tail_bytes: int) -> str:
     if len(raw) > max_tail_bytes:
         raw = raw[-max_tail_bytes:]
     text = raw.decode("utf-8", errors="replace")
-    return eos_autopilot_kernel.scrub_secrets(text)
+    return cns_autopilot_kernel.scrub_secrets(text)
 
 
 def _normalize_halt_signal(raw: Any) -> str:
@@ -116,13 +116,13 @@ def _signal_process_group(pgid: int, sig: int, proc: subprocess.Popen[bytes]) ->
 
 
 def sweep_descendants_by_run_token(run_token: str, *, sig: int = signal.SIGKILL) -> list[int]:
-    """Best-effort sweep of surviving descendant processes tagged with ``EOS_RUN_TOKEN=<token>``."""
+    """Best-effort sweep of surviving descendant processes tagged with ``CNS_RUN_TOKEN=<token>``."""
     token = str(run_token or "").strip()
     if not token:
         return []
     self_pid = os.getpid()
     killed: list[int] = []
-    marker = f"EOS_RUN_TOKEN={token}"
+    marker = f"CNS_RUN_TOKEN={token}"
 
     proc_root = Path("/proc")
     if proc_root.is_dir():
@@ -287,8 +287,8 @@ def run_with_watchdog(
         if env is not None
         else runners.build_runner_env(repo_root=repo_root, worktree_path=work_dir, run_token=run_token)
     )
-    eff_run_token = str(run_token or safe_env.get("EOS_RUN_TOKEN") or uuid.uuid4().hex).strip()
-    safe_env["EOS_RUN_TOKEN"] = eff_run_token
+    eff_run_token = str(run_token or safe_env.get("CNS_RUN_TOKEN") or uuid.uuid4().hex).strip()
+    safe_env["CNS_RUN_TOKEN"] = eff_run_token
     eff_hb_interval = max(0.05, float(heartbeat_interval))
 
     t0 = time.monotonic()
@@ -334,7 +334,7 @@ def run_with_watchdog(
             return {
                 "exit_code": -signal.SIGKILL,
                 "halted": True,
-                "halt_reason": f"on_spawn_failed:{eos_autopilot_kernel.scrub_secrets(str(exc))}",
+                "halt_reason": f"on_spawn_failed:{cns_autopilot_kernel.scrub_secrets(str(exc))}",
                 "escalated_sigkill": True,
                 "elapsed_ms": elapsed_ms,
                 "pid": pid,

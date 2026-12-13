@@ -4,7 +4,7 @@
 
 Standard coding and research agents excel at walking through familiar doors from training data. When a team hits a genuinely hard wall — a stalled architecture tradeoff, an unproved Lean 4 lemma, an unexplained performance anomaly, or an open theoretical question — retrying the same prompt burns tokens and keeps converging on the same dead end.
 
-EOS ships a **Multi-Strategy Breakthrough Discovery Toolkit** (`breakthrough-discovery` blueprint + `breakthrough-spike` card template + automatic `$0` stuck-card/rewind recommendations in `eos_methodologies.py`) that switches agents out of "explainer" mode into structured, first-principles, generate-then-test discovery. It works in **any** EOS repository (no optional modules required) and composes directly with `eos rewind` Negative Memory, `eos recall`, and `/swarm` blind parallel workers.
+SwarmCNS™ ships a **Multi-Strategy Breakthrough Discovery Toolkit** (`breakthrough-discovery` blueprint + `breakthrough-spike` card template + automatic `$0` stuck-card/rewind recommendations in `cns_methodologies.py`) that switches agents out of "explainer" mode into structured, first-principles, generate-then-test discovery. It works in **any** SwarmCNS repository (no optional modules required) and composes directly with `eos rewind` Negative Memory, `eos recall`, and `/swarm` blind parallel workers.
 
 ---
 
@@ -37,7 +37,7 @@ Choose at least **two** strategies per cycle based on the shape of the roadblock
 ## 4. Worked Example (Breaking a Stalled Engineering Roadblock)
 
 1. A worker hits 2 `eos rewind` resets trying to eliminate a distributed lock bottleneck.
-2. On the next `epic.py brief`, EOS's `$0` methodology recommender detects `rewind_count >= 2` / `blocked` status and automatically surfaces `card_template:breakthrough-spike` and `blueprint:breakthrough-discovery`.
+2. On the next `epic.py brief`, SwarmCNS's `$0` methodology recommender detects `rewind_count >= 2` / `blocked` status and automatically surfaces `card_template:breakthrough-spike` and `blueprint:breakthrough-discovery`.
 3. The coordinator applies the blueprint (or creates a single spike card):
 
 ```sh
@@ -68,7 +68,7 @@ python3 eos/epic.py new --epic specs/EPIC_001_APP --auto-id --template breakthro
 
 ### Launch a Multi-Round Dialectical Panel (Genius Team, Tiger Team, Management, Board, or User Panel)
 
-You can launch a Dialectical Panel either directly via `epic.py panel` (or `/eos-panel`), via `blueprint apply dialectical-panel`, or as a single spike card. It supports catalog personas, ad-hoc lenses, and **live human participant seats** (`--human-role observer|member|moderator` and `--turn-mode interactive|autonomous`, or `human_role` / `turn_mode` blueprint vars — pausing cleanly when the human is `member` or `moderator` rather than simulating human answers):
+You can launch a Dialectical Panel either directly via `epic.py panel` (or `/cns-panel`), via `blueprint apply dialectical-panel`, or as a single spike card. It supports catalog personas, ad-hoc lenses, and **live human participant seats** (`--human-role observer|member|moderator` and `--turn-mode interactive|autonomous`, or `human_role` / `turn_mode` blueprint vars — pausing cleanly when the human is `member` or `moderator` rather than simulating human answers):
 
 ```sh
 python3 eos/epic.py panel formats --json
@@ -102,6 +102,6 @@ python3 eos/epic.py methodology recommend "blocked after 2 rewinds on distribute
 ## Related Documentation
 
 - **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `28` card templates, `19` loop blueprints (`breakthrough-discovery`, `dialectical-panel`), `4` composable starter workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`), `5` named agent teams, and `13` optional specialist personas.
-- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, dependency waves, Cold-Eye & Align audits, and backlog hygiene.
+- **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, dependency waves, Cold-Eye & Align audits, and backlog hygiene.
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Negative Memory archives that feed `breakthrough-discovery` Dead Lists.
 - **[Hybrid Recall, `wake_on:` Triggers & Bake-Off Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — Searching past lessons via `eos recall` and comparing candidate approaches via `eos bakeoff`.

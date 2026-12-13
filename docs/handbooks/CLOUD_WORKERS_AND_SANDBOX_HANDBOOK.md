@@ -17,7 +17,7 @@ Run untrusted multi-user repositories safely inside isolated local OCI container
 
 ### What It Is
 
-EOS combines an **asymmetric zero-trust sandbox model** with hardware-aware worker scheduling and rolling 24-hour contribution quotas. You get zero-friction bare-metal execution on your own solo repositories, while external multi-user Metaswarms and remote cloud workers run inside hardened Linux OCI containers with kernel-verified containment and strict CPU, RAM, and spend caps.
+SwarmCNS™ combines an **asymmetric zero-trust sandbox model** with hardware-aware worker scheduling and rolling 24-hour contribution quotas. You get zero-friction bare-metal execution on your own solo repositories, while external multi-user Metaswarms and remote cloud workers run inside hardened Linux OCI containers with kernel-verified containment and strict CPU, RAM, and spend caps.
 
 ### What Problem It Solves
 
@@ -27,7 +27,7 @@ Joining someone else's repository or connecting cloud coding agents introduces t
 2. **Resource starvation:** Parallel build tools and test runners often ignore laptop limits and spawn dozens of threads until your machine freezes.
 3. **Runaway token and cloud bills:** Uncapped multi-agent loops can burn through daily LLM tokens or cloud compute credits before anyone notices.
 
-EOS addresses all three mechanically: `eos sandbox` enforces offline, non-root containers without trusting repository-supplied DevContainer hooks; kernel cgroups and thread-pool throttling prevent CPU/RAM exhaustion; and SETI@home quotas cap rolling 24-hour card claims, tokens, and USD spend.
+SwarmCNS addresses all three mechanically: `eos sandbox` enforces offline, non-root containers without trusting repository-supplied DevContainer hooks; kernel cgroups and thread-pool throttling prevent CPU/RAM exhaustion; and SETI@home quotas cap rolling 24-hour card claims, tokens, and USD spend.
 
 ### Who It Is For
 
@@ -38,7 +38,7 @@ EOS addresses all three mechanically: `eos sandbox` enforces offline, non-root c
 ### Key Mental Model & Non-Destructive Defaults
 
 - **Asymmetric friction:** Your own `solo` repositories—and the `team.leader` working on their own repository—stay **100% zero-friction** on bare metal. Mandatory sandboxing activates only when you join someone else's `multi_user` Metaswarm (`joined_multi_user: true`).
-- **Kernel-verified containment:** EOS never relies on spoofable environment variables to decide whether an agent is sandboxed; it checks root-owned kernel and container markers before lifting `SandboxRequiredError`.
+- **Kernel-verified containment:** SwarmCNS never relies on spoofable environment variables to decide whether an agent is sandboxed; it checks root-owned kernel and container markers before lifting `SandboxRequiredError`.
 - **Volunteer-style resource caps:** Just like SETI@home, you choose the exact CPU cores, RAM, GPU tier, and rolling 24-hour token/USD budget each device or pod donates.
 
 [↑ Back to Top](#table-of-contents)
@@ -47,7 +47,7 @@ EOS addresses all three mechanically: `eos sandbox` enforces offline, non-root c
 
 ## 2. Real-World Use Cases
 
-| Role / Scenario | Trigger | How EOS Sandboxes & Cloud Workers Help | Practical Outcome |
+| Role / Scenario | Trigger | How SwarmCNS Sandboxes & Cloud Workers Help | Practical Outcome |
 | :--- | :--- | :--- | :--- |
 | **External Contributor Joining a Community Metaswarm** | Redeems a Team Leader invite on an unfamiliar repository | `eos team join` sets `require_sandbox: true`; `eos sandbox run` runs code inside a `--network=none` non-root container | Untrusted tests cannot read `~/.ssh`, cloud credentials, or host `$HOME` |
 | **Cloud Coding Agent in Parallel Fleet** | Launches Devin Cloud or OpenHands alongside local Antigravity/Claude sessions | Detects kernel container runtime (`cloud_agent_hints`) and connects via `--client devin` MCP config | Cloud VM coordinates atomically over Git refs and board sync without colliding with laptop agents |
@@ -63,7 +63,7 @@ EOS addresses all three mechanically: `eos sandbox` enforces offline, non-root c
 
 ### Story: Onboarding an Elastic GPU Worker Pod + Sandboxed Contributor Verification
 
-1. **Contributor verifies out-of-repo first:** Before opening an external repository on their laptop, a contributor runs `~/.eos/bin/eos verify-repo --strict --repo /path/to/repo` so EOS scans for tampered hooks, untrusted `.mcp.json` traps, and unsafe scripts from outside the repo.
+1. **Contributor verifies out-of-repo first:** Before opening an external repository on their laptop, a contributor runs `~/.eos/bin/eos verify-repo --strict --repo /path/to/repo` so SwarmCNS scans for tampered hooks, untrusted `.mcp.json` traps, and unsafe scripts from outside the repo.
 2. **Mandatory sandbox engages on `team join`:** After redeeming a Leader invite, `.eos-local/policy.json` records `joined_multi_user: true` and `require_sandbox: true`. Trying to run tests or claim cards bare-metal fails closed with `SandboxRequiredError`.
 3. **Elastic GPU worker pod joins the Metaswarm:** Meanwhile, an operator boots a Linux CUDA container built with a root-owned `/.eos-sandbox-verified` marker, joins as `gpu-worker-1`, runs `eos device detect`, and updates `.eos-local/device_profile.json` to offer `max_tier: gpu` and a `$15.00/day` SETI@home cap.
 4. **Hardware-matched claim & CFS throttling:** `gpu-worker-1` runs `ready --fit-local`, receives `GPU-01` (`gpu_required: true`), approves and claims it, logs `25,000` tokens (`$0.15`) via `eos usage record`, and syncs progress back on `refs/eos/users/gpu-worker-1`. On the contributor's laptop, `eos sandbox run` runs the verification suite under `--cpus=4 --memory=8g --network=none`, keeping the host isolated and responsive.
@@ -82,7 +82,7 @@ EOS addresses all three mechanically: `eos sandbox` enforces offline, non-root c
 
 ### Step 1: Build the Hardened Reference OCI Image
 
-Build EOS's hardened reference sandbox image once from [`examples/zero-trust-sandbox/`](../../examples/zero-trust-sandbox/README.md) instead of trusting remote `.devcontainer/devcontainer.json` scripts:
+Build SwarmCNS's hardened reference sandbox image once from [`examples/zero-trust-sandbox/`](../../examples/zero-trust-sandbox/README.md) instead of trusting remote `.devcontainer/devcontainer.json` scripts:
 
 ```sh
 # Build the hardened reference OCI sandbox image
@@ -178,9 +178,9 @@ Inspect, log, or reset rolling 24-hour contribution quotas with `eos usage`:
 
 ### Asymmetric Zero-Trust Sandbox Model
 
-EOS keeps your own `solo` repositories — and the `team.leader` working on their own repository — **100% zero-friction**, with no container requirement.
+SwarmCNS keeps your own `solo` repositories — and the `team.leader` working on their own repository — **100% zero-friction**, with no container requirement.
 
-When you **join someone else's `multi_user` Metaswarm** via `eos team join`, EOS writes `joined_multi_user: true` and `require_sandbox: true` into `.eos-local/policy.json` (`0600`). Attempting to claim cards on bare metal outside a verified container fails closed with `SandboxRequiredError`.
+When you **join someone else's `multi_user` Metaswarm** via `eos team join`, SwarmCNS writes `joined_multi_user: true` and `require_sandbox: true` into `.eos-local/policy.json` (`0600`). Attempting to claim cards on bare metal outside a verified container fails closed with `SandboxRequiredError`.
 
 A human who inspects and fully trusts a repository on bare metal can explicitly opt out or re-enable enforcement from a local terminal:
 
@@ -197,7 +197,7 @@ A human who inspects and fully trusts a repository on bare metal can explicitly 
 
 ### Hardened Local Container Isolation (`eos sandbox`)
 
-Instead of trusting a remote repository's own `.devcontainer/devcontainer.json` (which can run arbitrary `initializeCommand` host scripts), EOS ships a hardened reference OCI image and DevContainer specification in [`examples/zero-trust-sandbox/`](../../examples/zero-trust-sandbox/README.md), managed by `eos sandbox` (`framework/eos_sandbox.py`). `eos sandbox init-devcontainer` writes a profile-tuned `.eos-local/devcontainer/devcontainer.json` and `Dockerfile` (gitignored, never modifying the repository's `.devcontainer/`).
+Instead of trusting a remote repository's own `.devcontainer/devcontainer.json` (which can run arbitrary `initializeCommand` host scripts), SwarmCNS ships a hardened reference OCI image and DevContainer specification in [`examples/zero-trust-sandbox/`](../../examples/zero-trust-sandbox/README.md), managed by `eos sandbox` (`framework/cns_sandbox.py`). `eos sandbox init-devcontainer` writes a profile-tuned `.eos-local/devcontainer/devcontainer.json` and `Dockerfile` (gitignored, never modifying the repository's `.devcontainer/`).
 
 Both `build_docker_run_args()` and `write_safe_devcontainer()` enforce strict container isolation by default:
 
@@ -212,7 +212,7 @@ Both `build_docker_run_args()` and `write_safe_devcontainer()` enforce strict co
 
 ### Kernel CFS Limits and Thread-Pool Throttling
 
-Untrusted build scripts or test suites often hardcode `multiprocessing.Pool(64)` or `pytest -n auto` and starve your machine. `framework/eos_sandbox.py` reads your offered hardware limits from `.eos-local/device_profile.json` (merged over `~/.eos/device_profile.json`) and enforces **two complementary layers**.
+Untrusted build scripts or test suites often hardcode `multiprocessing.Pool(64)` or `pytest -n auto` and starve your machine. `framework/cns_sandbox.py` reads your offered hardware limits from `.eos-local/device_profile.json` (merged over `~/.eos/device_profile.json`) and enforces **two complementary layers**.
 
 #### Layer 1: Linux Kernel Cgroup Limits
 
@@ -230,9 +230,9 @@ Untrusted build scripts or test suites often hardcode `multiprocessing.Pool(64)`
 | :--- | :--- |
 | `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`, `NUMEXPR_NUM_THREADS` | `cpu_cores` |
 | `RAYON_NUM_THREADS`, `GOMAXPROCS`, `JULIA_NUM_THREADS` | `cpu_cores` |
-| `CMAKE_BUILD_PARALLEL_LEVEL`, `PYTEST_XDIST_AUTO_NUM_WORKERS`, `EOS_OFFERED_CPU_CORES` | `cpu_cores` |
-| `EOS_OFFERED_RAM_GB` | `ram_gb` |
-| `EOS_MAX_SUBAGENTS` | `max_subagents_per_card` |
+| `CMAKE_BUILD_PARALLEL_LEVEL`, `PYTEST_XDIST_AUTO_NUM_WORKERS`, `CNS_OFFERED_CPU_CORES` | `cpu_cores` |
+| `CNS_OFFERED_RAM_GB` | `ram_gb` |
+| `CNS_MAX_SUBAGENTS` | `max_subagents_per_card` |
 
 ### Native Cloud Coding Agents & Anti-Spoofing Detection
 
@@ -240,11 +240,11 @@ Cloud coding environments — including **Cognition Devin** (**Devin Cloud**, **
 
 #### Kernel-Verified Detection (Anti-Spoofing)
 
-`eos_trust.detect_sandbox_environment()` **never** trusts spoofable unprivileged environment variables such as `DEVCONTAINER=1`, `DEVIN_SESSION_ID=1`, `COGNITION_DEVIN=1`, or `OPENHANDS_SANDBOX=1` to grant sandbox clearance. Instead, it requires root-owned (`st_uid == 0`, non-symlink) OS and kernel markers:
+`cns_trust.detect_sandbox_environment()` **never** trusts spoofable unprivileged environment variables such as `DEVCONTAINER=1`, `DEVIN_SESSION_ID=1`, `COGNITION_DEVIN=1`, or `OPENHANDS_SANDBOX=1` to grant sandbox clearance. Instead, it requires root-owned (`st_uid == 0`, non-symlink) OS and kernel markers:
 
-| Detection Signal | What EOS Checks |
+| Detection Signal | What SwarmCNS Checks |
 | :--- | :--- |
-| **`/.eos-sandbox-verified`** | Root-owned (`0444`) EOS sandbox marker file |
+| **`/.eos-sandbox-verified`** | Root-owned (`0444`) SwarmCNS sandbox marker file |
 | **`/.dockerenv` & `/run/.containerenv`** | Root-owned container runtime markers on Linux |
 | **`/proc/1/cgroup`** | Kernel cgroup strings (`docker`, `containerd`, `kubepods`, `libpod`, `buildkit`, `colima`) |
 | **`/proc/self/mountinfo`** | `overlay` root filesystem mount |
@@ -253,11 +253,11 @@ Once kernel containment is verified, `sandbox_status()` also reports information
 
 #### Cognition Devin Integration Kit
 
-Connect Cognition Devin directly alongside Antigravity, Claude Code, Codex, and Cursor using EOS's first-class integration kit:
+Connect Cognition Devin directly alongside Antigravity, Claude Code, Codex, and Cursor using SwarmCNS's first-class integration kit:
 
-- **16 KiB-safe `AGENTS.md` + `eos-workflow` skill:** Keep root `AGENTS.md` compact so Devin reads the atomic claim contract within its 16 KiB boot window and loads full steps on demand from `.agents/skills/eos-workflow/SKILL.md`.
+- **16 KiB-safe `AGENTS.md` + `cns-workflow` skill:** Keep root `AGENTS.md` compact so Devin reads the atomic claim contract within its 16 KiB boot window and loads full steps on demand from `.agents/skills/cns-workflow/SKILL.md`.
 - **Native `--client devin` MCP config:** Print a ready-to-paste `stdio` JSON block (`mcpServers.eos`) without creating repo-local `.mcp.json` files.
-- **Playbook, lifecycle hooks & API/MCP bridge:** Use Pre-Tool pause guards (`board status --json`), Pre-Push strict checks (`stale --strict` + `check-privacy --strict`), per-card spend `budget:` caps, and `epic.py board sync` across isolated Devin Cloud VMs. See the complete walkthrough in [`examples/integrations/devin-eos-integration.md`](../../examples/integrations/devin-eos-integration.md).
+- **Playbook, lifecycle hooks & API/MCP bridge:** Use Pre-Tool pause guards (`board status --json`), Pre-Push strict checks (`stale --strict` + `check-privacy --strict`), per-card spend `budget:` caps, and `epic.py board sync` across isolated Devin Cloud VMs. See the complete walkthrough in [`examples/integrations/devin-cns-integration.md`](../../examples/integrations/devin-cns-integration.md).
 
 ### SETI@home Rolling 24-Hour Contribution Quotas
 
@@ -268,7 +268,7 @@ Just like volunteer computing in SETI@home, you decide exactly how much CPU, RAM
 | Key | Joiner Default | Meaning |
 | :--- | :--- | :--- |
 | `max_concurrent_agents` | `1` | Max simultaneous active local claims on this repo |
-| `max_subagents_per_card` | `2` | Exported as `EOS_MAX_SUBAGENTS` inside sandboxes |
+| `max_subagents_per_card` | `2` | Exported as `CNS_MAX_SUBAGENTS` inside sandboxes |
 | `max_cards_per_day` | `5` | Max `claim` events allowed in a rolling 24-hour window |
 | `max_daily_tokens` | `null` *(unlimited)* | Max tokens logged in a rolling 24-hour window |
 | `max_daily_cost_usd` | `null` *(unlimited)* | Max USD cost logged in a rolling 24-hour window |
@@ -281,7 +281,7 @@ Rolling 24-hour events are recorded in gitignored `.eos-local/usage_ledger.json`
 
 #### Sandbox & Cloud Worker Checklist
 
-- [ ] Global Trusted CLI installed from official `https://github.com/novaspivack/eos` (`~/.eos/bin/eos`).
+- [ ] Global Trusted CLI installed from official `https://github.com/swarmcns/swarmcns` (`~/.eos/bin/eos`).
 - [ ] `eos verify-repo --strict --repo <path>` passed before opening or joining.
 - [ ] `eos sandbox status --repo <path>` confirms `sandboxed / OCI: YES` (or human explicitly opted out locally via `trust allow-unsandboxed --ack-host-risk`).
 - [ ] `.eos-local/device_profile.json` reflects intended `cpu_cores`, `ram_gb`, `max_tier`, GPU/Docker toggles, and rolling 24h SETI@home quotas.
@@ -291,7 +291,7 @@ Rolling 24-hour events are recorded in gitignored `.eos-local/usage_ledger.json`
 - **Container strength depends on the host OCI runtime:** `eos sandbox` hardens `docker run` and DevContainers (`--cap-drop=ALL`, `no-new-privileges`, `--network=none`, read-only `.eos-local/`), but relies on your underlying Docker, Colima, or Linux kernel isolation.
 - **`--network=bridge` opens outbound network access:** Keep `--network=none` (default) whenever executing untrusted code that does not require network access.
 - **Remote Git credentials on cloud worker pods:** Elastic worker pods pushing to `refs/eos/users/<handle>` require repository Git push credentials; scope those credentials strictly to the intended repository and follow least privilege.
-- **Usage ledger relies on cooperative reporting:** Claim counts (`claims_24h`) are tracked automatically on `claim`; token, ACU (`--acus`), and USD spend totals (`tokens_24h`, `cost_usd_24h`) reflect events recorded via `eos usage record`, MCP `eos_usage_record`, opt-in local session log ingestion (`eos usage ingest` for Claude Code, Codex, and OpenCode RO-SQLite), or the opt-in loopback OTLP receiver (`eos usage otlp-listen`).
+- **Usage ledger relies on cooperative reporting:** Claim counts (`claims_24h`) are tracked automatically on `claim`; token, ACU (`--acus`), and USD spend totals (`tokens_24h`, `cost_usd_24h`) reflect events recorded via `eos usage record`, MCP `cns_usage_record`, opt-in local session log ingestion (`eos usage ingest` for Claude Code, Codex, and OpenCode RO-SQLite), or the opt-in loopback OTLP receiver (`eos usage otlp-listen`).
 - **Bake-off & holdout isolation:** Role-Stack Bake-Offs (`eos bakeoff run`) enforce `evaluate_bakeoff_dispatch_gate()` (blocking private cards from external runners and scrubbing `GH_TOKEN`/`GITHUB_TOKEN`/`SSH_AUTH_SOCK`), while **Holdout Scenarios** (`holdout.paths` + `verify --holdout`) and **Typed Personas** (`can_edit_code: false`) prevent test-rubric tampering or read-only agent code edits.
 
 [↑ Back to Top](#table-of-contents)
@@ -302,11 +302,11 @@ Rolling 24-hour events are recorded in gitignored `.eos-local/usage_ledger.json`
 
 - [Zero-Trust Sandbox Example README](../../examples/zero-trust-sandbox/README.md) — Reference sandbox image build & DevContainer walkthrough
 - [Zero-Trust Sandbox Dockerfile](../../examples/zero-trust-sandbox/Dockerfile) — Hardened non-root OCI image definition
-- [Devin + EOS Integration Guide](../../examples/integrations/devin-eos-integration.md) — Complete Cognition Devin Cloud, CLI & Outposts setup
+- [Devin + SwarmCNS Integration Guide](../../examples/integrations/devin-cns-integration.md) — Complete Cognition Devin Cloud, CLI & Outposts setup
 - [Security Policy](../../SECURITY.md) — Out-of-repo trust boundary and sandbox guarantees
-- [EOS User Guide](../USER_GUIDE.md) — Core repository workflow, claims, and verification
-- [EOS FAQ](../FAQ.md) — Common questions on multi-user safety and sandboxes
-- [EOS Vocabulary](../VOCABULARY.md) — Definitions of EOS terms
+- [SwarmCNS User Guide](../USER_GUIDE.md) — Core repository workflow, claims, and verification
+- [SwarmCNS FAQ](../FAQ.md) — Common questions on multi-user safety and sandboxes
+- [SwarmCNS Vocabulary](../VOCABULARY.md) — Definitions of SwarmCNS terms
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) — Team invites, hidden Git control refs, and moderation
 - [Chief of Staff & MCP Integration Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) — Least-privilege MCP profiles and `--client devin` setup
 

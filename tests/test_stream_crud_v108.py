@@ -18,8 +18,8 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic
-import eos_config
-import eos_site
+import cns_config
+import cns_site
 import streams
 
 
@@ -88,7 +88,7 @@ def _make_repo(tmp_path: Path, *, auto_discover_only: bool = False, multi_user: 
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
-    (repo / ".gitignore").write_text(".eos-local/\neos/eos_local_streams.yaml\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".cns-local/\n.eos-local/\neos/cns_local_streams.yaml\n", encoding="utf-8")
     (repo / "eos").mkdir()
 
     ep1_dir = repo / "specs" / "EPIC_001_ALP"
@@ -138,7 +138,7 @@ def _make_repo(tmp_path: Path, *, auto_discover_only: bool = False, multi_user: 
             "    path: notes/WATCHLIST.md\n"
         )
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: stream-crud-demo\n"
         "approval_authority: Project Owner\n"
@@ -181,9 +181,9 @@ def test_stream_crud_security_and_validation_gates(tmp_path: Path) -> None:
     repo, cfg_path = _make_repo(tmp_path, multi_user=True)
 
     # 1. Read-only server refuses both create & delete with 405
-    ro_srv = eos_site.create_live_server(repo, port=0, config_path=cfg_path, writable=False, epic_mod=epic)
+    ro_srv = cns_site.create_live_server(repo, port=0, config_path=cfg_path, writable=False, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": ro_srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": ro_srv.cns_csrf_token}
         for route, payload in (
             ("/api/stream/create", {"title": "New Stream"}),
             ("/api/stream/delete", {"stream_id": "epics", "confirm": True}),
@@ -195,10 +195,10 @@ def test_stream_crud_security_and_validation_gates(tmp_path: Path) -> None:
         ro_srv.server_close()
 
     # 2. Writable server security gates (Host, Origin, CSRF, multi_user actor, validation)
-    srv = eos_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
     try:
-        tok = srv.eos_csrf_token
-        good_hdrs = {"X-EOS-CSRF": tok}
+        tok = srv.cns_csrf_token
+        good_hdrs = {"X-SwarmCNS-CSRF": tok}
 
         # Bad Host -> 403
         st, data = _dispatch(srv, "POST", "/api/stream/create", body={"title": "Research"}, headers=good_hdrs, host="evil.example")
@@ -219,7 +219,7 @@ def test_stream_crud_security_and_validation_gates(tmp_path: Path) -> None:
             ("/api/stream/create", {"title": "Research"}),
             ("/api/stream/delete", {"stream_id": "epics", "confirm": True}),
         ):
-            st, data = _dispatch(srv, "POST", route, body=payload, headers={"X-EOS-CSRF": "bad-token"})
+            st, data = _dispatch(srv, "POST", route, body=payload, headers={"X-SwarmCNS-CSRF": "bad-token"})
             assert st == 403 and data["error"] == "invalid_csrf"
 
         # multi_user actor mismatch -> 403 actor_mismatch
@@ -322,11 +322,11 @@ def test_stream_crud_security_and_validation_gates(tmp_path: Path) -> None:
 
 
 def test_create_shared_and_private_streams_no_leak_and_quick_add(tmp_path: Path) -> None:
-    # Use auto-discovery mode (no streams: list initially in eos_repo_config.yaml)
+    # Use auto-discovery mode (no streams: list initially in cns_repo_config.yaml)
     repo, cfg_path = _make_repo(tmp_path, auto_discover_only=True)
-    srv = eos_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # 1. Create shared custom stream (auto-slugified id, explicit color)
         st, shared_res = _dispatch(
@@ -351,10 +351,10 @@ def test_create_shared_and_private_streams_no_leak_and_quick_add(tmp_path: Path)
         assert shared_stream["color"] == "#14b8a6"
         assert shared_stream["path"].startswith("specs/STREAMS/partner-ops/EPIC_001_")
         assert shared_res["snapshot_hash"]
-        assert (repo / shared_stream["path"] / "_eos" / "EPIC.md").is_file()
+        assert (repo / shared_stream["path"] / "_cns" / "EPIC.md").is_file()
 
         # Verify existing YAML keys were preserved cleanly
-        loaded_shared_yaml = eos_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+        loaded_shared_yaml = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
         assert loaded_shared_yaml["custom_preserved_key"] == "keep-me-intact"
         assert loaded_shared_yaml["repo_id"] == "stream-crud-demo"
 
@@ -376,9 +376,9 @@ def test_create_shared_and_private_streams_no_leak_and_quick_add(tmp_path: Path)
         assert priv_stream["custom"] is True
         assert priv_stream["private"] is True
         assert priv_stream["deletable"] is True
-        assert priv_stream["path"].startswith(".eos-local/streams/founder_scratch/EPIC_001_")
-        assert (repo / priv_stream["path"] / "_eos" / "EPIC.md").is_file()
-        assert (repo / "eos" / "eos_local_streams.yaml").is_file()
+        assert priv_stream["path"].startswith(".cns-local/streams/founder_scratch/EPIC_001_")
+        assert (repo / priv_stream["path"] / "_cns" / "EPIC.md").is_file()
+        assert (repo / "eos" / "cns_local_streams.yaml").is_file()
 
         # 3. Verify neither custom stream leaked into default 'epics' stream
         streams.clear_caches()
@@ -439,9 +439,9 @@ def test_create_shared_and_private_streams_no_leak_and_quick_add(tmp_path: Path)
 
 def test_delete_empty_custom_stream_clean_vs_user_files_preserved(tmp_path: Path) -> None:
     repo, cfg_path = _make_repo(tmp_path)
-    srv = eos_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # Empty stream A: clean scaffold -> removed completely
         st, res_a = _dispatch(
@@ -500,9 +500,9 @@ def test_delete_empty_custom_stream_clean_vs_user_files_preserved(tmp_path: Path
 
 def test_delete_nonempty_stream_reassign_collision_and_claimed_guard(tmp_path: Path) -> None:
     repo, cfg_path = _make_repo(tmp_path)
-    srv = eos_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # Create custom stream and add two cards (S1-01 collides with target EPIC_001_ALP/S1-01, and S1-02 depends_on S1-01)
         st, cr = _dispatch(
@@ -563,8 +563,8 @@ def test_delete_nonempty_stream_reassign_collision_and_claimed_guard(tmp_path: P
         assert st == 409 and claimed_err["error"] == "stream_has_active_cards"
         assert claimed_err["card_id"] == "S1-01"
         # Ensure stream & cards are untouched after 409
-        assert (src_ep_dir / "_eos" / "work" / "S1-01.md").is_file()
-        assert (src_ep_dir / "_eos" / "work" / "S1-02.md").is_file()
+        assert (src_ep_dir / "_cns" / "work" / "S1-01.md").is_file()
+        assert (src_ep_dir / "_cns" / "work" / "S1-02.md").is_file()
 
         # Release S1-01 back to todo so reassignment can proceed
         epic.release_card(src_ep, "S1-01", status="todo", agent="worker-design", note="done testing claim guard")
@@ -647,9 +647,9 @@ def test_delete_nonempty_stream_reassign_collision_and_claimed_guard(tmp_path: P
 
 def test_delete_nonempty_stream_archive_config_only_preserves_files(tmp_path: Path) -> None:
     repo, cfg_path = _make_repo(tmp_path)
-    srv = eos_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, port=0, config_path=cfg_path, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         st, cr = _dispatch(
             srv,
             "POST",
@@ -668,7 +668,7 @@ def test_delete_nonempty_stream_archive_config_only_preserves_files(tmp_path: Pa
             headers=hdrs,
         )
         assert st == 200
-        card_file = ep_dir / "_eos" / "work" / "S1-01.md"
+        card_file = ep_dir / "_cns" / "work" / "S1-01.md"
         assert card_file.is_file()
 
         st, arch = _dispatch(
@@ -693,10 +693,10 @@ def test_delete_nonempty_stream_archive_config_only_preserves_files(tmp_path: Pa
 
 
 def test_framework_repo_layout_shared_and_private_streams(tmp_path: Path) -> None:
-    """Verify EOS repo layout (framework/eos_repo_config.yaml, no eos/ dir) writes private streams to .eos-local/."""
-    repo = tmp_path / "eos_src_layout"
+    """Verify EOS repo layout (framework/cns_repo_config.yaml, no eos/ dir) writes private streams to .eos-local/."""
+    repo = tmp_path / "cns_src_layout"
     (repo / "framework").mkdir(parents=True)
-    fw_cfg = repo / "framework" / "eos_repo_config.yaml"
+    fw_cfg = repo / "framework" / "cns_repo_config.yaml"
     fw_cfg.write_text(
         "repo_id: eos-framework-layout\n"
         "approval_authority: Project Owner\n"
@@ -710,9 +710,9 @@ def test_framework_repo_layout_shared_and_private_streams(tmp_path: Path) -> Non
     )
     epic.init_epic(repo / "specs" / "EPIC_001_COR", "EPIC_001_COR", "Core EOS", light=False)
 
-    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, port=0, writable=True, epic_mod=epic)
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         st, shared_res = _dispatch(
             srv,
             "POST",
@@ -731,9 +731,9 @@ def test_framework_repo_layout_shared_and_private_streams(tmp_path: Path) -> Non
             headers=hdrs,
         )
         assert st == 200, priv_res
-        local_file = repo / ".eos-local" / "eos_local_streams.yaml"
+        local_file = repo / ".cns-local" / "cns_local_streams.yaml"
         assert local_file.is_file()
-        assert not (repo / "framework" / "eos_local_streams.yaml").exists()
+        assert not (repo / "framework" / "cns_local_streams.yaml").exists()
         assert "fw-private" in local_file.read_text(encoding="utf-8")
 
         snap = streams.collect_repo_snapshot(repo, epic_mod=epic, lite=True)
@@ -751,7 +751,7 @@ def test_reassign_extra_streams_fails_closed_before_mutation_and_rejects_symlink
     repo, _cfg = _make_repo(tmp_path)
     ext_epic_dir = repo / "specs" / "STREAMS" / "ext-custom" / "EPIC_001_EXT"
     epic.init_epic(ext_epic_dir, "EPIC_001_EXT", "External Custom Stream", light=False)
-    ext_card = ext_epic_dir / "_eos" / "work" / "S1-01.md"
+    ext_card = ext_epic_dir / "_cns" / "work" / "S1-01.md"
     ext_card.write_text(
         "---\n"
         "id: S1-01\n"
@@ -777,13 +777,13 @@ def test_reassign_extra_streams_fails_closed_before_mutation_and_rejects_symlink
         "streams:\n"
         "  - id: ext-custom\n"
         "    title: External Custom\n"
-        "    kind: eos_epics\n"
+        "    kind: cns_epics\n"
         "    path: specs/STREAMS/ext-custom\n"
         "    custom: true\n",
         encoding="utf-8",
     )
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         port=0,
         writable=True,
@@ -791,7 +791,7 @@ def test_reassign_extra_streams_fails_closed_before_mutation_and_rejects_symlink
         epic_mod=epic,
     )
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
         st, res = _dispatch(
             srv,
             "POST",
@@ -808,12 +808,12 @@ def test_reassign_extra_streams_fails_closed_before_mutation_and_rejects_symlink
         assert res.get("error") == "external_stream_protected"
         # Source card MUST remain intact and NOT moved/renumbered into EPIC_001_ALP
         assert ext_card.is_file(), "Source card must never be deleted when external stream delete fails closed"
-        assert not (repo / "specs" / "EPIC_001_ALP" / "_eos" / "work" / "S1-02.md").exists()
+        assert not (repo / "specs" / "EPIC_001_ALP" / "_cns" / "work" / "S1-02.md").exists()
 
         # Intra-repo symlink config must be rejected before .resolve()
         decoy = repo / "decoy.yaml"
         decoy.write_text("streams: []\n", encoding="utf-8")
-        local_cfg = repo / "eos" / "eos_local_streams.yaml"
+        local_cfg = repo / "eos" / "cns_local_streams.yaml"
         local_cfg.symlink_to(decoy)
         try:
             st_sym, res_sym = _dispatch(

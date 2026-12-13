@@ -20,11 +20,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-from eos_version import EOS_VERSION  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -34,11 +34,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -60,11 +60,11 @@ def _init_clean_repo(tmp_path: Path, name: str = "doc18_repo") -> Path:
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=True)
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
     (repo / "AGENTS.md").write_text(
-        f"# Project Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{EOS_VERSION}).\n",
+        f"# Project Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{CNS_VERSION}).\n",
         encoding="utf-8",
     )
     _git(repo, "add", ".")
@@ -88,7 +88,7 @@ def test_evaluate_stale_lock_gate_all_64_states() -> None:
     assert len(states) == 64
 
     for explicit_fix, in_allowlist, no_sym_hard, age_ok, no_writer, inode_ok in states:
-        dec = eos_doctor.evaluate_stale_lock_gate(
+        dec = cns_doctor.evaluate_stale_lock_gate(
             explicit_fix,
             in_allowlist,
             no_sym_hard,
@@ -97,7 +97,7 @@ def test_evaluate_stale_lock_gate_all_64_states() -> None:
             inode_ok,
         )
         seen_decisions.add(dec)
-        assert dec in eos_doctor.STALE_LOCK_GATE_DECISIONS
+        assert dec in cns_doctor.STALE_LOCK_GATE_DECISIONS
 
         if explicit_fix and in_allowlist and no_sym_hard and age_ok and no_writer and inode_ok:
             assert dec == "allow_unlink_stale_lock"
@@ -114,7 +114,7 @@ def test_evaluate_stale_lock_gate_all_64_states() -> None:
         else:
             assert dec == "deny_inode_changed_toctou"
 
-    assert seen_decisions == set(eos_doctor.STALE_LOCK_GATE_DECISIONS)
+    assert seen_decisions == set(cns_doctor.STALE_LOCK_GATE_DECISIONS)
 
 
 # ---------------------------------------------------------------------------
@@ -124,14 +124,14 @@ def test_evaluate_stale_lock_gate_all_64_states() -> None:
 
 def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> None:
     repo = _init_clean_repo(tmp_path, "clean_primary")
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 20)]
     assert rep["ok"] is True, rep["findings"]
     assert rep["clean"] is True, rep["findings"]
     assert [f for f in rep["findings"] if f["code"] == "DOC-18"] == []
 
     # With check_epics=False, DOC-18 is still executed
-    rep_no_ep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep_no_ep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     assert "DOC-18" in rep_no_ep["checks_executed"]
     assert [f for f in rep_no_ep["findings"] if f["code"] == "DOC-18"] == []
 
@@ -139,15 +139,15 @@ def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> No
     wt = (tmp_path / "clean_primary-wt").resolve()
     _git(repo, "worktree", "add", str(wt), "-b", "feat/clean-wt")
     try:
-        rep_wt = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        rep_wt = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
         assert [f for f in rep_wt["findings"] if f["code"] == "DOC-18"] == []
-        rep_from_wt = eos_doctor.run_doctor(wt, include_global=False, check_epics=False)
+        rep_from_wt = cns_doctor.run_doctor(wt, include_global=False, check_epics=False)
         assert [f for f in rep_from_wt["findings"] if f["code"] == "DOC-18"] == []
     finally:
         _git(repo, "worktree", "remove", "--force", str(wt))
 
     # Active EOS repo itself stays clean under DOC-18
-    rep_root = eos_doctor.run_doctor(ROOT, include_global=False, check_epics=False)
+    rep_root = cns_doctor.run_doctor(ROOT, include_global=False, check_epics=False)
     assert "DOC-18" in rep_root["checks_executed"]
     assert [f for f in rep_root["findings"] if f["code"] == "DOC-18"] == []
 
@@ -159,14 +159,14 @@ def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> No
 
 def _isolate_ps_from_sibling_xdist_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep real ``lsof`` active while isolating ``ps`` from transient git commands in parallel pytest-xdist workers."""
-    orig_run = eos_doctor.subprocess.run
+    orig_run = cns_doctor.subprocess.run
 
     def _run_clean_ps(cmd: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "ps":
             return subprocess.CompletedProcess(cmd, returncode=0, stdout="", stderr="")
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _run_clean_ps)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _run_clean_ps)
 
 
 def test_doc18_allowlist_and_explicit_fix_stale_locks_only(
@@ -202,7 +202,7 @@ def test_doc18_allowlist_and_explicit_fix_stale_locks_only(
         _age_file(non_allow, 600.0)
 
         # Read-only scan detects all 9 allowlisted stale locks without removing any
-        rep_ro = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        rep_ro = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
         doc18_stale = [
             f for f in rep_ro["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock"
         ]
@@ -211,7 +211,7 @@ def test_doc18_allowlist_and_explicit_fix_stale_locks_only(
         assert all(lp.exists() for lp in allowlisted_paths)
 
         # Generic fix=True MUST NOT remove stale locks!
-        rep_gen_fix = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix=True)
+        rep_gen_fix = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix=True)
         doc18_after_gen = [
             f for f in rep_gen_fix["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock"
         ]
@@ -219,7 +219,7 @@ def test_doc18_allowlist_and_explicit_fix_stale_locks_only(
         assert all(lp.exists() for lp in allowlisted_paths)
 
         # Opt-in fix_stale_locks=True removes all 9 allowlisted stale locks and leaves non-allowlisted intact
-        rep_fix = eos_doctor.run_doctor(
+        rep_fix = cns_doctor.run_doctor(
             repo,
             include_global=False,
             check_epics=False,
@@ -240,7 +240,7 @@ def test_doc18_fresh_lock_never_deleted(tmp_path: Path) -> None:
     lock_p.write_text("fresh\n", encoding="utf-8")
     _age_file(lock_p, 10.0)
 
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
     assert lock_p.exists()
     assert rep["workspace_friction_summary"]["locks_removed"] == 0
     assert rep["workspace_friction_summary"]["locks_refused"] >= 1
@@ -260,7 +260,7 @@ def test_doc18_stuck_mid_op_markers_warn_only_never_deleted(tmp_path: Path) -> N
     (git_dir / "rebase-merge").mkdir()
     (git_dir / "rebase-apply").mkdir()
 
-    rep = eos_doctor.run_doctor(
+    rep = cns_doctor.run_doctor(
         repo,
         include_global=False,
         check_epics=False,
@@ -310,7 +310,7 @@ def test_doc18_rejects_symlinks_and_hardlinks(tmp_path: Path) -> None:
     _age_file(ext_lock, 300.0)
     os.symlink(ext_refs_dir, repo / ".git" / "refs" / "evil_sym")
 
-    rep = eos_doctor.run_doctor(
+    rep = cns_doctor.run_doctor(
         repo,
         include_global=False,
         check_epics=False,
@@ -347,7 +347,7 @@ def test_doc18_rejects_live_open_writer_and_clears_after_exit(
         ready = holder.stdout.readline().strip()
         assert ready == "READY"
 
-        rep_held = eos_doctor.run_doctor(
+        rep_held = cns_doctor.run_doctor(
             repo,
             include_global=False,
             check_epics=False,
@@ -360,7 +360,7 @@ def test_doc18_rejects_live_open_writer_and_clears_after_exit(
         holder.wait(timeout=5)
 
     # Once holder exits, fix_stale_locks=True cleans it up
-    rep_after = eos_doctor.run_doctor(
+    rep_after = cns_doctor.run_doctor(
         repo,
         include_global=False,
         check_epics=False,
@@ -386,8 +386,8 @@ def test_doc18_fails_closed_on_probe_errors_and_active_ps_writer(
             return subprocess.CompletedProcess(cmd, returncode=2, stdout="", stderr="lsof failed")
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _lsof_error_run)
-    rep_lsof_err = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _lsof_error_run)
+    rep_lsof_err = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
     assert lock_p.exists()
     unver = [f for f in rep_lsof_err["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock_unverified"]
     assert len(unver) == 1
@@ -400,8 +400,8 @@ def test_doc18_fails_closed_on_probe_errors_and_active_ps_writer(
             return subprocess.CompletedProcess(cmd, returncode=2, stdout="", stderr="ps error")
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_error_run)
-    rep_ps_err = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _ps_error_run)
+    rep_ps_err = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
     assert lock_p.exists()
     assert rep_ps_err["workspace_friction_summary"]["locks_removed"] == 0
 
@@ -412,8 +412,8 @@ def test_doc18_fails_closed_on_probe_errors_and_active_ps_writer(
             return subprocess.CompletedProcess(cmd, returncode=0, stdout="42424 git git commit -m wip\n", stderr="")
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_active_git_run)
-    rep_ps_git = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _ps_active_git_run)
+    rep_ps_git = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
     assert lock_p.exists()
     assert rep_ps_git["workspace_friction_summary"]["locks_removed"] == 0
 
@@ -447,8 +447,8 @@ def test_doc18_toctou_inode_swap_refused(
             return True, "clean_probe_stub"
         return True, "clean_probe_stub"
 
-    monkeypatch.setattr(eos_doctor, "_probe_no_active_git_writer_doc18", _swap_during_toctou)
-    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    monkeypatch.setattr(cns_doctor, "_probe_no_active_git_writer_doc18", _swap_during_toctou)
+    rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
     assert lock_p.exists()
     assert lock_p.read_text(encoding="utf-8") == "new-active-lock\n"
     assert rep["workspace_friction_summary"]["locks_removed"] == 0
@@ -484,9 +484,9 @@ def test_doc18_broken_worktree_gitdir_and_dead_claim_pids(tmp_path: Path) -> Non
     epic_mod.claim_card(ep, "S1-91", agent="dead-local", owner_pid=999999, ack_precedence="test")
     epic_mod.claim_card(ep, "S1-92", agent="live-local", owner_pid=os.getpid(), ack_precedence="parallel")
     epic_mod.claim_card(ep, "S1-93", agent="remote-bot", owner_pid=999999, ack_precedence="parallel")
-    eos_board.record_presence(repo, agent="remote-bot", status="active", host="remote-ci-node.invalid")
+    cns_board.record_presence(repo, agent="remote-bot", status="active", host="remote-ci-node.invalid")
 
-    rep_full = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, epic_mod=epic_mod)
+    rep_full = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, epic_mod=epic_mod)
     broken_wt = [f for f in rep_full["findings"] if f["code"] == "DOC-18" and f["category"] == "broken_worktree_gitdir"]
     dead_pids = [f for f in rep_full["findings"] if f["code"] == "DOC-18" and f["category"] == "dead_claim_pid"]
     assert len(broken_wt) == 2
@@ -495,7 +495,7 @@ def test_doc18_broken_worktree_gitdir_and_dead_claim_pids(tmp_path: Path) -> Non
     assert dead_pids[0]["details"]["owner_pid"] == 999999
 
     # Also verify lightweight fallback (epic_mod=None) catches dead same-host PID identically
-    rep_light = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, epic_mod=None)
+    rep_light = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, epic_mod=None)
     dead_pids_light = [f for f in rep_light["findings"] if f["code"] == "DOC-18" and f["category"] == "dead_claim_pid"]
     assert len(dead_pids_light) == 1
     assert dead_pids_light[0]["details"]["card_id"] == "S1-91"
@@ -524,24 +524,24 @@ def test_worktree_index_lock_preflight_o1_primary_and_linked(
         def _forbid_subprocess(*args: Any, **kwargs: Any) -> Any:
             raise AssertionError("check_git_index_lock_preflight must not spawn subprocesses")
 
-        monkeypatch.setattr(eos_worktree.subprocess, "run", _forbid_subprocess)
+        monkeypatch.setattr(cns_worktree.subprocess, "run", _forbid_subprocess)
 
         # Non-git dir -> clean
-        res_ng = eos_worktree.check_git_index_lock_preflight(non_git)
+        res_ng = cns_worktree.check_git_index_lock_preflight(non_git)
         assert res_ng["ok"] is True
         assert res_ng["present"] is False
         assert res_ng["is_git"] is False
 
         # Clean primary & linked worktree
-        res_p0 = eos_worktree.check_git_index_lock_preflight(repo)
+        res_p0 = cns_worktree.check_git_index_lock_preflight(repo)
         assert res_p0["ok"] is True and res_p0["present"] is False and res_p0["is_git"] is True
-        res_w0 = eos_worktree.check_git_index_lock_preflight(wt)
+        res_w0 = cns_worktree.check_git_index_lock_preflight(wt)
         assert res_w0["ok"] is True and res_w0["present"] is False and res_w0["is_git"] is True
 
         # Fresh lock in primary -> present=True, stale=False, never mutated
         p_lock = repo / ".git" / "index.lock"
         p_lock.write_text("active\n", encoding="utf-8")
-        res_p_fresh = eos_worktree.check_git_index_lock_preflight(repo, stale_seconds=120.0)
+        res_p_fresh = cns_worktree.check_git_index_lock_preflight(repo, stale_seconds=120.0)
         assert res_p_fresh["ok"] is False
         assert res_p_fresh["present"] is True
         assert res_p_fresh["stale"] is False
@@ -550,7 +550,7 @@ def test_worktree_index_lock_preflight_o1_primary_and_linked(
 
         # Aged lock in primary -> stale=True, actionable --fix-stale-locks hint
         _age_file(p_lock, 240.0)
-        res_p_stale = eos_worktree.check_git_index_lock_preflight(repo, stale_seconds=120.0)
+        res_p_stale = cns_worktree.check_git_index_lock_preflight(repo, stale_seconds=120.0)
         assert res_p_stale["ok"] is False
         assert res_p_stale["present"] is True
         assert res_p_stale["stale"] is True
@@ -561,7 +561,7 @@ def test_worktree_index_lock_preflight_o1_primary_and_linked(
         wt_lock = repo / ".git" / "worktrees" / wt.name / "index.lock"
         wt_lock.write_text("wt-stale\n", encoding="utf-8")
         _age_file(wt_lock, 240.0)
-        res_w_stale = eos_worktree.check_git_index_lock_preflight(wt, stale_seconds=120.0)
+        res_w_stale = cns_worktree.check_git_index_lock_preflight(wt, stale_seconds=120.0)
         assert res_w_stale["ok"] is False
         assert res_w_stale["present"] is True
         assert res_w_stale["stale"] is True
@@ -573,7 +573,7 @@ def test_worktree_index_lock_preflight_o1_primary_and_linked(
         target = tmp_path / "sym_target"
         target.write_text("x\n", encoding="utf-8")
         os.symlink(target, p_lock)
-        res_sym = eos_worktree.check_git_index_lock_preflight(repo)
+        res_sym = cns_worktree.check_git_index_lock_preflight(repo)
         assert res_sym["ok"] is False
         assert res_sym["present"] is True
         assert res_sym["is_symlink"] is True
@@ -598,14 +598,14 @@ def test_doc18_never_leaks_parent_git_repo_into_non_git_target(tmp_path: Path) -
         non_git_target.mkdir(parents=True, exist_ok=True)
         install_mod.install(non_git_target, with_starter=True)
         (non_git_target / ".gitignore").write_text(
-            "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+            "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
             encoding="utf-8",
         )
         (non_git_target / "AGENTS.md").write_text(
-            f"# Project Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{EOS_VERSION}).\n",
+            f"# Project Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{CNS_VERSION}).\n",
             encoding="utf-8",
         )
-        rep = eos_doctor.run_doctor(non_git_target, include_global=False, check_epics=False)
+        rep = cns_doctor.run_doctor(non_git_target, include_global=False, check_epics=False)
         doc18 = [f for f in rep["findings"] if f["code"] == "DOC-18"]
         assert doc18 == [], f"Parent git host leaked into DOC-18: {doc18}"
     finally:
@@ -616,20 +616,20 @@ def test_doc18_never_leaks_parent_git_repo_into_non_git_target(tmp_path: Path) -
 def test_doc19_zero_noise_and_governance_ledger_checks(tmp_path: Path) -> None:
     repo = _init_clean_repo(tmp_path, "doc19_repo")
     # 1. Unconfigured Non-Autopilot repo stays 100% silent under DOC-19
-    rep_clean = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep_clean = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert "DOC-19" in rep_clean["checks_executed"]
     assert [f for f in rep_clean["findings"] if f["code"] == "DOC-19"] == []
 
     # 2. Permissive .eos-local ledger permissions (0o644) -> DOC-19 error
-    eos_local = repo / ".eos-local"
-    eos_local.mkdir(parents=True, exist_ok=True)
-    os.chmod(eos_local, 0o700)
-    dec_ledger = eos_local / "decision_ledger.json"
+    cns_local = repo / ".eos-local"
+    cns_local.mkdir(parents=True, exist_ok=True)
+    os.chmod(cns_local, 0o700)
+    dec_ledger = cns_local / "decision_ledger.json"
     dec_ledger.write_text('{"schema_version": 1, "decisions": {}}\n', encoding="utf-8")
     os.chmod(dec_ledger, 0o644)
 
     # 3. Orphaned autopilot_journal.json crash entry with dead PID -> DOC-19 warning
-    journal = eos_local / "autopilot_journal.json"
+    journal = cns_local / "autopilot_journal.json"
     journal.write_text(
         json.dumps(
             {
@@ -654,7 +654,7 @@ def test_doc19_zero_noise_and_governance_ledger_checks(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    rep_bad = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep_bad = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     doc19 = [f for f in rep_bad["findings"] if f["code"] == "DOC-19"]
     msgs = " | ".join(str(f.get("summary") or "") for f in doc19)
     assert any("decision_ledger.json" in str(f.get("summary") or "") and f["severity"] in ("warning", "error") for f in doc19), msgs
@@ -684,18 +684,18 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
             return subprocess.CompletedProcess(cmd, returncode=0, stdout="42424 git git commit -m sibling\n", stderr="")
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_active_git_run)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _ps_active_git_run)
 
     # 1. Linux + unrelated sibling directory (including tricky shared-prefix sibling) -> skipped safely
-    monkeypatch.setattr(eos_doctor.sys, "platform", "linux")
+    monkeypatch.setattr(cns_doctor.sys, "platform", "linux")
     monkeypatch.setattr(
-        eos_doctor.os,
+        cns_doctor.os,
         "readlink",
         lambda p: str(sibling_prefix_repo) if p == "/proc/42424/cwd" else orig_readlink(p),
     )
     lock_p.write_text("stale\n", encoding="utf-8")
     _age_file(lock_p, 300.0)
-    rep_unrelated = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    rep_unrelated = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
     assert not lock_p.exists()
     assert rep_unrelated["workspace_friction_summary"]["locks_removed"] == 1
 
@@ -704,11 +704,11 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
         lock_p.write_text("stale\n", encoding="utf-8")
         _age_file(lock_p, 300.0)
         monkeypatch.setattr(
-            eos_doctor.os,
+            cns_doctor.os,
             "readlink",
             lambda p, target=str(overlapping_cwd): target if p == "/proc/42424/cwd" else orig_readlink(p),
         )
-        ok, reason = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+        ok, reason = cns_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
         assert ok is False, f"expected fail-closed for overlapping cwd {overlapping_cwd}"
         assert reason == "ps_active_git_writer:pid=42424"
 
@@ -723,11 +723,11 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
         capture_output=True,
     )
     monkeypatch.setattr(
-        eos_doctor.os,
+        cns_doctor.os,
         "readlink",
         lambda p: str(main_sub) if p == "/proc/42424/cwd" else orig_readlink(p),
     )
-    ok_wt, reason_wt = eos_doctor._probe_no_active_git_writer_doc18(
+    ok_wt, reason_wt = cns_doctor._probe_no_active_git_writer_doc18(
         main_repo / ".git" / "packed-refs.lock",
         main_repo / ".git",
         wt_dir,
@@ -740,11 +740,11 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
     wt_sub.mkdir()
     for active_wt_cwd in (wt_dir, wt_sub):
         monkeypatch.setattr(
-            eos_doctor.os,
+            cns_doctor.os,
             "readlink",
             lambda p, target=str(active_wt_cwd): target if p == "/proc/42424/cwd" else orig_readlink(p),
         )
-        ok_shared, reason_shared = eos_doctor._probe_no_active_git_writer_doc18(
+        ok_shared, reason_shared = cns_doctor._probe_no_active_git_writer_doc18(
             main_repo / ".git" / "packed-refs.lock",
             main_repo / ".git",
             main_repo,
@@ -752,7 +752,7 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
         assert ok_shared is False
         assert reason_shared == "ps_active_git_writer:pid=42424"
 
-        ok_wt_idx, reason_wt_idx = eos_doctor._probe_no_active_git_writer_doc18(
+        ok_wt_idx, reason_wt_idx = cns_doctor._probe_no_active_git_writer_doc18(
             main_repo / ".git" / "worktrees" / "proc_linked_wt" / "index.lock",
             main_repo / ".git",
             main_repo,
@@ -762,11 +762,11 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
 
     # 3c. Unrelated sibling repo is still skipped even when main_repo has linked worktrees
     monkeypatch.setattr(
-        eos_doctor.os,
+        cns_doctor.os,
         "readlink",
         lambda p: str(sibling_prefix_repo) if p == "/proc/42424/cwd" else orig_readlink(p),
     )
-    ok_unrel_wt, _ = eos_doctor._probe_no_active_git_writer_doc18(
+    ok_unrel_wt, _ = cns_doctor._probe_no_active_git_writer_doc18(
         main_repo / ".git" / "packed-refs.lock",
         main_repo / ".git",
         main_repo,
@@ -777,7 +777,7 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
     bad_wt_admin = main_repo / ".git" / "worktrees" / "corrupt_wt"
     bad_wt_admin.mkdir()
     (bad_wt_admin / "gitdir").symlink_to(wt_dir / ".git")
-    ok_corrupt, reason_corrupt = eos_doctor._probe_no_active_git_writer_doc18(
+    ok_corrupt, reason_corrupt = cns_doctor._probe_no_active_git_writer_doc18(
         main_repo / ".git" / "packed-refs.lock",
         main_repo / ".git",
         main_repo,
@@ -786,7 +786,7 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
     assert reason_corrupt == "ps_active_git_writer:pid=42424"
     (bad_wt_admin / "gitdir").unlink()
     (bad_wt_admin / "gitdir").write_bytes(b"/tmp/evil\x00byte/.git\n")
-    ok_nul, reason_nul = eos_doctor._probe_no_active_git_writer_doc18(
+    ok_nul, reason_nul = cns_doctor._probe_no_active_git_writer_doc18(
         main_repo / ".git" / "packed-refs.lock",
         main_repo / ".git",
         main_repo,
@@ -806,15 +806,15 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
             )
         return orig_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_explicit_c_wt_run)
-    ok_exp_c, reason_exp_c = eos_doctor._probe_no_active_git_writer_doc18(
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _ps_explicit_c_wt_run)
+    ok_exp_c, reason_exp_c = cns_doctor._probe_no_active_git_writer_doc18(
         main_repo / ".git" / "packed-refs.lock",
         main_repo / ".git",
         main_repo,
     )
     assert ok_exp_c is False
     assert reason_exp_c == "ps_active_git_repo_writer:pid=42424"
-    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_active_git_run)
+    monkeypatch.setattr(cns_doctor.subprocess, "run", _ps_active_git_run)
 
     # 4. Linux + unreadable /proc/<pid>/cwd (FileNotFoundError, PermissionError) or deleted cwd -> fail closed
     for bad_exc in (FileNotFoundError("gone"), PermissionError("hidepid")):
@@ -823,28 +823,28 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
                 raise exc
             return orig_readlink(p)
 
-        monkeypatch.setattr(eos_doctor.os, "readlink", _raise_readlink)
-        ok_err, reason_err = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+        monkeypatch.setattr(cns_doctor.os, "readlink", _raise_readlink)
+        ok_err, reason_err = cns_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
         assert ok_err is False
         assert reason_err == "ps_active_git_writer:pid=42424"
 
     monkeypatch.setattr(
-        eos_doctor.os,
+        cns_doctor.os,
         "readlink",
         lambda p: f"{sibling_prefix_repo} (deleted)" if p == "/proc/42424/cwd" else orig_readlink(p),
     )
-    ok_del, reason_del = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+    ok_del, reason_del = cns_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
     assert ok_del is False
     assert reason_del == "ps_active_git_writer:pid=42424"
 
     # 5. Non-Linux (macOS) -> ALWAYS fail closed even if readlink would return an unrelated path
-    monkeypatch.setattr(eos_doctor.sys, "platform", "darwin")
+    monkeypatch.setattr(cns_doctor.sys, "platform", "darwin")
     monkeypatch.setattr(
-        eos_doctor.os,
+        cns_doctor.os,
         "readlink",
         lambda p: str(sibling_prefix_repo) if p == "/proc/42424/cwd" else orig_readlink(p),
     )
-    ok_mac, reason_mac = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+    ok_mac, reason_mac = cns_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
     assert ok_mac is False
     assert reason_mac == "ps_active_git_writer:pid=42424"
 

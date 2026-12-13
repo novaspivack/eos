@@ -14,7 +14,7 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_diff  # noqa: E402
+import cns_diff  # noqa: E402
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -44,7 +44,7 @@ def _touch(repo: Path, rel: str, text: str, mtime: int) -> None:
 
 
 def _collect(repo: Path, **kw: int) -> dict:
-    return eos_diff.collect_card_dirty_diff(
+    return cns_diff.collect_card_dirty_diff(
         repo,
         epic_id="EPIC_001_TST",
         card_id="S1-01",
@@ -84,7 +84,7 @@ def test_most_recent_files_survive_when_line_budget_is_exhausted(tmp_path: Path)
         _touch(repo, f"src/m_{idx:02d}.py", _body(f"m{idx}", 30), 1_000_000 + idx * 1000)
     res = _collect(repo)
     assert res["truncated"] is True
-    assert res["shown_lines"] <= eos_diff.MAX_DIFF_LINES
+    assert res["shown_lines"] <= cns_diff.MAX_DIFF_LINES
     shown = _paths(res)
     assert shown[0] == "src/m_09.py"
     assert "src/m_00.py" not in shown
@@ -93,7 +93,7 @@ def test_most_recent_files_survive_when_line_budget_is_exhausted(tmp_path: Path)
 
 def test_file_cap_keeps_freshest_not_alphabetical(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, {})
-    total = eos_diff.MAX_DIFF_FILES + 5
+    total = cns_diff.MAX_DIFF_FILES + 5
     for idx in range(total):
         _touch(repo, f"f_{idx:02d}.py", "x = 1\n", 1_000_000 + idx)
     res = _collect(repo)
@@ -133,12 +133,12 @@ def test_file_cap_keeps_freshest_not_alphabetical(tmp_path: Path) -> None:
     ],
 )
 def test_well_known_generated_patterns(rel: str) -> None:
-    assert eos_diff.is_generated_path(rel) is True
+    assert cns_diff.is_generated_path(rel) is True
 
 
 @pytest.mark.parametrize("rel", ["src/main.py", "README.md", "lib/build_tools.py", "docs/map.md", "src/lockfile.py"])
 def test_regular_source_is_not_generated(rel: str) -> None:
-    assert eos_diff.is_generated_path(rel) is False
+    assert cns_diff.is_generated_path(rel) is False
 
 
 def test_generated_files_sort_after_older_source_and_source_survives(tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ def test_generated_files_sort_after_older_source_and_source_survives(tmp_path: P
     assert "src_old_19 = 19" in res["diff_text"]
     for gen in paths[2:]:
         assert by_path[gen]["generated"] is True
-    assert len(res["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+    assert len(res["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
 
 
 def test_gitattributes_linguist_generated_hints(tmp_path: Path) -> None:
@@ -176,16 +176,16 @@ def test_gitattributes_linguist_generated_hints(tmp_path: Path) -> None:
         "other.py text eol=lf\n"
     )
     repo = _make_repo(tmp_path, {".gitattributes": attrs})
-    rules = eos_diff.load_generated_attribute_rules(repo)
-    assert eos_diff.is_generated_path("a/b/models.gen.py", rules)
-    assert eos_diff.is_generated_path("schema/deep/x.py", rules)
-    assert eos_diff.is_generated_path("rootonly.txt", rules)
-    assert not eos_diff.is_generated_path("sub/rootonly.txt", rules)
-    assert not eos_diff.is_generated_path("schema/keep.py", rules)  # later negation wins
-    assert not eos_diff.is_generated_path("other.py", rules)
+    rules = cns_diff.load_generated_attribute_rules(repo)
+    assert cns_diff.is_generated_path("a/b/models.gen.py", rules)
+    assert cns_diff.is_generated_path("schema/deep/x.py", rules)
+    assert cns_diff.is_generated_path("rootonly.txt", rules)
+    assert not cns_diff.is_generated_path("sub/rootonly.txt", rules)
+    assert not cns_diff.is_generated_path("schema/keep.py", rules)  # later negation wins
+    assert not cns_diff.is_generated_path("other.py", rules)
     # Explicit opt-out overrides built-in patterns.
-    opt_out = [(eos_diff._gitattr_glob_to_regex("*.lock"), False)]
-    assert not eos_diff.is_generated_path("uv.lock", opt_out)
+    opt_out = [(cns_diff._gitattr_glob_to_regex("*.lock"), False)]
+    assert not cns_diff.is_generated_path("uv.lock", opt_out)
 
     _touch(repo, "schema/huge.py", _body("huge", 300), 9_000_000)
     _touch(repo, "models.gen.py", _body("gen", 100), 9_000_001)
@@ -201,14 +201,14 @@ def test_gitattributes_linguist_generated_hints(tmp_path: Path) -> None:
 
 def test_gitattributes_parsing_is_safe(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, {})
-    assert eos_diff.load_generated_attribute_rules(repo) == []
+    assert cns_diff.load_generated_attribute_rules(repo) == []
     (repo / ".gitattributes").write_bytes(b"\xff\xfe\x00bad\n[attr]mac x\n\"quoted x\" linguist-generated\n!neg linguist-generated\nsolo\n")
-    assert eos_diff.load_generated_attribute_rules(repo) == []
+    assert cns_diff.load_generated_attribute_rules(repo) == []
     (repo / ".gitattributes").unlink()
     target = tmp_path / "outside_attrs"
     target.write_text("* linguist-generated\n", encoding="utf-8")
     (repo / ".gitattributes").symlink_to(target)
-    assert eos_diff.load_generated_attribute_rules(repo) == []  # symlinks never followed
+    assert cns_diff.load_generated_attribute_rules(repo) == []  # symlinks never followed
 
 
 # ---------------------------------------------------------------------------
@@ -229,13 +229,13 @@ def test_oversized_file_is_capped_with_marker_and_leaves_room(tmp_path: Path) ->
     assert "FILE DIFF TRUNCATED" in giant["diff_lines"][-1]
     assert str(giant["omitted_lines"]) in giant["diff_lines"][-1]
     assert str(giant["omitted_bytes"]) in giant["diff_lines"][-1]
-    assert len(giant["diff_lines"]) <= eos_diff.MAX_PER_FILE_DIFF_LINES
+    assert len(giant["diff_lines"]) <= cns_diff.MAX_PER_FILE_DIFF_LINES
     # The older small file still gets its (full) diff after the capped giant.
     assert "src/small.py" in by_path
     assert "+NEW_SMALL = 1" in res["diff_text"]
     assert res["truncated"] is True
-    assert len(res["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
-    assert res["shown_lines"] <= eos_diff.MAX_DIFF_LINES
+    assert len(res["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
+    assert res["shown_lines"] <= cns_diff.MAX_DIFF_LINES
 
 
 def test_byte_backstop_on_few_very_long_lines(tmp_path: Path) -> None:
@@ -247,7 +247,7 @@ def test_byte_backstop_on_few_very_long_lines(tmp_path: Path) -> None:
     assert by_path["min.txt"]["file_truncated"] is True
     assert by_path["min.txt"]["omitted_bytes"] > 40_000
     assert "+t = 1" in res["diff_text"]
-    assert len(res["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+    assert len(res["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
 
 
 def test_single_file_is_not_clipped_below_total_budget(tmp_path: Path) -> None:
@@ -280,9 +280,9 @@ def test_redaction_survives_capping_and_reordering(tmp_path: Path) -> None:
     blob = res["diff_text"] + "\n".join("\n".join(f["diff_lines"]) for f in res["files"])
     assert secret not in blob
     assert "supersecretvalue123" not in blob
-    assert eos_diff.REDACTED_SECRET_MARKER in blob
+    assert cns_diff.REDACTED_SECRET_MARKER in blob
     assert res["redaction_count"] >= 2
-    assert len(res["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+    assert len(res["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES
 
 
 def test_reclaim_snapshot_roundtrip_preserves_budget_metadata(tmp_path: Path) -> None:
@@ -291,13 +291,13 @@ def test_reclaim_snapshot_roundtrip_preserves_budget_metadata(tmp_path: Path) ->
     _touch(repo, "yarn.lock", "v2\n", 9_000_001)
     _touch(repo, "s.py", "S = 1\n", 1_000_000)
     res = _collect(repo)
-    eos_diff.save_reclaim_diff_snapshot(
+    cns_diff.save_reclaim_diff_snapshot(
         repo, epic_id="EPIC_001_TST", card_id="S1-01", claim_epoch=1, diff_payload=res
     )
-    snap = eos_diff.load_reclaim_diff_snapshot(repo, epic_id="EPIC_001_TST", card_id="S1-01", claim_epoch=1)
+    snap = cns_diff.load_reclaim_diff_snapshot(repo, epic_id="EPIC_001_TST", card_id="S1-01", claim_epoch=1)
     assert snap is not None
     by_path = {f["path"]: f for f in snap["files"]}
     assert by_path["giant.py"]["file_truncated"] is True
     assert by_path["yarn.lock"]["generated"] is True
     assert [f["path"] for f in snap["files"]][-1] == "yarn.lock"
-    assert len(snap["diff_text"].encode("utf-8")) <= eos_diff.MAX_DIFF_BYTES
+    assert len(snap["diff_text"].encode("utf-8")) <= cns_diff.MAX_DIFF_BYTES

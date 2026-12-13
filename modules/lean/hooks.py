@@ -1,6 +1,6 @@
 """EOS optional module ``lean``: Large-Scale Lean 4 Proof Swarms (``EPIC_010_LEN``).
 
-Loaded ONLY when ``modules: [lean]`` is enabled in ``eos/eos_repo_config.yaml``.
+Loaded ONLY when ``modules: [lean]`` is enabled in ``eos/cns_repo_config.yaml``.
 Zero external dependencies (Python 3.10+ stdlib + PyYAML via EOS core only).
 Never imports sibling optional modules.
 """
@@ -189,28 +189,28 @@ def card_kg_edges(epic_name: str, card_id: str, meta: dict[str, Any]) -> list[di
 def _discover_lean_cards(repo_root: Path, *, exclude_private: bool = False) -> list[dict[str, Any]]:
     try:
         import epic as epic_mod
-        import eos_privacy
+        import cns_privacy
     except ImportError:
         return []
     out: list[dict[str, Any]] = []
-    skip = {".git", ".lake", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", "__pycache__", "examples", "node_modules"}
+    skip = {".git", ".lake", ".cns-site", ".cns-board", ".cns-chat", ".cns-local", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", "__pycache__", "examples", "node_modules"}
     seen_epics: set[Path] = set()
-    policy = eos_privacy.load_privacy_policy(repo_root) if exclude_private else {}
-    configured_streams = eos_privacy._load_all_configured_streams(repo_root) if exclude_private else []
+    policy = cns_privacy.load_privacy_policy(repo_root) if exclude_private else {}
+    configured_streams = cns_privacy._load_all_configured_streams(repo_root) if exclude_private else []
     bases = (repo_root / "specs",) if exclude_private else (repo_root / "specs", repo_root / "internal" / "specs")
     for base in bases:
         if not base.is_dir() or base.is_symlink():
             continue
         for dirpath, dirnames, _ in os.walk(base, followlinks=False):
             cur = Path(dirpath)
-            if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+            if any((cur / m / "EPIC.md").is_file() and (cur / m / "work").is_dir() for m in ("_cns", "_eos")):
                 res = cur.resolve()
                 if res not in seen_epics:
                     seen_epics.add(res)
-                    if exclude_private and eos_privacy.is_epic_in_private_stream(
+                    if exclude_private and cns_privacy.is_epic_in_private_stream(
                         repo_root, res, policy=policy, configured_streams=configured_streams
                     ):
-                        dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                        dirnames[:] = [d for d in dirnames if d not in skip and d not in ("_cns", "_eos")]
                         continue
                     try:
                         ep = epic_mod.load_epic(res)
@@ -220,7 +220,7 @@ def _discover_lean_cards(repo_root: Path, *, exclude_private: bool = False) -> l
                     for cid, c in sorted(cards.items()):
                         if getattr(c, "error", None) or not _is_lean_card(c):
                             continue
-                        if exclude_private and eos_privacy.card_matches_private_policy(
+                        if exclude_private and cns_privacy.card_matches_private_policy(
                             card_meta=c.meta, policy=policy, repo_root=repo_root
                         ):
                             continue
@@ -240,7 +240,7 @@ def _discover_lean_cards(repo_root: Path, *, exclude_private: bool = False) -> l
                                 "dead_branch": "dead-branch" in tags or c.meta.get("load_bearing") is False,
                             }
                         )
-                dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                dirnames[:] = [d for d in dirnames if d not in skip and d not in ("_cns", "_eos")]
                 continue
             dirnames[:] = [d for d in dirnames if d not in skip]
     return out

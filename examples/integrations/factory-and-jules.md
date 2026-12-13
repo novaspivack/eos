@@ -1,6 +1,6 @@
-# Factory Droid & Google Jules — EOS Integration Guide
+# Factory Droid & Google Jules — SwarmCNS™ Integration Guide
 
-Connect **Factory Droid** and **Google Jules** to **EOS (Epic Operating System)** using generic `stdio` MCP presets, lean `AGENTS.md` contracts, tamper-evident verification receipts, and GitHub PR Proof Gates — with zero third-party runtime dependencies.
+Connect **Factory Droid** and **Google Jules** to **SwarmCNS** using generic `stdio` MCP presets, lean `AGENTS.md` contracts, tamper-evident verification receipts, and GitHub PR Proof Gates — with zero third-party runtime dependencies.
 
 ## Table of Contents
 
@@ -14,12 +14,12 @@ Connect **Factory Droid** and **Google Jules** to **EOS (Epic Operating System)*
 
 ## 1. Overview & Recommended Modes
 
-Both Factory Droid and Google Jules integrate with EOS without requiring custom plugins:
+Both Factory Droid and Google Jules integrate with SwarmCNS without requiring custom plugins:
 
 | Agent Runtime | Primary Control Surface | Recommended Profile | PR Proof Verification |
 | :--- | :--- | :--- | :--- |
 | **Factory Droid** | `eos mcp config --client generic` + `AGENTS.md` | `full` (worker) or `cos` (triage) | `epic.py check-pr --strict --strict-scope` |
-| **Google Jules** | `AGENTS.md` + `.agents/skills/eos-workflow/SKILL.md` + `epic.py` CLI | `full` via CLI inside task container | `epic.py check-pr --strict --require-cross-model` |
+| **Google Jules** | `AGENTS.md` + `.agents/skills/cns-workflow/SKILL.md` + `epic.py` CLI | `full` via CLI inside task container | `epic.py check-pr --strict --require-cross-model` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -27,25 +27,25 @@ Both Factory Droid and Google Jules integrate with EOS without requiring custom 
 
 ## 2. Shared Prerequisites: Global Trusted CLI & `AGENTS.md`
 
-Install the out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`) once so external agents execute read-only verified EOS code from `~/.eos/trusted/`:
+Install the out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`) once so external agents execute read-only verified SwarmCNS code from `~/.eos/trusted/`:
 
 ```sh
 # Install ~/.eos/trusted/ (0444) and ~/.eos/bin/eos from your official eos clone
 python3 /path/to/eos/scripts/install_global.py
 ```
 
-Place this compact coordination block in your repository root `AGENTS.md` and delegate full workflow details to `.agents/skills/eos-workflow/SKILL.md`:
+Place this compact coordination block in your repository root `AGENTS.md` and delegate full workflow details to `.agents/skills/cns-workflow/SKILL.md`:
 
 ```markdown
-<!-- eos:start -->
-## EOS Coordination Contract (Required)
+<!-- cns:start -->
+## SwarmCNS Coordination Contract (Required)
 
-- **State & Pause Check:** Run `python3 eos/epic.py board status` and read `specs/EOS_HOME.md` before editing.
+- **State & Pause Check:** Run `python3 eos/epic.py board status` and read `specs/CNS_HOME.md` before editing.
 - **Atomic Claim Before Editing:** Claim one ready card with explicit `--owns-paths` before touching files (`python3 eos/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP --owns-paths app/main.py`).
 - **Refusals Are Hard Stops:** If `claim` refuses (`CardClaimedError`, `QueuePrecedenceError`, `SandboxRequiredError`), stop or pick a disjoint card / `--worktree`. Never force-release another agent's card.
 - **Verification Receipts:** Run tests through `python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q` before releasing `--status done`.
-- **Full Workflow Skill:** Follow `.agents/skills/eos-workflow/SKILL.md` and `eos/EOS_AGENT_RULES.md`.
-<!-- eos:end -->
+- **Full Workflow Skill:** Follow `.agents/skills/cns-workflow/SKILL.md` and `eos/CNS_AGENT_RULES.md`.
+<!-- cns:end -->
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -85,7 +85,7 @@ python3 eos/epic.py check-pr --epic specs/EPIC_001_APP --cards S1-01 --base orig
 
 ## 4. Google Jules Cloud Task + GitHub PR Proof Recipe
 
-**Google Jules** reads `AGENTS.md` at repository root and executes inside an isolated cloud task container. Wire Jules directly into the EOS claim, verify, release, and GitHub PR Proof workflow:
+**Google Jules** reads `AGENTS.md` at repository root and executes inside an isolated cloud task container. Wire Jules directly into the SwarmCNS claim, verify, release, and GitHub PR Proof workflow:
 
 ```sh
 # 1. Inspect Metaswarm pause state and available ready cards
@@ -103,7 +103,7 @@ python3 eos/epic.py release S1-02 --agent jules-1 --status done --note "Jules cl
 python3 eos/epic.py check-pr --epic specs/EPIC_001_APP --cards S1-02 --base origin/main --strict --strict-scope --require-cross-model --format json
 ```
 
-In GitHub Actions, pair Jules PRs with EOS's PR Proof workflow (`eos/epic.py check-pr --auto-discover --strict --format check-run`) so every cloud-generated PR carries machine-verified `owns_paths`, `protected_paths`, and receipt-to-`HEAD` checks.
+In GitHub Actions, pair Jules PRs with SwarmCNS's PR Proof workflow (`eos/epic.py check-pr --auto-discover --strict --format check-run`) so every cloud-generated PR carries machine-verified `owns_paths`, `protected_paths`, and receipt-to-`HEAD` checks.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -112,7 +112,7 @@ In GitHub Actions, pair Jules PRs with EOS's PR Proof workflow (`eos/epic.py che
 ## 5. Security & Zero-Trust Boundaries
 
 - **Never commit repo-local MCP configs:** Keep Factory MCP configs in user-level settings rather than committing `.mcp.json`; `eos verify-repo --strict` blocks repo-bundled MCP servers as supply-chain traps.
-- **No bare-metal sandbox bypass:** In `team.mode: multi_user`, `eos_trust.detect_sandbox_environment()` verifies kernel/root-owned container markers rather than environment variables.
+- **No bare-metal sandbox bypass:** In `team.mode: multi_user`, `cns_trust.detect_sandbox_environment()` verifies kernel/root-owned container markers rather than environment variables.
 - **Human-only escapes stay blocked:** `trust approve`, `allow-unsandboxed`, `--override-quota`, `team kick`, and `sandbox shell/run` return `deny_human_only` across every MCP profile.
 
 [↑ Back to Top](#table-of-contents)

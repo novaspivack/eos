@@ -13,11 +13,11 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-from eos_version import EOS_VERSION  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
 
 
 EXPECTED_DEMO_SCREENSHOTS = (
-    "docs/images/eos-cover.png",
+    "docs/images/swarmcns-cover.png",
     "docs/images/dashboard-overview.png",
     "docs/images/dashboard-overview-light.png",
     "docs/images/dashboard-kanban.png",
@@ -178,21 +178,21 @@ def test_readme_formal_section_branding_and_credits() -> None:
     # Dedicated Formal Verification section & key verified artifacts
     assert "## Formal Verification & Engineering Guardrails" in readme
     for needle in (
-        "EOSClaimReorder.tla",
+        "CnsClaimReorder.tla",
         "11,448",
         "NoNestedLockDeadlock",
-        "EOSControlSync.tla",
+        "CnsControlSync.tla",
         "2,922,408",
         "PauseBeatsConcurrentResume",
-        "EOSCommunityApplicationFlow.tla",
+        "CnsCommunityApplicationFlow.tla",
         "401",
         "RevokedNeverReplaysInvite",
-        "EOSPortfolioCsrfIsolation.tla",
+        "CnsPortfolioCsrfIsolation.tla",
         "270",
         "NoCrossRepoCsrfMutation",
-        "EOSWorktreeRewind.tla",
-        "EOSAutopilotKillSwitch.tla",
-        "EOSStaleLockRace.tla",
+        "CnsWorktreeRewind.tla",
+        "CnsAutopilotKillSwitch.tla",
+        "CnsStaleLockRace.tla",
         "GovernanceMatrix.lean",
         "ControlLattice.lean",
         "ZeroTrustClaimMatrix.lean",
@@ -253,16 +253,16 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "VisibilityExceptionGateMatrix.lean",
         "ModelRoutingBudgetGateMatrix.lean",
         "ExternalSkillAdmissionGateMatrix.lean",
-        "EOSAutopilotSelfHealLoop.tla",
-        "EOSPolicyEpochDecisionBlock.tla",
+        "CnsAutopilotSelfHealLoop.tla",
+        "CnsPolicyEpochDecisionBlock.tla",
         "RemoteCasLeaseGateMatrix.lean",
         "ForkContributorClaimGateMatrix.lean",
         "PlanAndQaGateMatrix.lean",
-        "EOSRemoteCasLease.tla",
+        "CnsRemoteCasLease.tla",
         "63 Lean 4 modules with `550` public theorems",
         "scripts/run_tlc.py",
-        "scripts/export_eos_tables_to_lean.py",
-        "scripts/check_eos_invariants.py",
+        "scripts/export_cns_tables_to_lean.py",
+        "scripts/check_cns_invariants.py",
         "tests/test_chaos_and_sim.py",
         "tests/test_v140_chaos_fuzz.py",
         "tests/test_worktree_rewind_chaos.py",
@@ -291,11 +291,11 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     quickstart = (ROOT / "QUICKSTART.md").read_text(encoding="utf-8")
 
-    assert f"v{EOS_VERSION}" in quickstart
-    assert f"v{EOS_VERSION}" in readme
+    assert f"v{CNS_VERSION}" in quickstart
+    assert f"v{CNS_VERSION}" in readme
     assert "45 Operational Handbooks" in readme
     assert "45 Operational Handbooks" in quickstart
-    assert "Recent Releases (`v1.9.3`–`v1.10.3`)" in readme
+    assert "Recent Releases (`v1.9.3`–`v1.10.4`)" in readme
     assert "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md" in readme
     assert "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md" in readme
     assert "meridian" not in quickstart.lower()
@@ -311,7 +311,7 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     assert (ROOT / "instructions" / "DRY_RUN_PROMPT.md").is_file()
     adopt_prompt = (ROOT / "instructions" / "ADOPT_EXISTING_REPO_PROMPT.md").read_text(encoding="utf-8")
     assert ".eos-board/" in adopt_prompt and ".eos-local/" in adopt_prompt
-    agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    agent_rules = (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")
     assert "Tool-Agnostic `/swarm` Handling" in agent_rules
 
     required_commands = (
@@ -442,9 +442,9 @@ def test_all_docs_markdown_anchors_are_valid() -> None:
 
 def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -> None:
     import epic
-    import eos_blueprints
-    import eos_config
-    import eos_mcp
+    import cns_blueprints
+    import cns_config
+    import cns_mcp
 
     # Build full parser with all 8 optional modules enabled so dispatch/lean/exp/rel/ops/gh/sync subcommands parse too
     mod_repo = tmp_path / "doc_cli_repo"
@@ -455,11 +455,11 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
-    (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
+    (mod_repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers, autopilot]\n",
         encoding="utf-8",
     )
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     parser = epic.build_parser(_pre_repo_root=mod_repo)
 
     checked_cmds = 0
@@ -475,7 +475,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
             # Check fenced CLI invocations as well as inline exp/lean/team snippets with flags
             candidates: list[str] = []
             if in_fence:
-                m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", stripped)
+                m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/\.eos/bin/eos|~/\.cns/bin/cns|cns)\s+(.*)$", stripped)
                 if m:
                     candidates.append(m.group(1))
             elif "exp evaluate" in stripped:
@@ -491,9 +491,9 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
                     raise AssertionError(f"{doc_rel}:{lineno} failed argparse ({exc}): {rest!r}") from exc
                 checked_cmds += 1
                 if getattr(ns, "cmd", None) == "blueprint" and getattr(ns, "blueprint_cmd", None) == "apply":
-                    bp = eos_blueprints.load_blueprint(ns.name)
+                    bp = cns_blueprints.load_blueprint(ns.name)
                     known_vars = set((bp.get("vars") or {}).keys()) | set(bp.get("required_vars") or [])
-                    parsed_vars = eos_blueprints.parse_var_assignments(getattr(ns, "bp_vars", None))
+                    parsed_vars = cns_blueprints.parse_var_assignments(getattr(ns, "bp_vars", None))
                     unknown = sorted(k for k in parsed_vars if k not in known_vars)
                     assert not unknown, (
                         f"{doc_rel}:{lineno} passes unknown --var {unknown} to blueprint {ns.name!r} "
@@ -511,7 +511,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
         "",
     )
     assert readonly_row, "README.md missing **`readonly`** MCP profile row"
-    read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
+    read_tools = sorted(k for k, spec in cns_mcp._build_tool_registry().items() if spec.tier == "read")
     assert len(read_tools) == 33
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
@@ -521,7 +521,7 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
     """Verify all 7 front-door locales match canonical SHA-256, resolve every link/anchor, and parse CLI fences."""
     import hashlib
     import epic
-    import eos_config
+    import cns_config
 
     locales = ("zh-CN", "ja", "ko", "es", "pt-BR", "de", "fr")
     i18n_dir = ROOT / "docs" / "i18n"
@@ -545,11 +545,11 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
-    (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
+    (mod_repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: i18n-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers, autopilot]\n",
         encoding="utf-8",
     )
-    eos_config.clear_module_hook_cache()
+    cns_config.clear_module_hook_cache()
     parser = epic.build_parser(_pre_repo_root=mod_repo)
 
     canonical_shas = {
@@ -567,13 +567,13 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
             assert loc_path.is_file(), f"Missing localized doc: {rel_label}"
             text = loc_path.read_text(encoding="utf-8")
             lines = text.splitlines()
-            assert lines[0].strip() == f"<!-- eos-i18n-source: {src_name} -->", (
+            assert lines[0].strip() == f"<!-- cns-i18n-source: {src_name} -->", (
                 f"{rel_label}:1 missing source header"
             )
-            assert lines[1].strip() == f"<!-- eos-i18n-source-sha256: {expected_sha} -->", (
+            assert lines[1].strip() == f"<!-- cns-i18n-source-sha256: {expected_sha} -->", (
                 f"{rel_label}:2 SHA-256 mismatch (expected {expected_sha})"
             )
-            assert f"v{EOS_VERSION}" in text, f"{rel_label} missing v{EOS_VERSION}"
+            assert f"v{CNS_VERSION}" in text, f"{rel_label} missing v{CNS_VERSION}"
             assert f"../../{src_name}" in text, f"{rel_label} missing canonical English back-link"
 
             # Verify every internal #anchor, relative path, and cross-file #anchor resolves
@@ -611,7 +611,7 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
                         in_fence = False
                     continue
                 if in_fence:
-                    m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", stripped)
+                    m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/\.eos/bin/eos|~/\.cns/bin/cns|cns)\s+(.*)$", stripped)
                     if m:
                         argv = shlex.split(m.group(1))
                         try:
@@ -634,7 +634,7 @@ def test_i18n_frontdoor_sync_ratchet_catches_drift_and_leaks(tmp_path: Path) -> 
     """Negative test: check_i18n_frontdoor_sync catches stale SHA-256 drift, missing locales, and leaked IDs."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("check_eos_invariants", ROOT / "scripts" / "check_eos_invariants.py")
+    spec = importlib.util.spec_from_file_location("check_cns_invariants", ROOT / "scripts" / "check_cns_invariants.py")
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -651,7 +651,7 @@ def test_i18n_frontdoor_sync_ratchet_catches_drift_and_leaks(tmp_path: Path) -> 
     (fake_repo / "QUICKSTART.md").write_text("# QS\nhello\n", encoding="utf-8")
     bad_sha = "0" * 64
     (fake_repo / "docs" / "i18n" / "README.zh-CN.md").write_text(
-        f"<!-- eos-i18n-source: README.md -->\n<!-- eos-i18n-source-sha256: {bad_sha} -->\n"
+        f"<!-- eos-i18n-source: README.md -->\n<!-- cns-i18n-source-sha256: {bad_sha} -->\n"
         + ("line\n" * 20)
         + "See EPIC_025_FOO and IDE-12 for details.\n"
         + "BiDi test \u202e hidden.\n",

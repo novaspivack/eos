@@ -1,6 +1,6 @@
 # Large-Scale Lean 4 Proof Swarms Handbook
 
-This handbook explains how to coordinate 5–100+ parallel AI agents in Lean 4 formalization campaigns safely on EOS using the optional `lean` module. It serves both builders new to formal theorem proving and swarm coordinators who need strict file isolation, automated soundness and anti-vacuity auditing, dead-branch pruning, and supply-chain security for `lakefile.lean`.
+This handbook explains how to coordinate 5–100+ parallel AI agents in Lean 4 formalization campaigns safely on SwarmCNS™ using the optional `lean` module. It serves both builders new to formal theorem proving and swarm coordinators who need strict file isolation, automated soundness and anti-vacuity auditing, dead-branch pruning, and supply-chain security for `lakefile.lean`.
 
 ## Table of Contents
 
@@ -24,7 +24,7 @@ Unconstrained multi-agent Lean campaigns fail in four predictable ways:
 3. **Silent soundness cheats & vacuous proofs:** Provers introduce incomplete proof placeholders (`sorry`, `admit`), custom `axiom` declarations, unverified compiler shortcuts (`native_decide`, `unsafe`, `@[implemented_by]`, `@[csimp]`), or **vacuous proofs** that look green while proving nothing useful (`False → P`, contradictory hypotheses, `n < 0` on `Nat`, or concluding a premise verbatim).
 4. **Lakefile supply-chain RCE:** Untrusted `lakefile.lean` or `lakefile.toml` build scripts (`IO.Process`, `@[extern]`, `precompileModules`, or unpinned git dependencies) execute arbitrary code on your machine during `lake build` or even when an editor opens the project.
 
-**Core mental model — 3-Layer Interface-First Layout + 2-Stage Pipeline:** Freeze core definitions (`*Defs.lean`) and target theorem statements (`*Stmt.lean`) in Layer 1, assign each independent leaf proof file in Layer 2 exclusively to one Fast-Prover (`LN-P-*`) followed by an independent Smart-Reviewer (`LN-A-*`) running `#print axioms` checks, and wire audited leaves into an Assembly file in Layer 3. EOS's optional `lean` module enforces all four guardrails with zero-dependency static scanners, disjoint card partitioning, optional sandboxed `lake env lean --stdin` kernel checks, and Lakefile RCE traps inside `eos verify-repo --strict`.
+**Core mental model — 3-Layer Interface-First Layout + 2-Stage Pipeline:** Freeze core definitions (`*Defs.lean`) and target theorem statements (`*Stmt.lean`) in Layer 1, assign each independent leaf proof file in Layer 2 exclusively to one Fast-Prover (`LN-P-*`) followed by an independent Smart-Reviewer (`LN-A-*`) running `#print axioms` checks, and wire audited leaves into an Assembly file in Layer 3. SwarmCNS's optional `lean` module enforces all four guardrails with zero-dependency static scanners, disjoint card partitioning, optional sandboxed `lake env lean --stdin` kernel checks, and Lakefile RCE traps inside `eos verify-repo --strict`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -49,10 +49,10 @@ Unconstrained multi-agent Lean campaigns fail in four predictable ways:
 Imagine a formalization lead launching `EPIC_001_LEN` to prove `Demo.MainTheorem` in a repository whose Lean package lives under `formal/lean/`:
 
 1. **Verify supply chain & lock Layer 1 interfaces:** The lead runs `epic.py verify-repo --strict` to confirm `lakefile.lean` has zero RCE traps and pinned git dependency SHAs, then finalizes `CoreDefs.lean` and `TargetStmt.lean` with zero `sorry` sites.
-2. **Generate the 2-stage DAG (`epic.py lean sync`):** EOS parses imports and declarations across `formal/lean/`, verifies acyclicity, and creates paired `LN-*` cards for every non-locked file (`Proofs/PartA.lean`, `Proofs/PartB.lean`, `Proofs/DeadHelper.lean`, `Assembly.lean`). Notice `LN-P-Proofs-PartB` automatically depends on `LN-A-Proofs-PartA` (the Smart-Reviewer card, not just the prover card) so downstream provers never build on unaudited lemmas.
+2. **Generate the 2-stage DAG (`epic.py lean sync`):** SwarmCNS parses imports and declarations across `formal/lean/`, verifies acyclicity, and creates paired `LN-*` cards for every non-locked file (`Proofs/PartA.lean`, `Proofs/PartB.lean`, `Proofs/DeadHelper.lean`, `Assembly.lean`). Notice `LN-P-Proofs-PartB` automatically depends on `LN-A-Proofs-PartA` (the Smart-Reviewer card, not just the prover card) so downstream provers never build on unaudited lemmas.
 3. **Stage 1 — Fast-Prover fills `sorry`:** Worker `prover-1` claims `LN-P-Proofs-PartA` (which exclusively owns `owns_paths: ["formal/lean/Proofs/PartA.lean"]`), proves `partA_helper`, posts a short handoff note on the cross-session board (`epic.py board post --from prover-1 --to @reviewer-1 --card LN-P-Proofs-PartA --message "Discharged sorry in PartA.lean"`), and releases the card.
 4. **Stage 2 — Smart-Reviewer audits soundness & axioms:** A stronger reviewer (`reviewer-1`) claims `LN-A-Proofs-PartA` (`owns_paths: []`), runs `epic.py lean audit --epic specs/EPIC_001_LEN --goals Demo.MainTheorem --lake --strict`, confirms zero soundness cheats, zero vacuity findings, and `#print axioms` contained in `{propext, Classical.choice, Quot.sound}`, and sets `axioms_checked: true`.
-5. **Prune dead branches & inspect Dashboard:** `Proofs/DeadHelper.lean` turns out not to be needed for `Demo.MainTheorem`. Running `epic.py lean prune --epic specs/EPIC_001_LEN --goals Demo.MainTheorem` marks it `load_bearing: false`, tags it `dead-branch`, and moves its unclaimed `todo` card to `deferred` without deleting the `.lean` file. Opening **Modules ▾ → Lean** in the EOS Dashboard displays live `sorry_burndown`, the `load_bearing_graph` DAG, and Knowledge Graph `proves_file` / `audits` edges before running `epic.py checkpoint`.
+5. **Prune dead branches & inspect Dashboard:** `Proofs/DeadHelper.lean` turns out not to be needed for `Demo.MainTheorem`. Running `epic.py lean prune --epic specs/EPIC_001_LEN --goals Demo.MainTheorem` marks it `load_bearing: false`, tags it `dead-branch`, and moves its unclaimed `todo` card to `deferred` without deleting the `.lean` file. Opening **Modules ▾ → Lean** in the SwarmCNS Dashboard displays live `sorry_burndown`, the `load_bearing_graph` DAG, and Knowledge Graph `proves_file` / `audits` edges before running `epic.py checkpoint`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -65,17 +65,17 @@ Imagine a formalization lead launching `EPIC_001_LEN` to prove `Demo.MainTheorem
 The `lean` module is opt-in and off by default so code-only repositories carry zero Lean overhead. Enable it only in repositories that formalize theorems in Lean 4:
 
 ```sh
-# 1. Fresh EOS install with the Lean 4 proof swarm module enabled
+# 1. Fresh SwarmCNS install with the Lean 4 proof swarm module enabled
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --with-module lean
 
-# 2. Or add the Lean module to an existing EOS repository
+# 2. Or add the Lean module to an existing SwarmCNS repository
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module lean
 
 # 3. Verify Lakefile and repo supply-chain safety before opening in an IDE or building
 python3 eos/epic.py verify-repo --strict
 ```
 
-Configure `lean:` settings in `eos/eos_repo_config.yaml` and add the one-line module rule pointer to your repository's `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules`:
+Configure `lean:` settings in `eos/cns_repo_config.yaml` and add the one-line module rule pointer to your repository's `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules`:
 
 ```yaml
 modules: [lean]
@@ -95,7 +95,7 @@ lean:
   require_lake_axioms: false    # Set true in CI environments with Lean 4 installed
 ```
 
-> Large-scale Lean 4 proof swarm work follows `eos/modules/lean/LEAN_RULES.md` (EOS optional module `lean`).
+> Large-scale Lean 4 proof swarm work follows `eos/modules/lean/LEAN_RULES.md` (SwarmCNS optional module `lean`).
 
 ### Step 2: Structure Your Lean Package in 3 Layers
 
@@ -161,7 +161,7 @@ python3 eos/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --l
 # 3. Print live Lean sorry burndown, load-bearing graph, and audit findings as JSON
 python3 eos/epic.py lean status --repo . --json
 
-# 4. Checkpoint & verify strict EOS invariants (build untrusted PRs inside sandbox first if needed)
+# 4. Checkpoint & verify strict SwarmCNS invariants (build untrusted PRs inside sandbox first if needed)
 python3 eos/epic.py sandbox run --network=none -- lake build
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_LEN
 ```
@@ -232,13 +232,13 @@ When `lake` is not installed on a machine, `check_axioms_with_lake()` degrades g
 6. **Signature drift:** Theorem signatures in proof files diverging from frozen `*Stmt.lean`.
 7. **Unused named hypotheses:** Named premises `(h_unused : Q)` never referenced in later types, conclusion, or proof body.
 
-`epic.py validate` enforces the soundness and anti-vacuity gate on every `done` Lean card automatically, backed by the formally verified `LeanProofAuditMatrix.lean` decision table (`48` states, `5` theorems, `0 sorry`) and `scripts/check_eos_invariants.py`.
+`epic.py validate` enforces the soundness and anti-vacuity gate on every `done` Lean card automatically, backed by the formally verified `LeanProofAuditMatrix.lean` decision table (`48` states, `5` theorems, `0 sorry`) and `scripts/check_cns_invariants.py`.
 
 ### Non-Destructive Dead-Branch Pruning
 
 `epic.py lean prune` traces **backward BFS** from `goal_theorems` across the declaration DAG and parks unreachable exploration branches safely without deleting code:
 
-- **Zero autonomous deletions:** `prune` never deletes `.lean` files or EOS cards.
+- **Zero autonomous deletions:** `prune` never deletes `.lean` files or SwarmCNS cards.
 - **Reversible parking:** Unreachable `todo` cards are tagged `dead-branch`, marked `load_bearing: false`, and moved to `status: deferred`. If a later refactor connects them back to a goal theorem, re-running `lean prune` or `lean sync` restores `load_bearing: true` and removes the `dead-branch` tag.
 
 ### Lakefile Supply-Chain Security & Sandboxed PR Verification
@@ -253,7 +253,7 @@ In Lean 4, simply opening a repository in an editor or running `lake build` can 
 | **Native libraries & compiler flags** | `@[extern]`, `extern_lib`, `precompileModules`, `[[extern_lib]]`, `dynlibs`, `plugins`, `moreLinkArgs`, `moreLeancArgs`, `moreServerArgs`, `moreGlobalServerArgs` |
 | **Unpinned dependencies** | `from git "..."` or TOML `[[require]]` missing a 40-char commit SHA pin or using mutable refs like `main` / `master` |
 
-2. **Protected paths:** `lakefile.lean` and `lakefile.toml` belong to `DEFAULT_PROTECTED_PATHS` (`eos_security.py`), so peer cards touching them raise `DangerousCardError` until explicitly approved by a human.
+2. **Protected paths:** `lakefile.lean` and `lakefile.toml` belong to `DEFAULT_PROTECTED_PATHS` (`cns_security.py`), so peer cards touching them raise `DangerousCardError` until explicitly approved by a human.
 3. **Network-isolated builds:** Always run untrusted external Lean builds inside an isolated container with networking disabled (`epic.py sandbox run --network=none -- lake build`).
 
 ### Dashboard Projection & Knowledge Graph (`snapshot["modules"]["lean"]`)
@@ -266,7 +266,7 @@ When `modules: [lean]` is enabled, `streams.collect_repo_snapshot()` mounts a st
 | `sorry_burndown` | Per-file breakdown of declarations, `sorry_count`, `load_bearing`, and `locked` status |
 | `load_bearing_graph` | Declaration `nodes` and `uses_decl` `edges` |
 | `cards` | `LN-*` card progress (`prover_tier`, `axioms_checked`, `load_bearing`, `dead_branch`) |
-| `card_kg_edges` | Knowledge Graph links (`proves_file`, `proves_decl`, `audits`) connecting EOS cards to Lean files and theorems |
+| `card_kg_edges` | Knowledge Graph links (`proves_file`, `proves_decl`, `audits`) connecting SwarmCNS cards to Lean files and theorems |
 
 ### Troubleshooting
 
@@ -285,7 +285,7 @@ When `modules: [lean]` is enabled, `streams.collect_repo_snapshot()` mounts a st
 ## Related Documentation
 
 - **[Optional Modules Overview](../../modules/README.md)** · **[Lean Module Rules](../../modules/lean/LEAN_RULES.md)**
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — How EOS verifies its own safety matrices in Lean 4 and TLA+.
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — How SwarmCNS verifies its own safety matrices in Lean 4 and TLA+.
 - **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Combining `lean` (`proof_kernel` oracle) with AutoResearch `sorry` burndown loops.
 - **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — Tracking upstream hypotheses, derivations, and refutations before formalization.
 - **[Templates, Blueprints & Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Using the `lean-proof-campaign` blueprint and `lean-sorry-fill` / `lean-audit` card templates.

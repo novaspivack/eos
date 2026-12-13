@@ -1,6 +1,6 @@
-# EOS Power Workflows Handbook (`v1.5.0`)
+# SwarmCNS™ Power Workflows Handbook (`v1.5.0`)
 
-Combine EOS's highest-leverage capabilities into fast, repeatable end-to-end engineering workflows—from 10-second repository onboarding and automated pull-request proof gates to parallel IDE worktrees, time-travel rollbacks, live terminal supervision, and offline build replays. This guide serves both team leads adopting multi-agent workflows and engineers looking for copy-ready commands across Antigravity, Claude Code, Codex, Cursor, and GitHub Actions.
+Combine SwarmCNS's highest-leverage capabilities into fast, repeatable end-to-end engineering workflows—from 10-second repository onboarding and automated pull-request proof gates to parallel IDE worktrees, time-travel rollbacks, live terminal supervision, and offline build replays. This guide serves both team leads adopting multi-agent workflows and engineers looking for copy-ready commands across Antigravity, Claude Code, Codex, Cursor, and GitHub Actions.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Combine EOS's highest-leverage capabilities into fast, repeatable end-to-end eng
 
 ### What It Is
 
-EOS Power Workflows link six core tools into one cohesive delivery loop: read-only onboarding, isolated Git worktrees, failure-preserving rollbacks, cryptographic pull-request proof gates, a zero-token terminal cockpit with empirical cost accounting, and single-file build replays. Each step works independently, and together they eliminate the coordination friction that slows down multi-agent repositories.
+SwarmCNS Power Workflows link six core tools into one cohesive delivery loop: read-only onboarding, isolated Git worktrees, failure-preserving rollbacks, cryptographic pull-request proof gates, a zero-token terminal cockpit with empirical cost accounting, and single-file build replays. Each step works independently, and together they eliminate the coordination friction that slows down multi-agent repositories.
 
 ### What Problem It Solves
 
@@ -38,7 +38,7 @@ As soon as a repository moves beyond one developer and one chat window, four fai
 
 Think of the Power Workflows pipeline as a **closed-loop factory floor**:
 
-1. **X-Ray & Wire (`eos init`):** Inspect the repo read-only and wrap reversible EOS rule pointers around existing agent instructions.
+1. **X-Ray & Wire (`eos init`):** Inspect the repo read-only and wrap reversible SwarmCNS rule pointers around existing agent instructions.
 2. **Isolate (`worktree` + `--git-common-dir`):** Give every agent its own code workbench while routing all `_eos/` card locks and board state back to the primary checkout.
 3. **Fail Fast & Remember (`eos rewind`):** Archive secret-redacted diagnostics before resetting a bad attempt, then inject **Negative Memory** so the next agent chooses a different path.
 4. **Prove (`check-pr` + `verify`):** Bind tests to exact `Git HEAD` commits and declared file ownership before merging.
@@ -53,10 +53,10 @@ Think of the Power Workflows pipeline as a **closed-loop factory floor**:
 
 | Scenario | Trigger | Workflow Used | Practical Outcome |
 | :--- | :--- | :--- | :--- |
-| **Zero-Clobber Repo Evaluation** | Evaluating EOS on an active codebase with existing `AGENTS.md` and Cursor rules | Workflow 1 (`eos init --dry-run` / `--yes`) | Read-only repo X-Ray runs first; reversible `<!-- eos:start -->` markers leave existing rules untouched |
+| **Zero-Clobber Repo Evaluation** | Evaluating SwarmCNS on an active codebase with existing `AGENTS.md` and Cursor rules | Workflow 1 (`eos init --dry-run` / `--yes`) | Read-only repo X-Ray runs first; reversible `<!-- cns:start -->` markers leave existing rules untouched |
 | **Parallel Multi-IDE Metaswarm** | Running Antigravity `/swarm` (or `/fork`), Claude Code, Cursor, and Devin simultaneously | Workflow 2 (`claim --worktree auto`, `worktree list`) | Separate sibling worktrees prevent edit collisions while `--git-common-dir` prevents split-brain `_eos/` state |
 | **Breaking Agent Retry Loops** | An implementation branch fails tests repeatedly or drifts off architecture | Workflow 3 (`eos verify` + `eos rewind`) | Secret-redacted patch and log tail are archived; worktree resets cleanly with **Negative Memory** added to the card |
-| **Enforcing PR Proof in GitHub CI** | Requiring linked cards, file-ownership bounds, and test receipts on every pull request | Workflow 4 (`check-pr --strict`, `eos-pr-proof.yml`) | Pull requests fail closed on `HEAD` drift, protected-path edits, missing receipts, or unverified signatures |
+| **Enforcing PR Proof in GitHub CI** | Requiring linked cards, file-ownership bounds, and test receipts on every pull request | Workflow 4 (`check-pr --strict`, `cns-pr-proof.yml`) | Pull requests fail closed on `HEAD` drift, protected-path edits, missing receipts, or unverified signatures |
 | **Live SSH Fleet & Cost Control** | Supervising active workers in a terminal and auditing which model wastes tokens | Workflow 5 (`eos top`, `eos usage leaderboard`) | Instant pause, stall reclaim, dirty-diff inspection, and cost-per-verified-card rankings without opening a browser |
 | **Sharing Milestone Demos** | Shipping a milestone and sharing progress with stakeholders or a community | Workflow 6 (`eos replay`) | Generates an offline zero-CDN HTML replay and 1200×630 SVG summary card guaranteed free of private streams or emails |
 
@@ -68,10 +68,10 @@ Think of the Power Workflows pipeline as a **closed-loop factory floor**:
 
 Consider a team shipping an API and UI update in `specs/EPIC_001_APP` using two concurrent coding tools:
 
-1. **Onboard safely:** A maintainer previews setup with `uvx epic-operating-system init --dry-run`, sees the read-only X-Ray summary, and applies reversible rule markers with `uvx epic-operating-system init --yes`.
+1. **Onboard safely:** A maintainer previews setup with `uvx swarmcns init --dry-run`, sees the read-only X-Ray summary, and applies reversible rule markers with `uvx swarmcns init --yes`.
 2. **Dispatch parallel worktrees:** The coordinator claims `S1-01` (`src/api/`) for `ag-coord` and `S1-02` (`src/ui/`) for `claude-1` with `--worktree auto`. Both agents edit isolated sibling checkouts while `epic.py worktree list` confirms zero split-brain `_eos/` diffs.
-3. **Recover from a bad attempt:** `ag-coord` edits a database serializer, runs `epic.py verify S1-01 -- pytest -q tests/test_api.py`, and breaks backward compatibility. Instead of wiping history blindly, the lead runs `epic.py rewind S1-01 --reason "Schema change broke backward compatibility" --failure-category verify_fail`. EOS archives the secret-redacted patch and failing test tail under `.eos-local/attempts/`, resets to the pre-claim ref, logs `rework_rewind` in FinOps, and injects a **Negative Memory** note into `epic.py brief S1-01`.
-4. **Verify and pass the PR gate:** A fresh agent claims `S1-01`, avoids the serializer pitfall, passes `epic.py verify`, and runs `epic.py check-pr --strict` before pushing. GitHub Actions runs the 5-line `Verified by EOS` workflow and posts a clean proof packet on the PR.
+3. **Recover from a bad attempt:** `ag-coord` edits a database serializer, runs `epic.py verify S1-01 -- pytest -q tests/test_api.py`, and breaks backward compatibility. Instead of wiping history blindly, the lead runs `epic.py rewind S1-01 --reason "Schema change broke backward compatibility" --failure-category verify_fail`. SwarmCNS archives the secret-redacted patch and failing test tail under `.eos-local/attempts/`, resets to the pre-claim ref, logs `rework_rewind` in FinOps, and injects a **Negative Memory** note into `epic.py brief S1-01`.
+4. **Verify and pass the PR gate:** A fresh agent claims `S1-01`, avoids the serializer pitfall, passes `epic.py verify`, and runs `epic.py check-pr --strict` before pushing. GitHub Actions runs the 5-line `Verified by SwarmCNS` workflow and posts a clean proof packet on the PR.
 5. **Supervise, benchmark, and replay:** While `S1-02` finishes, the lead opens `epic.py top`, presses `l` to inspect cost per verified card on the FinOps Leaderboard, releases `S1-01` with `--clear-worktree`, and exports an offline milestone movie via `epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg --theme auto`.
 
 [↑ Back to Top](#table-of-contents)
@@ -86,10 +86,10 @@ Run a dry-run X-Ray first to inspect documentation, IDE configs, and rule hygien
 
 ```sh
 # 1. Preview the safe read-only repo X-Ray and planned rule markers
-uvx epic-operating-system init --dry-run
+uvx swarmcns init --dry-run
 
-# 2. Apply reversible EOS setup (add --cross-model to require Writer != Auditor)
-uvx epic-operating-system init --yes
+# 2. Apply reversible SwarmCNS setup (add --cross-model to require Writer != Auditor)
+uvx swarmcns init --yes
 
 # 3. Verify rule-marker hygiene anytime (or cleanly remove markers with --uninstall)
 eos doctor --no-global --strict
@@ -129,7 +129,7 @@ python3 eos/epic.py rewind S1-01 --epic specs/EPIC_001_APP --reason "Schema chan
 python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
 ```
 
-### Step 4: 5-Line `Verified by EOS` GitHub PR Proof Gate
+### Step 4: 5-Line `Verified by SwarmCNS` GitHub PR Proof Gate
 
 Validate your branch locally with `check-pr --strict`, install the 5-line GitHub Actions workflow, and verify workflow security with Doctor:
 
@@ -137,9 +137,9 @@ Validate your branch locally with `check-pr --strict`, install the 5-line GitHub
 # 1. Run the exact PR Proof Gate locally before pushing
 python3 eos/epic.py check-pr --strict
 
-# 2. Add the 5-line workflow template to .github/workflows/eos-pr-proof.yml
+# 2. Add the 5-line workflow template to .github/workflows/cns-pr-proof.yml
 mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/eos-pr-proof.yml .github/workflows/eos-pr-proof.yml
+cp /path/to/eos/examples/ci/cns-pr-proof.yml .github/workflows/cns-pr-proof.yml
 
 # 3. Audit workflow security and full-history checkout hygiene (DOC-13)
 python3 eos/epic.py doctor --no-global --strict
@@ -181,10 +181,10 @@ python3 eos/epic.py replay \
 
 ### Workflow 1 — 10-Second Onboarding & Read-Only Repo X-Ray (`eos init`)
 
-- **Trigger & Audience:** Evaluate or enable EOS inside an existing Git repository in seconds without clobbering existing `AGENTS.md`, `CLAUDE.md`, or Cursor rules.
-- **Mechanism:** `uvx epic-operating-system init` (or `eos init`) inspects documentation, IDE configs, and rule lints read-only (`--xray`), then wraps EOS pointer rules inside reversible `<!-- eos:start --> ... <!-- eos:end -->` markers across **9 supported coding tools**.
+- **Trigger & Audience:** Evaluate or enable SwarmCNS inside an existing Git repository in seconds without clobbering existing `AGENTS.md`, `CLAUDE.md`, or Cursor rules.
+- **Mechanism:** `uvx swarmcns init` (or `eos init`) inspects documentation, IDE configs, and rule lints read-only (`--xray`), then wraps SwarmCNS pointer rules inside reversible `<!-- cns:start --> ... <!-- cns:end -->` markers across **9 supported coding tools**.
 - **Opt-In Source Scanning:** Source-file `TODO` / `FIXME` scanning stays off by default unless you explicitly opt in with `--scan-todos`.
-- **Cross-Model & Uninstall Controls:** Pass `--cross-model` during `init --yes` to require `Writer != Auditor`, or pass `--uninstall` to remove EOS rule markers cleanly.
+- **Cross-Model & Uninstall Controls:** Pass `--cross-model` during `init --yes` to require `Writer != Auditor`, or pass `--uninstall` to remove SwarmCNS rule markers cleanly.
 
 ### Workflow 2 — Parallel Multi-IDE Worktrees & Antigravity 2.39 `/fork`
 
@@ -198,10 +198,10 @@ python3 eos/epic.py replay \
 - **File Preservation & Accounting:** Preserves pre-existing untracked files, invalidates stale verification receipts, and logs a `rework_rewind` outcome for Empirical FinOps.
 - **Negative Memory Injection:** Appends a secret-safe `## Prior Attempt Summary (Do Not Repeat)` entry to the card (or injects it solely into `epic.py brief` for private cards) so the next agent does not repeat the same failure.
 
-### Workflow 4 — 5-Line `Verified by EOS` GitHub PR Proof Gate
+### Workflow 4 — 5-Line `Verified by SwarmCNS` GitHub PR Proof Gate
 
-- **Verified Checks:** Locally (`epic.py check-pr --strict`) and in GitHub Actions, EOS checks linked cards, declared `owns_paths` blast radius, non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, and optional `Writer != Auditor` cross-model sign-off.
-- **Fork PR Safety:** Pair with [examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml) for safe two-stage `workflow_run` PR commenting without `pull_request_target` + head checkout risks.
+- **Verified Checks:** Locally (`epic.py check-pr --strict`) and in GitHub Actions, SwarmCNS checks linked cards, declared `owns_paths` blast radius, non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, and optional `Writer != Auditor` cross-model sign-off.
+- **Fork PR Safety:** Pair with [examples/ci/cns-pr-proof-fork-comment.yml](../../examples/ci/cns-pr-proof-fork-comment.yml) for safe two-stage `workflow_run` PR commenting without `pull_request_target` + head checkout risks.
 - **Opt-In Signed Commits:** Set `pr_proof.require_signed_commits: true` or pass `--require-signed-commits` to verify GPG/SSH/X.509 commit signatures via `git verify-commit --raw`.
 - **Workflow Hygiene (`DOC-13`):** `epic.py doctor --no-global --strict` audits GitHub Actions workflow security and full-history checkout hygiene.
 
@@ -228,8 +228,8 @@ python3 eos/epic.py replay \
 
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Full reference for linked worktrees, allowlists, squash-merge gates, and Negative Memory
 - **[Terminal Control Room & FinOps Handbook](TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)** — Complete `eos top`, `eos usage ingest`, pricing overrides, and `DOC-15` guide
-- **[PR Proof Packets & Trust Handbook](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)** — Detailed walkthrough of `Verified by EOS` PR checks, signed commits, and fork-PR safety
+- **[PR Proof Packets & Trust Handbook](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)** — Detailed walkthrough of `Verified by SwarmCNS` PR checks, signed commits, and fork-PR safety
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Plugin installers, PR Proof templates, and GitHub Actions automation
-- **[Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye & Align audits, Zero-Mock Stranger E2E verification, and phase handoffs
+- **[Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye & Align audits, Zero-Mock Stranger E2E verification, and phase handoffs
 
 [↑ Back to Top](#table-of-contents)

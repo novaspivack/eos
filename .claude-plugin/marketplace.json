@@ -1,30 +1,30 @@
 {
-  "name": "eos-marketplace",
+  "name": "cns-marketplace",
   "owner": {
     "name": "Nova Spivack",
     "url": "https://github.com/novaspivack"
   },
   "metadata": {
-    "description": "Official EOS (Epic Operating System) marketplace for Claude Code.",
-    "version": "1.10.4"
+    "description": "Official SwarmCNS marketplace for Claude Code.",
+    "version": "2.0.0"
   },
   "plugins": [
     {
-      "name": "eos",
+      "name": "cns",
       "source": "./",
-      "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
-      "version": "1.10.4",
+      "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
+      "version": "2.0.0",
       "author": {
         "name": "Nova Spivack",
         "url": "https://github.com/novaspivack"
       },
-      "homepage": "https://github.com/novaspivack/eos",
-      "repository": "https://github.com/novaspivack/eos",
-      "license": "AGPL-3.0",
+      "homepage": "https://swarmcns.ai",
+      "repository": "https://github.com/swarmcns/swarmcns",
+      "license": "Apache-2.0",
       "category": "productivity",
       "keywords": [
+        "cns",
         "eos",
-        "epic-operating-system",
         "metaswarm",
         "mcp",
         "orchestration",

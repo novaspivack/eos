@@ -1,11 +1,11 @@
 """Comprehensive tests for EOS v1.2.0 `github_bridge` module & inbound GitHub Actions templates.
 
 Covers:
-1. YAML validity & security invariants of `examples/ci/eos-intake.yml` and
-   `examples/ci/eos-github-bridge.yml` (serialized concurrency, least-privilege
+1. YAML validity & security invariants of `examples/ci/cns-intake.yml` and
+   `examples/ci/cns-github-bridge.yml` (serialized concurrency, least-privilege
    permissions, zero `${{ github.event.* }}` inline shell interpolation,
    `<untrusted_external_intake>` fencing).
-2. Execution of the embedded `eos-intake.yml` intake script for `card`, `inbox`,
+2. Execution of the embedded `cns-intake.yml` intake script for `card`, `inbox`,
    and `snapshot` modes (including prompt-injection escaping and `multi_user`
    non-auto-approval).
 3. `modules/github_bridge/` (`hooks.py` + `bridge.py` + CLI `epic.py gh ...`):
@@ -17,7 +17,7 @@ Covers:
    - `gh sync-plan` read-only diff across all 4 buckets (`to_create`,
      `already_linked`, `closed_in_eos_open_in_gh`, `closed_in_gh_open_in_eos`)
    - `hooks.validate` and `hooks.site_snapshot`
-4. AST & repository invariant verification (`scripts/check_eos_invariants.py`).
+4. AST & repository invariant verification (`scripts/check_cns_invariants.py`).
 """
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ if str(FRAMEWORK) not in sys.path:
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-import check_eos_invariants as invariants_mod  # noqa: E402
-import eos_security  # noqa: E402
-import eos_trust  # noqa: E402
+import check_cns_invariants as invariants_mod  # noqa: E402
+import cns_security  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 from modules.github_bridge import bridge as gh_bridge  # noqa: E402
 from modules.github_bridge import hooks as gh_hooks  # noqa: E402
@@ -111,8 +111,8 @@ def _extract_embedded_python(run_script: str) -> str:
 
 
 def test_ci_workflows_valid_yaml_and_security_invariants() -> None:
-    intake_path = ROOT / "examples" / "ci" / "eos-intake.yml"
-    bridge_path = ROOT / "examples" / "ci" / "eos-github-bridge.yml"
+    intake_path = ROOT / "examples" / "ci" / "cns-intake.yml"
+    bridge_path = ROOT / "examples" / "ci" / "cns-github-bridge.yml"
     assert intake_path.is_file()
     assert bridge_path.is_file()
 
@@ -126,9 +126,9 @@ def test_ci_workflows_valid_yaml_and_security_invariants() -> None:
 
     # PyYAML parses unquoted `on:` as boolean True
     intake_on = intake_wf.get("on", intake_wf.get(True))
-    assert intake_on == {"repository_dispatch": {"types": ["eos-intake"]}}
+    assert intake_on == {"repository_dispatch": {"types": ["cns-intake"]}}
     assert intake_wf["concurrency"]["cancel-in-progress"] is False
-    assert "eos-intake-" in intake_wf["concurrency"]["group"]
+    assert "cns-intake-" in intake_wf["concurrency"]["group"]
     assert intake_wf["permissions"] == {"contents": "write"}
 
     # Zero direct `${{ github.event.client_payload.* }}` interpolation anywhere
@@ -171,21 +171,21 @@ def test_ci_workflows_valid_yaml_and_security_invariants() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Embedded `eos-intake.yml` Intake Script Execution (card | inbox | snapshot)
+# 2. Embedded `cns-intake.yml` Intake Script Execution (card | inbox | snapshot)
 # ---------------------------------------------------------------------------
 
 
 def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "intake_repo")
     # Enable multi_user mode to prove external-webhook cards are NEVER auto-approved
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\nmodules: []\nteam:\n  mode: multi_user\n  leader: owner\n",
         encoding="utf-8",
     )
 
-    intake_wf = yaml.safe_load((ROOT / "examples" / "ci" / "eos-intake.yml").read_text(encoding="utf-8"))
-    script_src = _extract_embedded_python(intake_wf["jobs"]["eos-intake"]["steps"][3]["run"])
+    intake_wf = yaml.safe_load((ROOT / "examples" / "ci" / "cns-intake.yml").read_text(encoding="utf-8"))
+    script_src = _extract_embedded_python(intake_wf["jobs"]["cns-intake"]["steps"][3]["run"])
     script_file = tmp_path / "run_intake.py"
     script_file.write_text(script_src, encoding="utf-8")
 
@@ -202,13 +202,13 @@ def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) 
     }
     env = {
         **os.environ,
-        "EOS_INTAKE_PAYLOAD": json.dumps(card_payload),
-        "EOS_INTAKE_ACTOR": "zapier-bot",
+        "CNS_INTAKE_PAYLOAD": json.dumps(card_payload),
+        "CNS_INTAKE_ACTOR": "zapier-bot",
     }
     res = subprocess.run([sys.executable, str(script_file)], cwd=repo, env=env, capture_output=True, text=True)
     assert res.returncode == 0, res.stdout + res.stderr
 
-    card_path = ep_dir / "_eos" / "work" / "BUG-01.md"
+    card_path = ep_dir / "_cns" / "work" / "BUG-01.md"
     assert card_path.is_file()
     parsed = epic_mod.parse_card(card_path)
     assert parsed.error is None
@@ -224,9 +224,9 @@ def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) 
     assert "\x1b" not in parsed.body
     assert "\u202e" not in parsed.body
     # Must NOT be auto-approved in multi_user mode
-    sha = eos_security.canonical_card_execution_hash(parsed.meta, parsed.body)
-    assert not eos_security.is_card_approved(repo, f"{ep_dir.name}/BUG-01", sha)
-    with pytest.raises((eos_security.ConsentRequiredError, eos_trust.DangerousCardError)):
+    sha = cns_security.canonical_card_execution_hash(parsed.meta, parsed.body)
+    assert not cns_security.is_card_approved(repo, f"{ep_dir.name}/BUG-01", sha)
+    with pytest.raises((cns_security.ConsentRequiredError, cns_trust.DangerousCardError)):
         epic_mod.claim_card(epic_mod.load_epic(ep_dir), "BUG-01", agent="worker-1")
 
     # 2) mode=inbox
@@ -239,7 +239,7 @@ def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) 
     res2 = subprocess.run(
         [sys.executable, str(script_file)],
         cwd=repo,
-        env={**os.environ, "EOS_INTAKE_PAYLOAD": json.dumps(inbox_payload), "EOS_INTAKE_ACTOR": "typeform"},
+        env={**os.environ, "CNS_INTAKE_PAYLOAD": json.dumps(inbox_payload), "CNS_INTAKE_ACTOR": "typeform"},
         capture_output=True,
         text=True,
     )
@@ -263,7 +263,7 @@ def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) 
     res3 = subprocess.run(
         [sys.executable, str(script_file)],
         cwd=repo,
-        env={**os.environ, "EOS_INTAKE_PAYLOAD": json.dumps(snap_payload), "EOS_INTAKE_ACTOR": "stripe-hook"},
+        env={**os.environ, "CNS_INTAKE_PAYLOAD": json.dumps(snap_payload), "CNS_INTAKE_ACTOR": "stripe-hook"},
         capture_output=True,
         text=True,
     )
@@ -282,7 +282,7 @@ def test_intake_workflow_script_card_inbox_snapshot_and_fencing(tmp_path: Path) 
 
 def test_gh_import_issue_create_dry_run_dedup_and_fencing(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "imp_repo")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\nmodules: []\nteam:\n  mode: multi_user\n  leader: owner\n",
         encoding="utf-8",
@@ -315,7 +315,7 @@ def test_gh_import_issue_create_dry_run_dedup_and_fencing(tmp_path: Path) -> Non
     assert dry_res["dry_run"] is True
     assert dry_res["action"] == "create"
     assert dry_res["id"] == "BUG-01"
-    assert list((ep_dir / "_eos" / "work").glob("*.md")) == []
+    assert list((ep_dir / "_cns" / "work").glob("*.md")) == []
 
     # Real import via --stdin creates BUG-01
     rc, out = _run_gh_cli(
@@ -329,7 +329,7 @@ def test_gh_import_issue_create_dry_run_dedup_and_fencing(tmp_path: Path) -> Non
     assert imp_res["created_by"] == "external-github-issue"
     assert imp_res["external_refs"] == ["https://github.com/acme/demo/issues/42"]
 
-    card_path = ep_dir / "_eos" / "work" / "BUG-01.md"
+    card_path = ep_dir / "_cns" / "work" / "BUG-01.md"
     assert card_path.is_file()
     card = epic_mod.parse_card(card_path)
     assert card.error is None
@@ -349,9 +349,9 @@ def test_gh_import_issue_create_dry_run_dedup_and_fencing(tmp_path: Path) -> Non
     assert "> ## History" in card.body
     assert len(re.findall(r"^##\s+History\s*$", card.body, re.MULTILINE)) == 1
     # Ensure multi_user approval ledger did NOT auto-approve the external card
-    sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-    assert not eos_security.is_card_approved(repo, f"{ep_dir.name}/BUG-01", sha)
-    with pytest.raises(eos_security.ConsentRequiredError):
+    sha = cns_security.canonical_card_execution_hash(card.meta, card.body)
+    assert not cns_security.is_card_approved(repo, f"{ep_dir.name}/BUG-01", sha)
+    with pytest.raises(cns_security.ConsentRequiredError):
         epic_mod.claim_card(epic_mod.load_epic(ep_dir), "BUG-01", agent="worker-1")
 
     # Re-importing same html_url (with trailing slash and new label/body) updates idempotently
@@ -371,7 +371,7 @@ def test_gh_import_issue_create_dry_run_dedup_and_fencing(tmp_path: Path) -> Non
     assert upd_res["created"] is False
     assert upd_res["already_linked"] is True
     assert upd_res["id"] == "BUG-01"
-    assert [p.name for p in sorted((ep_dir / "_eos" / "work").glob("*.md"))] == ["BUG-01.md"]
+    assert [p.name for p in sorted((ep_dir / "_cns" / "work").glob("*.md"))] == ["BUG-01.md"]
 
     reloaded = epic_mod.parse_card(card_path)
     assert "confirmed" in reloaded.lst("tags")
@@ -392,7 +392,7 @@ def test_gh_import_issue_stage_override(tmp_path: Path) -> None:
     res = gh_bridge.import_issue(ep_dir, issue, stage="S1")
     assert res["id"] == "S1-01"
     assert res["stage"] == "S1"
-    assert (ep_dir / "_eos" / "work" / "S1-01.md").is_file()
+    assert (ep_dir / "_cns" / "work" / "S1-01.md").is_file()
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +422,7 @@ def test_gh_format_pr_comment_with_evidence_hashes_and_verify_receipts(tmp_path:
     assert fail_rec["exit_code"] == 1
 
     epic_mod.set_status(ep, "S1-01", "done", "Verified and completed")
-    s1_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    s1_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     expected_sha = s1_card.evidence_hashes[pass_rec["receipt_path"]]
     assert expected_sha.startswith("sha256:")
 
@@ -452,7 +452,7 @@ def test_gh_format_pr_comment_with_evidence_hashes_and_verify_receipts(tmp_path:
     assert parsed["cards"][1]["verify_receipts"][0]["status"] == "FAIL"
     assert parsed["cards"][1]["verify_receipts"][0]["exit_code"] == 1
 
-    with pytest.raises(epic_mod.EosError, match="not found"):
+    with pytest.raises(epic_mod.CnsError, match="not found"):
         gh_bridge.format_pr_comment(ep_dir, ["S1-99"])
 
 
@@ -492,7 +492,7 @@ def test_gh_sync_plan_all_four_buckets_read_only(tmp_path: Path) -> None:
 
     before_snapshot = {
         p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted((ep_dir / "_eos" / "work").glob("*.md"))
+        for p in sorted((ep_dir / "_cns" / "work").glob("*.md"))
     }
 
     issues_feed = [
@@ -546,7 +546,7 @@ def test_gh_sync_plan_all_four_buckets_read_only(tmp_path: Path) -> None:
 
     after_snapshot = {
         p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted((ep_dir / "_eos" / "work").glob("*.md"))
+        for p in sorted((ep_dir / "_cns" / "work").glob("*.md"))
     }
     assert before_snapshot == after_snapshot
 
@@ -624,8 +624,8 @@ def test_validate_detects_open_duplicate_across_intervening_closed_card(tmp_path
 
 def test_intake_neutralizes_eos_history_heading_and_escapes_attrs(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "intake_heading_repo")
-    intake_wf = yaml.safe_load((ROOT / "examples" / "ci" / "eos-intake.yml").read_text(encoding="utf-8"))
-    script_src = _extract_embedded_python(intake_wf["jobs"]["eos-intake"]["steps"][3]["run"])
+    intake_wf = yaml.safe_load((ROOT / "examples" / "ci" / "cns-intake.yml").read_text(encoding="utf-8"))
+    script_src = _extract_embedded_python(intake_wf["jobs"]["cns-intake"]["steps"][3]["run"])
     script_file = tmp_path / "run_intake_heading.py"
     script_file.write_text(script_src, encoding="utf-8")
 
@@ -638,13 +638,13 @@ def test_intake_neutralizes_eos_history_heading_and_escapes_attrs(tmp_path: Path
     }
     env = {
         **os.environ,
-        "EOS_INTAKE_PAYLOAD": json.dumps(payload),
-        "EOS_INTAKE_ACTOR": 'actor"quoted',
-        "EOS_INTAKE_REF": "main",
+        "CNS_INTAKE_PAYLOAD": json.dumps(payload),
+        "CNS_INTAKE_ACTOR": 'actor"quoted',
+        "CNS_INTAKE_REF": "main",
     }
     proc = subprocess.run([sys.executable, str(script_file)], cwd=repo, env=env, text=True, capture_output=True)
     assert proc.returncode == 0, proc.stderr
-    card_text = (ep_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    card_text = (ep_dir / "_cns" / "work" / "S1-01.md").read_text(encoding="utf-8")
     assert 'source="zapier&quot;bad&lt;tag&gt;"' in card_text
     assert 'actor="actor&quot;quoted"' in card_text
     # Exactly one top-level `## History` heading (the real EOS one), injected one demoted to `### History`

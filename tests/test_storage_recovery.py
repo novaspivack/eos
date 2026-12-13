@@ -20,7 +20,7 @@ def registry(tmp_path):
 @pytest.mark.parametrize('point',['before_switch','after_switch'])
 def test_process_crash_has_readable_authority_and_recoverable_dead_lock(registry,point):
     epic,data=registry
-    result=subprocess.run([sys.executable,str(Path(store.__file__)),'migrate','--epic',str(epic)],env={**os.environ,'EOS_TEST_CRASH':point},capture_output=True)
+    result=subprocess.run([sys.executable,str(Path(store.__file__)),'migrate','--epic',str(epic)],env={**os.environ,'CNS_TEST_CRASH':point},capture_output=True)
     assert result.returncode==97
     assert store.read_registry(epic)==data
     assert store.recover(epic)['lock']=='removed dead-owner lock'

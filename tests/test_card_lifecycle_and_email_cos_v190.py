@@ -20,10 +20,10 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_card_lifecycle  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_remote_transport  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_remote_transport  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -58,15 +58,15 @@ def _make_epic(
     private: bool = False,
 ) -> Path:
     ep_dir = repo / rel_epic
-    eos_dir = ep_dir / "_eos"
-    (eos_dir / "work").mkdir(parents=True, exist_ok=True)
+    cns_dir = ep_dir / "_eos"
+    (cns_dir / "work").mkdir(parents=True, exist_ok=True)
     priv_line = "private: true\nvisibility: private\n" if private else ""
-    (eos_dir / "EPIC.md").write_text(
+    (cns_dir / "EPIC.md").write_text(
         f"---\nid: {epic_id}\ntitle: Test Epic\nstatus: active\n{priv_line}---\n\n# {epic_id}\n",
         encoding="utf-8",
     )
-    (eos_dir / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
-    (eos_dir / "STATE.md").write_text("# State\n", encoding="utf-8")
+    (cns_dir / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
+    (cns_dir / "STATE.md").write_text("# State\n", encoding="utf-8")
     return ep_dir
 
 
@@ -123,7 +123,7 @@ def _write_card(
 
 
 def test_archive_trash_gate_exhaustive_160_states() -> None:
-    actions = eos_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS
+    actions = cns_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS
     assert len(actions) == 5
 
     count = 0
@@ -136,7 +136,7 @@ def test_archive_trash_gate_exhaustive_160_states() -> None:
         (False, True),
     ):
         count += 1
-        dec = eos_card_lifecycle.evaluate_card_archive_trash_gate(
+        dec = cns_card_lifecycle.evaluate_card_archive_trash_gate(
             action,
             actor_human,
             claimed,
@@ -144,7 +144,7 @@ def test_archive_trash_gate_exhaustive_160_states() -> None:
             confirm,
             priv_ok,
         )
-        assert dec in eos_card_lifecycle.CARD_ARCHIVE_TRASH_GATE_DECISIONS
+        assert dec in cns_card_lifecycle.CARD_ARCHIVE_TRASH_GATE_DECISIONS
 
         if not priv_ok:
             assert dec == "deny_private_boundary_violation"
@@ -168,7 +168,7 @@ def test_archive_trash_gate_exhaustive_160_states() -> None:
             assert dec == "deny_restore_not_in_trash"
 
     assert count == 160
-    assert eos_card_lifecycle.evaluate_card_archive_trash_gate("unknown", True, False, True, True, True) == "deny_invalid_action"
+    assert cns_card_lifecycle.evaluate_card_archive_trash_gate("unknown", True, False, True, True, True) == "deny_invalid_action"
 
 
 def test_owner_email_cos_gate_exhaustive_64_states() -> None:
@@ -183,7 +183,7 @@ def test_owner_email_cos_gate_exhaustive_64_states() -> None:
         (False, True),
     ):
         count += 1
-        dec = eos_email_cos.evaluate_owner_email_cos_gate(
+        dec = cns_email_cos.evaluate_owner_email_cos_gate(
             spf,
             dkim,
             dmarc,
@@ -191,7 +191,7 @@ def test_owner_email_cos_gate_exhaustive_64_states() -> None:
             not_loop,
             not_replayed,
         )
-        assert dec in eos_email_cos.OWNER_EMAIL_COS_GATE_DECISIONS
+        assert dec in cns_email_cos.OWNER_EMAIL_COS_GATE_DECISIONS
         if spf and dkim and dmarc and is_owner and not_loop and not_replayed:
             assert dec == "allow_owner_cos_dispatch"
             allow_count += 1
@@ -212,14 +212,14 @@ def test_archive_unarchive_preserves_metadata_and_history(tmp_path: Path) -> Non
     ep = _make_epic(repo)
     _write_card(ep, "S1-01", status="done", extra_history="- 2026-12-09 09:00 ET — Initial creation.")
 
-    arch_res = eos_card_lifecycle.archive_card(repo, ep, "S1-01", actor="human", reason="Superseded by S1-02")
+    arch_res = cns_card_lifecycle.archive_card(repo, ep, "S1-01", actor="human", reason="Superseded by S1-02")
     assert arch_res["ok"] is True
     assert arch_res["gate_decision"] == "allow_archive"
     assert not (ep / "_eos" / "work" / "S1-01.md").exists()
     arch_file = ep / "_eos" / "archive" / "S1-01.md"
     assert arch_file.is_file()
 
-    archived = eos_card_lifecycle.list_archived_cards(repo, ep)
+    archived = cns_card_lifecycle.list_archived_cards(repo, ep)
     assert [c["id"] for c in archived] == ["S1-01"]
     assert archived[0]["status"] == "done"
     assert archived[0]["archived_reason"] == "Superseded by S1-02"
@@ -228,7 +228,7 @@ def test_archive_unarchive_preserves_metadata_and_history(tmp_path: Path) -> Non
     assert "Initial creation." in arch_text
     assert "archived by human (Superseded by S1-02)" in arch_text
 
-    unarch_res = eos_card_lifecycle.unarchive_card(repo, ep, "S1-01", actor="human", reason="Re-opened")
+    unarch_res = cns_card_lifecycle.unarchive_card(repo, ep, "S1-01", actor="human", reason="Re-opened")
     assert unarch_res["ok"] is True
     assert not arch_file.exists()
     work_file = ep / "_eos" / "work" / "S1-01.md"
@@ -249,57 +249,57 @@ def test_trash_restore_and_human_only_purge(tmp_path: Path) -> None:
     _write_card(ep, "S1-CLAIMED", status="in_progress", agent="worker-1")
 
     # Claimed card cannot be archived or trashed
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_claim:
-        eos_card_lifecycle.archive_card(repo, ep, "S1-CLAIMED")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_claim:
+        cns_card_lifecycle.archive_card(repo, ep, "S1-CLAIMED")
     assert exc_claim.value.decision == "deny_card_claimed"
 
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_claim_trash:
-        eos_card_lifecycle.trash_card(repo, ep, "S1-CLAIMED")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_claim_trash:
+        cns_card_lifecycle.trash_card(repo, ep, "S1-CLAIMED")
     assert exc_claim_trash.value.decision == "deny_card_claimed"
 
     # Restore fails when card is not in trash
-    with pytest.raises(eos_card_lifecycle.CardLifecycleNotFoundError) as exc_rest:
-        eos_card_lifecycle.restore_card(repo, ep, "S1-01")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleNotFoundError) as exc_rest:
+        cns_card_lifecycle.restore_card(repo, ep, "S1-01")
     assert exc_rest.value.decision == "deny_restore_not_in_trash"
 
     # Trash S1-01 and S1-02, then restore S1-01
-    eos_card_lifecycle.trash_card(repo, ep, "S1-01", actor="human", reason="Duplicate")
-    eos_card_lifecycle.trash_card(repo, ep, "S1-02", actor="human", reason="Obsolete")
-    assert [c["id"] for c in eos_card_lifecycle.list_trashed_cards(repo, ep)] == ["S1-01", "S1-02"]
+    cns_card_lifecycle.trash_card(repo, ep, "S1-01", actor="human", reason="Duplicate")
+    cns_card_lifecycle.trash_card(repo, ep, "S1-02", actor="human", reason="Obsolete")
+    assert [c["id"] for c in cns_card_lifecycle.list_trashed_cards(repo, ep)] == ["S1-01", "S1-02"]
 
-    eos_card_lifecycle.restore_card(repo, ep, "S1-01", actor="human", reason="Keep it")
+    cns_card_lifecycle.restore_card(repo, ep, "S1-01", actor="human", reason="Keep it")
     assert (ep / "_eos" / "work" / "S1-01.md").is_file()
-    assert [c["id"] for c in eos_card_lifecycle.list_trashed_cards(repo, ep)] == ["S1-02"]
+    assert [c["id"] for c in cns_card_lifecycle.list_trashed_cards(repo, ep)] == ["S1-02"]
 
     # Autonomous agents can NEVER purge trashed cards (even with confirm_purge=True, select_all=True)
     for bad_actor in ("agent", "cos-agent", "worker-1", "autopilot", "bot"):
-        with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_bot:
-            eos_card_lifecycle.purge_trashed_cards(
+        with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_bot:
+            cns_card_lifecycle.purge_trashed_cards(
                 repo, ep, ["S1-02"], actor=bad_actor, confirm_purge=True, select_all=True
             )
         assert exc_bot.value.decision == "deny_purge_human_only"
     assert (ep / "_eos" / "trash" / "S1-02.md").is_file()
 
     # Human without confirm_purge=True is refused
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_conf:
-        eos_card_lifecycle.purge_trashed_cards(repo, ep, ["S1-02"], actor="human", confirm_purge=False)
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_conf:
+        cns_card_lifecycle.purge_trashed_cards(repo, ep, ["S1-02"], actor="human", confirm_purge=False)
     assert exc_conf.value.decision == "deny_purge_requires_confirm"
     assert (ep / "_eos" / "trash" / "S1-02.md").is_file()
 
     # Human cannot purge a card still in work/
-    with pytest.raises(eos_card_lifecycle.CardLifecycleNotFoundError) as exc_not_trash:
-        eos_card_lifecycle.purge_trashed_cards(repo, ep, ["S1-03"], actor="human", confirm_purge=True)
+    with pytest.raises(cns_card_lifecycle.CardLifecycleNotFoundError) as exc_not_trash:
+        cns_card_lifecycle.purge_trashed_cards(repo, ep, ["S1-03"], actor="human", confirm_purge=True)
     assert exc_not_trash.value.decision == "deny_purge_not_in_trash"
 
     # Human explicit select_all purge deletes trashed items cleanly
-    eos_card_lifecycle.trash_card(repo, ep, "S1-03", actor="human", reason="Cleanup")
-    purge_res = eos_card_lifecycle.purge_trashed_cards(
+    cns_card_lifecycle.trash_card(repo, ep, "S1-03", actor="human", reason="Cleanup")
+    purge_res = cns_card_lifecycle.purge_trashed_cards(
         repo, ep, None, actor="human", confirm_purge=True, select_all=True
     )
     assert purge_res["ok"] is True
     assert purge_res["purged_ids"] == ["S1-02", "S1-03"]
     assert purge_res["count"] == 2
-    assert eos_card_lifecycle.list_trashed_cards(repo, ep) == []
+    assert cns_card_lifecycle.list_trashed_cards(repo, ep) == []
 
 
 def test_private_card_archive_and_trash_never_leak_to_tracked_paths(tmp_path: Path) -> None:
@@ -308,19 +308,19 @@ def test_private_card_archive_and_trash_never_leak_to_tracked_paths(tmp_path: Pa
     _write_card(tracked_ep, "CRM-01", visibility="private", tags=["crm"])
 
     # Private card inside a tracked epic MUST NOT be moved into tracked archive/ or trash/
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_arch:
-        eos_card_lifecycle.archive_card(repo, tracked_ep, "CRM-01")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_arch:
+        cns_card_lifecycle.archive_card(repo, tracked_ep, "CRM-01")
     assert exc_arch.value.decision == "deny_private_boundary_violation"
 
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_tr:
-        eos_card_lifecycle.trash_card(repo, tracked_ep, "CRM-01")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_tr:
+        cns_card_lifecycle.trash_card(repo, tracked_ep, "CRM-01")
     assert exc_tr.value.decision == "deny_private_boundary_violation"
 
     # Private card in gitignored private epic moves strictly to <private_epic>/_eos/{archive,trash}/
     priv_ep = _make_epic(repo, ".eos-local/streams/inbox", epic_id="EPIC_000_INB", private=True)
     _write_card(priv_ep, "INB-20261209-001", visibility="private", tags=["private-email"])
 
-    arch_res = eos_card_lifecycle.archive_card(repo, priv_ep, "INB-20261209-001", actor="human")
+    arch_res = cns_card_lifecycle.archive_card(repo, priv_ep, "INB-20261209-001", actor="human")
     assert arch_res["is_private"] is True
     arch_file = priv_ep / "_eos" / "archive" / "INB-20261209-001.md"
     assert arch_file.is_file()
@@ -328,7 +328,7 @@ def test_private_card_archive_and_trash_never_leak_to_tracked_paths(tmp_path: Pa
         assert stat.S_IMODE(arch_file.stat().st_mode) == 0o600
 
     # Trash from archive -> restore -> purge
-    tr_res = eos_card_lifecycle.trash_card(repo, priv_ep, "INB-20261209-001", actor="human")
+    tr_res = cns_card_lifecycle.trash_card(repo, priv_ep, "INB-20261209-001", actor="human")
     assert tr_res["trashed_from"] == "archive"
     tr_file = priv_ep / "_eos" / "trash" / "INB-20261209-001.md"
     assert tr_file.is_file()
@@ -337,7 +337,7 @@ def test_private_card_archive_and_trash_never_leak_to_tracked_paths(tmp_path: Pa
     ls_out = _run_git(repo, "ls-files").stdout
     assert "INB-20261209-001" not in ls_out
 
-    eos_card_lifecycle.restore_card(repo, priv_ep, "INB-20261209-001", actor="human")
+    cns_card_lifecycle.restore_card(repo, priv_ep, "INB-20261209-001", actor="human")
     assert (priv_ep / "_eos" / "work" / "INB-20261209-001.md").is_file()
 
 
@@ -348,10 +348,10 @@ def test_private_card_archive_and_trash_never_leak_to_tracked_paths(tmp_path: Pa
 
 def test_init_local_email_bridge_0600_and_quarantine_untrusted(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
-    init_res = eos_email_cos.init_local_email_bridge(
+    init_res = cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@novaspivack.com"],
-        inbox_address="nova+eos-inbox@novaspivack.com",
+        inbox_address="nova+cns-inbox@novaspivack.com",
         backend="gmail",
     )
     assert init_res["ok"] is True
@@ -360,9 +360,9 @@ def test_init_local_email_bridge_0600_and_quarantine_untrusted(tmp_path: Path) -
     if os.name != "nt":
         assert stat.S_IMODE(cfg_path.stat().st_mode) == 0o600
 
-    # Compatible with eos_intake.load_inbox_bridge_config
-    loaded_cfg = eos_intake.load_inbox_bridge_config(repo)
-    assert loaded_cfg["expected_recipient_alias"] == "nova+eos-inbox@novaspivack.com"
+    # Compatible with cns_intake.load_inbox_bridge_config
+    loaded_cfg = cns_intake.load_inbox_bridge_config(repo)
+    assert loaded_cfg["expected_recipient_alias"] == "nova+cns-inbox@novaspivack.com"
 
     # Untrusted / spoofed / missing-auth / loop emails NEVER invoke cos_handler
     called: list[dict] = []
@@ -433,7 +433,7 @@ def test_init_local_email_bridge_0600_and_quarantine_untrusted(tmp_path: Path) -
     ]
 
     for idx, email_item in enumerate(spoofed_cases):
-        res = eos_email_cos.process_owner_email_cos(
+        res = cns_email_cos.process_owner_email_cos(
             repo,
             email_item,
             cos_handler=_spy_cos,
@@ -450,10 +450,10 @@ def test_init_local_email_bridge_0600_and_quarantine_untrusted(tmp_path: Path) -
 def test_authenticated_owner_email_cos_dispatch_threaded_reply_and_replay(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
     _make_epic(repo)
-    eos_email_cos.init_local_email_bridge(
+    cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@novaspivack.com"],
-        inbox_address="nova+eos-inbox@novaspivack.com",
+        inbox_address="nova+cns-inbox@novaspivack.com",
         backend="gmail",
     )
 
@@ -474,7 +474,7 @@ def test_authenticated_owner_email_cos_dispatch_threaded_reply_and_replay(tmp_pa
         "authentication_results": "mx.google.com; spf=pass; dkim=pass; dmarc=pass",
     }
 
-    res = eos_email_cos.process_owner_email_cos(
+    res = cns_email_cos.process_owner_email_cos(
         repo,
         owner_mail,
         cos_handler=_cos_handler,
@@ -494,7 +494,7 @@ def test_authenticated_owner_email_cos_dispatch_threaded_reply_and_replay(tmp_pa
     assert len(seen_prompts) == 1
 
     # Replay of exact same Message-ID MUST fail closed and quarantine!
-    replay_res = eos_email_cos.process_owner_email_cos(
+    replay_res = cns_email_cos.process_owner_email_cos(
         repo,
         owner_mail,
         cos_handler=_cos_handler,
@@ -513,10 +513,10 @@ def test_authenticated_owner_email_cos_dispatch_threaded_reply_and_replay(tmp_pa
 
 def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
-    eos_email_cos.init_local_email_bridge(
+    cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@novaspivack.com"],
-        inbox_address="nova+eos-inbox@novaspivack.com",
+        inbox_address="nova+cns-inbox@novaspivack.com",
         backend="resend",
     )
 
@@ -527,7 +527,7 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
         return {"id": f"sent-{len(sent_envelopes)}"}
 
     # Secret & .eos-local path scrubbing on draft
-    draft = eos_email_cos.draft_outbound_email(
+    draft = cns_email_cos.draft_outbound_email(
         repo,
         to="owner@novaspivack.com",
         subject="Daily Briefing",
@@ -540,8 +540,8 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     assert draft["is_owner_recipient"] is True
 
     # Unscrubbed inline payload passed directly to send_outbound_email fails closed
-    with pytest.raises(eos_email_cos.EmailCosAuthorizationError) as exc_sec:
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_email_cos.EmailCosAuthorizationError) as exc_sec:
+        cns_email_cos.send_outbound_email(
             repo,
             {
                 "to": ["owner@novaspivack.com"],
@@ -556,8 +556,8 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     assert exc_sec.value.decision == "deny_privacy_unredacted"
 
     # Owner-addressed briefings allowed across all 4 backends & recorded in ledger
-    for idx, bkend in enumerate(eos_email_cos.OUTBOUND_EMAIL_BACKENDS):
-        d = eos_email_cos.draft_outbound_email(
+    for idx, bkend in enumerate(cns_email_cos.OUTBOUND_EMAIL_BACKENDS):
+        d = cns_email_cos.draft_outbound_email(
             repo,
             to="owner@novaspivack.com",
             subject=f"Briefing {bkend}",
@@ -566,7 +566,7 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
             thread_id=f"thread-{bkend}",
             now_ts=1_700_001_010.0 + idx,
         )
-        s = eos_email_cos.send_outbound_email(
+        s = cns_email_cos.send_outbound_email(
             repo,
             d["draft_id"],
             actor="agent",
@@ -577,7 +577,7 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
         assert s["backend"] == bkend
 
     # Third-party email blocked for autonomous agent without bounded mandate
-    ext_draft = eos_email_cos.draft_outbound_email(
+    ext_draft = cns_email_cos.draft_outbound_email(
         repo,
         to="partner@external.example",
         subject="External update",
@@ -588,8 +588,8 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     )
     assert ext_draft["is_owner_recipient"] is False
 
-    with pytest.raises(eos_email_cos.EmailCosAuthorizationError) as exc_bot:
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_email_cos.EmailCosAuthorizationError) as exc_bot:
+        cns_email_cos.send_outbound_email(
             repo,
             ext_draft["draft_id"],
             actor="agent",
@@ -599,8 +599,8 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     assert exc_bot.value.decision == "deny_autonomous_live_send"
 
     # Third-party email blocked for human without human_approved=True or wrong TOCTOU hash
-    with pytest.raises(eos_email_cos.EmailCosAuthorizationError) as exc_no_app:
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_email_cos.EmailCosAuthorizationError) as exc_no_app:
+        cns_email_cos.send_outbound_email(
             repo,
             ext_draft["draft_id"],
             actor="human",
@@ -611,8 +611,8 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
         )
     assert exc_no_app.value.decision == "deny_missing_human_approval"
 
-    with pytest.raises(eos_email_cos.EmailCosAuthorizationError) as exc_toctou:
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_email_cos.EmailCosAuthorizationError) as exc_toctou:
+        cns_email_cos.send_outbound_email(
             repo,
             ext_draft["draft_id"],
             actor="human",
@@ -624,7 +624,7 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     assert exc_toctou.value.decision == "deny_toctou_hash_mismatch"
 
     # Human approved + matching TOCTOU hash succeeds (5th email in hour)
-    ext_res = eos_email_cos.send_outbound_email(
+    ext_res = cns_email_cos.send_outbound_email(
         repo,
         ext_draft["draft_id"],
         actor="human",
@@ -637,7 +637,7 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     assert ext_res["auth_mode"] == "human_toctou_approved"
 
     # 6th email within 1 hour trips physical rate fuse (max_emails_per_hour=5)
-    d6 = eos_email_cos.draft_outbound_email(
+    d6 = cns_email_cos.draft_outbound_email(
         repo,
         to="owner@novaspivack.com",
         subject="Sixth email",
@@ -646,8 +646,8 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
         thread_id="thread-6",
         now_ts=1_700_001_030.0,
     )
-    with pytest.raises(eos_remote_transport.RemoteTransportRateLimitError) as exc_fuse:
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_remote_transport.RemoteTransportRateLimitError) as exc_fuse:
+        cns_email_cos.send_outbound_email(
             repo,
             d6["draft_id"],
             actor="agent",
@@ -657,7 +657,7 @@ def test_outbound_email_backends_scrubbing_rate_fuse_and_human_wall(tmp_path: Pa
     assert exc_fuse.value.code == "rate_limit_exceeded"
 
     # Ledger has all 5 sent entries
-    effects = eos_remote_transport.query_external_effects(repo)
+    effects = cns_remote_transport.query_external_effects(repo)
     assert len(effects) == 5
 
 
@@ -691,7 +691,7 @@ rules:
 
     # Bounded mandate allows agent send to support@partner.example (1st + 2nd on same thread)
     for i in (1, 2):
-        d = eos_email_cos.draft_outbound_email(
+        d = cns_email_cos.draft_outbound_email(
             repo,
             to="support@partner.example",
             subject=f"Ticket update {i}",
@@ -699,7 +699,7 @@ rules:
             thread_id="ticket-42",
             now_ts=1_700_002_000.0 + i,
         )
-        r = eos_email_cos.send_outbound_email(
+        r = cns_email_cos.send_outbound_email(
             repo,
             d["draft_id"],
             actor="agent",
@@ -710,7 +710,7 @@ rules:
         assert r["auth_mode"] == "bounded_decision_mandate"
 
     # 3rd reply on same thread in 24h trips max_replies_per_thread_per_day=2
-    d3 = eos_email_cos.draft_outbound_email(
+    d3 = cns_email_cos.draft_outbound_email(
         repo,
         to="support@partner.example",
         subject="Ticket update 3",
@@ -718,8 +718,8 @@ rules:
         thread_id="ticket-42",
         now_ts=1_700_002_010.0,
     )
-    with pytest.raises(eos_remote_transport.RemoteTransportRateLimitError) as exc_td:
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_remote_transport.RemoteTransportRateLimitError) as exc_td:
+        cns_email_cos.send_outbound_email(
             repo,
             d3["draft_id"],
             actor="agent",
@@ -729,7 +729,7 @@ rules:
     assert exc_td.value.code == "thread_daily_cap_exceeded"
 
     # Different third-party recipient NOT in mandate rule is STILL blocked
-    d_other = eos_email_cos.draft_outbound_email(
+    d_other = cns_email_cos.draft_outbound_email(
         repo,
         to="other@unknown.example",
         subject="Unapproved external",
@@ -737,8 +737,8 @@ rules:
         thread_id="ticket-99",
         now_ts=1_700_002_020.0,
     )
-    with pytest.raises(eos_email_cos.EmailCosAuthorizationError):
-        eos_email_cos.send_outbound_email(
+    with pytest.raises(cns_email_cos.EmailCosAuthorizationError):
+        cns_email_cos.send_outbound_email(
             repo,
             d_other["draft_id"],
             actor="agent",
@@ -757,7 +757,7 @@ def test_launchd_plist_generation_dry_run_and_custom_dir(tmp_path: Path) -> None
     custom_la = tmp_path / "custom_launch_agents"
 
     # Dry run creates zero files
-    dry = eos_email_cos.install_launchd_services(
+    dry = cns_email_cos.install_launchd_services(
         repo,
         services=("dashboard", "email-watcher", "tunnel"),
         launch_agents_dir=custom_la,
@@ -778,7 +778,7 @@ def test_launchd_plist_generation_dry_run_and_custom_dir(tmp_path: Path) -> None
         assert parsed["WorkingDirectory"] == str(repo.resolve())
 
     # Live install into temp launch_agents_dir (never touches real ~/Library/LaunchAgents)
-    inst = eos_email_cos.install_launchd_services(
+    inst = cns_email_cos.install_launchd_services(
         repo,
         services=("dashboard", "email-watcher", "tunnel"),
         launch_agents_dir=custom_la,
@@ -792,7 +792,7 @@ def test_launchd_plist_generation_dry_run_and_custom_dir(tmp_path: Path) -> None
         p = Path(svc_item["path"])
         assert p.is_file()
         loaded = plistlib.loads(p.read_bytes())
-        assert loaded["Label"].startswith("dev.epicos.")
+        assert loaded["Label"].startswith("ai.swarmcns.")
         if svc_item["service"] == "dashboard":
             assert "--port" in loaded["ProgramArguments"]
             assert "8899" in loaded["ProgramArguments"]
@@ -807,20 +807,20 @@ def test_http_style_transport_dry_run_default_cos_and_symlink_guards(tmp_path: P
     ep = _make_epic(repo)
     _write_card(ep, "S1-01", status="todo")
 
-    # Symlinked card refusal in eos_card_lifecycle
+    # Symlinked card refusal in cns_card_lifecycle
     sym_card = ep / "_eos" / "work" / "S1-SYM.md"
     sym_card.symlink_to(ep / "_eos" / "work" / "S1-01.md")
-    with pytest.raises(eos_card_lifecycle.CardLifecycleValidationError):
-        eos_card_lifecycle.archive_card(repo, ep, "S1-SYM")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleValidationError):
+        cns_card_lifecycle.archive_card(repo, ep, "S1-SYM")
 
     # Default CoS handler + self-loop guard + X-EOS-Loop-Guard
-    eos_email_cos.init_local_email_bridge(
+    cns_email_cos.init_local_email_bridge(
         repo,
         owner_emails=["owner@novaspivack.com"],
-        inbox_address="cos@epicos.dev",
+        inbox_address="cos@swarmcns.ai",
         backend="resend",
     )
-    default_res = eos_email_cos.process_owner_email_cos(
+    default_res = cns_email_cos.process_owner_email_cos(
         repo,
         {
             "from": "owner@novaspivack.com",
@@ -836,20 +836,20 @@ def test_http_style_transport_dry_run_default_cos_and_symlink_guards(tmp_path: P
 
     # Self-loop from inbox_address or X-EOS-Loop-Guard is quarantined
     for loop_hdrs, sender in (
-        ({}, "cos@epicos.dev"),
+        ({}, "cos@swarmcns.ai"),
         ({"X-EOS-Loop-Guard": "1"}, "owner@novaspivack.com"),
     ):
-        q = eos_email_cos.process_owner_email_cos(
+        q = cns_email_cos.process_owner_email_cos(
             repo,
             {
                 "from": sender,
                 "subject": "Loop",
                 "body": "Loop body",
-                "message_id": f"<loop-{sender}@epicos.dev>",
+                "message_id": f"<loop-{sender}@swarmcns.ai>",
                 "authentication_results": "mx.google.com; spf=pass; dkim=pass; dmarc=pass",
                 "headers": loop_hdrs,
             },
-            owner_emails=["owner@novaspivack.com", "cos@epicos.dev"],
+            owner_emails=["owner@novaspivack.com", "cos@swarmcns.ai"],
             now_ts=1_700_003_010.0,
         )
         assert q["authorized"] is False
@@ -863,7 +863,7 @@ def test_http_style_transport_dry_run_default_cos_and_symlink_guards(tmp_path: P
         http_calls.append({"url": url, "method": method, "json_body": json_body})
         return {"status": 200, "json": {"id": f"http-{len(http_calls)}", "result": {"id": f"cf-{len(http_calls)}"}}}
 
-    dry_res = eos_email_cos.send_outbound_email(
+    dry_res = cns_email_cos.send_outbound_email(
         repo,
         {
             "to": ["owner@novaspivack.com"],
@@ -885,7 +885,7 @@ def test_http_style_transport_dry_run_default_cos_and_symlink_guards(tmp_path: P
         ("cloudflare", "https://api.cloudflare.com/"),
         ("gmail", "https://gmail.googleapis.com/"),
     ):
-        res = eos_email_cos.send_outbound_email(
+        res = cns_email_cos.send_outbound_email(
             repo,
             {
                 "to": ["owner@novaspivack.com"],

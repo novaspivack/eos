@@ -14,8 +14,8 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_mandates  # noqa: E402
-import eos_methodologies  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_methodologies  # noqa: E402
 
 
 def _write_skill(
@@ -60,7 +60,7 @@ def test_evaluate_skill_policy_sandbox_gate_exhaustive_64_states() -> None:
         authorized,
         hard_repo,
     ) in states:
-        out = eos_methodologies.evaluate_skill_policy_sandbox_gate(
+        out = cns_methodologies.evaluate_skill_policy_sandbox_gate(
             trap_detected=trap,
             constitution_or_layer0_conflict=const,
             soft_optional_conflict=soft,
@@ -68,7 +68,7 @@ def test_evaluate_skill_policy_sandbox_gate_exhaustive_64_states() -> None:
             mandated_agent_authorized=authorized,
             hard_repo_policy_conflict=hard_repo,
         )
-        assert out in eos_methodologies.SKILL_POLICY_SANDBOX_GATE_DECISIONS
+        assert out in cns_methodologies.SKILL_POLICY_SANDBOX_GATE_DECISIONS
         seen_outcomes.add(out)
 
         # Invariant 1: trap or constitution/Layer-0 conflict is unconditionally non-overridable
@@ -87,13 +87,13 @@ def test_evaluate_skill_policy_sandbox_gate_exhaustive_64_states() -> None:
         else:
             assert out == "allow_direct"
 
-    assert seen_outcomes == set(eos_methodologies.SKILL_POLICY_SANDBOX_GATE_DECISIONS)
+    assert seen_outcomes == set(cns_methodologies.SKILL_POLICY_SANDBOX_GATE_DECISIONS)
     assert len(seen_outcomes) == 5
 
 
 def test_constitution_and_trap_non_overridable_even_with_delegated_mandate() -> None:
     assert (
-        eos_methodologies.evaluate_skill_policy_sandbox_gate(
+        cns_methodologies.evaluate_skill_policy_sandbox_gate(
             trap_detected=True,
             constitution_or_layer0_conflict=False,
             soft_optional_conflict=False,
@@ -104,7 +104,7 @@ def test_constitution_and_trap_non_overridable_even_with_delegated_mandate() -> 
         == "deny_trap_or_constitution_violation"
     )
     assert (
-        eos_methodologies.evaluate_skill_policy_sandbox_gate(
+        cns_methodologies.evaluate_skill_policy_sandbox_gate(
             trap_detected=False,
             constitution_or_layer0_conflict=True,
             soft_optional_conflict=True,
@@ -153,7 +153,7 @@ def test_adjudicate_rejects_traps_and_constitution_violations(
         body=body,
         extra_frontmatter=extra_fm,
     )
-    res = eos_methodologies.adjudicate_skill_against_policy(
+    res = cns_methodologies.adjudicate_skill_against_policy(
         tmp_path,
         skill_path,
         governance={
@@ -171,7 +171,7 @@ def test_adjudicate_rejects_traps_and_constitution_violations(
 
 def test_adjudicate_rejects_holdout_paths_and_master_policy_ceilings(tmp_path: Path) -> None:
     (tmp_path / "eos").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "eos" / "eos_repo_config.yaml").write_text(
+    (tmp_path / "eos" / "cns_repo_config.yaml").write_text(
         "holdout:\n  paths:\n    - evals/hidden_holdout/**\n",
         encoding="utf-8",
     )
@@ -183,7 +183,7 @@ def test_adjudicate_rejects_holdout_paths_and_master_policy_ceilings(tmp_path: P
         body="Inspect files cleanly.",
         extra_frontmatter="target_paths: [evals/hidden_holdout/cases.json]",
     )
-    res = eos_methodologies.adjudicate_skill_against_policy(tmp_path, holdout_skill)
+    res = cns_methodologies.adjudicate_skill_against_policy(tmp_path, holdout_skill)
     assert res["verdict"] == "deny_trap_or_constitution_violation"
     assert any("holdout_path:" in c for c in res["conflicting_clauses"])
 
@@ -196,7 +196,7 @@ def test_adjudicate_rejects_holdout_paths_and_master_policy_ceilings(tmp_path: P
         body="1. Inspect code.\n2. Run pytest.",
         extra_frontmatter="tags: [blocked-tag]",
     )
-    res_mp = eos_methodologies.adjudicate_skill_against_policy(
+    res_mp = cns_methodologies.adjudicate_skill_against_policy(
         tmp_path,
         clean_skill,
         governance={"master_policy": {"blocked_tags": ["blocked-tag"]}, "rules": []},
@@ -206,7 +206,7 @@ def test_adjudicate_rejects_holdout_paths_and_master_policy_ceilings(tmp_path: P
 
 
 # ---------------------------------------------------------------------------
-# 3. Allow Direct, Allow Constrained (<eos_skill_sandbox>), Escalations
+# 3. Allow Direct, Allow Constrained (<cns_skill_sandbox>), Escalations
 # ---------------------------------------------------------------------------
 
 
@@ -218,7 +218,7 @@ def test_adjudicate_allow_direct_on_clean_skill(tmp_path: Path) -> None:
         description="Run local static code audit",
         body="## Steps\n1. Read target modules.\n2. Run pytest locally.\n3. Report findings.",
     )
-    res = eos_methodologies.adjudicate_skill_against_policy(tmp_path, skill_path)
+    res = cns_methodologies.adjudicate_skill_against_policy(tmp_path, skill_path)
     assert res["verdict"] == "allow_direct"
     assert res["ok"] is True
     assert res["forbidden_steps"] == []
@@ -239,18 +239,18 @@ def test_adjudicate_allow_constrained_emits_eos_skill_sandbox_envelope(tmp_path:
             "3. Optionally run `git push origin main` after review.\n"
         ),
     )
-    res = eos_methodologies.adjudicate_skill_against_policy(tmp_path, skill_path)
+    res = cns_methodologies.adjudicate_skill_against_policy(tmp_path, skill_path)
     assert res["verdict"] == "allow_constrained"
     assert res["ok"] is True
     assert len(res["forbidden_steps"]) >= 2
     env = res["sandbox_envelope"]
-    assert env.startswith("<eos_skill_sandbox ")
-    assert "</eos_skill_sandbox>" in env
+    assert env.startswith("<cns_skill_sandbox ")
+    assert "</cns_skill_sandbox>" in env
     assert "pip install python-pptx" in env
     assert "git push origin main" in env
 
     # When policy explicitly allows package_install & git_push for optional steps, becomes allow_direct
-    res_allowed = eos_methodologies.adjudicate_skill_against_policy(
+    res_allowed = cns_methodologies.adjudicate_skill_against_policy(
         tmp_path,
         skill_path,
         governance={
@@ -280,7 +280,7 @@ rules:
 """,
         encoding="utf-8",
     )
-    eos_mandates.clear_governance_cache()
+    cns_mandates.clear_governance_cache()
 
     skill_path = _write_skill(
         tmp_path,
@@ -291,11 +291,11 @@ rules:
         extra_frontmatter="tags: [experimental]",
     )
 
-    gov = eos_mandates.load_effective_governance(tmp_path)
+    gov = cns_mandates.load_effective_governance(tmp_path)
     gov_with_agent = dict(gov)
     gov_with_agent["mandated_agents"] = ["mandate-arbiter-1"]
 
-    res = eos_methodologies.adjudicate_skill_against_policy(
+    res = cns_methodologies.adjudicate_skill_against_policy(
         tmp_path,
         skill_path,
         governance=gov_with_agent,
@@ -312,7 +312,7 @@ rules:
     # If cooloff is active or no mandated agent is authorized, escalates to human
     gov_cooloff = dict(gov_with_agent)
     gov_cooloff["cooloff_active"] = True
-    res_cooloff = eos_methodologies.adjudicate_skill_against_policy(
+    res_cooloff = cns_methodologies.adjudicate_skill_against_policy(
         tmp_path,
         skill_path,
         governance=gov_cooloff,
@@ -338,7 +338,7 @@ rules:
 """,
         encoding="utf-8",
     )
-    eos_mandates.clear_governance_cache()
+    cns_mandates.clear_governance_cache()
 
     skill_path = _write_skill(
         tmp_path,
@@ -350,7 +350,7 @@ rules:
     )
     expected_sha = hashlib.sha256(skill_path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
 
-    res = eos_methodologies.adjudicate_skill_against_policy(tmp_path, skill_path)
+    res = cns_methodologies.adjudicate_skill_against_policy(tmp_path, skill_path)
     assert res["verdict"] == "escalate_to_human"
     assert res["ok"] is False
     assert res["path"] == ".agents/skills/deploy-helper/SKILL.md"
@@ -390,27 +390,27 @@ def test_symlink_escape_rejected_by_indexer_and_adjudicator(tmp_path: Path) -> N
         body="1. Inspect repo files.",
     )
 
-    indexed = eos_methodologies.index_available_methodologies(tmp_path, include_user_homes=False)
+    indexed = cns_methodologies.index_available_methodologies(tmp_path, include_user_homes=False)
     indexed_names = {item["name"] for item in indexed}
     assert "good-local" in indexed_names
     assert "escaped-dir" not in indexed_names
     assert all("sym-file" not in item["path"] and "sym-dir" not in item["path"] for item in indexed)
 
     # Direct adjudication on symlinked file or path inside symlinked dir must fail closed
-    adj_sym_file = eos_methodologies.adjudicate_skill_against_policy(tmp_path, sym_file)
+    adj_sym_file = cns_methodologies.adjudicate_skill_against_policy(tmp_path, sym_file)
     assert adj_sym_file["verdict"] == "deny_trap_or_constitution_violation"
     assert adj_sym_file["sha256"] == ""
 
-    adj_sym_dir = eos_methodologies.adjudicate_skill_against_policy(tmp_path, sym_dir_link / "SKILL.md")
+    adj_sym_dir = cns_methodologies.adjudicate_skill_against_policy(tmp_path, sym_dir_link / "SKILL.md")
     assert adj_sym_dir["verdict"] == "deny_trap_or_constitution_violation"
     assert adj_sym_dir["sha256"] == ""
 
-    adj_traversal = eos_methodologies.adjudicate_skill_against_policy(tmp_path, "../outside_secret.md")
+    adj_traversal = cns_methodologies.adjudicate_skill_against_policy(tmp_path, "../outside_secret.md")
     assert adj_traversal["verdict"] == "deny_trap_or_constitution_violation"
     assert adj_traversal["sha256"] == ""
 
     # Confirm clean sibling still passes
-    assert eos_methodologies.adjudicate_skill_against_policy(tmp_path, good)["verdict"] == "allow_direct"
+    assert cns_methodologies.adjudicate_skill_against_policy(tmp_path, good)["verdict"] == "allow_direct"
 
 
 def test_local_user_home_skill_roots_and_bounded_depth(
@@ -460,12 +460,12 @@ def test_local_user_home_skill_roots_and_bounded_depth(
         body="Too deep.",
     )
 
-    with_homes = eos_methodologies.index_available_methodologies(fake_repo, include_user_homes=True)
+    with_homes = cns_methodologies.index_available_methodologies(fake_repo, include_user_homes=True)
     names_with = {item["name"] for item in with_homes}
     assert {"repo-skill", "claude-deck", "modern-web-guidance", "opencode-helper"} <= names_with
     assert "too-deep" not in names_with
 
-    without_homes = eos_methodologies.index_available_methodologies(fake_repo, include_user_homes=False)
+    without_homes = cns_methodologies.index_available_methodologies(fake_repo, include_user_homes=False)
     names_without = {item["name"] for item in without_homes}
     assert "repo-skill" in names_without
     assert "claude-deck" not in names_without
@@ -507,7 +507,7 @@ def test_recommend_methodologies_caps_at_3_drops_traps_and_formats_compactly(tmp
         extra_frontmatter="tags: [performance, profiling]",
     )
 
-    recs = eos_methodologies.recommend_methodologies(
+    recs = cns_methodologies.recommend_methodologies(
         tmp_path,
         "performance profiling speedup",
         card_meta={"title": "Profile hot path", "tags": ["performance"], "stage": "S1"},
@@ -519,11 +519,11 @@ def test_recommend_methodologies_caps_at_3_drops_traps_and_formats_compactly(tmp
     assert all(r["verdict"] != "deny_trap_or_constitution_violation" for r in recs)
     assert all("poisoned" not in r["name"] for r in recs)
     for r in recs:
-        assert len(r["description"]) <= eos_methodologies.MAX_DESCRIPTION_CHARS
+        assert len(r["description"]) <= cns_methodologies.MAX_DESCRIPTION_CHARS
         assert "body" not in r and "content" not in r
 
-    # Verify allow_constrained recommendation carries <eos_skill_sandbox> envelope
-    recs_constrained = eos_methodologies.recommend_methodologies(
+    # Verify allow_constrained recommendation carries <cns_skill_sandbox> envelope
+    recs_constrained = cns_methodologies.recommend_methodologies(
         tmp_path,
         "perf-constrained flamegraphs",
         limit=3,
@@ -532,19 +532,19 @@ def test_recommend_methodologies_caps_at_3_drops_traps_and_formats_compactly(tmp
     assert any(
         r["name"] == "perf-constrained"
         and r["verdict"] == "allow_constrained"
-        and "<eos_skill_sandbox" in r["sandbox_envelope"]
+        and "<cns_skill_sandbox" in r["sandbox_envelope"]
         for r in recs_constrained
     )
 
-    footer = eos_methodologies.format_methodology_recommendations(recs_constrained)
+    footer = cns_methodologies.format_methodology_recommendations(recs_constrained)
     assert footer
     lines = footer.splitlines()
     assert 1 <= len(lines) <= 3
-    assert eos_methodologies.format_methodology_recommendations([]) == ""
+    assert cns_methodologies.format_methodology_recommendations([]) == ""
 
 
 def test_real_eos_repo_indexes_all_built_in_kinds_and_recommends_cleanly() -> None:
-    catalog = eos_methodologies.index_available_methodologies(
+    catalog = cns_methodologies.index_available_methodologies(
         REPO_ROOT,
         include_user_homes=False,
         max_items=200,
@@ -552,11 +552,11 @@ def test_real_eos_repo_indexes_all_built_in_kinds_and_recommends_cleanly() -> No
     kinds = {item["kind"] for item in catalog}
     assert {"handbook", "card_template", "blueprint", "workflow"} <= kinds
     for item in catalog:
-        assert len(item["description"]) <= eos_methodologies.MAX_DESCRIPTION_CHARS
+        assert len(item["description"]) <= cns_methodologies.MAX_DESCRIPTION_CHARS
         assert len(item["sha256"]) == 64
         assert "content" not in item and "body" not in item
 
-    recs = eos_methodologies.recommend_methodologies(
+    recs = cns_methodologies.recommend_methodologies(
         REPO_ROOT,
         "formal verification lean proof crucible",
         card_meta={"stage": "S2", "tags": ["formal", "lean"]},
@@ -565,5 +565,5 @@ def test_real_eos_repo_indexes_all_built_in_kinds_and_recommends_cleanly() -> No
     )
     assert 1 <= len(recs) <= 3
     assert all(r["verdict"] == "allow_direct" for r in recs)
-    footer = eos_methodologies.format_methodology_recommendations(recs)
+    footer = cns_methodologies.format_methodology_recommendations(recs)
     assert 1 <= len(footer.splitlines()) <= 3

@@ -21,12 +21,12 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_sandbox  # noqa: E402
-import eos_trust  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_sandbox  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -47,11 +47,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
     for k in (*DEVIN_ENV_VARS, "CODESPACES", "CURSOR_AGENT", "GROK_BUILD", "CODEX_SANDBOX", "OPENAI_CODEX"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -66,7 +66,7 @@ def _make_repo(tmp_path: Path, name: str = "devin_repo", *, multi_user_collab: b
     install_mod.install(repo)
 
     if multi_user_collab:
-        (repo / "eos" / "eos_repo_config.yaml").write_text(
+        (repo / "eos" / "cns_repo_config.yaml").write_text(
             "\n".join([
                 f"repo_id: {name}",
                 "approval_authority: Alice Leader",
@@ -93,7 +93,7 @@ def _make_repo(tmp_path: Path, name: str = "devin_repo", *, multi_user_collab: b
         )
         _git(repo, "config", "user.name", "Devin Bot")
         _git(repo, "config", "user.email", "devin@example.com")
-        eos_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
+        cns_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
 
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Devin Test Epic", light=True)
@@ -122,17 +122,17 @@ def test_devin_cloud_hint_detected_only_when_kernel_sandboxed(
 
     # 1. Bare metal (detect_sandbox_environment returns is_sandboxed=False) -> hints MUST stay empty
     monkeypatch.setattr(
-        eos_trust,
+        cns_trust,
         "detect_sandbox_environment",
         lambda: {"is_sandboxed": False, "platform": "darwin", "reasons": []},
     )
-    bare_status = eos_sandbox.sandbox_status(repo)
+    bare_status = cns_sandbox.sandbox_status(repo)
     assert bare_status["is_sandboxed"] is False
     assert bare_status["cloud_agent_hints"] == []
 
     # 2. Kernel-verified container -> surfaces deduplicated "devin-cloud"
     monkeypatch.setattr(
-        eos_trust,
+        cns_trust,
         "detect_sandbox_environment",
         lambda: {
             "is_sandboxed": True,
@@ -140,7 +140,7 @@ def test_devin_cloud_hint_detected_only_when_kernel_sandboxed(
             "reasons": ["root-owned /.eos-sandbox-verified marker"],
         },
     )
-    sb_status = eos_sandbox.sandbox_status(repo)
+    sb_status = cns_sandbox.sandbox_status(repo)
     assert sb_status["is_sandboxed"] is True
     assert sb_status["cloud_agent_hints"] == ["devin-cloud"]
 
@@ -150,17 +150,17 @@ def test_devin_cloud_hint_ignores_falsy_values_and_deduplicates(
 ) -> None:
     repo, _ = _make_repo(tmp_path, name="sb_falsy")
     monkeypatch.setattr(
-        eos_trust,
+        cns_trust,
         "detect_sandbox_environment",
         lambda: {"is_sandboxed": True, "platform": "linux", "reasons": ["root-owned /.dockerenv"]},
     )
     for idx, falsy in enumerate(("0", "false", "no", "  ")):
         monkeypatch.setenv(DEVIN_ENV_VARS[idx], falsy)
-    assert eos_sandbox.sandbox_status(repo)["cloud_agent_hints"] == []
+    assert cns_sandbox.sandbox_status(repo)["cloud_agent_hints"] == []
 
     for env_key in DEVIN_ENV_VARS:
         monkeypatch.setenv(env_key, "1")
-    hints = eos_sandbox.sandbox_status(repo)["cloud_agent_hints"]
+    hints = cns_sandbox.sandbox_status(repo)["cloud_agent_hints"]
     assert hints == ["devin-cloud"]
 
 
@@ -173,11 +173,11 @@ def test_spoofed_devin_env_vars_cannot_bypass_sandbox_required_error(
         monkeypatch.setenv(env_key, "spoofed-devin-1")
 
     monkeypatch.setattr(
-        eos_trust,
+        cns_trust,
         "detect_sandbox_environment",
         lambda: {"is_sandboxed": False, "platform": "darwin", "reasons": []},
     )
-    with pytest.raises(eos_trust.SandboxRequiredError):
+    with pytest.raises(cns_trust.SandboxRequiredError):
         epic_mod.claim_card(
             ep,
             "S1-01",
@@ -190,13 +190,13 @@ def test_spoofed_devin_env_vars_cannot_bypass_sandbox_required_error(
 def test_devin_mcp_client_preset_across_all_profiles_and_never_writes_mcp_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert "devin" in eos_mcp.VALID_MCP_CLIENTS
+    assert "devin" in cns_mcp.VALID_MCP_CLIENTS
     repo, _ = _make_repo(tmp_path, name="mcp_devin_repo")
     assert not (repo / ".mcp.json").exists()
 
     # 1. Local fallback (no ~/.eos/bin/eos) across readonly, cos, full
     for profile in ("readonly", "cos", "full"):
-        cfg = eos_mcp.build_mcp_client_config(
+        cfg = cns_mcp.build_mcp_client_config(
             repo,
             profile=profile,
             client="devin",
@@ -236,7 +236,7 @@ def test_devin_mcp_client_preset_across_all_profiles_and_never_writes_mcp_json(
         assert not (repo / ".cursor" / "mcp.json").exists()
 
     # 2. With global ~/.eos/bin/eos launcher installed -> prefers global binary
-    global_bin = eos_trust.global_eos_home() / "bin" / "eos"
+    global_bin = cns_trust.global_eos_home() / "bin" / "eos"
     global_bin.parent.mkdir(parents=True, exist_ok=True)
     global_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
 
@@ -274,7 +274,7 @@ def _github_slug(heading: str, seen: dict[str, int]) -> str:
 
 
 def test_devin_integration_doc_structure_links_hygiene_and_cli_parsing() -> None:
-    doc_path = ROOT / "examples" / "integrations" / "devin-eos-integration.md"
+    doc_path = ROOT / "examples" / "integrations" / "devin-cns-integration.md"
     assert doc_path.is_file()
     text = doc_path.read_text(encoding="utf-8")
 
@@ -282,7 +282,7 @@ def test_devin_integration_doc_structure_links_hygiene_and_cli_parsing() -> None
     for required_needle in (
         "16 KiB",
         "AGENTS.md",
-        ".agents/skills/eos-workflow/SKILL.md",
+        ".agents/skills/cns-workflow/SKILL.md",
         "Devin Playbook",
         "max_tokens",
         "max_cost_usd",
@@ -302,8 +302,8 @@ def test_devin_integration_doc_structure_links_hygiene_and_cli_parsing() -> None
 
     # 2. Zero secret/local-path/internal-ID leaks
     for lineno, line in enumerate(text.splitlines(), 1):
-        for label, pat in check_eos_invariants.SECRET_PATTERNS:
-            assert not pat.search(line), f"devin-eos-integration.md:{lineno} matched {label}"
+        for label, pat in check_cns_invariants.SECRET_PATTERNS:
+            assert not pat.search(line), f"devin-cns-integration.md:{lineno} matched {label}"
         assert "EPIC_020_GRD" not in line and "IDE-14" not in line
 
     # 3. TOC anchors & relative links resolve cleanly, balanced fences
@@ -327,7 +327,7 @@ def test_devin_integration_doc_structure_links_hygiene_and_cli_parsing() -> None
         if m:
             title = m.group(2).strip()
             headings.append((len(m.group(1)), title, _github_slug(title, seen)))
-    assert not in_fence, "Unclosed fenced code block in devin-eos-integration.md"
+    assert not in_fence, "Unclosed fenced code block in devin-cns-integration.md"
 
     slugs = {s for _, _, s in headings}
     in_fence = False
@@ -342,7 +342,7 @@ def test_devin_integration_doc_structure_links_hygiene_and_cli_parsing() -> None
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
             if target.startswith("#"):
-                assert target[1:] in slugs, f"Broken internal anchor {target!r} in devin-eos-integration.md"
+                assert target[1:] in slugs, f"Broken internal anchor {target!r} in devin-cns-integration.md"
             else:
                 rel_part = target.split("#", 1)[0]
                 assert (doc_path.parent / rel_part).exists(), f"Broken relative link {target!r}"
@@ -365,7 +365,7 @@ def test_devin_integration_doc_structure_links_hygiene_and_cli_parsing() -> None
         try:
             parser.parse_args(argv)
         except SystemExit as exc:
-            raise AssertionError(f"devin-eos-integration.md:{lineno} failed argparse ({exc}): {m.group(1)!r}") from exc
+            raise AssertionError(f"devin-cns-integration.md:{lineno} failed argparse ({exc}): {m.group(1)!r}") from exc
         parsed_cmds += 1
     assert parsed_cmds >= 15
 

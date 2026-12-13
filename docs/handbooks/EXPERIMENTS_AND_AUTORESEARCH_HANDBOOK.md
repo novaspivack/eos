@@ -1,4 +1,4 @@
-# EOS Experiments & AutoResearch Handbook
+# SwarmCNS™ Experiments & AutoResearch Handbook
 
 This handbook explains how to run Git-native benchmark ledgers and Karpathy-style mechanical-oracle AutoResearch optimization ratchets with locked evaluation scripts, greedy or beam-archive selection, and safe discard isolation. It is written for both engineers new to automated optimization loops and ML researchers or formalization leads using the optional `experiments` module.
 
@@ -50,7 +50,7 @@ Suppose an ML engineer wants two parallel agents to minimize validation loss (`v
 1. **Scaffold the AutoResearch wave (`autoresearch` blueprint):** In `specs/EPIC_001_EXP`, the coordinator applies the `autoresearch` blueprint (`metric_name=val_loss`, `metric_direction=min`) and pins `eval.py`'s SHA-256 digest inside `eval_script_sha256` on `EXP-01` and `EXP-02` (`editable_paths: ["train.py"]`, `baseline_value: 2.41`).
 2. **Wave 1 (`greedy` ratchet):** Agent A modifies learning-rate warmup in `train.py` on `EXP-01` (`val_loss = 2.34`), while Agent B tests an optimizer tweak on `EXP-02` in an isolated worktree (`val_loss = 2.48`). Running `epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --restore-discard` verifies `eval.py`'s SHA-256 hasn't changed, marks `EXP-01` as `keep_decision: keep`, marks `EXP-02` as `keep_decision: discard` + `done`, and restores only `train.py` on the discarded checkout without touching `_eos/experiments/ledger.jsonl` or `main`.
 3. **Wave 2 (`beam` archive for a rugged refactor):** Next, the team wants to test multi-step architectural changes that might temporarily dip before paying off. Running `epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3` preserves the top-3 distinct candidates (`keep_decision: beam_keep`).
-4. **Inspect ledger & Dashboard:** Both wins and failures remain permanently logged in `specs/EPIC_001_EXP/_eos/experiments/ledger.jsonl`. Running `epic.py exp compare EXP-01 EXP-02` or opening **Modules ▾ → Experiments** in the EOS Dashboard renders the live leaderboard, wave frontier, and metric deltas.
+4. **Inspect ledger & Dashboard:** Both wins and failures remain permanently logged in `specs/EPIC_001_EXP/_eos/experiments/ledger.jsonl`. Running `epic.py exp compare EXP-01 EXP-02` or opening **Modules ▾ → Experiments** in the SwarmCNS Dashboard renders the live leaderboard, wave frontier, and metric deltas.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -63,11 +63,11 @@ Suppose an ML engineer wants two parallel agents to minimize validation loss (`v
 Enable `modules/experiments/` only in repositories running empirical benchmarks or constructive optimization loops:
 
 ```sh
-# Install or upgrade an existing EOS repository with the experiments module
+# Install or upgrade an existing SwarmCNS repository with the experiments module
 python3 scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
 ```
 
-This installs `eos/modules/experiments/` (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`), adds `experiments` to `eos/eos_repo_config.yaml`, activates the `EXP` work-card stage, and registers `epic.py exp evaluate | compare | leaderboard` plus `snapshot["modules"]["experiments"]` (**Modules ▾ → Experiments** in the EOS Dashboard).
+This installs `eos/modules/experiments/` (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`), adds `experiments` to `eos/cns_repo_config.yaml`, activates the `EXP` work-card stage, and registers `epic.py exp evaluate | compare | leaderboard` plus `snapshot["modules"]["experiments"]` (**Modules ▾ → Experiments** in the SwarmCNS Dashboard).
 
 ### Step 2: Frame Open Questions First (`theory` → `experiments`)
 
@@ -176,12 +176,12 @@ Every `epic.py exp evaluate` run appends one JSON line to `<EPIC>/_eos/experimen
 ### Safe Discard Isolation (No `git reset --hard` on `main`)
 
 > [!CAUTION]
-> **Never run `git reset --hard HEAD~1` on `main` or shared checkouts.** In multi-agent or shared working trees, a hard reset destroys sibling work, uncommitted notes, and EOS ledgers.
+> **Never run `git reset --hard HEAD~1` on `main` or shared checkouts.** In multi-agent or shared working trees, a hard reset destroys sibling work, uncommitted notes, and SwarmCNS ledgers.
 
 `modules/experiments/` enforces non-destructive isolation so failed candidates can be rolled back safely:
 
 - **Use disposable branches or worktrees:** Run active AutoResearch loops on a dedicated branch or isolated `git worktree` (such as `exp/<slug>`).
-- **Use `--restore-discard`:** Before running `eval_cmd`, EOS captures an in-memory snapshot of **only** the declared `editable_paths`. On `discard`, it restores solely those files (or falls back to targeted `git checkout <baseline_sha> -- <editable_path>`), leaving `main`, unrelated edits, and `_eos/experiments/ledger.jsonl` untouched.
+- **Use `--restore-discard`:** Before running `eval_cmd`, SwarmCNS captures an in-memory snapshot of **only** the declared `editable_paths`. On `discard`, it restores solely those files (or falls back to targeted `git checkout <baseline_sha> -- <editable_path>`), leaving `main`, unrelated edits, and `_eos/experiments/ledger.jsonl` untouched.
 
 ### Validation Rules, Anti-Goodhart Warnings & Troubleshooting
 

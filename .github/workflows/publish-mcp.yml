@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   publish-mcp:
-    name: Publish io.github.novaspivack/eos to MCP Registry
+    name: Publish ai.swarmcns/swarmcns to MCP Registry
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     env:
@@ -52,8 +52,32 @@ jobs:
           chmod +x mcp-publisher
           ./mcp-publisher --version
 
-      - name: Authenticate via GitHub OIDC
-        run: ./mcp-publisher login github-oidc
+      - name: Authenticate with Official MCP Registry
+        env:
+          MCP_DNS_PRIVATE_KEY: ${{ secrets.MCP_DNS_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          MCP_SERVER_NAME="$(python3 -c 'import json; print(str(json.load(open("server.json", encoding="utf-8")).get("name", "")).strip())')"
+          if [ -z "${MCP_SERVER_NAME}" ] || [[ "${MCP_SERVER_NAME}" != */* ]]; then
+            echo "ERROR: Invalid server.json name '${MCP_SERVER_NAME}' (expected '<namespace>/<server>')." >&2
+            exit 1
+          fi
+          MCP_NAMESPACE="${MCP_SERVER_NAME%%/*}"
+          if [[ "${MCP_SERVER_NAME}" == io.github.* ]]; then
+            echo "Authenticating via GitHub OIDC for ${MCP_SERVER_NAME}..."
+            ./mcp-publisher login github-oidc
+          else
+            MCP_DOMAIN="$(python3 -c 'import sys; ns = sys.argv[1]; parts = [p for p in ns.split(".") if p]; print(".".join(reversed(parts)))' "${MCP_NAMESPACE}")"
+            if [ -z "${MCP_DNS_PRIVATE_KEY:-}" ]; then
+              echo "ERROR: server.json uses reverse-DNS namespace '${MCP_SERVER_NAME}' (domain '${MCP_DOMAIN}'), which requires MCP DNS auth rather than github-oidc (github-oidc returns HTTP 403 for custom domains)." >&2
+              echo "Action required:" >&2
+              echo "  1. Configure Cloudflare DNS TXT record on '${MCP_DOMAIN}' with: v=MCPv1; k=ed25519; p=<pub>" >&2
+              echo "  2. Set GitHub Actions repository secret MCP_DNS_PRIVATE_KEY to the matching Ed25519 private key." >&2
+              exit 1
+            fi
+            echo "Authenticating via MCP DNS challenge for ${MCP_SERVER_NAME} (domain: ${MCP_DOMAIN})..."
+            ./mcp-publisher login dns --domain "$MCP_DOMAIN" --private-key "$MCP_DNS_PRIVATE_KEY"
+          fi
 
       - name: Publish server.json to Official MCP Registry
         run: |

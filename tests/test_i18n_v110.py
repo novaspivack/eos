@@ -28,7 +28,7 @@ I18N_DIR = ASSETS_DIR / "i18n"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_site  # noqa: E402
+import cns_site  # noqa: E402
 import epic  # noqa: E402
 
 EXPECTED_LOCALES = (
@@ -80,9 +80,9 @@ def _init_test_repo(repo: Path, *, repo_id: str = "i18n-test-repo") -> Path:
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
-    (eos_dir / "eos_repo_config.yaml").write_text(
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
+    (cns_dir / "cns_repo_config.yaml").write_text(
         f"repo_id: {repo_id}\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"
@@ -223,8 +223,8 @@ def test_non_english_translation_coverage_and_zh_variants_differ() -> None:
 
 def test_i18n_locales_json_and_widget_hygiene() -> None:
     locales_raw = (I18N_DIR / "locales.json").read_text(encoding="utf-8")
-    widget_raw = (ASSETS_DIR / "eos-widget.js").read_text(encoding="utf-8")
-    for label, text in (("locales.json", locales_raw), ("eos-widget.js", widget_raw)):
+    widget_raw = (ASSETS_DIR / "cns-widget.js").read_text(encoding="utf-8")
+    for label, text in (("locales.json", locales_raw), ("cns-widget.js", widget_raw)):
         trojan_hits = [hex(ord(ch)) for ch in text if ord(ch) in BIDI_TROJAN_CODEPOINTS]
         assert not trojan_hits, f"BiDi Trojan Source char(s) {trojan_hits} in {label}"
         lowered = text.lower()
@@ -240,7 +240,7 @@ def test_i18n_locales_json_and_widget_hygiene() -> None:
 
 def test_http_server_i18n_endpoints_caching_traversal_and_live_html(tmp_path: Path) -> None:
     repo = _init_test_repo(tmp_path / "srv_repo", repo_id="srv-i18n")
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     host, port = srv.server_address[:2]
@@ -321,7 +321,7 @@ def test_http_server_i18n_endpoints_caching_traversal_and_live_html(tmp_path: Pa
 def test_offline_static_build_embeds_14_bundles_safely_and_parses_in_node(tmp_path: Path) -> None:
     repo = _init_test_repo(tmp_path / "static_repo", repo_id="static-i18n")
     out_dir = tmp_path / "out_site"
-    res = eos_site.build_site(repo, out_dir, epic_mod=epic)
+    res = cns_site.build_site(repo, out_dir, epic_mod=epic)
     index_path = Path(res["index_path"])
     assert index_path.is_file()
     html_text = index_path.read_text(encoding="utf-8")
@@ -372,7 +372,7 @@ def test_offline_static_build_embeds_14_bundles_safely_and_parses_in_node(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# 4. Node Runtime Execution Tests (app.js, pop-out API, eos-widget.js)
+# 4. Node Runtime Execution Tests (app.js, pop-out API, cns-widget.js)
 # ---------------------------------------------------------------------------
 
 
@@ -724,10 +724,10 @@ main().catch((err) => {
     assert "NODE_APP_I18N_AND_POPOUT_OK" in out
 
 
-def test_eos_widget_js_safe_dom_and_14_locale_rtl_parity() -> None:
-    widget_src = (ASSETS_DIR / "eos-widget.js").read_text(encoding="utf-8")
+def test_cns_widget_js_safe_dom_and_14_locale_rtl_parity() -> None:
+    widget_src = (ASSETS_DIR / "cns-widget.js").read_text(encoding="utf-8")
     for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-        assert forbidden not in widget_src, f"Forbidden DOM injection API {forbidden!r} in eos-widget.js"
+        assert forbidden not in widget_src, f"Forbidden DOM injection API {forbidden!r} in cns-widget.js"
 
     node_script = rf'''
 const fs = require("fs");
@@ -736,7 +736,7 @@ const assert = require("assert");
 
 const EXPECTED_LOCALES = {json.dumps(list(EXPECTED_LOCALES))};
 const RTL_LOCALES = new Set(["ar", "he"]);
-const widgetSrc = fs.readFileSync("framework/site_assets/eos-widget.js", "utf8");
+const widgetSrc = fs.readFileSync("framework/site_assets/cns-widget.js", "utf8");
 
 function makeMockNode(tag) {{
   return {{
@@ -811,10 +811,10 @@ sandbox.window = sandbox;
 
 // Inspect WIDGET_I18N directly by exposing it in a secondary evaluation check
 vm.runInNewContext(widgetSrc, sandbox);
-assert(registeredCtor, "eos-progress-map custom element must register");
+assert(registeredCtor, "cns-progress-map custom element must register");
 
 const i18nMatch = widgetSrc.match(/var WIDGET_I18N = (\{{[\s\S]*?\n  \}});/);
-assert(i18nMatch, "WIDGET_I18N object must exist in eos-widget.js");
+assert(i18nMatch, "WIDGET_I18N object must exist in cns-widget.js");
 const widgetI18n = vm.runInNewContext("(" + i18nMatch[1] + ")", {{}});
 assert.deepStrictEqual(Object.keys(widgetI18n), EXPECTED_LOCALES);
 
@@ -866,10 +866,10 @@ for (const code of EXPECTED_LOCALES) {{
   assert(texts.includes(widgetI18n[code].subway), `Missing translated mode label for ${{code}}`);
 }}
 
-console.log("EOS_WIDGET_I18N_OK");
+console.log("CNS_WIDGET_I18N_OK");
 '''
     out = _run_node(node_script)
-    assert "EOS_WIDGET_I18N_OK" in out
+    assert "CNS_WIDGET_I18N_OK" in out
 
 
 # ---------------------------------------------------------------------------
@@ -890,7 +890,7 @@ def test_install_py_packages_14_locales_and_hashes_in_manifest(tmp_path: Path) -
     installed_i18n = target / "site_assets" / "i18n"
     assert installed_i18n.is_dir()
 
-    manifest_path = target / "EOS_MANIFEST.json"
+    manifest_path = target / "CNS_MANIFEST.json"
     assert manifest_path.is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     file_sha256 = manifest.get("file_sha256", {})
@@ -900,7 +900,7 @@ def test_install_py_packages_14_locales_and_hashes_in_manifest(tmp_path: Path) -
         fpath = installed_i18n / fname
         assert fpath.is_file(), f"Missing installed i18n file: {fpath}"
         rel = f"site_assets/i18n/{fname}"
-        assert rel in file_sha256, f"Missing {rel} in EOS_MANIFEST.json"
+        assert rel in file_sha256, f"Missing {rel} in CNS_MANIFEST.json"
         expected_sha = hashlib.sha256((I18N_DIR / fname).read_bytes()).hexdigest()
         actual_sha = hashlib.sha256(fpath.read_bytes()).hexdigest()
         assert actual_sha == expected_sha
@@ -911,7 +911,7 @@ def test_install_global_py_packages_14_locales_and_official_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_global_home = tmp_path / "global_eos_home"
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_global_home))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_global_home))
 
     installer_global = _load_script_module("install_global")
     res = installer_global.install_global_eos()

@@ -21,10 +21,10 @@ for _p in (FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_device  # noqa: E402
-import eos_finops  # noqa: E402
-import eos_finops_parsers  # noqa: E402
-import eos_site  # noqa: E402
+import cns_device  # noqa: E402
+import cns_finops  # noqa: E402
+import cns_finops_parsers  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -58,9 +58,9 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
 
     # Claude Code encoded project directories + ancestor dir
     claude_root = tmp_path / "claude_projects"
-    slug_a = eos_finops_parsers._encode_claude_project_slug(str(repo_a.resolve()))
-    slug_b = eos_finops_parsers._encode_claude_project_slug(str(repo_b.resolve()))
-    slug_parent = eos_finops_parsers._encode_claude_project_slug(str(tmp_path.resolve()))
+    slug_a = cns_finops_parsers._encode_claude_project_slug(str(repo_a.resolve()))
+    slug_b = cns_finops_parsers._encode_claude_project_slug(str(repo_b.resolve()))
+    slug_parent = cns_finops_parsers._encode_claude_project_slug(str(tmp_path.resolve()))
 
     (claude_root / slug_a).mkdir(parents=True)
     (claude_root / slug_b).mkdir(parents=True)
@@ -127,7 +127,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
     (codex_root / "cx_b.jsonl").write_text(big_meta + "\n" + big_ev + "\n", encoding="utf-8")
 
     # Default repo_scoped=True ingests ONLY repo_a sessions (2 Claude + 1 Codex)
-    res_scoped = eos_finops_parsers.ingest_local_sessions(
+    res_scoped = cns_finops_parsers.ingest_local_sessions(
         repo_a,
         tools=("claude", "codex"),
         search_roots={"claude": [claude_root], "codex": [codex_root]},
@@ -141,7 +141,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
     assert res_scoped["ingested_events"] == 3
 
     # Second run hits cached scope_ok: False and ingests 0 duplicates
-    res_repeat = eos_finops_parsers.ingest_local_sessions(
+    res_repeat = cns_finops_parsers.ingest_local_sessions(
         repo_a,
         tools=("claude", "codex"),
         search_roots={"claude": [claude_root], "codex": [codex_root]},
@@ -152,7 +152,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
     assert res_repeat["by_tool"]["codex"]["skipped_out_of_scope"] == 1
 
     # Opt-out repo_scoped=False (--all-repos) picks up the remaining 3 repo_b sessions too
-    res_all = eos_finops_parsers.ingest_local_sessions(
+    res_all = cns_finops_parsers.ingest_local_sessions(
         repo_a,
         tools=("claude", "codex"),
         search_roots={"claude": [claude_root], "codex": [codex_root]},
@@ -163,7 +163,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
 
 
 def test_claude_haiku_55_fallback_pricing(tmp_path: Path) -> None:
-    est = eos_finops.estimate_event_cost(
+    est = cns_finops.estimate_event_cost(
         tmp_path,
         model="claude-haiku-5-5-high",
         tool="claude",
@@ -200,7 +200,7 @@ def test_install_upgrade_fast_no_epics_and_auto_ingest_flag(tmp_path: Path) -> N
 
     env = dict(os.environ)
     env["HOME"] = str(fake_home)
-    env.pop("EOS_SKIP_UPGRADE_INGEST", None)
+    env.pop("CNS_SKIP_UPGRADE_INGEST", None)
 
     # 1. --upgrade --no-ingest skips FinOps ingestion (0 events in usage_ledger)
     proc_no_ing = subprocess.run(
@@ -213,7 +213,7 @@ def test_install_upgrade_fast_no_epics_and_auto_ingest_flag(tmp_path: Path) -> N
     assert proc_no_ing.returncode == 0, f"stdout={proc_no_ing.stdout}\nstderr={proc_no_ing.stderr}"
     assert "Running quick post-upgrade check..." in proc_no_ing.stdout
     assert "FinOps telemetry:" not in proc_no_ing.stdout
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 0
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 0
 
     # 2. Default --upgrade runs quick post-upgrade doctor AND auto-ingests repo-scoped FinOps usage
     t0 = time.monotonic()
@@ -229,7 +229,7 @@ def test_install_upgrade_fast_no_epics_and_auto_ingest_flag(tmp_path: Path) -> N
     assert "Refreshing repo-scoped FinOps usage telemetry..." in proc_ing.stdout
     assert "ingested 1 new event(s)" in proc_ing.stdout
     assert elapsed < 15.0
-    assert len(eos_device.load_usage_ledger(repo)["events"]) == 1
+    assert len(cns_device.load_usage_ledger(repo)["events"]) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -279,7 +279,7 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
     monkeypatch.setenv("HOME", str(fake_home))
 
     # Read-only server must reject POST /api/finops/ingest with 405
-    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic_mod)
     port_ro = srv_ro.server_address[1]
     th_ro = threading.Thread(target=srv_ro.serve_forever, daemon=True)
     th_ro.start()
@@ -292,9 +292,9 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
 
     # Writable server enforces CSRF, returns fresh leaderboard on POST /api/finops/ingest,
     # and omits Content-Length on 304 Not Modified responses.
-    srv_w = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv_w = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     port_w = srv_w.server_address[1]
-    csrf = srv_w.eos_csrf_token
+    csrf = srv_w.cns_csrf_token
     th_w = threading.Thread(target=srv_w.serve_forever, daemon=True)
     th_w.start()
     try:
@@ -308,7 +308,7 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
             "POST",
             "/api/finops/ingest",
             body=json.dumps({"since_hours": -5}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "X-EOS-CSRF": csrf},
+            headers={"Content-Type": "application/json", "X-SwarmCNS-CSRF": csrf},
         )
         assert st_bad == 400
 
@@ -318,7 +318,7 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
             "POST",
             "/api/finops/ingest",
             body=b"{}",
-            headers={"Content-Type": "application/json", "X-EOS-CSRF": csrf},
+            headers={"Content-Type": "application/json", "X-SwarmCNS-CSRF": csrf},
         )
         assert st_ok == 200
         payload = json.loads(raw_ok.decode("utf-8"))
@@ -387,8 +387,8 @@ def test_claude_scoping_blocks_sibling_prefix_collision_nested_subagents_and_rel
         (r / "specs").mkdir(parents=True)
 
     claude_root = tmp_path / "claude_projects"
-    slug_docs = eos_finops_parsers._encode_claude_project_slug(str(repo_eos_docs.resolve()))
-    slug_other = eos_finops_parsers._encode_claude_project_slug(str(repo_other.resolve()))
+    slug_docs = cns_finops_parsers._encode_claude_project_slug(str(repo_eos_docs.resolve()))
+    slug_other = cns_finops_parsers._encode_claude_project_slug(str(repo_other.resolve()))
 
     # 1. Sibling prefix collision: eos-docs slug starts with eos slug + "-", MUST be rejected via cwd!
     (claude_root / slug_docs).mkdir(parents=True)
@@ -424,11 +424,11 @@ def test_claude_scoping_blocks_sibling_prefix_collision_nested_subagents_and_rel
 
     # 3. Relative cwd must NOT resolve against process cwd (even when os.getcwd() == repo_eos!)
     monkeypatch.chdir(repo_eos)
-    assert eos_finops_parsers._path_within_scope_roots(".", [repo_eos]) is False
-    assert eos_finops_parsers._path_within_scope_roots("specs", [repo_eos]) is False
-    assert eos_finops_parsers._path_within_scope_roots(str(repo_eos / "specs"), [repo_eos]) is True
+    assert cns_finops_parsers._path_within_scope_roots(".", [repo_eos]) is False
+    assert cns_finops_parsers._path_within_scope_roots("specs", [repo_eos]) is False
+    assert cns_finops_parsers._path_within_scope_roots(str(repo_eos / "specs"), [repo_eos]) is True
 
-    res = eos_finops_parsers.ingest_local_sessions(
+    res = cns_finops_parsers.ingest_local_sessions(
         repo_eos,
         tools=("claude",),
         search_roots={"claude": [claude_root]},

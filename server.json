@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.novaspivack/eos",
-  "title": "EOS (Epic Operating System)",
+  "name": "ai.swarmcns/swarmcns",
+  "title": "SwarmCNS",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "1.10.4",
-  "websiteUrl": "https://github.com/novaspivack/eos",
+  "version": "2.0.0",
+  "websiteUrl": "https://swarmcns.ai",
   "repository": {
-    "url": "https://github.com/novaspivack/eos",
+    "url": "https://github.com/swarmcns/swarmcns",
     "source": "github"
   },
   "packages": [
     {
       "registryType": "pypi",
-      "identifier": "epic-operating-system",
-      "version": "1.10.4",
+      "identifier": "swarmcns",
+      "version": "2.0.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -42,7 +42,7 @@
         }
       ],
       "metadata": {
-        "command": "eos",
+        "command": "cns",
         "args": [
           "mcp",
           "serve",
@@ -60,7 +60,7 @@
           },
           "inbox_only": {
             "tools": 1,
-            "description": "Blind write-only intake drop profile (eos_intake_add only; zero read or execution access)."
+            "description": "Blind write-only intake drop profile (cns_intake_add only; zero read or execution access)."
           },
           "cos": {
             "tools": 67,

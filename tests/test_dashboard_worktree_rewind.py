@@ -27,12 +27,12 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_rewind  # noqa: E402
-import eos_site  # noqa: E402
-import eos_worktree  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_rewind  # noqa: E402
+import cns_site  # noqa: E402
+import cns_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -49,11 +49,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -131,7 +131,7 @@ def _setup_worktree_repo(tmp_path: Path) -> dict[str, Any]:
     _git(repo, "config", "user.email", "tester@example.com")
     install_mod.install(repo, modules=[], with_starter=False)
 
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: wt-dash-repo\n"
         "approval_authority: Owner\n"
@@ -152,7 +152,7 @@ def _setup_worktree_repo(tmp_path: Path) -> dict[str, Any]:
     (repo / "src" / "app.py").write_text("print('v1')\n", encoding="utf-8")
 
     # Card S1-01: will be claimed in a linked sibling worktree and rewound
-    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-01.md").write_text(
         "---\n"
         "id: S1-01\n"
         "title: \"Public worktree task\"\n"
@@ -165,7 +165,7 @@ def _setup_worktree_repo(tmp_path: Path) -> dict[str, Any]:
         encoding="utf-8",
     )
     # Card S1-02: done card whose branch is merged cleanly -> GC eligible
-    (ep_dir / "_eos" / "work" / "S1-02.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-02.md").write_text(
         "---\n"
         "id: S1-02\n"
         "title: \"Done merged card\"\n"
@@ -179,7 +179,7 @@ def _setup_worktree_repo(tmp_path: Path) -> dict[str, Any]:
     )
     # Private card S1-99: must never leak when exclude_private=True
     secret_tok = "ghp_" + "SecretTokenForWorktreeTest123456"
-    (ep_dir / "_eos" / "work" / "S1-99.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-99.md").write_text(
         "---\n"
         "id: S1-99\n"
         f"title: \"PRIVATE_WT_TITLE_{secret_tok}\"\n"
@@ -205,21 +205,21 @@ def _setup_worktree_repo(tmp_path: Path) -> dict[str, Any]:
     (wt1 / "src" / "app.py").write_text(f"API_KEY = '{secret_tok}'\nprint('dirty')\n", encoding="utf-8")
 
     # Create a merged clean linked worktree for S1-02 (eligible for GC)
-    wt2_meta = eos_worktree.spawn_worktree(repo, "EPIC_001_TST", "S1-02", epoch=1)
+    wt2_meta = cns_worktree.spawn_worktree(repo, "EPIC_001_TST", "S1-02", epoch=1)
     wt2 = Path(wt2_meta["worktree"])
     # Bind wt2 onto S1-02 card frontmatter
-    s102_text = (ep_dir / "_eos" / "work" / "S1-02.md").read_text(encoding="utf-8")
-    (ep_dir / "_eos" / "work" / "S1-02.md").write_text(
+    s102_text = (ep_dir / "_cns" / "work" / "S1-02.md").read_text(encoding="utf-8")
+    (ep_dir / "_cns" / "work" / "S1-02.md").write_text(
         s102_text.replace("status: done\n", f"status: done\nworktree: {wt2}\nbranch: {wt2_meta['branch']}\n"),
         encoding="utf-8",
     )
 
-    # Create an unmerged linked worktree with split-brain _eos/ diff for S1-99 (private)
-    wt3_meta = eos_worktree.spawn_worktree(repo, "EPIC_001_TST", "S1-99", epoch=1)
+    # Create an unmerged linked worktree with split-brain _cns/ diff for S1-99 (private)
+    wt3_meta = cns_worktree.spawn_worktree(repo, "EPIC_001_TST", "S1-99", epoch=1)
     wt3 = Path(wt3_meta["worktree"])
-    (wt3 / "specs" / "EPIC_001_TST" / "_eos" / "work" / "S1-99.md").write_text("split brain edit\n", encoding="utf-8")
-    s199_text = (ep_dir / "_eos" / "work" / "S1-99.md").read_text(encoding="utf-8")
-    (ep_dir / "_eos" / "work" / "S1-99.md").write_text(
+    (wt3 / "specs" / "EPIC_001_TST" / "_cns" / "work" / "S1-99.md").write_text("split brain edit\n", encoding="utf-8")
+    s199_text = (ep_dir / "_cns" / "work" / "S1-99.md").read_text(encoding="utf-8")
+    (ep_dir / "_cns" / "work" / "S1-99.md").write_text(
         s199_text.replace("status: in_progress\n", f"status: in_progress\nworktree: {wt3}\nbranch: {wt3_meta['branch']}\n"),
         encoding="utf-8",
     )
@@ -241,7 +241,7 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
     wt3 = env["wt3"]
 
     # 1. Read-only + exclude_private server
-    srv_ro = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
+    srv_ro = cns_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
     try:
         st, data = _dispatch(srv_ro, "GET", "/api/worktrees")
         assert st == 200
@@ -279,7 +279,7 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
             "POST",
             "/api/worktrees/gc",
             body_json={"confirm": False},
-            headers={"X-EOS-CSRF": srv_ro.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_ro.cns_csrf_token},
         )
         assert ro_gc_st == 405
     finally:
@@ -291,18 +291,18 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
         json.dumps({"version": "2.0.0", "tasks": [{"label": "pwn", "type": "shell", "command": "echo", "runOptions": {"runOn": "folderOpen"}}]}),
         encoding="utf-8",
     )
-    srv_untrusted = eos_site.create_live_server(
+    srv_untrusted = cns_site.create_live_server(
         repo, port=0, exclude_private=True, writable=True, epic_mod=epic_mod
     )
     try:
-        assert srv_untrusted.eos_repo_registry["wt-dash-repo"].forced_readonly is True
-        assert srv_untrusted.eos_repo_registry["wt-dash-repo"].writable is False
+        assert srv_untrusted.cns_repo_registry["wt-dash-repo"].forced_readonly is True
+        assert srv_untrusted.cns_repo_registry["wt-dash-repo"].writable is False
         un_st, _ = _dispatch(
             srv_untrusted,
             "POST",
             "/api/worktrees/gc",
             body_json={"confirm": True},
-            headers={"X-EOS-CSRF": srv_untrusted.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_untrusted.cns_csrf_token},
         )
         assert un_st in (403, 405)
     finally:
@@ -311,7 +311,7 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
     (repo / ".vscode").rmdir()
 
     # 3. Writable trusted server: CSRF check, default dry_run=True, and confirm=True removes only wt2
-    srv_rw = eos_site.create_live_server(
+    srv_rw = cns_site.create_live_server(
         repo, port=0, exclude_private=True, writable=True, epic_mod=epic_mod
     )
     try:
@@ -320,7 +320,7 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
             "POST",
             "/api/worktrees/gc",
             body_json={"confirm": False},
-            headers={"X-EOS-CSRF": "wrong-token"},
+            headers={"X-SwarmCNS-CSRF": "wrong-token"},
         )
         assert csrf_bad_st == 403
 
@@ -330,7 +330,7 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
             "POST",
             "/api/worktrees/gc",
             body_json={},
-            headers={"X-EOS-CSRF": srv_rw.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_rw.cns_csrf_token},
         )
         assert dry_st == 200
         assert dry_res["dry_run"] is True
@@ -345,7 +345,7 @@ def test_worktrees_api_gc_gates_and_privacy_isolation(tmp_path: Path) -> None:
             "POST",
             "/api/worktrees/gc",
             body_json={"confirm": True},
-            headers={"X-EOS-CSRF": srv_rw.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv_rw.cns_csrf_token},
         )
         assert cf_st == 200
         assert cf_res["dry_run"] is False
@@ -371,7 +371,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
     _git(repo2, "config", "user.name", "Tester")
     _git(repo2, "config", "user.email", "tester@example.com")
     install_mod.install(repo2, modules=[], with_starter=False)
-    (repo2 / "eos" / "eos_repo_config.yaml").write_text(
+    (repo2 / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: second-repo\napproval_authority: Owner\nworktree:\n  enabled: false\nvalidate:\n  worktree_check: false\n",
         encoding="utf-8",
     )
@@ -379,7 +379,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
     _git(repo2, "add", "-A")
     _git(repo2, "commit", "-m", "init2")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         port=0,
         exclude_private=True,
@@ -396,7 +396,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
             "POST",
             "/api/card/rewind",
             body_json={"epic": "EPIC_001_TST", "card_id": "S1-99", "reason": "test"},
-            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
         )
         assert priv_rw_st == 403
 
@@ -406,7 +406,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
             "POST",
             "/api/card/rewind",
             body_json={"epic": "EPIC_001_TST", "card_id": "S1-01", "reason": "x", "allow_primary_reset": True},
-            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
         )
         assert prim_st == 400
         assert prim_res["error"] == "forbidden_parameter"
@@ -417,7 +417,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
             "POST",
             "/api/card/rewind",
             body_json={"epic": "EPIC_001_TST", "card_id": "S1-01", "reason": "x"},
-            headers={"X-EOS-CSRF": "bad"},
+            headers={"X-SwarmCNS-CSRF": "bad"},
         )
         assert csrf_st == 403
 
@@ -427,7 +427,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
             "POST",
             "/api/card/rewind",
             body_json={"epic": "EPIC_001_TST", "card_id": "S1-01", "reason": "x", "expected_claim_epoch": 99},
-            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
         )
         assert stale_st == 409
         assert stale_res["error"] == "stale_claim_epoch"
@@ -445,7 +445,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
                 "keep_worktree": False,
                 "expected_claim_epoch": 1,
             },
-            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
         )
         assert rw_st == 200
         assert rw_res["ok"] is True
@@ -464,6 +464,7 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
         assert secret_tok not in att_dump
         assert "/Users/alice" not in att_dump
         assert ".eos-local/" not in att_dump
+        assert ".cns-local/" not in att_dump
         assert "patch_text" not in att_res["attempts"][0]
         assert att_res["attempts"][0]["failure_category"] == "verify_fail"
 
@@ -478,23 +479,25 @@ def test_rewind_and_attempts_api_gates_redaction_and_static_exclusion(tmp_path: 
 
     # 8. Static build_site(exclude_private=True) and export_public_progress() leak ZERO worktree/rewind/private data
     site_out = tmp_path / "static_site"
-    build_res = eos_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
+    build_res = cns_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
     for p in (build_res["index_path"], build_res["snapshot_path"]):
         txt = Path(p).read_text(encoding="utf-8")
         assert "/api/worktrees" not in txt
         assert "/api/card/attempts" not in txt
         assert "/api/card/rewind" not in txt
         assert ".eos-local/attempts/" not in txt
+        assert ".cns-local/attempts/" not in txt
         assert secret_tok not in txt
         assert "S1-99" not in txt
         assert "PRIVATE_WT_TITLE" not in txt
 
     pub_out = tmp_path / "pub_site"
-    pub_res = eos_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
+    pub_res = cns_site.export_public_progress(repo, pub_out, with_embed=True, epic_mod=epic_mod)
     for key in ("status_path", "widget_path", "embed_path"):
         txt = Path(pub_res[key]).read_text(encoding="utf-8")
         assert "/api/worktrees" not in txt
         assert ".eos-local/attempts/" not in txt
+        assert ".cns-local/attempts/" not in txt
         assert secret_tok not in txt
         assert "S1-99" not in txt
 
@@ -508,18 +511,18 @@ def test_local_chat_assistant_worktree_rewind_and_signed_commits(tmp_path: Path)
     ep_obj = epic_mod.load_epic(env["ep_dir"])
     epic_mod.rewind_card(ep_obj, "S1-01", reason="lock cycle failed", failure_category="retry_loop")
 
-    res_wt = eos_control.handle_chat_message(repo, snap, "Show worktree status and worktree gc", writable=False)
+    res_wt = cns_control.handle_chat_message(repo, snap, "Show worktree status and worktree gc", writable=False)
     assert res_wt["provider"] == "local"
     assert "worktree" in res_wt["reply"].lower()
     assert "split_brain" in res_wt["reply"].lower() or "split-brain" in res_wt["reply"].lower()
     assert "/Users/" not in res_wt["reply"]
 
-    res_rw = eos_control.handle_chat_message(repo, snap, "How does eos rewind and negative memory work on S1-01?", writable=False)
+    res_rw = cns_control.handle_chat_message(repo, snap, "How does eos rewind and negative memory work on S1-01?", writable=False)
     assert res_rw["provider"] == "local"
     assert "negative memory" in res_rw["reply"].lower()
     assert "1" in res_rw["reply"]
 
-    res_sc = eos_control.handle_chat_message(repo, snap, "How do signed commits and require_signed_commits work?", writable=False)
+    res_sc = cns_control.handle_chat_message(repo, snap, "How do signed commits and require_signed_commits work?", writable=False)
     assert res_sc["provider"] == "local"
     assert "require_signed_commits" in res_sc["reply"]
     assert "verify-commit" in res_sc["reply"]
@@ -755,7 +758,7 @@ def test_attempts_api_surfaces_real_rewind_negative_memory_and_gc_skipped_redact
     assert rw_res["archived"] is True
 
     # 2. Private card S1-88 matched ONLY by branch name (clean active worktree -> GC skipped)
-    (ep_dir / "_eos" / "work" / "S1-88.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-88.md").write_text(
         "---\n"
         "id: S1-88\n"
         "title: \"Secret branch-bound task\"\n"
@@ -771,7 +774,7 @@ def test_attempts_api_surfaces_real_rewind_negative_memory_and_gc_skipped_redact
     wt_priv_branch = tmp_path / "wt_dash_repo-wt-s1-88"
     _git(repo, "worktree", "add", "-b", "eos/EPIC_001_TST/S1-88", str(wt_priv_branch), "HEAD")
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo,
         port=0,
         exclude_private=True,
@@ -791,7 +794,7 @@ def test_attempts_api_surfaces_real_rewind_negative_memory_and_gc_skipped_redact
             "POST",
             "/api/worktrees/gc",
             body_json={"confirm": False},
-            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": srv.cns_csrf_token},
         )
         assert gc_st == 200
         gc_json = json.dumps(gc_data)

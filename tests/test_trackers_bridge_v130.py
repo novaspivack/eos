@@ -18,7 +18,7 @@ Covers:
 7. `sync export-status` with real `epic.py verify` PASS/FAIL receipts and
    SHA-256 `evidence_hashes`.
 8. Hooks (`validate`, `site_snapshot`, `register_cli`), zero network imports
-   (including zero `urllib` imports) AST verification, and `check_eos_invariants.py`.
+   (including zero `urllib` imports) AST verification, and `check_cns_invariants.py`.
 """
 from __future__ import annotations
 
@@ -46,9 +46,9 @@ if str(FRAMEWORK) not in sys.path:
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-import check_eos_invariants as invariants_mod  # noqa: E402
-import eos_security  # noqa: E402
-import eos_trust  # noqa: E402
+import check_cns_invariants as invariants_mod  # noqa: E402
+import cns_security  # noqa: E402
+import cns_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 from modules.trackers import bridge as trk_bridge  # noqa: E402
 from modules.trackers import hooks as trk_hooks  # noqa: E402
@@ -194,7 +194,7 @@ def test_all_six_providers_normalize_and_import(tmp_path: Path) -> None:
     assert rc == 0
     j_res = json.loads(out)
     assert j_res["created_count"] == 1
-    c_jira = epic_mod.parse_card(ep_dir / "_eos" / "work" / "BUG-01.md")
+    c_jira = epic_mod.parse_card(ep_dir / "_cns" / "work" / "BUG-01.md")
     assert c_jira.opt("created_by") == "external-sync"
     assert c_jira.opt("severity") == "P1"
     assert "jira:ENG-101" in c_jira.lst("tags")
@@ -230,7 +230,7 @@ def test_all_six_providers_normalize_and_import(tmp_path: Path) -> None:
     assert rc == 0
     l_res = json.loads(out)
     assert l_res["items"][0]["id"] == "S1-01"
-    c_lin = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    c_lin = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     assert c_lin.opt("severity") == "P1"
     assert "linear:LIN-42" in c_lin.lst("tags")
     assert c_lin.lst("external_refs") == ["https://linear.app/acme/issue/LIN-42/add-rate-limiter-telemetry"]
@@ -255,7 +255,7 @@ def test_all_six_providers_normalize_and_import(tmp_path: Path) -> None:
         stdin_text=json.dumps(trello_payload),
     )
     assert rc == 0
-    c_tre = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-02.md")
+    c_tre = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-02.md")
     assert "trello:tr-99" in c_tre.lst("tags")
     assert "external_status=`Doing`" in c_tre.body
 
@@ -280,7 +280,7 @@ def test_all_six_providers_normalize_and_import(tmp_path: Path) -> None:
         stdin_text=json.dumps(notion_payload),
     )
     assert rc == 0
-    c_not = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-03.md")
+    c_not = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-03.md")
     assert c_not.title == "Update release runbook"
     assert c_not.opt("severity") == "P2"
     assert "notion:not-10" in c_not.lst("tags")
@@ -306,7 +306,7 @@ def test_all_six_providers_normalize_and_import(tmp_path: Path) -> None:
         stdin_text=json.dumps(sf_payload),
     )
     assert rc == 0
-    c_sf = epic_mod.parse_card(ep_dir / "_eos" / "work" / "CRM-01.md")
+    c_sf = epic_mod.parse_card(ep_dir / "_cns" / "work" / "CRM-01.md")
     assert c_sf.stage == "CRM"
     assert c_sf.opt("org") == "Acme Corp"
     assert c_sf.opt("pipeline_stage") == "Proposal"
@@ -336,7 +336,7 @@ def test_all_six_providers_normalize_and_import(tmp_path: Path) -> None:
         ["sync", "import", "--provider", "generic", "--epic", str(ep_dir), "--from-file", str(gen_file), "--json"]
     )
     assert rc == 0
-    c_gen = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-04.md")
+    c_gen = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-04.md")
     assert c_gen.opt("severity") == "P3"
     assert "generic:GEN-7" in c_gen.lst("tags")
 
@@ -351,9 +351,9 @@ def test_hard_limit_and_over_limit_fail_closed(tmp_path: Path) -> None:
     items = [{"id": f"G-{i}", "title": f"Task {i}"} for i in range(1, 27)]  # 26 > default 25
 
     # Default limit=25 rejects 26-item batch fail-closed
-    with pytest.raises(epic_mod.EosError, match="deny_over_limit"):
+    with pytest.raises(epic_mod.CnsError, match="deny_over_limit"):
         trk_bridge.sync_import(ep_dir, "generic", items)
-    assert list((ep_dir / "_eos" / "work").glob("*.md")) == []
+    assert list((ep_dir / "_cns" / "work").glob("*.md")) == []
 
     # sync plan reports over_limit=True without writing
     plan = trk_bridge.sync_plan(ep_dir, "generic", items)
@@ -363,14 +363,14 @@ def test_hard_limit_and_over_limit_fail_closed(tmp_path: Path) -> None:
 
     # Invalid limits (<=0 or >100) rejected fail-closed
     for bad_limit in (0, -5, 101, 500):
-        with pytest.raises(epic_mod.EosError, match="--limit must be between 1 and 100"):
+        with pytest.raises(epic_mod.CnsError, match="--limit must be between 1 and 100"):
             trk_bridge.sync_import(ep_dir, "generic", [{"id": "G-1", "title": "One"}], limit=bad_limit)
-        with pytest.raises(epic_mod.EosError, match="--limit must be between 1 and 100"):
+        with pytest.raises(epic_mod.CnsError, match="--limit must be between 1 and 100"):
             trk_bridge.sync_plan(ep_dir, "generic", [{"id": "G-1", "title": "One"}], limit=bad_limit)
 
     # Batch > 100 fails even at max limit=100
     items_101 = [{"id": f"G-{i}", "title": f"Task {i}"} for i in range(1, 102)]
-    with pytest.raises(epic_mod.EosError, match="deny_over_limit"):
+    with pytest.raises(epic_mod.CnsError, match="deny_over_limit"):
         trk_bridge.sync_import(ep_dir, "generic", items_101, limit=100)
 
 
@@ -381,7 +381,7 @@ def test_hard_limit_and_over_limit_fail_closed(tmp_path: Path) -> None:
 
 def test_thin_card_truncation_fencing_heading_neutralization_and_multi_user_quarantine(tmp_path: Path) -> None:
     repo, ep_dir = _init_epic_repo(tmp_path, "fence_repo")
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path = repo / "eos" / "cns_repo_config.yaml"
     cfg_path.write_text(
         "schema_version: 1\nmodules: []\nteam:\n  mode: multi_user\n  leader: owner\n",
         encoding="utf-8",
@@ -407,7 +407,7 @@ def test_thin_card_truncation_fencing_heading_neutralization_and_multi_user_quar
 
     res = trk_bridge.sync_import(ep_dir, "generic", payload)
     assert res["verdict"] == "allow_quarantined"
-    card_path = ep_dir / "_eos" / "work" / "S1-01.md"
+    card_path = ep_dir / "_cns" / "work" / "S1-01.md"
     card = epic_mod.parse_card(card_path)
     assert card.error is None
     assert card.status == "todo"
@@ -434,9 +434,9 @@ def test_thin_card_truncation_fencing_heading_neutralization_and_multi_user_quar
         assert len(re.findall(rf"^##\s+{h}\s*$", card.body, re.MULTILINE)) == expected_top
 
     # In multi_user mode, imported card is NEVER auto-approved
-    sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-    assert not eos_security.is_card_approved(repo, f"{ep_dir.name}/S1-01", sha)
-    with pytest.raises((eos_security.ConsentRequiredError, eos_trust.DangerousCardError)):
+    sha = cns_security.canonical_card_execution_hash(card.meta, card.body)
+    assert not cns_security.is_card_approved(repo, f"{ep_dir.name}/S1-01", sha)
+    with pytest.raises((cns_security.ConsentRequiredError, cns_trust.DangerousCardError)):
         epic_mod.claim_card(epic_mod.load_epic(ep_dir), "S1-01", agent="worker-1")
 
 
@@ -506,7 +506,7 @@ def test_idempotent_dedup_and_status_drift(tmp_path: Path) -> None:
     imp2 = trk_bridge.sync_import(ep_dir, "linear", feed)
     assert imp2["created_count"] == 0
     assert imp2["updated_count"] == 4
-    assert sorted(p.name for p in (ep_dir / "_eos" / "work").glob("*.md")) == [
+    assert sorted(p.name for p in (ep_dir / "_cns" / "work").glob("*.md")) == [
         "S1-01.md",
         "S1-02.md",
         "S1-03.md",
@@ -522,12 +522,12 @@ def test_idempotent_dedup_and_status_drift(tmp_path: Path) -> None:
 def test_pii_and_secret_guard_public_vs_private_stream(tmp_path: Path) -> None:
     repo, pub_ep = _init_epic_repo(tmp_path, "pii_repo")
 
-    # Configure gitignored private stream AND a second private stream via eos_local_streams.yaml
+    # Configure gitignored private stream AND a second private stream via cns_local_streams.yaml
     (repo / ".gitignore").write_text("internal/founder-private/\n", encoding="utf-8")
     priv_ep = repo / "internal" / "founder-private" / "EPIC_002_CRM"
     epic_mod.init_epic(priv_ep, "EPIC_002_CRM", "Private CRM", light=True)
 
-    (repo / "eos" / "eos_local_streams.yaml").write_text(
+    (repo / "eos" / "cns_local_streams.yaml").write_text(
         "streams:\n  - id: local_crm\n    path: local_only/EPIC_003_CRM\n    private: true\n",
         encoding="utf-8",
     )
@@ -564,22 +564,22 @@ def test_pii_and_secret_guard_public_vs_private_stream(tmp_path: Path) -> None:
         plan = trk_bridge.sync_plan(pub_ep, "salesforce", [sample], allow_pii_private=True)
         assert plan["summary"]["blocked_pii"] == 1, sample["Id"]
         assert plan["gate_verdict"] == "deny_pii_or_secret"
-        with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+        with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
             trk_bridge.sync_import(pub_ep, "salesforce", [sample], allow_pii_private=True)
 
-    assert list((pub_ep / "_eos" / "work").glob("*.md")) == []
+    assert list((pub_ep / "_cns" / "work").glob("*.md")) == []
 
     # Private gitignored stream WITHOUT --allow-pii-private MUST still block fail-closed
-    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+    with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
         trk_bridge.sync_import(priv_ep, "salesforce", [samples[0]], allow_pii_private=False)
 
     # Private gitignored stream WITH --allow-pii-private succeeds
     res_priv = trk_bridge.sync_import(priv_ep, "salesforce", [samples[0], samples[1]], allow_pii_private=True)
     assert res_priv["created_count"] == 2
-    assert (priv_ep / "_eos" / "work" / "CRM-01.md").is_file()
+    assert (priv_ep / "_cns" / "work" / "CRM-01.md").is_file()
 
-    # Non-gitignored private stream declared in eos_local_streams.yaml MUST fail-closed in a Git repo
-    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+    # Non-gitignored private stream declared in cns_local_streams.yaml MUST fail-closed in a Git repo
+    with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
         trk_bridge.sync_import(local_cfg_ep, "salesforce", [samples[0]], allow_pii_private=True)
 
     # Once gitignored, the local private stream succeeds cleanly with --allow-pii-private
@@ -627,7 +627,7 @@ def test_sync_export_status_with_verify_receipts_and_hashes(tmp_path: Path) -> N
     assert rec_fail["status"] == "FAIL"
 
     epic_mod.set_status(ep, "S1-01", "done", "Verified PROJ-1")
-    s1_card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    s1_card = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
     expected_sha = s1_card.evidence_hashes[rec_pass["receipt_path"]]
     assert expected_sha.startswith("sha256:")
 
@@ -710,10 +710,10 @@ def test_hooks_validate_site_snapshot_and_zero_network_ast(tmp_path: Path) -> No
     )
     assert dry_res["dry_run"] is True
     assert dry_res["created_count"] == 1
-    assert not (ep_dir / "_eos" / "work" / "S1-03.md").exists()
+    assert not (ep_dir / "_cns" / "work" / "S1-03.md").exists()
 
     # validate errors if a non-gitignored external-sync card is manually edited to contain raw PII
-    c1_path = ep_dir / "_eos" / "work" / "S1-01.md"
+    c1_path = ep_dir / "_cns" / "work" / "S1-01.md"
     c1_path.write_text(c1_path.read_text(encoding="utf-8") + "\nContact leaked@realcorp.org\n", encoding="utf-8")
     cards_dirty, _ = epic_mod.load_cards(ep)
     rep_dirty = epic_mod.Report()
@@ -791,14 +791,14 @@ def test_verifier_g1_regressions_thin_cap_private_snapshot_and_provider_isolatio
     assert snap["summary"]["linked_cards"] == 0
     assert "Secret Enterprise Deal" not in json.dumps(snap)
 
-    # Non-gitignored stream listed in eos_local_streams.yaml is still fail-closed against PII in a Git repo
+    # Non-gitignored stream listed in cns_local_streams.yaml is still fail-closed against PII in a Git repo
     unignored_ep = repo / "specs" / "EPIC_003_UNG"
     epic_mod.init_epic(unignored_ep, "EPIC_003_UNG", "Unignored Stream", light=True)
-    (repo / "eos" / "eos_local_streams.yaml").write_text(
+    (repo / "eos" / "cns_local_streams.yaml").write_text(
         "streams:\n  - name: ung\n    path: specs/EPIC_003_UNG\n    private: true\n",
         encoding="utf-8",
     )
-    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+    with pytest.raises(epic_mod.CnsError, match="deny_pii_or_secret"):
         trk_bridge.sync_import(
             unignored_ep,
             "salesforce",

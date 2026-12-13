@@ -1,6 +1,6 @@
 """v1.10.1 BUG-03: passive auto-sentinels must not raise the Dashboard Overview banner.
 
-Covers ``eos_sentinel.sync_epic_auto_sentinel`` (standing-stream skip, ``origin`` stamping)
+Covers ``cns_sentinel.sync_epic_auto_sentinel`` (standing-stream skip, ``origin`` stamping)
 and the Overview alert filter in ``framework/site_assets/app.js``.
 """
 
@@ -20,7 +20,7 @@ APP_JS = FRAMEWORK / "site_assets" / "app.js"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_sentinel  # noqa: E402
+import cns_sentinel  # noqa: E402
 
 
 def _card(cid: str, *, status: str = "todo") -> str:
@@ -46,7 +46,7 @@ def _make_epic(repo: Path, rel: str, epic_id: str, *, statuses: tuple[str, ...] 
 def repo(tmp_path: Path) -> Path:
     r = tmp_path / "repo"
     (r / "eos").mkdir(parents=True)
-    (r / "eos" / "eos_repo_config.yaml").write_text(
+    (r / "eos" / "cns_repo_config.yaml").write_text(
         "schema_version: 1\nrepo_id: t\nstreams:\n"
         "  - id: partners\n    kind: markdown_dir\n    path: specs/partners\n",
         encoding="utf-8",
@@ -68,16 +68,16 @@ def repo(tmp_path: Path) -> Path:
 )
 def test_sync_skips_standing_streams(repo: Path, rel: str, epic_id: str) -> None:
     ep = _make_epic(repo, rel, epic_id)
-    res = eos_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="checkpoint")
+    res = cns_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="checkpoint")
     assert res["ok"] is True and res["skipped"] is True and res["reason"] == "standing_stream"
-    assert eos_sentinel.list_sentinels(repo) == []
+    assert cns_sentinel.list_sentinels(repo) == []
 
 
 def test_sync_skips_epic_declaring_standing_stream_kind(repo: Path) -> None:
     ep = _make_epic(repo, "specs/EPIC_900_LED", "EPIC_900_LED")
     md = ep / "_eos" / "EPIC.md"
     md.write_text(md.read_text(encoding="utf-8").replace("status: active", "status: active\nstream_kind: standing_stream"), encoding="utf-8")
-    assert eos_sentinel.sync_epic_auto_sentinel(repo, ep)["skipped"] is True
+    assert cns_sentinel.sync_epic_auto_sentinel(repo, ep)["skipped"] is True
 
 
 def test_sync_skips_ledger_only_epic_without_existing_sentinel(repo: Path) -> None:
@@ -86,57 +86,57 @@ def test_sync_skips_ledger_only_epic_without_existing_sentinel(repo: Path) -> No
     work.mkdir(parents=True)
     (ep / "_eos" / "EPIC.md").write_text("---\nid: EPIC_901_LEDGER\n---\n", encoding="utf-8")
     (work / "IDE-01.md").write_text(_card("IDE-01"), encoding="utf-8")
-    res = eos_sentinel.sync_epic_auto_sentinel(repo, ep)
+    res = cns_sentinel.sync_epic_auto_sentinel(repo, ep)
     assert res["skipped"] is True and res["reason"] == "no_delivery_cards"
-    assert eos_sentinel.list_sentinels(repo) == []
+    assert cns_sentinel.list_sentinels(repo) == []
 
 
 def test_sync_stamps_origin_auto_on_delivery_epic(repo: Path) -> None:
     ep = _make_epic(repo, "specs/EPIC_034_P10", "EPIC_034_P10")
-    res = eos_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="checkpoint")
+    res = cns_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="checkpoint")
     assert res["ok"] is True and "skipped" not in res
-    rec = eos_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]
+    rec = cns_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]
     assert rec["origin"] == "auto"
     assert rec["status"] == "PENDING"
     assert rec["notes"].startswith("auto-sentinel (checkpoint)")
     # Re-sync keeps the passive stamp.
-    eos_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="release")
-    assert eos_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]["origin"] == "auto"
+    cns_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="release")
+    assert cns_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]["origin"] == "auto"
 
 
 def test_explicit_set_sentinel_defaults_to_explicit_origin(repo: Path) -> None:
-    eos_sentinel.set_sentinel(repo, "series-a", status="PENDING", notes="waiting on CI")
-    assert eos_sentinel.check_sentinel(repo, "series-a")["sentinel"]["origin"] == "explicit"
-    with pytest.raises(eos_sentinel.SentinelError):
-        eos_sentinel.set_sentinel(repo, "bad", status="PENDING", origin="weird")
+    cns_sentinel.set_sentinel(repo, "series-a", status="PENDING", notes="waiting on CI")
+    assert cns_sentinel.check_sentinel(repo, "series-a")["sentinel"]["origin"] == "explicit"
+    with pytest.raises(cns_sentinel.SentinelError):
+        cns_sentinel.set_sentinel(repo, "bad", status="PENDING", origin="weird")
 
 
 def test_auto_sync_never_demotes_explicit_or_chained_sentinels(repo: Path) -> None:
     ep = _make_epic(repo, "specs/EPIC_034_P10", "EPIC_034_P10")
     # Explicit sentinel for the same slug with a chained next_series.
-    eos_sentinel.set_sentinel(repo, "epic_034_p10", status="PENDING", next_series="series-b", notes="chain")
-    eos_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="claim")
-    rec = eos_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]
+    cns_sentinel.set_sentinel(repo, "epic_034_p10", status="PENDING", next_series="series-b", notes="chain")
+    cns_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="claim")
+    rec = cns_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]
     assert rec["origin"] == "explicit" and rec["next_series"] == "series-b" and rec["notes"] == "chain"
 
     # Legacy file without origin but with next_series stays explicit.
-    path = eos_sentinel.sentinel_path(repo, "epic_034_p10")
+    path = cns_sentinel.sentinel_path(repo, "epic_034_p10")
     legacy = json.loads(path.read_text(encoding="utf-8"))
     legacy.pop("origin")
     path.write_text(json.dumps(legacy), encoding="utf-8")
-    eos_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="release")
-    assert eos_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]["origin"] == "explicit"
+    cns_sentinel.sync_epic_auto_sentinel(repo, ep, trigger="release")
+    assert cns_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]["origin"] == "explicit"
 
 
 def test_legacy_blocked_or_custom_notes_without_origin_become_explicit(repo: Path) -> None:
     ep = _make_epic(repo, "specs/EPIC_034_P10", "EPIC_034_P10")
-    eos_sentinel.set_sentinel(repo, "epic_034_p10", status="BLOCKED", error_summary="CI red")
-    path = eos_sentinel.sentinel_path(repo, "epic_034_p10")
+    cns_sentinel.set_sentinel(repo, "epic_034_p10", status="BLOCKED", error_summary="CI red")
+    path = cns_sentinel.sentinel_path(repo, "epic_034_p10")
     legacy = json.loads(path.read_text(encoding="utf-8"))
     legacy.pop("origin")
     path.write_text(json.dumps(legacy), encoding="utf-8")
-    eos_sentinel.sync_epic_auto_sentinel(repo, ep)
-    rec = eos_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]
+    cns_sentinel.sync_epic_auto_sentinel(repo, ep)
+    rec = cns_sentinel.check_sentinel(repo, "epic_034_p10")["sentinel"]
     assert rec["status"] == "BLOCKED" and rec["origin"] == "explicit"
 
 

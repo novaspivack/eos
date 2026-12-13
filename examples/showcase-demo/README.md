@@ -1,7 +1,7 @@
-# Demo Project — EOS Showcase Repository
+# Demo Project — SwarmCNS Showcase Repository
 
-This directory contains a 100% synthetic, large-scale **Epic Operating System (EOS)**
-demonstration for a fictional **Demo Project** (`demo-project.example`) showing how EOS
+This directory contains a 100% synthetic, large-scale **SwarmCNS**
+demonstration for a fictional **Demo Project** (`demo-project.example`) showing how SwarmCNS
 coordinates multi-epic engineering, bug triage, partner tracking, and deferred ideas.
 
 All organizations, contacts, agent sessions, metrics, and roadmap items are invented.

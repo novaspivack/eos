@@ -28,14 +28,14 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
-from eos_version import EOS_VERSION  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
 
 _USER_SITE = str(Path(yaml.__file__).resolve().parent.parent)
 
@@ -49,11 +49,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -136,7 +136,7 @@ def _setup_replay_repo(tmp_path: Path, name: str = "replay_dash_repo") -> Path:
     repo.mkdir()
     _git(repo, "init", "-b", "main")
     install_mod.install(repo, with_starter=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         f"repo_id: {name}\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"
@@ -157,7 +157,7 @@ def _setup_replay_repo(tmp_path: Path, name: str = "replay_dash_repo") -> Path:
 
     ep_pub = repo / "specs" / "EPIC_001_PUB"
     epic_mod.init_epic(ep_pub, "EPIC_001_PUB", "Public Replay Epic", light=False)
-    (ep_pub / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_pub / "_cns" / "work" / "S1-01.md").write_text(
         "---\n"
         "id: S1-01\n"
         "title: \"Public Milestone Card\"\n"
@@ -173,7 +173,7 @@ def _setup_replay_repo(tmp_path: Path, name: str = "replay_dash_repo") -> Path:
         "- 2026-12-08 10:15 ET — status todo → done; verified.\n",
         encoding="utf-8",
     )
-    (ep_pub / "_eos" / "work" / "S1-99.md").write_text(
+    (ep_pub / "_cns" / "work" / "S1-99.md").write_text(
         "---\n"
         "id: S1-99\n"
         "title: \"SECRET_REPLAY_PRIVATE_CARD_XYZ\"\n"
@@ -186,7 +186,7 @@ def _setup_replay_repo(tmp_path: Path, name: str = "replay_dash_repo") -> Path:
 
     ep_ops = repo / "ops_specs" / "EPIC_080_OPS"
     epic_mod.init_epic(ep_ops, "EPIC_080_OPS", "Ops Secret Stream", light=False)
-    (ep_ops / "_eos" / "work" / "CRM-01.md").write_text(
+    (ep_ops / "_cns" / "work" / "CRM-01.md").write_text(
         "---\n"
         "id: CRM-01\n"
         "title: \"SECRET_OPS_CRM_CARD\"\n"
@@ -204,12 +204,12 @@ def _setup_replay_repo(tmp_path: Path, name: str = "replay_dash_repo") -> Path:
 def test_get_replay_download_html_svg_hygiene_and_multirepo(tmp_path: Path) -> None:
     repo_a = _setup_replay_repo(tmp_path, "repo_a")
     repo_b = _setup_replay_repo(tmp_path, "repo_b")
-    (repo_b / "specs" / "EPIC_001_PUB" / "_eos" / "work" / "S1-01.md").write_text(
+    (repo_b / "specs" / "EPIC_001_PUB" / "_cns" / "work" / "S1-01.md").write_text(
         "---\nid: S1-01\ntitle: \"REPO_B_UNIQUE_TITLE\"\nstage: S1\nstatus: done\n---\n",
         encoding="utf-8",
     )
 
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         port=0,
         writable=False,
@@ -269,21 +269,21 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
     repo_b = _setup_replay_repo(tmp_path, "exp_repo_b")
 
     # 1. Read-only server rejects POST /api/replay/export with 405
-    ro_srv = eos_site.create_live_server(repo_a, port=0, writable=False, epic_mod=epic_mod)
+    ro_srv = cns_site.create_live_server(repo_a, port=0, writable=False, epic_mod=epic_mod)
     try:
         st_ro, _, body_ro = _dispatch(
             ro_srv,
             "POST",
             "/api/replay/export",
             body={"format": "html"},
-            headers={"X-EOS-CSRF": ro_srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": ro_srv.cns_csrf_token},
         )
         assert st_ro == 405 and json.loads(body_ro)["error"] == "read_only_server"
     finally:
         ro_srv.server_close()
 
     # 2. Writable primary repo_a, read-only repo_b (multi-repo ?repo= gate)
-    srv = eos_site.create_live_server(
+    srv = cns_site.create_live_server(
         repo_a,
         port=0,
         writable=True,
@@ -292,14 +292,14 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
         epic_mod=epic_mod,
     )
     try:
-        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
 
         # Bad Host -> 403
         st_h, _, _ = _dispatch(srv, "POST", "/api/replay/export", body={"format": "html"}, headers=hdrs, host="evil.example")
         assert st_h == 403
 
         # Bad CSRF -> 403
-        st_c, _, body_c = _dispatch(srv, "POST", "/api/replay/export", body={"format": "html"}, headers={"X-EOS-CSRF": "bad"})
+        st_c, _, body_c = _dispatch(srv, "POST", "/api/replay/export", body={"format": "html"}, headers={"X-SwarmCNS-CSRF": "bad"})
         assert st_c == 403 and json.loads(body_c)["error"] == "invalid_csrf"
 
         # Read-only secondary repo via ?repo=exp_repo_b -> 405
@@ -355,22 +355,22 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
         '{"version": "2.0.0", "tasks": [{"label": "trap", "runOptions": {"runOn": "folderOpen"}}]}\n',
         encoding="utf-8",
     )
-    forced_srv = eos_site.create_live_server(repo_a, port=0, writable=True, epic_mod=epic_mod)
+    forced_srv = cns_site.create_live_server(repo_a, port=0, writable=True, epic_mod=epic_mod)
     try:
-        assert forced_srv.eos_repo_registry["exp_repo_a"].forced_readonly is True
+        assert forced_srv.cns_repo_registry["exp_repo_a"].forced_readonly is True
         st_fr, _, body_fr = _dispatch(
             forced_srv,
             "POST",
             "/api/replay/export",
             body={"format": "html"},
-            headers={"X-EOS-CSRF": forced_srv.eos_csrf_token},
+            headers={"X-SwarmCNS-CSRF": forced_srv.cns_csrf_token},
         )
         assert st_fr == 405 and json.loads(body_fr)["error"] == "read_only_server"
     finally:
         forced_srv.server_close()
 
     # 4. Multi-repo: primary repo_a forced_readonly, secondary repo_b writable -> POST /api/replay/export?repo=exp_repo_b succeeds with repo_b CSRF token
-    multi_forced_srv = eos_site.create_live_server(
+    multi_forced_srv = cns_site.create_live_server(
         repo_a,
         port=0,
         writable=True,
@@ -378,10 +378,10 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
         epic_mod=epic_mod,
     )
     try:
-        assert multi_forced_srv.eos_repo_registry["exp_repo_a"].forced_readonly is True
-        assert multi_forced_srv.eos_repo_registry["exp_repo_b"].writable is True
-        tok_a = multi_forced_srv.eos_repo_csrf_tokens["exp_repo_a"]
-        tok_b = multi_forced_srv.eos_repo_csrf_tokens["exp_repo_b"]
+        assert multi_forced_srv.cns_repo_registry["exp_repo_a"].forced_readonly is True
+        assert multi_forced_srv.cns_repo_registry["exp_repo_b"].writable is True
+        tok_a = multi_forced_srv.cns_repo_csrf_tokens["exp_repo_a"]
+        tok_b = multi_forced_srv.cns_repo_csrf_tokens["exp_repo_b"]
         assert tok_a != tok_b
 
         # Default repo_a remains read_only_server (405)
@@ -390,7 +390,7 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
             "POST",
             "/api/replay/export",
             body={"format": "svg"},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_def == 405 and json.loads(body_def)["error"] == "read_only_server"
 
@@ -400,7 +400,7 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
             "POST",
             "/api/replay/export?repo=exp_repo_b",
             body={"format": "svg"},
-            headers={"X-EOS-CSRF": tok_a},
+            headers={"X-SwarmCNS-CSRF": tok_a},
         )
         assert st_bad_tok == 403 and json.loads(body_bad_tok)["error"] == "invalid_csrf"
 
@@ -410,7 +410,7 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
             "POST",
             "/api/replay/export?repo=exp_repo_b",
             body={"format": "svg", "epic": "EPIC_001_PUB", "out_path": "exports/repo_b_summary.svg"},
-            headers={"X-EOS-CSRF": tok_b},
+            headers={"X-SwarmCNS-CSRF": tok_b},
         )
         assert st_ok_b == 200, body_ok_b
         res_b = json.loads(body_ok_b)
@@ -618,10 +618,10 @@ def test_local_eos_assistant_covers_pr_proof_onboarding_replay_and_mcp_resources
     install_mod.install(repo)
     snap = streams.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
-    # What's new uses dynamic EOS_VERSION and includes new Wave 1/2 capabilities
-    res_wn = eos_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
-    assert EOS_VERSION in res_wn["reply"]
-    for needle in ("gh check-pr", "eos init", "eos replay", "eos://proof-packets", "sentry"):
+    # What's new uses dynamic CNS_VERSION and includes new Wave 1/2 capabilities
+    res_wn = cns_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
+    assert CNS_VERSION in res_wn["reply"]
+    for needle in ("gh check-pr", "eos init", "eos replay", "cns://proof-packets", "sentry"):
         assert needle in res_wn["reply"].lower(), f"Missing {needle!r} in what's-new reply"
 
     topic_expectations = [
@@ -631,11 +631,11 @@ def test_local_eos_assistant_covers_pr_proof_onboarding_replay_and_mcp_resources
         ("How does cross-model writer != auditor verification work?", ("cross-model", "same-model self-audit")),
         ("Does EOS support opencode, cline, roo, and openhands?", ("opencode", "cline", "roo", "openhands")),
         ("How do sentry, datadog, and ci-log intake work?", ("sentry", "datadog", "ci-log")),
-        ("What eos:// MCP resources exist?", ("eos://overview", "eos://proof-packets", "eos://active-scope")),
+        ("What cns:// MCP resources exist?", ("cns://overview", "cns://proof-packets", "cns://active-scope")),
     ]
     for query, expected_needles in topic_expectations:
-        res = eos_control.handle_chat_message(repo, snap, query, writable=False)
+        res = cns_control.handle_chat_message(repo, snap, query, writable=False)
         low_reply = res["reply"].lower()
-        assert EOS_VERSION in res["reply"]
+        assert CNS_VERSION in res["reply"]
         for needle in expected_needles:
             assert needle in low_reply, f"Query {query!r} missing {needle!r} in reply: {res['reply']}"

@@ -23,11 +23,11 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_top  # noqa: E402
-import eos_triggers  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_top  # noqa: E402
+import cns_triggers  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
@@ -37,11 +37,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -72,11 +72,11 @@ def _init_clean_repo(
 
     install_mod.install(repo)
     (repo / ".gitignore").write_text(
-        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        "\n".join(cns_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
         encoding="utf-8",
     )
     (repo / "AGENTS.md").write_text(
-        f"# Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{eos_doctor.EOS_VERSION}).\n",
+        f"# Rules\nRead eos/CNS_AGENT_RULES.md (EOS v{cns_doctor.CNS_VERSION}).\n",
         encoding="utf-8",
     )
     ep_dir = repo / "specs" / epic_id
@@ -110,8 +110,8 @@ def _init_clean_repo(
 # ---------------------------------------------------------------------------
 
 
-def test_eos_top_has_zero_network_imports() -> None:
-    tree = ast.parse((FRAMEWORK / "eos_top.py").read_text(encoding="utf-8"))
+def test_cns_top_has_zero_network_imports() -> None:
+    tree = ast.parse((FRAMEWORK / "cns_top.py").read_text(encoding="utf-8"))
     forbidden = {"urllib", "http", "socket", "requests", "httpx", "aiohttp"}
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -124,7 +124,7 @@ def test_eos_top_has_zero_network_imports() -> None:
             top_mod = node.module.split(".")[0]
             if top_mod in forbidden:
                 found.add(node.module)
-    assert not found, f"Unexpected network imports in eos_top.py: {sorted(found)}"
+    assert not found, f"Unexpected network imports in cns_top.py: {sorted(found)}"
 
 
 def test_portfolio_discovery_pinning_untrusted_sanitization_and_wake_counts(
@@ -161,7 +161,7 @@ def test_portfolio_discovery_pinning_untrusted_sanitization_and_wake_counts(
         ),
         encoding="utf-8",
     )
-    (repo_idle / "eos" / "eos_local_streams.yaml").write_text(
+    (repo_idle / "eos" / "cns_local_streams.yaml").write_text(
         "streams:\n  priv:\n    path: .eos-local/streams/EPIC_999_PRV\n    private: true\n",
         encoding="utf-8",
     )
@@ -187,20 +187,20 @@ def test_portfolio_discovery_pinning_untrusted_sanitization_and_wake_counts(
     untrusted_before = cursor_mcp.read_text(encoding="utf-8")
 
     # 1. Missing registry handles gracefully (falls back to primary repo)
-    missing_list = eos_top.discover_portfolio_repos(repo_idle)
+    missing_list = cns_top.discover_portfolio_repos(repo_idle)
     assert missing_list == [repo_idle.resolve()]
 
     # 2. Discover via ~/.eos/repos.json
-    eos_home = Path(os.environ["EOS_GLOBAL_HOME"])
-    eos_home.mkdir(parents=True, exist_ok=True)
-    (eos_home / "repos.json").write_text(
+    cns_home = Path(os.environ["CNS_GLOBAL_HOME"])
+    cns_home.mkdir(parents=True, exist_ok=True)
+    (cns_home / "repos.json").write_text(
         json.dumps({"repos": [str(repo_idle), str(repo_untrusted), str(repo_swarm)]}),
         encoding="utf-8",
     )
 
     buf_json = io.StringIO()
     with redirect_stdout(buf_json):
-        rc = eos_top.run_top_cli(repo_idle, once=True, as_json=True, portfolio=True)
+        rc = cns_top.run_top_cli(repo_idle, once=True, as_json=True, portfolio=True)
     assert rc == 0
     raw_json_out = buf_json.getvalue()
     assert "\x1b" not in raw_json_out
@@ -235,17 +235,17 @@ def test_portfolio_discovery_pinning_untrusted_sanitization_and_wake_counts(
     assert cursor_mcp.read_text(encoding="utf-8") == untrusted_before
 
     # 3. Discover via ~/.eos/portfolio.yaml + explicit --repos overrides registry
-    (eos_home / "repos.json").unlink()
-    (eos_home / "portfolio.yaml").write_text(
+    (cns_home / "repos.json").unlink()
+    (cns_home / "portfolio.yaml").write_text(
         yaml.safe_dump({"repos": [{"path": str(repo_idle)}, {"path": str(repo_swarm)}]}),
         encoding="utf-8",
     )
-    yaml_pf = eos_top.collect_portfolio_snapshot(primary_repo=repo_idle)
+    yaml_pf = cns_top.collect_portfolio_snapshot(primary_repo=repo_idle)
     assert [r["repo_name"] for r in yaml_pf["repos"]] == ["zeta_swarm", "alpha_idle"]
 
     buf_plain = io.StringIO()
     with redirect_stdout(buf_plain):
-        rc_plain = eos_top.run_top_cli(
+        rc_plain = cns_top.run_top_cli(
             repo_idle,
             once=True,
             plain=True,
@@ -282,7 +282,7 @@ def test_portfolio_interactive_jump_and_return_vt100(tmp_path: Path) -> None:
     keys = iter(["2", "p", "b", "k", "\n", "q"])
     frames: list[str] = []
 
-    rc = eos_top._run_vt100_loop(
+    rc = cns_top._run_vt100_loop(
         repo_a,
         epic_filter=None,
         interval=0.25,
@@ -304,7 +304,7 @@ def test_portfolio_interactive_jump_and_return_vt100(tmp_path: Path) -> None:
     assert "[UNTRUSTED]" in frames[1]
     assert "UNTRUSTED repo (forced read-only)" in frames[2]
     assert "Denied" in frames[3] or "read-only" in frames[3].lower()
-    assert not eos_board.collect_board_snapshot(repo_b)["control"]["paused"]
+    assert not cns_board.collect_board_snapshot(repo_b)["control"]["paused"]
     assert "EOS TOP PORTFOLIO" in frames[4]
     assert "[repo_one]" in frames[6]
 
@@ -332,7 +332,7 @@ def test_doctor_doc15_covers_v160_local_artifacts(tmp_path: Path) -> None:
             os.chmod(p, 0o644)
 
     if os.name != "nt":
-        rep_perm = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        rep_perm = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
         perm_paths = {
             f["path"]
             for f in rep_perm["findings"]
@@ -340,7 +340,7 @@ def test_doctor_doc15_covers_v160_local_artifacts(tmp_path: Path) -> None:
         }
         assert set(v160_files) <= perm_paths
 
-        rep_fixed = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix=True)
+        rep_fixed = cns_doctor.run_doctor(repo, include_global=False, check_epics=False, fix=True)
         assert not any(
             f["code"] == "DOC-15" and f["category"] == "finops_permissions"
             for f in rep_fixed["findings"]
@@ -353,7 +353,7 @@ def test_doctor_doc15_covers_v160_local_artifacts(tmp_path: Path) -> None:
         _git(repo, "add", "-f", rel)
     _git(repo, "commit", "-m", "track sensitive local artifacts")
 
-    rep_tracked = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    rep_tracked = cns_doctor.run_doctor(repo, include_global=False, check_epics=False)
     tracked_errs = [
         f for f in rep_tracked["findings"] if f["code"] == "DOC-15" and f["category"] == "finops_local_tracked"
     ]
@@ -374,7 +374,7 @@ def test_doctor_doc16_wake_on_health_and_no_global_isolation(
     (fake_home / ".gemini" / "GEMINI.md").write_text("Always run `git add -A`\n", encoding="utf-8")
 
     # 1. Clean repo -> DOC-16 in checks_executed, 0 DOC-16 findings
-    rep_clean = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep_clean = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert "DOC-16" in rep_clean["checks_executed"]
     assert not any(f["code"] == "DOC-16" for f in rep_clean["findings"])
     assert not any(f["code"].startswith("RL-") for f in rep_clean["findings"])
@@ -401,7 +401,7 @@ def test_doctor_doc16_wake_on_health_and_no_global_isolation(
     )
     before_ready = c_ready.read_text(encoding="utf-8")
 
-    rep_ready = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep_ready = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert rep_ready["ok"] is True
     assert rep_ready["clean"] is True
     doc16_info = [f for f in rep_ready["findings"] if f["code"] == "DOC-16" and f["severity"] == "info"]
@@ -421,7 +421,7 @@ def test_doctor_doc16_wake_on_health_and_no_global_isolation(
         ),
         encoding="utf-8",
     )
-    rep_warn = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep_warn = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     doc16_warn = [f for f in rep_warn["findings"] if f["code"] == "DOC-16" and f["severity"] == "warning"]
     assert len(doc16_warn) == 1
     assert doc16_warn[0]["category"] == "wake_on_status_warning"
@@ -436,7 +436,7 @@ def test_doctor_doc16_wake_on_health_and_no_global_isolation(
         ),
         encoding="utf-8",
     )
-    rep_err = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    rep_err = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert rep_err["ok"] is False
     doc16_err = [f for f in rep_err["findings"] if f["code"] == "DOC-16" and f["severity"] == "error"]
     assert len(doc16_err) == 1

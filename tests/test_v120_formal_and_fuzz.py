@@ -23,9 +23,9 @@ for p in (FRAMEWORK, MODULES_GH, SCRIPTS):
         sys.path.insert(0, str(p))
 
 import bridge as gh_bridge  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_site  # noqa: E402
-import eos_webhooks  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_site  # noqa: E402
+import cns_webhooks  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import install_global as install_global_mod  # noqa: E402
@@ -47,8 +47,8 @@ def test_fuzz_non_https_schemes_always_rejected() -> None:
         allow_private = rng.choice([False, True])
         token = "".join(rng.choices(string.ascii_letters + string.digits, k=10))
         url = f"{scheme}://{host}/hook/{token}" if scheme else f"//{host}/hook/{token}"
-        with pytest.raises((eos_webhooks.WebhookSSRFError, eos_webhooks.WebhookValidationError)):
-            eos_webhooks.validate_webhook_url(url, allow_private=allow_private, resolve_dns=False)
+        with pytest.raises((cns_webhooks.WebhookSSRFError, cns_webhooks.WebhookValidationError)):
+            cns_webhooks.validate_webhook_url(url, allow_private=allow_private, resolve_dns=False)
 
 
 def test_fuzz_embedded_credentials_always_rejected() -> None:
@@ -60,8 +60,8 @@ def test_fuzz_embedded_credentials_always_rejected() -> None:
         auth = f"{user}:{pw}" if pw else user
         allow_private = rng.choice([False, True])
         url = f"https://{auth}@hooks.example.com/catch/123"
-        with pytest.raises(eos_webhooks.WebhookValidationError):
-            eos_webhooks.validate_webhook_url(url, allow_private=allow_private, resolve_dns=False)
+        with pytest.raises(cns_webhooks.WebhookValidationError):
+            cns_webhooks.validate_webhook_url(url, allow_private=allow_private, resolve_dns=False)
 
 
 def test_fuzz_random_ipv4_and_ipv6_classification_matches_formal_policy() -> None:
@@ -95,21 +95,21 @@ def test_fuzz_random_ipv4_and_ipv6_classification_matches_formal_policy() -> Non
     for ip_obj in [*targeted, *random_v4, *random_v6]:
         host = f"[{ip_obj}]" if isinstance(ip_obj, ipaddress.IPv6Address) else str(ip_obj)
         url = f"https://{host}/webhook/token"
-        ip_cls = eos_webhooks._classify_ip_class(ip_obj)
-        assert ip_cls in eos_webhooks.VALID_WEBHOOK_IP_CLASSES
+        ip_cls = cns_webhooks._classify_ip_class(ip_obj)
+        assert ip_cls in cns_webhooks.VALID_WEBHOOK_IP_CLASSES
 
-        policy_default = eos_webhooks.evaluate_webhook_url_policy("https", False, ip_cls, False)
+        policy_default = cns_webhooks.evaluate_webhook_url_policy("https", False, ip_cls, False)
         if policy_default == "allow":
             assert ip_cls == "global_public"
-            assert eos_webhooks.validate_webhook_url(url, allow_private=False, resolve_dns=False) == url
+            assert cns_webhooks.validate_webhook_url(url, allow_private=False, resolve_dns=False) == url
         else:
             assert policy_default == "deny_private_ip"
-            with pytest.raises(eos_webhooks.WebhookSSRFError):
-                eos_webhooks.validate_webhook_url(url, allow_private=False, resolve_dns=False)
+            with pytest.raises(cns_webhooks.WebhookSSRFError):
+                cns_webhooks.validate_webhook_url(url, allow_private=False, resolve_dns=False)
 
         # Explicit allow_private=True permits HTTPS non-credential literal IPs
-        assert eos_webhooks.evaluate_webhook_url_policy("https", False, ip_cls, True) == "allow"
-        assert eos_webhooks.validate_webhook_url(url, allow_private=True, resolve_dns=False) == url
+        assert cns_webhooks.evaluate_webhook_url_policy("https", False, ip_cls, True) == "allow"
+        assert cns_webhooks.validate_webhook_url(url, allow_private=True, resolve_dns=False) == url
 
 
 def test_fuzz_redaction_never_leaks_path_or_query_tokens() -> None:
@@ -119,7 +119,7 @@ def test_fuzz_redaction_never_leaks_path_or_query_tokens() -> None:
         secret_path = "".join(rng.choices(alpha, k=rng.randint(8, 24)))
         secret_query = "".join(rng.choices(alpha, k=rng.randint(8, 24)))
         url = f"https://hooks.example.com/services/{secret_path}?token={secret_query}"
-        redacted = eos_webhooks.redact_webhook_url(url)
+        redacted = cns_webhooks.redact_webhook_url(url)
         assert secret_path not in redacted
         assert secret_query not in redacted
         assert redacted.startswith("https://hooks.example.com")
@@ -130,7 +130,7 @@ def test_fuzz_hmac_signature_exactness() -> None:
     for _ in range(300):
         body = rng.randbytes(rng.randint(0, 512))
         secret = "".join(rng.choices(string.printable, k=rng.randint(1, 48)))
-        sig = eos_webhooks.sign_payload(body, secret)
+        sig = cns_webhooks.sign_payload(body, secret)
         expected = "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         assert sig == expected
         assert hmac.compare_digest(sig, expected)
@@ -213,7 +213,7 @@ def test_doctor_doc09_flags_tracked_and_broad_perm_webhooks_yaml(tmp_path: Path)
     _git(repo, "add", "webhooks.yaml")
     _git(repo, "commit", "-m", "init")
 
-    rep = eos_doctor.run_doctor(repo, include_global=False)
+    rep = cns_doctor.run_doctor(repo, include_global=False)
     doc09_findings = [f for f in rep["findings"] if f["code"] == "DOC-09"]
     cats = {f["category"] for f in doc09_findings}
     assert "webhook_secret_tracked" in cats
@@ -253,7 +253,7 @@ def test_portfolio_and_snapshot_resolve_placeholder_example_project_to_folder_na
     assert snap["meta"]["repo_id"] == "my-eos-checkout"
     assert snap["meta"]["repo_name"] == "my-eos-checkout"
 
-    server = eos_site.create_live_server(
+    server = cns_site.create_live_server(
         repo,
         port=0,
         writable=False,
@@ -261,7 +261,7 @@ def test_portfolio_and_snapshot_resolve_placeholder_example_project_to_folder_na
         epic_mod=epic_mod,
     )
     try:
-        reg = server.eos_repo_registry
+        reg = server.cns_repo_registry
         assert "my-eos-checkout" in reg
         assert reg["my-eos-checkout"].repo_name == "my-eos-checkout"
     finally:
@@ -269,7 +269,7 @@ def test_portfolio_and_snapshot_resolve_placeholder_example_project_to_folder_na
 
 
 def test_local_eos_chat_assistant_knows_v120_features_and_retrieves_knowledge(tmp_path: Path) -> None:
-    import eos_control
+    import cns_control
 
     repo = tmp_path / "chat_v120_repo"
     repo.mkdir()
@@ -279,15 +279,15 @@ def test_local_eos_chat_assistant_knows_v120_features_and_retrieves_knowledge(tm
     install_mod.install(repo)
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
-    from eos_version import EOS_VERSION
+    from cns_version import CNS_VERSION
 
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in this EOS version?", writable=False)
-    assert EOS_VERSION in res_ver["reply"]
+    res_ver = cns_control.handle_chat_message(repo, snap, "What's new in this EOS version?", writable=False)
+    assert CNS_VERSION in res_ver["reply"]
     assert "8-language front-door docs" in res_ver["reply"]
     assert "notify" in res_ver["reply"].lower()
     assert "github_bridge" in res_ver["reply"]
     assert "63 Lean 4" in res_ver["reply"]
 
-    res_wh = eos_control.handle_chat_message(repo, snap, "How do outbound webhooks and Zapier work in EOS?", writable=False)
+    res_wh = cns_control.handle_chat_message(repo, snap, "How do outbound webhooks and Zapier work in EOS?", writable=False)
     assert "webhooks" in res_wh["reply"].lower()
-    assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_wh["reply"]
+    assert "CNS_ASSISTANT_KNOWLEDGE.md" in res_wh["reply"]

@@ -3,12 +3,12 @@
 
 Fresh install (default) refuses to overwrite any existing file.
 ``--upgrade`` updates EOS framework code, templates, and site assets atomically
-while strictly preserving project-owned config (``eos_repo_config.yaml``,
-``eos_local_streams.yaml``, ``ENV_PREFIX``), custom footers, and ``AGENTS.md``.
+while strictly preserving project-owned config (``cns_repo_config.yaml``,
+``cns_local_streams.yaml``, ``ENV_PREFIX``), custom footers, and ``AGENTS.md``.
 
 Optional modules (``modules/``) are opt-in: ``--with-module <name>`` installs the
 module's rules and tools into ``eos/modules/<name>/`` and enables it in
-``eos/eos_repo_config.yaml`` (``modules: [<name>]``); a plain ``--upgrade``
+``eos/cns_repo_config.yaml`` (``modules: [<name>]``); a plain ``--upgrade``
 refreshes modules already installed and enables none.
 """
 import argparse
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _FRAMEWORK_DIR = str(ROOT / "framework")
 if _FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, _FRAMEWORK_DIR)
-from eos_version import EOS_VERSION  # noqa: E402
+from cns_version import CNS_VERSION  # noqa: E402
 
 
 def _ast_load_str_tuple(rel_path: str, var_name: str) -> tuple[str, ...]:
@@ -49,17 +49,17 @@ def _ast_load_str_tuple(rel_path: str, var_name: str) -> tuple[str, ...]:
 
 
 try:
-    from eos_config import KNOWN_MODULES  # noqa: E402
+    from cns_config import KNOWN_MODULES  # noqa: E402
 except ImportError:
-    KNOWN_MODULES = _ast_load_str_tuple("framework/eos_config.py", "KNOWN_MODULES")
+    KNOWN_MODULES = _ast_load_str_tuple("framework/cns_config.py", "KNOWN_MODULES")
 
 try:
-    from eos_trust import PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
+    from cns_trust import PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
 except ImportError:
-    PRESERVED_UNHASHED_EOS_FILES = frozenset(_ast_load_str_tuple("framework/eos_trust.py", "PRESERVED_UNHASHED_EOS_FILES"))
+    PRESERVED_UNHASHED_EOS_FILES = frozenset(_ast_load_str_tuple("framework/cns_trust.py", "PRESERVED_UNHASHED_EOS_FILES"))
 
-MANIFEST_FILENAME = "EOS_MANIFEST.json"
-DEFAULT_UPSTREAM_REPO = "novaspivack/eos"
+MANIFEST_FILENAME = "CNS_MANIFEST.json"
+DEFAULT_UPSTREAM_REPO = "swarmcns/swarmcns"
 LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
 _SCAN_SKIP_DIRS = frozenset({
     ".git",
@@ -72,16 +72,21 @@ _SCAN_SKIP_DIRS = frozenset({
     ".pytest_cache",
     ".mypy_cache",
     ".ruff_cache",
+    ".cns-site",
+    ".cns-board",
+    ".cns-chat",
+    ".cns-local",
     ".eos-site",
     ".eos-board",
     ".eos-chat",
     ".eos-local",
     "examples",
+    "cns",
     "eos",
 })
 
 # Optional modules: name -> folder under modules/ (installed to eos/modules/<name>/). Opt-in only.
-# Derived directly from eos_config.KNOWN_MODULES so registry stays single-source-of-truth.
+# Derived directly from cns_config.KNOWN_MODULES so registry stays single-source-of-truth.
 MODULES = {name: f"modules/{name}" for name in KNOWN_MODULES}
 MODULE_POINTERS = {
     "theory": "Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and "
@@ -105,70 +110,70 @@ _IGNORED_SOURCE_NAMES = frozenset({
 
 REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "epic.py",
-    "eos_security.py",
-    "eos_trust.py",
-    "eos_board.py",
-    "eos_config.py",
-    "eos_device.py",
-    "eos_sandbox.py",
-    "eos_privacy.py",
-    "eos_secret_patterns.py",
-    "eos_publish_audit.py",
-    "eos_diff.py",
-    "eos_backlog.py",
-    "eos_proof.py",
-    "eos_clients.py",
-    "eos_init.py",
-    "eos_replay.py",
-    "eos_worktree.py",
-    "eos_rewind.py",
-    "eos_finops.py",
-    "eos_finops_parsers.py",
-    "eos_top.py",
-    "eos_recall.py",
-    "eos_triggers.py",
-    "eos_bakeoff.py",
-    "eos_sim.py",
-    "eos_autopilot_kernel.py",
-    "eos_reflex.py",
-    "eos_acp.py",
-    "eos_skills.py",
-    "eos_intake.py",
-    "eos_factory.py",
-    "eos_remote_transport.py",
-    "eos_remote_leases.py",
-    "eos_plan_gate.py",
-    "eos_digest.py",
-    "eos_deps.py",
-    "eos_hygiene.py",
-    "eos_bulk.py",
-    "eos_v19_gates.py",
-    "eos_cross_repo.py",
-    "eos_mandates.py",
-    "eos_control_loops.py",
-    "eos_methodologies.py",
-    "eos_human_wait.py",
-    "eos_mcp_http.py",
-    "eos_card_lifecycle.py",
-    "eos_email_cos.py",
-    "eos_guard.py",
-    "eos_rollback.py",
-    "eos_service.py",
-    "eos_webhooks.py",
-    "eos_control.py",
-    "eos_chat_store.py",
-    "eos_llm_router.py",
-    "eos_mcp.py",
-    "eos_version.py",
-    "eos_site.py",
-    "eos_blueprints.py",
-    "eos_community.py",
-    "eos_orchestrator.py",
-    "eos_rules_lint.py",
-    "eos_sentinel.py",
-    "eos_showcase.py",
-    "eos_doctor.py",
-    "eos_yaml_fallback.py",
+    "cns_security.py",
+    "cns_trust.py",
+    "cns_board.py",
+    "cns_config.py",
+    "cns_device.py",
+    "cns_sandbox.py",
+    "cns_privacy.py",
+    "cns_secret_patterns.py",
+    "cns_publish_audit.py",
+    "cns_diff.py",
+    "cns_backlog.py",
+    "cns_proof.py",
+    "cns_clients.py",
+    "cns_init.py",
+    "cns_replay.py",
+    "cns_worktree.py",
+    "cns_rewind.py",
+    "cns_finops.py",
+    "cns_finops_parsers.py",
+    "cns_top.py",
+    "cns_recall.py",
+    "cns_triggers.py",
+    "cns_bakeoff.py",
+    "cns_sim.py",
+    "cns_autopilot_kernel.py",
+    "cns_reflex.py",
+    "cns_acp.py",
+    "cns_skills.py",
+    "cns_intake.py",
+    "cns_factory.py",
+    "cns_remote_transport.py",
+    "cns_remote_leases.py",
+    "cns_plan_gate.py",
+    "cns_digest.py",
+    "cns_deps.py",
+    "cns_hygiene.py",
+    "cns_bulk.py",
+    "cns_v19_gates.py",
+    "cns_cross_repo.py",
+    "cns_mandates.py",
+    "cns_control_loops.py",
+    "cns_methodologies.py",
+    "cns_human_wait.py",
+    "cns_mcp_http.py",
+    "cns_card_lifecycle.py",
+    "cns_email_cos.py",
+    "cns_guard.py",
+    "cns_rollback.py",
+    "cns_service.py",
+    "cns_webhooks.py",
+    "cns_control.py",
+    "cns_chat_store.py",
+    "cns_llm_router.py",
+    "cns_mcp.py",
+    "cns_version.py",
+    "cns_site.py",
+    "cns_blueprints.py",
+    "cns_community.py",
+    "cns_orchestrator.py",
+    "cns_rules_lint.py",
+    "cns_sentinel.py",
+    "cns_showcase.py",
+    "cns_doctor.py",
+    "cns_yaml_fallback.py",
     "audit_state.py",
     "claim_store.py",
     "knowledge.py",
@@ -180,13 +185,13 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "site_assets/styles.css",
     "site_assets/replay.html",
     "site_assets/i18n/",
-    "eos_templates/blueprints/",
-    "eos_templates/cards/",
-    "eos_templates/personas/",
-    "eos_templates/teams/",
-    "eos_templates/workflows/",
-    "eos_templates/mandates/",
-    "eos_templates/constitution/",
+    "cns_templates/blueprints/",
+    "cns_templates/cards/",
+    "cns_templates/personas/",
+    "cns_templates/teams/",
+    "cns_templates/workflows/",
+    "cns_templates/mandates/",
+    "cns_templates/constitution/",
 )
 
 
@@ -267,7 +272,7 @@ def _import_yaml_safe():
         import yaml
         return yaml
     except ModuleNotFoundError:
-        import eos_yaml_fallback as yaml  # type: ignore[no-redef]
+        import cns_yaml_fallback as yaml  # type: ignore[no-redef]
 
         sys.modules.setdefault("yaml", yaml)
         return yaml
@@ -305,7 +310,7 @@ def enable_module_in_config(config: Path, name: str) -> bool:
 
 
 def install_starter_epic(destination):
-    """Scaffold a lightweight 4-card onboarding epic (``specs/EPIC_000_EOS``) and ``specs/EOS_HOME.md``."""
+    """Scaffold a lightweight 4-card onboarding epic (``specs/EPIC_000_EOS``) and ``specs/CNS_HOME.md``."""
     destination = Path(destination).expanduser().resolve()
     specs_dir = destination / 'specs'
     starter_dir = specs_dir / 'EPIC_000_EOS'
@@ -329,13 +334,13 @@ def install_starter_epic(destination):
     epic_mod.new_card(
         ep,
         'S1-01',
-        'Configure eos/eos_repo_config.yaml',
+        'Configure eos/cns_repo_config.yaml',
         'S1',
         depends_on=[],
         decisions=[],
         spec=[],
-        evidence=['eos/eos_repo_config.yaml'],
-        scope='Set repo_id, approval_authority, push_policy, and optional streams (plus gitignored eos/eos_local_streams.yaml for private streams).',
+        evidence=['eos/cns_repo_config.yaml'],
+        scope='Set repo_id, approval_authority, push_policy, and optional streams (plus gitignored eos/cns_local_streams.yaml for private streams).',
         status='todo',
         tags=['eos', 'onboarding', 'setup'],
     )
@@ -343,12 +348,12 @@ def install_starter_epic(destination):
     epic_mod.new_card(
         ep,
         'S1-02',
-        'Wire eos/EOS_AGENT_RULES.md into project agent instructions',
+        'Wire eos/CNS_AGENT_RULES.md into project agent instructions',
         'S1',
         depends_on=['S1-01'],
         decisions=[],
         spec=[],
-        evidence=['eos/EOS_AGENT_RULES.md', 'AGENTS.eos.example.md'],
+        evidence=['eos/CNS_AGENT_RULES.md', 'AGENTS.eos.example.md'],
         scope='Localize Section 1 placeholders into AGENTS.md, CLAUDE.md, or .cursor/rules/eos.mdc so agents rehydrate from EOS files instead of chat memory.',
         status='todo',
         tags=['eos', 'onboarding', 'rules'],
@@ -375,14 +380,14 @@ def install_starter_epic(destination):
         depends_on=['S2-01'],
         decisions=[],
         spec=[],
-        evidence=['specs/EOS_HOME.md'],
-        scope='Create specs/EPIC_001_<XXX> via `eos/epic.py init`, link it in specs/EOS_HOME.md, and run `eos/epic.py checkpoint`.',
+        evidence=['specs/CNS_HOME.md'],
+        scope='Create specs/EPIC_001_<XXX> via `eos/epic.py init`, link it in specs/CNS_HOME.md, and run `eos/epic.py checkpoint`.',
         status='todo',
         tags=['eos', 'onboarding'],
     )
     epic_mod.render_epic(ep)
 
-    home_path = specs_dir / 'EOS_HOME.md'
+    home_path = specs_dir / 'CNS_HOME.md'
     if not home_path.exists():
         home_path.write_text(
             '# EOS Home\n\n'
@@ -391,7 +396,7 @@ def install_starter_epic(destination):
             '- **Epic:** `specs/EPIC_000_EOS` — EOS Setup & Onboarding\n'
             '- **Next authorized action:** Complete `S1-01` → `S2-02`, then create your first real project epic.\n'
             '- **Dashboard:** `python eos/epic.py site serve --writable --port 8765`\n'
-            '- **Gitignore reminder:** Keep `.eos-site/`, `.eos-chat/`, `.eos-board/`, and `eos/eos_local_streams.yaml` in `.gitignore`.\n',
+            '- **Gitignore reminder:** Keep `.eos-site/`, `.eos-chat/`, `.eos-board/`, and `eos/cns_local_streams.yaml` in `.gitignore`.\n',
             encoding='utf-8',
         )
     return starter_dir
@@ -417,7 +422,7 @@ def _shipped_rel_paths(target: Path) -> list[str]:
         rel_posix = source.relative_to(ROOT / "framework").as_posix()
         if not _is_excluded_from_manifest(rel_posix):
             candidates.add(rel_posix)
-    for extra in ("EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
+    for extra in ("CNS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
         if not _is_excluded_from_manifest(extra):
             candidates.add(extra)
     for name in MODULES:
@@ -435,14 +440,14 @@ def _shipped_rel_paths(target: Path) -> list[str]:
 
 
 def _write_manifest(target: Path) -> Path:
-    """Atomically write ``<target>/EOS_MANIFEST.json`` recording SHA-256 digests of shipped files."""
+    """Atomically write ``<target>/CNS_MANIFEST.json`` recording SHA-256 digests of shipped files."""
     file_sha256: dict[str, str] = {}
     for rel_posix in _shipped_rel_paths(target):
         data = (target / rel_posix).read_bytes()
         file_sha256[rel_posix] = hashlib.sha256(data).hexdigest()
     payload = {
         "schema_version": 1,
-        "eos_version": EOS_VERSION,
+        "cns_version": CNS_VERSION,
         "installed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "upstream_repo": DEFAULT_UPSTREAM_REPO,
         "file_sha256": file_sha256,
@@ -453,38 +458,41 @@ def _write_manifest(target: Path) -> Path:
 
 
 def _detect_installed_version(target: Path) -> str:
-    """Detect the currently installed EOS version in ``target`` before upgrading."""
-    manifest_path = target / MANIFEST_FILENAME
-    if manifest_path.is_file():
-        try:
-            data = json.loads(manifest_path.read_text(encoding="utf-8"))
-            ver = str(data.get("eos_version") or "").strip()
-            if ver:
-                return ver
-        except (OSError, json.JSONDecodeError):
-            pass
-    ver_py = target / "eos_version.py"
-    if ver_py.is_file():
-        try:
-            m = re.search(
-                r'EOS_VERSION\s*=\s*["\']([^"\']+)["\']',
-                ver_py.read_text(encoding="utf-8", errors="replace"),
-            )
-            if m:
-                return m.group(1).strip()
-        except OSError:
-            pass
-    kb = target / "EOS_ASSISTANT_KNOWLEDGE.md"
-    if kb.is_file():
-        try:
-            m = re.search(
-                r"\*\*EOS Version:\*\*\s*`([^`]+)`",
-                kb.read_text(encoding="utf-8", errors="replace"),
-            )
-            if m:
-                return m.group(1).strip()
-        except OSError:
-            pass
+    """Detect the currently installed SwarmCNS/EOS version in ``target`` before upgrading."""
+    for manifest_name in (MANIFEST_FILENAME, "EOS_MANIFEST.json"):
+        manifest_path = target / manifest_name
+        if manifest_path.is_file():
+            try:
+                data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                ver = str(data.get("cns_version") or data.get("eos_version") or "").strip()
+                if ver:
+                    return ver
+            except (OSError, json.JSONDecodeError):
+                pass
+    for ver_name in ("cns_version.py", "eos_version.py"):
+        ver_py = target / ver_name
+        if ver_py.is_file():
+            try:
+                m = re.search(
+                    r'(?:CNS_VERSION|EOS_VERSION)\s*=\s*["\']([^"\']+)["\']',
+                    ver_py.read_text(encoding="utf-8", errors="replace"),
+                )
+                if m:
+                    return m.group(1).strip()
+            except OSError:
+                pass
+    for kb_name in ("CNS_ASSISTANT_KNOWLEDGE.md", "EOS_ASSISTANT_KNOWLEDGE.md"):
+        kb = target / kb_name
+        if kb.is_file():
+            try:
+                m = re.search(
+                    r"\*\*(?:SwarmCNS|EOS) Version:\*\*\s*`([^`]+)`",
+                    kb.read_text(encoding="utf-8", errors="replace"),
+                )
+                if m:
+                    return m.group(1).strip()
+            except OSError:
+                pass
     return "pre-manifest"
 
 
@@ -496,14 +504,16 @@ def _check_manifest_or_git_drift(
 ) -> dict:
     """Refuse upgrade if shipped files under ``target`` were locally customized.
 
-    Distinguishes valid pre-manifest installs (``eos/epic.py`` + ``eos/eos_repo_config.yaml``
-    with no ``EOS_MANIFEST.json``) from tampered manifest installs: clean multi-version
-    pre-manifest upgrades (where subsequent commits bumped ``eos_version.py`` /
-    ``EOS_ASSISTANT_KNOWLEDGE.md`` / ``EOS_AGENT_RULES.md`` with no uncommitted edits) and
+    Distinguishes valid pre-manifest installs (``eos/epic.py`` + ``eos/cns_repo_config.yaml``
+    with no ``CNS_MANIFEST.json``) from tampered manifest installs: clean multi-version
+    pre-manifest upgrades (where subsequent commits bumped ``cns_version.py`` /
+    ``CNS_ASSISTANT_KNOWLEDGE.md`` / ``CNS_AGENT_RULES.md`` with no uncommitted edits) and
     explicit ``--migrate-legacy`` migrate cleanly while still blocking uncommitted edits and
     active ``in_progress`` work cards.
     """
     manifest_path = target / MANIFEST_FILENAME
+    if not manifest_path.exists() and (target / "EOS_MANIFEST.json").exists():
+        manifest_path = target / "EOS_MANIFEST.json"
     if manifest_path.exists():
         if manifest_path.is_symlink():
             raise ValueError(f"Refusing --upgrade: {manifest_path} is a symlink.")
@@ -531,15 +541,17 @@ def _check_manifest_or_git_drift(
                 drifted.append(rel_posix)
         if drifted:
             raise ValueError(
-                "Refusing --upgrade: locally customized EOS file(s) differ from EOS_MANIFEST.json:\n"
-                + "\n".join(f"  - eos/{p}" for p in drifted)
+                f"Refusing --upgrade: locally customized EOS file(s) differ from {manifest_path.name}:\n"
+                + "\n".join(f"  - {target.name}/{p}" for p in drifted)
                 + "\nKeep fork customizations in separate modules, or pass --force to overwrite."
             )
         return {"legacy_pre_manifest": False}
 
-    is_valid_legacy_install = (target / "epic.py").is_file() and (target / "eos_repo_config.yaml").is_file()
+    is_valid_legacy_install = (target / "epic.py").is_file() and (
+        (target / "cns_repo_config.yaml").is_file() or (target / "eos_repo_config.yaml").is_file()
+    )
 
-    # Pre-v0.7 install without EOS_MANIFEST.json: check git history for local edits to shipped eos/*.py files.
+    # Pre-v0.7 install without CNS_MANIFEST.json: check git history for local edits to shipped eos/*.py files.
     try:
         top = subprocess.run(
             ["git", "-C", str(destination), "rev-parse", "--show-toplevel"],
@@ -553,13 +565,13 @@ def _check_manifest_or_git_drift(
         return {"legacy_pre_manifest": is_valid_legacy_install}
     git_root = Path(top.stdout.strip()).resolve()
     try:
-        eos_rel = target.resolve().relative_to(git_root).as_posix()
+        cns_rel = target.resolve().relative_to(git_root).as_posix()
     except ValueError:
         return {"legacy_pre_manifest": is_valid_legacy_install}
 
     try:
         head_check = subprocess.run(
-            ["git", "-C", str(git_root), "log", "-n", "1", "--format=%H", "--", eos_rel],
+            ["git", "-C", str(git_root), "log", "-n", "1", "--format=%H", "--", cns_rel],
             capture_output=True,
             text=True,
             check=False,
@@ -570,7 +582,7 @@ def _check_manifest_or_git_drift(
         return {"legacy_pre_manifest": is_valid_legacy_install}
 
     log_proc = subprocess.run(
-        ["git", "-C", str(git_root), "log", "-n", "25", "--format=COMMIT:%H", "--name-only", "--", eos_rel],
+        ["git", "-C", str(git_root), "log", "-n", "25", "--format=COMMIT:%H", "--name-only", "--", cns_rel],
         capture_output=True,
         text=True,
         check=False,
@@ -580,7 +592,7 @@ def _check_manifest_or_git_drift(
     touched_py_files: set[str] = set()
     cur_commit: str | None = None
     cur_has_py = False
-    prefix = eos_rel.rstrip("/") + "/"
+    prefix = cns_rel.rstrip("/") + "/"
     for line in log_proc.stdout.splitlines():
         if line.startswith("COMMIT:"):
             if cur_commit and cur_has_py:
@@ -603,7 +615,7 @@ def _check_manifest_or_git_drift(
         commits_touching_py.append(cur_commit)
 
     diff_proc = subprocess.run(
-        ["git", "-C", str(git_root), "diff", "--name-only", "HEAD", "--", eos_rel],
+        ["git", "-C", str(git_root), "diff", "--name-only", "HEAD", "--", cns_rel],
         capture_output=True,
         text=True,
         check=False,
@@ -620,9 +632,9 @@ def _check_manifest_or_git_drift(
 
     if dirty_py:
         raise ValueError(
-            "Refusing --upgrade: EOS_MANIFEST.json is absent and working tree has uncommitted edits to shipped eos/*.py files:\n"
+            "Refusing --upgrade: CNS_MANIFEST.json is absent and working tree has uncommitted edits to shipped eos/*.py files:\n"
             + "\n".join(f"  - {p}" for p in sorted(set(dirty_py)))
-            + "\nCommit or revert those edits, or pass --force to overwrite and seed EOS_MANIFEST.json."
+            + "\nCommit or revert those edits, or pass --force to overwrite and seed CNS_MANIFEST.json."
         )
 
     if len(commits_touching_py) > 1:
@@ -630,16 +642,23 @@ def _check_manifest_or_git_drift(
         looks_like_clean_upgrades = is_valid_legacy_install and all(
             bool(
                 commit_files_in_eos.get(sha, set())
-                & {"eos_version.py", "EOS_ASSISTANT_KNOWLEDGE.md", "EOS_AGENT_RULES.md"}
+                & {
+                    "cns_version.py",
+                    "CNS_ASSISTANT_KNOWLEDGE.md",
+                    "CNS_AGENT_RULES.md",
+                    "eos_version.py",
+                    "EOS_ASSISTANT_KNOWLEDGE.md",
+                    "EOS_AGENT_RULES.md",
+                }
             )
             for sha in subsequent_commits
         )
         if not looks_like_clean_upgrades and not migrate_legacy:
             modified_list = sorted(touched_py_files)
             raise ValueError(
-                "Refusing --upgrade: legacy pre-manifest EOS install (no EOS_MANIFEST.json) has multiple commits touching shipped eos/*.py files:\n"
+                "Refusing --upgrade: legacy pre-manifest EOS install (no CNS_MANIFEST.json) has multiple commits touching shipped eos/*.py files:\n"
                 + "\n".join(f"  - {p}" for p in modified_list)
-                + "\nIf these were prior EOS upgrades (not custom fork patches), pass --migrate-legacy to upgrade cleanly and seed EOS_MANIFEST.json (still protects active in_progress cards), or pass --force to overwrite local fork customizations."
+                + "\nIf these were prior EOS upgrades (not custom fork patches), pass --migrate-legacy to upgrade cleanly and seed CNS_MANIFEST.json (still protects active in_progress cards), or pass --force to overwrite local fork customizations."
             )
     return {"legacy_pre_manifest": is_valid_legacy_install}
 
@@ -677,23 +696,28 @@ def _find_active_in_progress_cards(destination: Path) -> list[tuple[str, str, st
     root = destination.resolve()
     for dirpath, dirnames, _ in os.walk(root, followlinks=False):
         cur = Path(dirpath)
-        if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
-            for card_path in sorted((cur / "_eos" / "work").glob("*.md")):
-                meta = _parse_front_matter_meta(card_path)
-                if not meta:
-                    continue
-                status = str(meta.get("status") or "").strip().lower()
-                if status != "in_progress":
-                    continue
-                card_id = str(meta.get("id") or card_path.stem).strip()
-                stage = str(meta.get("stage") or "").strip().upper()
-                if not stage and "-" in card_id:
-                    stage = card_id.split("-", 1)[0].upper()
-                if stage in LEDGER_STAGES:
-                    continue
-                agent = str(meta.get("agent") or "(unassigned)").strip()
-                active.append((cur.name, card_id, agent))
-            dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIRS and d != "_eos"]
+        found_meta = False
+        for meta_name in ("_cns", "_eos"):
+            if (cur / meta_name / "EPIC.md").is_file() and (cur / meta_name / "work").is_dir():
+                found_meta = True
+                for card_path in sorted((cur / meta_name / "work").glob("*.md")):
+                    meta = _parse_front_matter_meta(card_path)
+                    if not meta:
+                        continue
+                    status = str(meta.get("status") or "").strip().lower()
+                    if status != "in_progress":
+                        continue
+                    card_id = str(meta.get("id") or card_path.stem).strip()
+                    stage = str(meta.get("stage") or "").strip().upper()
+                    if not stage and "-" in card_id:
+                        stage = card_id.split("-", 1)[0].upper()
+                    if stage in LEDGER_STAGES:
+                        continue
+                    agent = str(meta.get("agent") or "(unassigned)").strip()
+                    active.append((cur.name, card_id, agent))
+                break
+        if found_meta:
+            dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIRS and d not in ("_cns", "_eos")]
             continue
         dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIRS]
     return active
@@ -723,11 +747,11 @@ def install(destination, *, with_starter: bool = False, modules=()):
         elif source.is_file():
             with dest.open('xb') as output:
                 output.write(source.read_bytes())
-    config = target / 'eos_repo_config.yaml'
+    config = target / 'cns_repo_config.yaml'
     config.write_text(config.read_text().replace('tool_path: framework/epic.py', 'tool_path: eos/epic.py'))
-    rules_dest = target / 'EOS_AGENT_RULES.md'
+    rules_dest = target / 'CNS_AGENT_RULES.md'
     with rules_dest.open('xb') as output:
-        output.write((ROOT / 'instructions/EOS_AGENT_RULES.md').read_bytes())
+        output.write((ROOT / 'instructions/CNS_AGENT_RULES.md').read_bytes())
     disc_src = ROOT / 'instructions/EPIC_DEVELOPMENT_DISCIPLINE.md'
     if disc_src.is_file():
         with (target / 'EPIC_DEVELOPMENT_DISCIPLINE.md').open('xb') as output:
@@ -762,21 +786,21 @@ def upgrade(
     """Upgrade an existing ``<destination>/eos`` copy without touching project config or AGENTS.md.
 
     Refuses loudly unless ``force=True`` if shipped files were locally customized (detected via
-    ``EOS_MANIFEST.json`` or pre-manifest git history) or if any non-ledger work card is
+    ``CNS_MANIFEST.json`` or pre-manifest git history) or if any non-ledger work card is
     actively ``in_progress``. Valid pre-manifest installs without custom edits (or with
-    ``migrate_legacy=True``) migrate cleanly and seed ``EOS_MANIFEST.json``.
+    ``migrate_legacy=True``) migrate cleanly and seed ``CNS_MANIFEST.json``.
 
     ``modules`` installs and enables optional modules (the only case in which the ``modules:`` line of
-    ``eos_repo_config.yaml`` is added or rewritten); modules already in ``eos/modules/`` are refreshed either way.
+    ``cns_repo_config.yaml`` is added or rewritten); modules already in ``eos/modules/`` are refreshed either way.
     """
     modules = _resolve_modules(modules)
     destination = Path(destination).expanduser().resolve()
-    target = destination / 'eos'
+    target = destination / 'cns' if (destination / 'cns').is_dir() and not (destination / 'eos').is_dir() else destination / 'eos'
     if not target.is_dir() or target.is_symlink():
         raise FileNotFoundError(f'Cannot upgrade: {target} does not exist. Run without --upgrade for a fresh install.')
 
     from_version = _detect_installed_version(target)
-    drift_info = {"legacy_pre_manifest": not (target / MANIFEST_FILENAME).exists()}
+    drift_info = {"legacy_pre_manifest": not ((target / MANIFEST_FILENAME).exists() or (target / "EOS_MANIFEST.json").exists())}
     if not force:
         drift_info = _check_manifest_or_git_drift(destination, target, migrate_legacy=migrate_legacy)
         active_cards = _find_active_in_progress_cards(destination)
@@ -803,6 +827,14 @@ def upgrade(
         if rel_posix in PRESERVED_ON_UPGRADE and dest.exists():
             preserved.append(rel_posix)
             continue
+        if rel_posix == 'cns_repo_config.yaml' and (target / 'eos_repo_config.yaml').exists():
+            if 'eos_repo_config.yaml' not in preserved:
+                preserved.append('eos_repo_config.yaml')
+            continue
+        if rel_posix == 'cns_local_streams.yaml' and (target / 'eos_local_streams.yaml').exists():
+            if 'eos_local_streams.yaml' not in preserved:
+                preserved.append('eos_local_streams.yaml')
+            continue
         # Preserve custom footers; only seed missing footers or update portable.md if unchanged?
         # Keep existing project footers intact when present unless it's not there yet.
         if relative.parts and relative.parts[0] == 'footers' and dest.exists():
@@ -814,13 +846,13 @@ def upgrade(
         _atomic_copy_bytes(dest, data)
         updated.append(rel_posix)
 
-    rules_src = ROOT / 'instructions/EOS_AGENT_RULES.md'
+    rules_src = ROOT / 'instructions/CNS_AGENT_RULES.md'
     if rules_src.is_file():
-        rules_dest = target / 'EOS_AGENT_RULES.md'
+        rules_dest = target / 'CNS_AGENT_RULES.md'
         rules_data = rules_src.read_bytes()
         if not rules_dest.exists() or rules_dest.read_bytes() != rules_data:
             _atomic_copy_bytes(rules_dest, rules_data)
-            updated.append('EOS_AGENT_RULES.md')
+            updated.append('CNS_AGENT_RULES.md')
 
     # Install/update optional passive EPIC_DEVELOPMENT_DISCIPLINE.md by default on --upgrade
     # (0 always-on context cost; explicit precedence header ensures repo/global rules always win).
@@ -834,8 +866,11 @@ def upgrade(
 
     updated.extend(_sync_modules(target, modules))
     for name in modules:
-        if enable_module_in_config(target / 'eos_repo_config.yaml', name):
-            updated.append(f'eos_repo_config.yaml (modules: +{name})')
+        cfg_file = target / 'cns_repo_config.yaml'
+        if not cfg_file.is_file() and (target / 'eos_repo_config.yaml').is_file():
+            cfg_file = target / 'eos_repo_config.yaml'
+        if enable_module_in_config(cfg_file, name):
+            updated.append(f'{cfg_file.name} (modules: +{name})')
 
     for rel_preserved in sorted(PRESERVED_ON_UPGRADE):
         if (target / rel_preserved).exists() and rel_preserved not in preserved:
@@ -854,7 +889,7 @@ def upgrade(
     return {
         'target': target,
         'from_version': from_version,
-        'to_version': EOS_VERSION,
+        'to_version': CNS_VERSION,
         'legacy_migration': bool(drift_info.get('legacy_pre_manifest')),
         'updated': updated,
         'preserved': preserved,
@@ -865,7 +900,7 @@ def upgrade(
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--destination', type=Path, required=True)
-    p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/EOS_HOME.md')
+    p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/CNS_HOME.md')
     p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
     p.add_argument('--migrate-legacy', dest='migrate_legacy', action='store_true', help='with --upgrade, migrate a valid pre-manifest EOS install cleanly while still protecting active in_progress cards and tampered manifests')
     p.add_argument('--fix-gitignore', dest='fix_gitignore', action='store_true', help='with --upgrade, append missing EOS local artifact patterns to <destination>/.gitignore')
@@ -891,14 +926,14 @@ if __name__ == '__main__':
             for n in _resolve_modules(args.with_module):
                 print(f"Module {n} installed and enabled. Add this line to the repo's agent instructions "
                       f"(AGENTS.md / CLAUDE.md / .cursor/rules):\n  {MODULE_POINTERS[n]}")
-            leg_tag = " [legacy pre-manifest migration -> seeded EOS_MANIFEST.json]" if res.get('legacy_migration') else ""
+            leg_tag = " [legacy pre-manifest migration -> seeded CNS_MANIFEST.json]" if res.get('legacy_migration') else ""
             print(
                 f"Upgraded {res['target']} ({res['from_version']} -> v{res['to_version']}){leg_tag}: "
                 f"{len(res['updated'])} updated, "
                 f"{len(res['preserved'])} project files preserved ({', '.join(res['preserved']) or 'none'})."
             )
             print(
-                f"Reminder: If your local EOS Dashboard server (`epic.py site serve`) is running, "
+                f"Reminder: If your local SwarmCNS Dashboard server (`epic.py site serve`) is running, "
                 f"restart it and reload your browser tab so the new v{res['to_version']} UI & backend take effect."
             )
             try:
@@ -922,8 +957,8 @@ if __name__ == '__main__':
                     print("")
                     print(doc_proc.stdout.rstrip())
                 else:
-                    import eos_doctor  # noqa: E402
-                    doc_report = eos_doctor.run_doctor(
+                    import cns_doctor  # noqa: E402
+                    doc_report = cns_doctor.run_doctor(
                         args.destination,
                         include_global=True,
                         check_epics=False,
@@ -931,14 +966,14 @@ if __name__ == '__main__':
                         from_version=res['from_version'],
                     )
                     print("")
-                    print(eos_doctor.format_doctor_report(doc_report))
+                    print(cns_doctor.format_doctor_report(doc_report))
                     err_tail = (doc_proc.stderr or '').strip().splitlines()
                     if err_tail:
                         print(f"Note: target epic validation skipped ({err_tail[-1]}); run `eos/epic.py doctor` with your project's Python.")
                 print("Tip: Run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation.", flush=True)
             except Exception as exc:  # noqa: BLE001
                 print(f"Note: post-upgrade doctor check skipped ({exc}); run `eos/epic.py doctor` manually.")
-            if not args.no_ingest and os.environ.get('EOS_SKIP_UPGRADE_INGEST') != '1':
+            if not args.no_ingest and os.environ.get('CNS_SKIP_UPGRADE_INGEST', os.environ.get('EOS_SKIP_UPGRADE_INGEST')) != '1':
                 try:
                     dest_resolved = Path(args.destination).expanduser().resolve()
                     target_epic = Path(res['target']) / 'epic.py'
@@ -988,13 +1023,13 @@ if __name__ == '__main__':
             extra = ' and starter onboarding epic specs/EPIC_000_EOS' if args.with_starter else ''
             if args.with_module:
                 extra += ' and enabled modules ' + ', '.join(f'eos/modules/{n}/' for n in _resolve_modules(args.with_module))
-            print(f'Installed {result}{extra}; review AGENTS.eos.example.md and eos/EOS_AGENT_RULES.md to wire into project instructions.')
+            print(f'Installed {result}{extra}; review AGENTS.eos.example.md and eos/CNS_AGENT_RULES.md to wire into project instructions.')
             dest_resolved = Path(args.destination).expanduser().resolve()
             if not any((p / '.git').exists() for p in (dest_resolved, *dest_resolved.parents)):
-                print('WARNING: Target directory is not inside a Git repository. EOS requires Git—run `git init` before using EOS in production.')
+                print('WARNING: Target directory is not inside a Git repository. SwarmCNS requires Git—run `git init` before using SwarmCNS in production.')
             try:
-                import eos_doctor  # noqa: E402
-                print(eos_doctor.OPTIONAL_AUTOMATION_TIP)
+                import cns_doctor  # noqa: E402
+                print(cns_doctor.OPTIONAL_AUTOMATION_TIP)
             except Exception:  # noqa: BLE001
                 pass
     except (OSError, ValueError) as exc:

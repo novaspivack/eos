@@ -37,9 +37,9 @@
     "JULIA_NUM_THREADS": "4",
     "CMAKE_BUILD_PARALLEL_LEVEL": "4",
     "PYTEST_XDIST_AUTO_NUM_WORKERS": "4",
-    "EOS_OFFERED_CPU_CORES": "4",
-    "EOS_OFFERED_RAM_GB": "8",
-    "EOS_MAX_SUBAGENTS": "2"
+    "CNS_OFFERED_CPU_CORES": "4",
+    "CNS_OFFERED_RAM_GB": "8",
+    "CNS_MAX_SUBAGENTS": "2"
   },
   "mounts": []
 }

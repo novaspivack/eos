@@ -1,6 +1,6 @@
 # Community Swarms & Public Portal API Handbook
 
-Publish a zero-PII public progress portal for open-source engineering campaigns or distributed Lean 4 theorem-proving Metaswarms, and onboard external contributors using SSH proof-of-possession—without ever exposing your local EOS Dashboard to the public internet. This handbook serves community maintainers, open-source Team Leaders, and external contributors.
+Publish a zero-PII public progress portal for open-source engineering campaigns or distributed Lean 4 theorem-proving Metaswarms, and onboard external contributors using SSH proof-of-possession—without ever exposing your local SwarmCNS™ Dashboard to the public internet. This handbook serves community maintainers, open-source Team Leaders, and external contributors.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Publish a zero-PII public progress portal for open-source engineering campaigns 
 
 ### What It Is
 
-EOS's **Community Swarm Portal** lets open-source teams publish live, interactive project progress maps (`public-status.json`, `embed.html`, and the zero-CDN `<eos-progress-map>` web component) to any static host, while onboarding outside contributors through structured GitHub Issues backed by cryptographic SSH proof-of-possession.
+SwarmCNS's **Community Swarm Portal** lets open-source teams publish live, interactive project progress maps (`public-status.json`, `embed.html`, and the zero-CDN `<cns-progress-map>` web component) to any static host, while onboarding outside contributors through structured GitHub Issues backed by cryptographic SSH proof-of-possession.
 
 ### What Problem It Solves
 
@@ -26,7 +26,7 @@ Opening a multi-agent engineering or Lean 4 formalization campaign to outside co
 1. **Visibility without exposing internals:** Visitors and sponsors want to watch live progress across epics, `sorry` burn-downs, or experiment leaderboards, yet exposing your local Dashboard (`epic.py site serve`) or dumping raw repository snapshots risks leaking private CRM/ops streams, local file paths, emails, or API keys.
 2. **Open onboarding without handle spoofing or DoS:** Accepting contributor applications over public web forms or unauthenticated HTTP servers invites spam, handle impersonation, and prompt injection.
 
-EOS solves both with a **zero-server static portal** and **SSH-authenticated GitHub Issue intake**: public exports build strictly from an allowlist and abort before writing if any secret or PII is detected, while prospective contributors prove ownership of their SSH key before entering a bounded, fenced review queue.
+SwarmCNS solves both with a **zero-server static portal** and **SSH-authenticated GitHub Issue intake**: public exports build strictly from an allowlist and abort before writing if any secret or PII is detected, while prospective contributors prove ownership of their SSH key before entering a bounded, fenced review queue.
 
 ### Who It Is For
 
@@ -50,7 +50,7 @@ EOS solves both with a **zero-server static portal** and **SSH-authenticated Git
 | :--- | :--- | :--- | :--- |
 | **OSS Maintainer Publishing Live Roadmap** | Every push to `main` or 30-minute GitHub Actions cron | Runs `site export-public --out ./public-site --with-embed` and deploys to GitHub Pages | Visitors browse live Subway, Grid, and Gantt views with zero backend servers to patch |
 | **Lean 4 Proof Campaign Organizer** | Dozens of theorems and `sorry` obligations span parallel epics | Exports `lean_sorry_burndown` and `progress_map` into `public-status.json` | Contributors see exact remaining subgoals and click **Apply to Join Swarm** |
-| **Docs Site Embedding Interactive Status** | Wants live swarm progress inside Next.js or static docs without an iframe | Mounts `<eos-progress-map>` via Shadow-DOM `eos-widget.js` | Zero external CDN dependencies, zero `innerHTML`, and zero CSS collisions with host styles |
+| **Docs Site Embedding Interactive Status** | Wants live swarm progress inside Next.js or static docs without an iframe | Mounts `<cns-progress-map>` via Shadow-DOM `cns-widget.js` | Zero external CDN dependencies, zero `innerHTML`, and zero CSS collisions with host styles |
 | **Team Leader Onboarding External Contributors** | Receives an `[Apply]` GitHub Issue from `@carol` | Verifies SSH signature in namespace `eos-apply` (`team apply`) and mints a fingerprint-bound 10-minute invite | Stolen invite tokens are rejected at `team join`; bounded queue stops spam floods |
 | **Contributor Rotating Off Campaign** | Finishes assigned epic and steps away | Runs `eos team leave --reason "Rotating off campaign"` | Active claims release back to `todo`, key leaves `allowed_signers`, and local identity revokes cleanly |
 
@@ -62,13 +62,13 @@ EOS solves both with a **zero-server static portal** and **SSH-authenticated Git
 
 ### Story: Publishing a GitHub Pages Progress Map and Onboarding Contributor `@carol`
 
-1. **Maintainer exports and embeds the portal:** From the local Dashboard Overview Progress Map header, the Team Leader clicks **`Embed`** (`#embedCodeDialog`)—or runs `epic.py site export-public --out ./public-site --with-embed --json` in `.github/workflows/eos-public-portal.yml`. EOS validates the allowlisted payload against `check_public_secret_hygiene()`, writes `public-status.json`, `eos-widget.js`, and `embed.html` atomically, and deploys to GitHub Pages.
-2. **Prospective contributor clicks Apply:** Carol visits the embedded `<eos-progress-map>` widget, clicks **Apply to Join Swarm** (validated strictly as `https://`), and opens the structured GitHub Issue form with her `@carol` handle, SSH public key, hardware specs, and statement of purpose.
-3. **SSH proof-of-possession & fenced intake:** The Team Leader issues a single-use challenge (`CHG-20261206-150000-abcd1234`) via `eos team apply --request-challenge --github @carol --json`. Carol signs it in namespace `eos-apply` using `ssh-keygen -Y sign`, and the Leader imports the issue with `eos team apply --issue-file ./issue-42.json --json`. EOS verifies the signature and stores a `<untrusted_application>`-fenced record in `.eos-board/applications.json`.
-4. **Fingerprint-bound invite & join:** The Leader inspects `eos team applications --status pending`, runs `eos team accept-application APP-... --role contributor --by alice`, and sends the 10-minute invite. When Carol runs `~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo`, `eos_board.redeem_invite()` confirms her presented key matches the invite's bound `ssh_key_fingerprint`.
+1. **Maintainer exports and embeds the portal:** From the local Dashboard Overview Progress Map header, the Team Leader clicks **`Embed`** (`#embedCodeDialog`)—or runs `epic.py site export-public --out ./public-site --with-embed --json` in `.github/workflows/eos-public-portal.yml`. SwarmCNS validates the allowlisted payload against `check_public_secret_hygiene()`, writes `public-status.json`, `cns-widget.js`, and `embed.html` atomically, and deploys to GitHub Pages.
+2. **Prospective contributor clicks Apply:** Carol visits the embedded `<cns-progress-map>` widget, clicks **Apply to Join Swarm** (validated strictly as `https://`), and opens the structured GitHub Issue form with her `@carol` handle, SSH public key, hardware specs, and statement of purpose.
+3. **SSH proof-of-possession & fenced intake:** The Team Leader issues a single-use challenge (`CHG-20261206-150000-abcd1234`) via `eos team apply --request-challenge --github @carol --json`. Carol signs it in namespace `eos-apply` using `ssh-keygen -Y sign`, and the Leader imports the issue with `eos team apply --issue-file ./issue-42.json --json`. SwarmCNS verifies the signature and stores a `<untrusted_application>`-fenced record in `.eos-board/applications.json`.
+4. **Fingerprint-bound invite & join:** The Leader inspects `eos team applications --status pending`, runs `eos team accept-application APP-... --role contributor --by alice`, and sends the 10-minute invite. When Carol runs `~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo`, `cns_board.redeem_invite()` confirms her presented key matches the invite's bound `ssh_key_fingerprint`.
 
 ```text
-[site export-public] hygiene=PASS (0 PII/secrets) -> public-status.json + eos-widget.js + embed.html
+[site export-public] hygiene=PASS (0 PII/secrets) -> public-status.json + cns-widget.js + embed.html
 [team apply] @carol SSH PoP verified (ns=eos-apply) -> APP-20261206-150000-a1b2c3 (fenced)
 [team accept-application] alice -> 10m invite bound to ssh_key_fingerprint SHA256:...
 ```
@@ -81,30 +81,30 @@ EOS solves both with a **zero-server static portal** and **SSH-authenticated Git
 
 ### Step 1: Export the Public Status JSON and Widget Bundle
 
-Generate `public-status.json` alone or alongside the zero-CDN embeddable widget bundle (`eos-widget.js` and `embed.html`):
+Generate `public-status.json` alone or alongside the zero-CDN embeddable widget bundle (`cns-widget.js` and `embed.html`):
 
 ```sh
 # Export only public-status.json
 python3 eos/epic.py site export-public --out ./public-site
 
-# Export public-status.json + eos-widget.js + embed.html
+# Export public-status.json + cns-widget.js + embed.html
 python3 eos/epic.py site export-public --out ./public-site --with-embed
 
 # Emit machine-readable export summary
 python3 eos/epic.py site export-public --out ./public-site --with-embed --json
 ```
 
-You can also click **`Embed`** (`#embedCodeDialog`) directly from the local Dashboard Overview Progress Map header to copy ready-to-paste `<iframe>`, `<eos-progress-map>`, or GitHub Actions workflow snippets with `https://`-only Apply URL validation.
+You can also click **`Embed`** (`#embedCodeDialog`) directly from the local Dashboard Overview Progress Map header to copy ready-to-paste `<iframe>`, `<cns-progress-map>`, or GitHub Actions workflow snippets with `https://`-only Apply URL validation.
 
 ### Step 2: Embed via Iframe or Shadow-DOM Web Component
 
-Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static bucket. Choose either a sandboxed `<iframe>` or the Shadow-DOM `<eos-progress-map>` web component:
+Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static bucket. Choose either a sandboxed `<iframe>` or the Shadow-DOM `<cns-progress-map>` web component:
 
 ```html
 <!-- Option A: Sandboxed iframe -->
 <iframe
   src="https://your-org.github.io/your-swarm/embed.html?mode=subway&color=status&theme=auto&apply=https%3A%2F%2Fgithub.com%2Fyour-org%2Fyour-swarm%2Fissues%2Fnew%3Ftemplate%3Dcontributor-application.yml"
-  title="EOS Community Swarm Progress"
+  title="SwarmCNS Community Swarm Progress"
   width="100%"
   height="540"
   loading="lazy"
@@ -115,20 +115,20 @@ Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static 
 
 ```html
 <!-- Option B: Shadow-DOM Web Component -->
-<script src="https://your-org.github.io/your-swarm/eos-widget.js" defer></script>
+<script src="https://your-org.github.io/your-swarm/cns-widget.js" defer></script>
 
-<eos-progress-map
+<cns-progress-map
   src="https://your-org.github.io/your-swarm/public-status.json"
   mode="subway"
   color="status"
   theme="auto"
   apply-url="https://github.com/your-org/your-swarm/issues/new?template=contributor-application.yml"
-></eos-progress-map>
+></cns-progress-map>
 ```
 
 ### Step 3: Enable Community Applications & Onboard With SSH PoP
 
-Opt in inside `eos/eos_repo_config.yaml`:
+Opt in inside `eos/cns_repo_config.yaml`:
 
 ```yaml
 community:
@@ -190,16 +190,16 @@ python3 eos/epic.py team leave --reason "Rotating off campaign"
 
 ### Zero-Server Public Portal Architecture
 
-EOS keeps local team coordination (`eos/epic.py site serve`) strictly bound to loopback (`127.0.0.1`) and never opens an unauthenticated HTTP intake server. For public or community Metaswarms, EOS cleanly separates **static public telemetry** from **internal team operations**:
+SwarmCNS keeps local team coordination (`eos/epic.py site serve`) strictly bound to loopback (`127.0.0.1`) and never opens an unauthenticated HTTP intake server. For public or community Metaswarms, SwarmCNS cleanly separates **static public telemetry** from **internal team operations**:
 
 | Surface | Audience | Transport | Security Boundary |
 | :--- | :--- | :--- | :--- |
 | **`public-status.json`** | Public web visitors | Static host (GitHub Pages / CDN) | Positive allowlist only plus fail-closed secret, PII, and path hygiene gate |
-| **`embed.html` + `eos-widget.js`** | Any external website | `<iframe>` or `<eos-progress-map>` | Zero CDN, zero `innerHTML`, Shadow DOM isolation, `https://`-only Apply CTA |
+| **`embed.html` + `cns-widget.js`** | Any external website | `<iframe>` or `<cns-progress-map>` | Zero CDN, zero `innerHTML`, Shadow DOM isolation, `https://`-only Apply CTA |
 | **Contributor Applications** | Prospective contributors | GitHub Issue/PR body or CLI | Opt-in (`community.applications_enabled: true`), SSH `eos-apply` PoP, `<untrusted_application>` fencing, anti-DoS bounds |
 | **Team Onboarding & Leave** | Leader & accepted members | `eos team accept-application` / `team leave` | SSH-fingerprint-bound 10-minute invites, strictly human-only escapes (blocked over MCP) |
 
-Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline` with `Color by Status` vs. `Color by Agent / User`) and the public widget bundle render the exact same zero-CDN pure-SVG map. All exported files (`public-status.json`, `eos-widget.js`, `embed.html`) are written atomically; if the fail-closed hygiene check detects any email address, API token, private key header, or local home path anywhere in the serialized output, the command aborts **before** writing `public-status.json`.
+Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline` with `Color by Status` vs. `Color by Agent / User`) and the public widget bundle render the exact same zero-CDN pure-SVG map. All exported files (`public-status.json`, `cns-widget.js`, `embed.html`) are written atomically; if the fail-closed hygiene check detects any email address, API token, private key header, or local home path anywhere in the serialized output, the command aborts **before** writing `public-status.json`.
 
 ### Widget Parameters & Security Guarantees
 
@@ -213,7 +213,7 @@ Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion G
 | `apply` | URL-encoded `https://...` URL | *(hidden)* | Renders **"Apply to Join Swarm"** CTA; `javascript:`, `data:`, `http://`, and `file:` URLs are rejected |
 | `src` | Relative path or `https://...` URL | `./public-status.json` | Overrides JSON data source safely |
 
-#### Shadow-DOM Widget Security Guarantees (`eos-widget.js`)
+#### Shadow-DOM Widget Security Guarantees (`cns-widget.js`)
 
 - **Zero external CDNs:** No third-party scripts, fonts, or stylesheets.
 - **Zero `innerHTML`:** All DOM and SVG elements are built strictly with `document.createElement`, `document.createElementNS`, and `textContent`.
@@ -231,7 +231,7 @@ Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion G
   "project": {
     "repo_id": "my-swarm",
     "title": "My Community Swarm",
-    "eos_version": "1.0.3"
+    "cns_version": "1.0.3"
   },
   "velocity": {
     "total_cards": 24,
@@ -285,7 +285,7 @@ Before writing `public-status.json`, `check_public_secret_hygiene()` scans both 
 Add `.github/workflows/eos-public-portal.yml` to refresh your GitHub Pages portal automatically whenever `main` advances or on a recurring cron schedule:
 
 ```yaml
-name: Publish EOS Public Progress Portal
+name: Publish SwarmCNS Public Progress Portal
 
 on:
   push:
@@ -340,7 +340,7 @@ Because public portals never accept unauthenticated HTTP POSTs, prospective cont
 
 ```yaml
 name: Contributor Swarm Application
-description: Apply to join the EOS community Metaswarm (SSH proof-of-possession required)
+description: Apply to join the SwarmCNS community Metaswarm (SSH proof-of-possession required)
 title: "[Apply] @<your-github-handle>"
 labels: ["community-application"]
 body:
@@ -403,9 +403,9 @@ body:
 
 #### Invite Fingerprint Binding, Voluntary Leave & Formal Verification
 
-- **Fingerprint-bound invite redemption:** When an accepted contributor runs `team join`, `eos_board.redeem_invite()` verifies that the presented public key matches the `ssh_key_fingerprint` bound onto the invite—blocking stolen invite tokens even if leaked in a public issue thread.
+- **Fingerprint-bound invite redemption:** When an accepted contributor runs `team join`, `cns_board.redeem_invite()` verifies that the presented public key matches the `ssh_key_fingerprint` bound onto the invite—blocking stolen invite tokens even if leaked in a public issue thread.
 - **Clean departure (`team leave`):** `team leave` strictly verifies the caller's own local identity (refusing to act on another member's handle), releases active card claims back to `todo`, drops board path reservations, marks presence offline, removes the member's key from `eos/allowed_signers`, and revokes local `.eos-local/identity.json`.
-- **Human-only escapes & formal verification:** All three lifecycle escapes (`accept-application`, `decline-application`, and `team leave`) are strictly human-only (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`EOSCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS.
+- **Human-only escapes & formal verification:** All three lifecycle escapes (`accept-application`, `decline-application`, and `team leave`) are strictly human-only (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`CnsCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -414,12 +414,12 @@ body:
 ## Related Documentation
 
 - [Security Policy](../../SECURITY.md) — Out-of-repo trust boundary, fail-closed public exports, and human-only escapes
-- [EOS User Guide](../USER_GUIDE.md) — Core repository workflow, card lifecycle, and verification
-- [EOS FAQ](../FAQ.md) — Common questions on multi-user Metaswarms and portals
-- [EOS Vocabulary](../VOCABULARY.md) — Definitions of EOS terms
+- [SwarmCNS User Guide](../USER_GUIDE.md) — Core repository workflow, card lifecycle, and verification
+- [SwarmCNS FAQ](../FAQ.md) — Common questions on multi-user Metaswarms and portals
+- [SwarmCNS Vocabulary](../VOCABULARY.md) — Definitions of SwarmCNS terms
 - [Verification Matrix](../VERIFICATION.md) — Lean 4, TLA+, and regression test coverage
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) — Invites, hidden Git control refs, and moderation
 - [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) — Hardened OCI sandboxes and SETI@home contribution quotas
-- [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) — 4-layer Verification Pyramid (`CommunityMembershipMatrix.lean` and `EOSCommunityApplicationFlow.tla`)
+- [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) — 4-layer Verification Pyramid (`CommunityMembershipMatrix.lean` and `CnsCommunityApplicationFlow.tla`)
 
 [↑ Back to Top](#table-of-contents)

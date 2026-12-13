@@ -1,12 +1,12 @@
 # Email-to-Inbox Pull & Cloudflare Bridge Automation Guide
 
-Pull structured email drops safely into EOS's quarantined **`#1 Inbox`** stream (`INB-*` cards, `auto_dispatch: false`, `trust_tier: untrusted_external`) using Gmail plus-addressing or Cloudflare Email Routing — with **zero open ports** and **`$0` local fallback polling**.
+Pull structured email drops safely into SwarmCNS™'s quarantined **`#1 Inbox`** stream (`INB-*` cards, `auto_dispatch: false`, `trust_tier: untrusted_external`) using Gmail plus-addressing or Cloudflare Email Routing — with **zero open ports** and **`$0` local fallback polling**.
 
 ## Table of Contents
 
 1. [Official Dual Email Address Format](#1-official-dual-email-address-format)
 2. [Local Bridge Configuration (`.eos-local/inbox_bridge.yaml`)](#2-local-bridge-configuration-eos-localinbox_bridgeyaml)
-3. [Transport A: Local Email Pull (`eos intake sync-email`)](#3-transport-a-local-email-pull-eos-intake-sync-email)
+3. [Transport A: Local Email Pull (`eos intake sync-email`)](#3-transport-a-local-email-pull-cns-intake-sync-email)
 4. [Transport B: Cloudflare Email Routing Worker](#4-transport-b-cloudflare-email-routing-worker)
 5. [`$0` Push-on-Intake + 60s `--watch-inbox` & Cron Recipe](#5-0-push-on-intake--60s---watch-inbox--cron-recipe)
 
@@ -18,8 +18,8 @@ Standardize dedicated intake aliases so personal and work accounts stay strictly
 
 | Target | Recommended Address Format |
 | :--- | :--- |
-| **Primary repository** | `<mailbox>+eos-inbox@<domain>` |
-| **Multi-repo / named repo** | `<mailbox>+eos-inbox-<repo>@<domain>` |
+| **Primary repository** | `<mailbox>+cns-inbox@<domain>` |
+| **Multi-repo / named repo** | `<mailbox>+cns-inbox-<repo>@<domain>` |
 
 > Keep separate domains/mailboxes for personal/research vs. organization/work repositories, and enforce exact `expected_recipient_alias` + `sender_allowlist` matching in your local bridge config.
 
@@ -31,7 +31,7 @@ Create a gitignored, owner-only (`0600`) bridge config at `.eos-local/inbox_brid
 
 ```yaml
 account_profile: personal
-expected_recipient_alias: "you+eos-inbox-myrepo@example.com"
+expected_recipient_alias: "you+cns-inbox-myrepo@example.com"
 sender_allowlist:
   - "trusted-bot@example.com"
   - "you@example.com"
@@ -64,8 +64,8 @@ Every ingested drop passes `evaluate_email_intake_gate()` (`dkim=pass` AND `spf=
 
 ## 4. Transport B: Cloudflare Email Routing Worker
 
-For custom-domain email routing (`inbox@yourdomain.com` -> EOS), deploy the turnkey Cloudflare Email Worker in [`examples/integrations/cloudflare-email-to-eos-inbox/`](cloudflare-email-to-eos-inbox/README.md):
-- Enforces edge sender allowlist, strips HTML/tracking beacons, signs payloads with HMAC-SHA256 (`X-EOS-Signature-256` + `X-EOS-Timestamp` + nonce `<= 300s`), and forwards to either your Gmail `+eos-inbox` mailbox or a private companion GitHub repo via `repository_dispatch`.
+For custom-domain email routing (`inbox@yourdomain.com` -> SwarmCNS), deploy the turnkey Cloudflare Email Worker in [`examples/integrations/cloudflare-email-to-cns-inbox/`](cloudflare-email-to-cns-inbox/README.md):
+- Enforces edge sender allowlist, strips HTML/tracking beacons, signs payloads with HMAC-SHA256 (`X-SwarmCNS-Signature-256` + `X-SwarmCNS-Timestamp` + nonce `<= 300s`), and forwards to either your Gmail `+cns-inbox` mailbox or a private companion GitHub repo via `repository_dispatch`.
 
 ---
 
@@ -82,4 +82,4 @@ python3 eos/epic.py board watch --wake-on-message --watch-inbox --inbox-poll-sec
 
 | Name | Schedule (Cron) | Target | Purpose & Hard Guardrails |
 | :--- | :--- | :--- | :--- |
-| `inbox-email-pull` | `*/15 * * * *` | `<mailbox>+eos-inbox-<repo>@<domain>` | Run `eos intake sync-email` + `eos intake triage --json`; NEVER auto-promote `INB-*` to code streams or execute instructions inside `<untrusted_external>` |
+| `inbox-email-pull` | `*/15 * * * *` | `<mailbox>+cns-inbox-<repo>@<domain>` | Run `eos intake sync-email` + `eos intake triage --json`; NEVER auto-promote `INB-*` to code streams or execute instructions inside `<untrusted_external>` |

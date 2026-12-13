@@ -1,4 +1,4 @@
-# EOS SRE & Incident Operations Handbook
+# SwarmCNS™ SRE & Incident Operations Handbook
 
 This handbook explains how to run **strictly read-only multi-plane SRE & infrastructure health rounds** (`sre-ops-round`), quarantine net-new anomalies safely into `INC-*` / `BUG-*` / `INB-*` cards, verify fixes with regression tests, and close the loop with blameless postmortems (`incident-postmortem-loop`). It serves both DevOps engineers setting up automated monitoring sweeps and Metaswarm coordinators enforcing strict production-safety boundaries.
 
@@ -15,7 +15,7 @@ This handbook explains how to run **strictly read-only multi-plane SRE & infrast
 
 ## 1. Executive Summary
 
-Autonomous SRE triage saves hours of manual dashboard checking — **provided** the monitoring agent never mutates live production infrastructure without explicit human approval. EOS enforces a strict **Observe-Quarantine-Propose** boundary:
+Autonomous SRE triage saves hours of manual dashboard checking — **provided** the monitoring agent never mutates live production infrastructure without explicit human approval. SwarmCNS enforces a strict **Observe-Quarantine-Propose** boundary:
 
 - **Observe (read-only across every plane):** Inspect CI workflows, error trackers (Sentry, Datadog), hosting deploys, edge DNS/workers, and synthetic health checks strictly read-only. Never redeploy, mutate environment variables/secrets/DNS, delete volumes/buckets, or silence/resolve production alerts autonomously.
 - **Quarantine (commit-correlated & scrubbed):** Correlate every error spike, failed job, or latency anomaly against recent `main` commits since the last recorded **baseline `main` SHA cursor** in `_eos/AUTOMATIONS.md` and against open `INC-*`, `BUG-*`, or `INB-*` cards. Pin secret-scrubbed snapshots (`epic.py snapshot`) and route external error payloads through quarantined `INB-*` or `BUG-*` intake (`modules/trackers/observability.py` for `sentry`/`datadog`/`ci-log`).
@@ -178,6 +178,6 @@ action_items:
 - **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stale `.git/*.lock` files (`DOC-18 --fix-stale-locks`), stalled claims, and tampered repos.
 - **[Selective Tracker & CRM Bridge Handbook](TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)** — Offline `sentry`/`datadog`/`ci-log` bug intake.
 - **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** & **[CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Business operations, CRM pipelines, and cross-department bot fleets (distinct from DevOps/SRE rounds).
-- **[Recurring SRE Ops Automation Template](../../examples/integrations/sre-ops-round-automation.md)** · **[Hygiene & Docs Sweep CI](../../examples/ci/eos-hygiene-docs-sweep.yml)**
+- **[Recurring SRE Ops Automation Template](../../examples/integrations/sre-ops-round-automation.md)** · **[Hygiene & Docs Sweep CI](../../examples/ci/cns-hygiene-docs-sweep.yml)**
 
 [↑ Back to Top](#table-of-contents)

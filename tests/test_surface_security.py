@@ -22,8 +22,8 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import _atomic
-import eos_control
-import eos_site
+import cns_control
+import cns_site
 import epic
 import streams
 
@@ -33,9 +33,9 @@ def _make_minimal_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo.mkdir()
     (repo / ".git").mkdir()
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir()
-    cfg_path = eos_dir / "eos_repo_config.yaml"
+    cns_dir = repo / "eos"
+    cns_dir.mkdir()
+    cfg_path = cns_dir / "cns_repo_config.yaml"
     cfg_path.write_text(
         "repo_id: sec-repo\n"
         "approval_authority: Owner\n"
@@ -139,7 +139,7 @@ def test_atomic_write_no_runtime_umask_calls_ast_and_runtime(tmp_path: Path, mon
 
 
 # ---------------------------------------------------------------------------
-# 2. eos_control.add_watchlist_row: strict repo_root containment
+# 2. cns_control.add_watchlist_row: strict repo_root containment
 # ---------------------------------------------------------------------------
 
 
@@ -155,7 +155,7 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
 
     # 1. Valid in-repo watchlist succeeds
     snap = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic)
-    res = eos_control.execute_action(
+    res = cns_control.execute_action(
         repo,
         snap,
         "add_watchlist_row",
@@ -169,8 +169,8 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
     traversal_snap = {
         "streams": [{"id": "watchlist", "title": "Watchlist", "kind": "markdown_table", "path": "../outside_secret.md"}]
     }
-    with pytest.raises(eos_control.ControlError) as exc_trav:
-        eos_control.execute_action(
+    with pytest.raises(cns_control.ControlError) as exc_trav:
+        cns_control.execute_action(
             repo,
             traversal_snap,
             "add_watchlist_row",
@@ -185,8 +185,8 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
     abs_snap = {
         "streams": [{"id": "watchlist", "title": "Watchlist", "kind": "markdown_table", "path": str(outside_file)}]
     }
-    with pytest.raises(eos_control.ControlError) as exc_abs:
-        eos_control.execute_action(
+    with pytest.raises(cns_control.ControlError) as exc_abs:
+        cns_control.execute_action(
             repo,
             abs_snap,
             "add_watchlist_row",
@@ -203,8 +203,8 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
     sym_snap = {
         "streams": [{"id": "watchlist", "title": "Watchlist", "kind": "markdown_table", "path": "notes/symlink_watch.md"}]
     }
-    with pytest.raises(eos_control.ControlError) as exc_sym:
-        eos_control.execute_action(
+    with pytest.raises(cns_control.ControlError) as exc_sym:
+        cns_control.execute_action(
             repo,
             sym_snap,
             "add_watchlist_row",
@@ -224,8 +224,8 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
     sym_dir_snap = {
         "streams": [{"id": "watchlist", "title": "Watchlist", "kind": "markdown_table", "path": "notes/escaped_dir/WATCH.md"}]
     }
-    with pytest.raises(eos_control.ControlError) as exc_sdir:
-        eos_control.execute_action(
+    with pytest.raises(cns_control.ControlError) as exc_sdir:
+        cns_control.execute_action(
             repo,
             sym_dir_snap,
             "add_watchlist_row",
@@ -237,7 +237,7 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# 3. eos_site.py: is_allowed_loopback_host, Host 403 defense, and CSP header
+# 3. cns_site.py: is_allowed_loopback_host, Host 403 defense, and CSP header
 # ---------------------------------------------------------------------------
 
 
@@ -270,7 +270,7 @@ def test_add_watchlist_row_rejects_traversal_absolute_and_symlink_escapes(tmp_pa
     ],
 )
 def test_is_allowed_loopback_host(host_hdr: str, expected: bool) -> None:
-    assert eos_site.is_allowed_loopback_host(host_hdr) is expected
+    assert cns_site.is_allowed_loopback_host(host_hdr) is expected
 
 
 class _InMemorySocket:
@@ -305,9 +305,9 @@ def _run_in_memory_http(server, raw_request: bytes) -> tuple[int, dict[str, str]
     return status, headers, body
 
 
-def test_eos_site_handler_csp_and_host_rebinding_defense(tmp_path: Path) -> None:
+def test_cns_site_handler_csp_and_host_rebinding_defense(tmp_path: Path) -> None:
     repo, cfg_path = _make_minimal_repo(tmp_path)
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, writable=True, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, writable=True, epic_mod=epic)
     try:
         expected_csp = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors 'none'"
 
@@ -349,7 +349,7 @@ def test_eos_site_handler_csp_and_host_rebinding_defense(tmp_path: Path) -> None
 
 def test_live_server_host_rebinding_and_csp(tmp_path: Path) -> None:
     repo, cfg_path = _make_minimal_repo(tmp_path)
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, epic_mod=epic)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, config_path=cfg_path, epic_mod=epic)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

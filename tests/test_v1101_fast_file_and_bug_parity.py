@@ -19,7 +19,7 @@ if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
 import epic as epic_mod  # noqa: E402
-import eos_hygiene  # noqa: E402
+import cns_hygiene  # noqa: E402
 import streams as streams_mod  # noqa: E402
 
 EPIC_PY = FRAMEWORK_DIR / "epic.py"
@@ -31,7 +31,7 @@ def _git(cwd: Path, *args: str) -> None:
 
 
 def _install(repo: Path) -> None:
-    spec = importlib.util.spec_from_file_location("eos_install_script", ROOT / "scripts" / "install.py")
+    spec = importlib.util.spec_from_file_location("cns_install_script", ROOT / "scripts" / "install.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -45,18 +45,31 @@ def _make_repo(tmp_path: Path, name: str = "target", *, with_private: bool = Tru
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
     (repo / ".gitignore").write_text(
-        "\n".join([".eos-site/", ".eos-board/", ".eos-chat/", ".eos-local/", "internal/private/"]) + "\n",
+        "\n".join(
+            [
+                ".cns-site/",
+                ".cns-board/",
+                ".cns-chat/",
+                ".cns-local/",
+                ".eos-site/",
+                ".eos-board/",
+                ".eos-chat/",
+                ".eos-local/",
+                "internal/private/",
+            ]
+        )
+        + "\n",
         encoding="utf-8",
     )
     _install(repo)
     epic_mod.init_epic(repo / "specs" / "EPIC_001_PUB", "EPIC_001_PUB", "Public Epic", light=False, scope="Public scope")
     if with_private:
-        stream_rel = ".eos-local/private/EPIC_900_INB_INBOX"
+        stream_rel = ".cns-local/private/EPIC_900_INB_INBOX"
         epic_mod.init_epic(repo / stream_rel, "EPIC_900_INB", "Private Inbox", light=False, scope="Private scope")
-        cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+        cfg = repo / ".cns-local" / "cns_local_streams.yaml"
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(
-            "streams:\n  - id: private-inbox\n    title: Private Inbox\n    kind: eos_epics\n"
+            "streams:\n  - id: private-inbox\n    title: Private Inbox\n    kind: cns_epics\n"
             f"    category: inbox\n    private: true\n    paths:\n      - {stream_rel}\n",
             encoding="utf-8",
         )
@@ -73,7 +86,7 @@ def _make_source_repo(tmp_path: Path, name: str = "srcrepo") -> Path:
 
 
 def _set_epic_status(epic_dir: Path, status: str) -> None:
-    md = epic_dir / "_eos" / "EPIC.md"
+    md = epic_dir / "_cns" / "EPIC.md"
     text = md.read_text(encoding="utf-8")
     new_text, n = re.subn(r"(?m)^status:\s*\S+\s*$", f"status: {status}", text, count=1)
     assert n == 1
@@ -179,7 +192,7 @@ def test_bug_batch_json_and_private(tmp_path: Path) -> None:
     proc2, _ = _run(target, "bug", "--private", "--title", "Private bug", "--json")
     assert proc2.returncode == 0, proc2.stderr + proc2.stdout
     rec = json.loads(proc2.stdout)["cards"][0]
-    assert ".eos-local/private" in rec["path"]
+    assert ".cns-local/private" in rec["path"]
     assert rec["visibility"] == "local_private"
 
 
@@ -199,7 +212,7 @@ def test_auto_route_never_picks_complete_epic_and_prefers_active(tmp_path: Path)
         rec = json.loads(proc.stdout)["cards"][0]
         assert rec["epic"] == "EPIC_002_ACT", (cmd, rec)
         assert rec["auto_routed"] is True
-    assert not list((target / "specs" / "EPIC_001_PUB" / "_eos" / "work").glob("*.md"))
+    assert not list((target / "specs" / "EPIC_001_PUB" / "_cns" / "work").glob("*.md"))
 
 
 def test_auto_route_falls_back_to_private_stream_then_errors_never_complete_epic(tmp_path: Path) -> None:
@@ -208,7 +221,7 @@ def test_auto_route_falls_back_to_private_stream_then_errors_never_complete_epic
     proc, _ = _run(target, "card", "--title", "To private", "--json")
     assert proc.returncode == 0, proc.stderr + proc.stdout
     rec = json.loads(proc.stdout)["cards"][0]
-    assert ".eos-local/private" in rec["path"] and rec["visibility"] == "local_private"
+    assert ".cns-local/private" in rec["path"] and rec["visibility"] == "local_private"
 
     bare = _make_repo(tmp_path, "bare", with_private=False)
     _set_epic_status(bare / "specs" / "EPIC_001_PUB", "complete")
@@ -216,7 +229,7 @@ def test_auto_route_falls_back_to_private_stream_then_errors_never_complete_epic
         proc2, _ = _run(bare, cmd, "--title", "Nowhere to go")
         assert proc2.returncode != 0
         assert "never auto-selected" in (proc2.stderr + proc2.stdout)
-    assert not list((bare / "specs" / "EPIC_001_PUB" / "_eos" / "work").glob("*.md"))
+    assert not list((bare / "specs" / "EPIC_001_PUB" / "_cns" / "work").glob("*.md"))
 
     # An explicit --epic may still target a complete epic.
     proc3, _ = _run(bare, "bug", "--epic", "EPIC_001_PUB", "--title", "Explicit", "--json")
@@ -279,7 +292,7 @@ def test_triage_clears_fast_filed_via_acceptance_and_mark_triaged(tmp_path: Path
     target = _make_repo(tmp_path)
     proc, _ = _run(target, "card", "--epic", "EPIC_001_PUB", "--title", "Needs triage", "--json")
     cid = json.loads(proc.stdout)["cards"][0]["id"]
-    work = target / "specs" / "EPIC_001_PUB" / "_eos" / "work" / f"{cid}.md"
+    work = target / "specs" / "EPIC_001_PUB" / "_cns" / "work" / f"{cid}.md"
     assert _card_meta(work)["fast_filed"] is True
 
     tri, _ = _run(
@@ -301,7 +314,7 @@ def test_triage_clears_fast_filed_via_acceptance_and_mark_triaged(tmp_path: Path
     cid2 = json.loads(proc2.stdout)["cards"][0]["id"]
     tri2, _ = _run(target, "triage", cid2, "--epic", "specs/EPIC_001_PUB", "--mark-triaged")
     assert tri2.returncode == 0, tri2.stderr
-    work2 = target / "specs" / "EPIC_001_PUB" / "_eos" / "work" / f"{cid2}.md"
+    work2 = target / "specs" / "EPIC_001_PUB" / "_cns" / "work" / f"{cid2}.md"
     assert "fast_filed" not in _card_meta(work2)
 
     nothing, _ = _run(target, "triage", cid2, "--epic", "specs/EPIC_001_PUB")
@@ -323,7 +336,7 @@ def test_promote_clears_fast_filed_surfaces_reminder_and_carries_source_repo(tmp
     assert text_run.returncode == 0, text_run.stderr + text_run.stdout
     assert "triage reminder:" in text_run.stdout
 
-    src_card = epic_mod.parse_card(target / "specs" / "EPIC_001_PUB" / "_eos" / "work" / f"{cid}.md")
+    src_card = epic_mod.parse_card(target / "specs" / "EPIC_001_PUB" / "_cns" / "work" / f"{cid}.md")
     assert src_card.status == "moved"
     assert "fast_filed" not in src_card.meta
     dest_cards, _ = epic_mod.load_cards(epic_mod.load_epic(target / "specs" / "EPIC_002_DST"))
@@ -355,21 +368,21 @@ def test_backlog_hygiene_surfaces_fast_filed_cards(tmp_path: Path) -> None:
     cid = json.loads(proc.stdout)["cards"][0]["id"]
     _run(target, "card", "--epic", "EPIC_001_PUB", "--title", "Hygiene full", "--acceptance", "Given X when Y then Z")
 
-    rep = eos_hygiene.audit_backlog_hygiene(target)
+    rep = cns_hygiene.audit_backlog_hygiene(target)
     assert rep["summary"]["fast_filed_count"] == 1
     finding = next(f for f in rep["findings"] if f["code"] == "fast_filed_needs_triage")
     assert finding["card_id"] == cid and finding["source_repo"] == "srcrepo"
     assert "triage" in finding["recommendation"]
     row = next(r for r in rep["per_epic"] if r["epic"] == "EPIC_001_PUB")
     assert row["fast_filed_count"] == 1
-    md = eos_hygiene.format_hygiene_markdown(rep)
+    md = cns_hygiene.format_hygiene_markdown(rep)
     assert "Fast-filed · Needs Triage" in md and f"EPIC_001_PUB/{cid}" in md
 
     cli, _ = _run(target, "backlog", "hygiene", "--json")
     assert json.loads(cli.stdout)["summary"]["fast_filed_count"] == 1
 
     _run(target, "triage", cid, "--epic", "specs/EPIC_001_PUB", "--mark-triaged")
-    rep2 = eos_hygiene.audit_backlog_hygiene(target)
+    rep2 = cns_hygiene.audit_backlog_hygiene(target)
     assert rep2["summary"]["fast_filed_count"] == 0
     assert not [f for f in rep2["findings"] if f["code"] == "fast_filed_needs_triage"]
 
@@ -414,23 +427,23 @@ def test_dashboard_card_inspector_badge_is_localized_in_all_locales() -> None:
 @pytest.mark.parametrize(
     "rel",
     [
-        "plugins/antigravity-eos/rules/AGENTS.md",
-        "plugins/antigravity-eos/skills/eos-bug/SKILL.md",
-        "plugins/antigravity-eos/skills/eos-card/SKILL.md",
-        "instructions/EOS_AGENT_RULES.md",
+        "plugins/antigravity-swarmcns/rules/AGENTS.md",
+        "plugins/antigravity-swarmcns/skills/cns-bug/SKILL.md",
+        "plugins/antigravity-swarmcns/skills/cns-card/SKILL.md",
+        "instructions/CNS_AGENT_RULES.md",
     ],
 )
 def test_cross_repo_one_liners_documented(rel: str) -> None:
     text = (ROOT / rel).read_text(encoding="utf-8")
-    assert "eos bug --repo <path> --title" in text, rel
-    assert "eos card --repo <path> --title" in text, rel
+    assert ("cns bug --repo <path> --title" in text or "eos bug --repo <path> --title" in text), rel
+    assert ("cns card --repo <path> --title" in text or "eos card --repo <path> --title" in text), rel
     assert "fast_filed" in text, rel
 
 
-def test_eos_plan_skill_mentions_fast_filed_triage_and_plugin_copies_match() -> None:
-    plan = (ROOT / "plugins/antigravity-eos/skills/eos-plan/SKILL.md").read_text(encoding="utf-8")
+def test_cns_plan_skill_mentions_fast_filed_triage_and_plugin_copies_match() -> None:
+    plan = (ROOT / "plugins/antigravity-swarmcns/skills/cns-plan/SKILL.md").read_text(encoding="utf-8")
     assert "fast_filed: true" in plan and "Fast-filed · Needs Triage" in plan
-    for skill in ("eos-plan", "eos-bug", "eos-card"):
-        a = (ROOT / "plugins/antigravity-eos/skills" / skill / "SKILL.md").read_bytes()
+    for skill in ("cns-plan", "cns-bug", "cns-card"):
+        a = (ROOT / "plugins/antigravity-swarmcns/skills" / skill / "SKILL.md").read_bytes()
         b = (ROOT / "plugins/agent-plugin/skills" / skill / "SKILL.md").read_bytes()
         assert a == b, f"{skill} skill copies drifted"

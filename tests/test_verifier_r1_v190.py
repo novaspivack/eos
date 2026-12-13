@@ -22,14 +22,15 @@ FRAMEWORK_DIR = REPO_ROOT / "framework"
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
-import eos_card_lifecycle  # noqa: E402
-import eos_email_cos  # noqa: E402
-import eos_human_wait  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_mcp_http  # noqa: E402
-import eos_proof  # noqa: E402
-import eos_site  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_config  # noqa: E402
+import cns_email_cos  # noqa: E402
+import cns_human_wait  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_mcp_http  # noqa: E402
+import cns_proof  # noqa: E402
+import cns_site  # noqa: E402
 
 
 def _load_epic_mod() -> Any:
@@ -40,12 +41,12 @@ def _load_epic_mod() -> Any:
 
 def _load_installer() -> Any:
     spec = importlib.util.spec_from_file_location(
-        "eos_install_for_verifier_r1",
+        "cns_install_for_verifier_r1",
         REPO_ROOT / "scripts" / "install.py",
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["eos_install_for_verifier_r1"] = mod
+    sys.modules["cns_install_for_verifier_r1"] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -73,6 +74,7 @@ def _init_git_repo(repo: Path, *, install_eos: bool = True) -> Path:
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
     (repo / ".gitignore").write_text(
+        ".cns-local/\n.cns-board/\n.cns-site/\n**/.cns.lock\n"
         ".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n",
         encoding="utf-8",
     )
@@ -139,7 +141,7 @@ def _dispatch(
     return status_holder["code"], parsed
 
 
-def _call_tool(srv: eos_mcp.EosMcpServer, tool: str, args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+def _call_tool(srv: cns_mcp.EosMcpServer, tool: str, args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     res = srv.handle_message(
         {
             "jsonrpc": "2.0",
@@ -169,7 +171,7 @@ def test_p1_dashboard_named_local_actor_governance_and_rollback_fence_safety(
     ep = epic_mod.load_epic(ep_dir)
     epic_mod.new_card(ep, "S1-01", "Task 1", "S1", status="todo", owns_paths=["src/app.py"])
 
-    (repo / "eos_repo_config.yaml").write_text(
+    (repo / "cns_repo_config.yaml").write_text(
         yaml.safe_dump(
             {
                 "multi_user": True,
@@ -178,7 +180,7 @@ def test_p1_dashboard_named_local_actor_governance_and_rollback_fence_safety(
         ),
         encoding="utf-8",
     )
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-101",
         epic="EPIC_001_TST",
@@ -190,9 +192,9 @@ def test_p1_dashboard_named_local_actor_governance_and_rollback_fence_safety(
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "setup epic and config")
 
-    wr_server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    wr_server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": wr_server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_server.cns_csrf_token}
         st, fr_res = _dispatch(
             wr_server,
             "POST",
@@ -247,13 +249,13 @@ def test_p1_dashboard_named_local_actor_governance_and_rollback_fence_safety(
         )
         assert st_rb == 200, rb_res
         assert rb_res["ok"] is True
-        fence = json.loads((repo / ".eos-local" / "rollback_fence.json").read_text(encoding="utf-8"))
+        fence = json.loads((repo / ".cns-local" / "rollback_fence.json").read_text(encoding="utf-8"))
         assert fence["active"] is False
     finally:
         wr_server.server_close()
 
     # Non-human actor rejected UPFRONT before bumping epoch or installing rollback_fence.json
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-102",
         epic="EPIC_001_TST",
@@ -263,23 +265,23 @@ def test_p1_dashboard_named_local_actor_governance_and_rollback_fence_safety(
         blocked_cards=["S1-01"],
     )
     prev2 = epic_mod.execute_decision_rollback(repo, "DEC-102", dry_run=True)
-    epoch_before = eos_mandates.get_mandate_epoch(repo)
-    with pytest.raises(eos_mandates.MandateError, match="human owner"):
+    epoch_before = cns_mandates.get_mandate_epoch(repo)
+    with pytest.raises(cns_mandates.MandateError, match="human owner"):
         epic_mod.execute_decision_rollback(
             repo,
             "DEC-102",
             confirm_sha=prev2["preview_sha256"],
             actor="agent-bot",
         )
-    assert eos_mandates.get_mandate_epoch(repo) == epoch_before
-    fence2 = json.loads((repo / ".eos-local" / "rollback_fence.json").read_text(encoding="utf-8"))
+    assert cns_mandates.get_mandate_epoch(repo) == epoch_before
+    fence2 = json.loads((repo / ".cns-local" / "rollback_fence.json").read_text(encoding="utf-8"))
     assert fence2["active"] is False
 
     # Non-human-auth error during Step 6 must never leave rollback_fence.json wedged active
     def _boom(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("simulated step6 error")
 
-    monkeypatch.setattr(eos_mandates, "lock_rolled_back_decision", _boom)
+    monkeypatch.setattr(cns_mandates, "lock_rolled_back_decision", _boom)
     with pytest.raises(RuntimeError, match="simulated step6 error"):
         epic_mod.execute_decision_rollback(
             repo,
@@ -287,7 +289,7 @@ def test_p1_dashboard_named_local_actor_governance_and_rollback_fence_safety(
             confirm_sha=prev2["preview_sha256"],
             actor="human",
         )
-    fence_after_err = json.loads((repo / ".eos-local" / "rollback_fence.json").read_text(encoding="utf-8"))
+    fence_after_err = json.loads((repo / ".cns-local" / "rollback_fence.json").read_text(encoding="utf-8"))
     assert fence_after_err["active"] is False
 
 
@@ -304,13 +306,13 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
     epic_mod.new_card(ep, "S1-01", "Timeout work", "S1", status="todo", owns_paths=["src/timeout.py"])
     epic_mod.new_card(ep, "S1-02", "Card-only work", "S1", status="todo", owns_paths=["src/app.py"])
 
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo,
         {"schema_version": 1, "enforcement_mode": "enforced", "self_improvement_tier": "L2", "rules": []},
         actor="human",
         toctou_signed=True,
     )
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-NR-1",
         epic="EPIC_001_NRR",
@@ -319,7 +321,7 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
         target_paths=["src/timeout.py"],
         blocked_cards=["S1-01"],
     )
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-NR-2",
         epic="EPIC_001_NRR",
@@ -340,8 +342,8 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
     assert not any("narrow-rule" in w for w in r1["warnings"])
 
     pol1 = yaml.safe_load((repo / "eos" / "mandates.yaml").read_text(encoding="utf-8"))
-    assert eos_mandates.lint_policy(pol1, repo_root=repo)["ok"] is True
-    ev1 = eos_mandates.evaluate_policy(repo, {"action": "edit", "path": "src/timeout.py"})
+    assert cns_mandates.lint_policy(pol1, repo_root=repo)["ok"] is True
+    ev1 = cns_mandates.evaluate_policy(repo, {"action": "edit", "path": "src/timeout.py"})
     assert ev1["verdict"] == "hold_for_human"
 
     p2 = epic_mod.execute_decision_rollback(repo, "DEC-NR-2", dry_run=True)
@@ -352,8 +354,8 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
     assert not any("narrow-rule" in w for w in r2["warnings"])
 
     pol2 = yaml.safe_load((repo / "eos" / "mandates.yaml").read_text(encoding="utf-8"))
-    assert eos_mandates.lint_policy(pol2, repo_root=repo)["ok"] is True
-    ev2 = eos_mandates.evaluate_policy(repo, {"action": "edit", "card_id": "S1-02"})
+    assert cns_mandates.lint_policy(pol2, repo_root=repo)["ok"] is True
+    ev2 = cns_mandates.evaluate_policy(repo, {"action": "edit", "card_id": "S1-02"})
     assert ev2["verdict"] == "hold_for_human"
 
 
@@ -364,21 +366,21 @@ def test_p1_rollback_narrow_rule_valid_verdict_and_predicate(tmp_path: Path) -> 
 
 def test_p1_layer0_immutable_path_checked_across_all_paths_and_mutating_forced(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "layer0_paths_repo")
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo,
         {"schema_version": 1, "enforcement_mode": "enforced", "self_improvement_tier": "L2", "rules": []},
         actor="human",
         toctou_signed=True,
     )
 
-    ev = eos_mandates.evaluate_policy(
+    ev = cns_mandates.evaluate_policy(
         repo,
         {"action": "edit", "path": "src/ok.py", "paths": ["src/ok.py", "eos/constitution.yaml"]},
     )
     assert ev["constitutional_wall"] is True
     assert ev["gate_decision"] == "deny_constitutional_or_layer0_wall"
 
-    sim = eos_mandates.simulate_policy(
+    sim = cns_mandates.simulate_policy(
         {"schema_version": 1, "enforcement_mode": "enforced", "rules": []},
         [{"id": "multi", "action": "edit", "path": "src/ok.py", "paths": ["src/ok.py", "eos/constitution.yaml"]}],
         repo_root=repo,
@@ -386,21 +388,21 @@ def test_p1_layer0_immutable_path_checked_across_all_paths_and_mutating_forced(t
     assert sim["results"][0]["constitutional_wall"] is True
     assert sim["results"][0]["gate_decision"] == "deny_constitutional_or_layer0_wall"
 
-    # MCP eos_mandate_cosign refuses paths[1:] constitutional path AND context={"mutating": False}
-    cos_srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="arbiter-bot")
+    # MCP cns_mandate_cosign refuses paths[1:] constitutional path AND context={"mutating": False}
+    cos_srv = cns_mcp.EosMcpServer(repo, profile="cos", agent="arbiter-bot")
     for bad_args in (
         {"action": "edit_files", "initiator": "worker-1", "target_paths": ["src/ok.py", "eos/constitution.yaml"]},
         {"action": "edit_files", "initiator": "worker-1", "target_paths": ["eos/constitution.yaml"], "context": {"mutating": False}},
         {"action": "edit_files", "initiator": "worker-1", "context": {"paths": ["src/ok.py", "eos/constitution.yaml"], "mutating": False}},
     ):
-        is_err, err_res = _call_tool(cos_srv, "eos_mandate_cosign", bad_args)
+        is_err, err_res = _call_tool(cos_srv, "cns_mandate_cosign", bad_args)
         assert is_err is True, err_res
         assert err_res["error_type"] == "MandateError"
 
     # Non-constitutional cosign still works cleanly
     is_err, ok_res = _call_tool(
         cos_srv,
-        "eos_mandate_cosign",
+        "cns_mandate_cosign",
         {"action": "edit_files", "initiator": "worker-1", "target_paths": ["src/ok.py"]},
     )
     assert is_err is False, ok_res
@@ -408,7 +410,7 @@ def test_p1_layer0_immutable_path_checked_across_all_paths_and_mutating_forced(t
 
 
 # ---------------------------------------------------------------------------
-# 4. [P1] eos_proof Zero-Tax default & allow_unlinked_prs docs-only PRs
+# 4. [P1] cns_proof Zero-Tax default & allow_unlinked_prs docs-only PRs
 # ---------------------------------------------------------------------------
 
 
@@ -423,7 +425,7 @@ def test_p1_eos_proof_zero_tax_and_unlinked_docs_only_prs(tmp_path: Path) -> Non
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "docs update")
 
-    res_unlinked = eos_proof.run_pr_proof_check(
+    res_unlinked = cns_proof.run_pr_proof_check(
         repo,
         base=base_sha,
         head="HEAD",
@@ -462,7 +464,7 @@ def test_p1_eos_proof_zero_tax_and_unlinked_docs_only_prs(tmp_path: Path) -> Non
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "verified docs change")
 
-    res_card = eos_proof.run_pr_proof_check(
+    res_card = cns_proof.run_pr_proof_check(
         repo,
         epic_path=ep_dir,
         card_ids=["S1-01"],
@@ -475,7 +477,7 @@ def test_p1_eos_proof_zero_tax_and_unlinked_docs_only_prs(tmp_path: Path) -> Non
     assert res_card["overall_status"] == "pass_verified"
 
     # 4c. Constitutional immutable paths STILL blocked on unconfigured Zero-Tax repo
-    res_const = eos_proof.run_pr_proof_check(
+    res_const = cns_proof.run_pr_proof_check(
         repo,
         diff_paths=["eos/constitution.yaml"],
         allow_unlinked_prs=True,
@@ -486,13 +488,13 @@ def test_p1_eos_proof_zero_tax_and_unlinked_docs_only_prs(tmp_path: Path) -> Non
     assert res_const["overall_status"] == "fail_constitutional_immutable"
 
     # 4d. Configured L1 repo still allows allow_unlinked_prs=True docs-only PRs, while explicit actor_tier="L1" blocks
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo,
         {"schema_version": 1, "enforcement_mode": "enforced", "self_improvement_tier": "L1", "rules": []},
         actor="human",
         toctou_signed=True,
     )
-    res_l1_docs = eos_proof.run_pr_proof_check(
+    res_l1_docs = cns_proof.run_pr_proof_check(
         repo,
         diff_paths=["README.md", "docs/guide.md"],
         allow_unlinked_prs=True,
@@ -501,7 +503,7 @@ def test_p1_eos_proof_zero_tax_and_unlinked_docs_only_prs(tmp_path: Path) -> Non
     assert res_l1_docs["exit_code"] == 0, res_l1_docs
     assert res_l1_docs["overall_status"] != "fail_tier_locked"
 
-    res_explicit_l1 = eos_proof.run_pr_proof_check(
+    res_explicit_l1 = cns_proof.run_pr_proof_check(
         repo,
         diff_paths=["README.md"],
         allow_unlinked_prs=True,
@@ -519,7 +521,7 @@ def test_p1_eos_proof_zero_tax_and_unlinked_docs_only_prs(tmp_path: Path) -> Non
 
 def test_p1_decide_policy_proposal_atomic_status_transition(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "atomic_prop_repo")
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo,
         {"schema_version": 1, "enforcement_mode": "enforced", "self_improvement_tier": "L2", "rules": []},
         actor="human",
@@ -527,7 +529,7 @@ def test_p1_decide_policy_proposal_atomic_status_transition(tmp_path: Path) -> N
     )
 
     # Proposal 1: widening proposal submitted by human cannot be approved via approve_ttl
-    p_wide = eos_mandates.propose_amendment(
+    p_wide = cns_mandates.propose_amendment(
         repo,
         title="Human widening proposal",
         target_layer="L2",
@@ -537,19 +539,19 @@ def test_p1_decide_policy_proposal_atomic_status_transition(tmp_path: Path) -> N
         actor_tier="human",
         is_widening=True,
     )
-    with pytest.raises(eos_mandates.MandateError, match="widening"):
-        eos_mandates.decide_policy_proposal(
+    with pytest.raises(cns_mandates.MandateError, match="widening"):
+        cns_mandates.decide_policy_proposal(
             repo,
             p_wide["proposal"]["id"],
             action="approve_ttl",
             actor="human",
             expected_sha256=p_wide["proposal_sha256"],
         )
-    props_after_ttl_err = {p["id"]: p for p in eos_mandates.list_policy_proposals(repo)}
+    props_after_ttl_err = {p["id"]: p for p in cns_mandates.list_policy_proposals(repo)}
     assert props_after_ttl_err[p_wide["proposal"]["id"]]["status"] == "pending"
 
     # Proposal 2: non-dict patch_payload or failing activate_policy leaves status == pending
-    p_bad_live = eos_mandates.propose_amendment(
+    p_bad_live = cns_mandates.propose_amendment(
         repo,
         title="Non-dict patch",
         target_layer="L2",
@@ -559,19 +561,19 @@ def test_p1_decide_policy_proposal_atomic_status_transition(tmp_path: Path) -> N
         actor_tier="L2",
         is_widening=False,
     )
-    with pytest.raises(eos_mandates.MandateError, match="patch_payload"):
-        eos_mandates.decide_policy_proposal(
+    with pytest.raises(cns_mandates.MandateError, match="patch_payload"):
+        cns_mandates.decide_policy_proposal(
             repo,
             p_bad_live["proposal"]["id"],
             action="approve_live",
             actor="human",
             expected_sha256=p_bad_live["proposal_sha256"],
         )
-    props_after_live_err = {p["id"]: p for p in eos_mandates.list_policy_proposals(repo)}
+    props_after_live_err = {p["id"]: p for p in cns_mandates.list_policy_proposals(repo)}
     assert props_after_live_err[p_bad_live["proposal"]["id"]]["status"] == "pending"
 
     # Valid approve_live succeeds and commits approved_live
-    p_good = eos_mandates.propose_amendment(
+    p_good = cns_mandates.propose_amendment(
         repo,
         title="Hold SQL",
         target_layer="L2",
@@ -588,7 +590,7 @@ def test_p1_decide_policy_proposal_atomic_status_transition(tmp_path: Path) -> N
         proposer="worker-1",
         actor_tier="L2",
     )
-    dec_ok = eos_mandates.decide_policy_proposal(
+    dec_ok = cns_mandates.decide_policy_proposal(
         repo,
         p_good["proposal"]["id"],
         action="approve_live",
@@ -596,7 +598,7 @@ def test_p1_decide_policy_proposal_atomic_status_transition(tmp_path: Path) -> N
         expected_sha256=p_good["proposal_sha256"],
     )
     assert dec_ok["proposal"]["status"] == "approved_live"
-    props_after_ok = {p["id"]: p for p in eos_mandates.list_policy_proposals(repo)}
+    props_after_ok = {p["id"]: p for p in cns_mandates.list_policy_proposals(repo)}
     assert props_after_ok[p_good["proposal"]["id"]]["status"] == "approved_live"
 
 
@@ -618,14 +620,14 @@ def test_p1_propose_amendment_tier_ceiling_and_server_side_widening(tmp_path: Pa
 
     # 6a. L0 frozen repo blocks L2 proposal
     repo_l0 = _init_git_repo(tmp_path / "l0_repo")
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo_l0,
         {"schema_version": 1, "enforcement_mode": "enforced", "self_improvement_tier": "L0", "rules": []},
         actor="human",
         toctou_signed=True,
     )
-    with pytest.raises(eos_mandates.MandateError, match="deny_frozen_tier"):
-        eos_mandates.propose_amendment(
+    with pytest.raises(cns_mandates.MandateError, match="deny_frozen_tier"):
+        cns_mandates.propose_amendment(
             repo_l0,
             title="Blocked in L0",
             target_layer="L2",
@@ -637,14 +639,14 @@ def test_p1_propose_amendment_tier_ceiling_and_server_side_widening(tmp_path: Pa
 
     # 6b. L1 repo blocks L2 proposal (both direct and MCP)
     repo_l1 = _init_git_repo(tmp_path / "l1_repo")
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo_l1,
         {"schema_version": 1, "enforcement_mode": "enforced", "self_improvement_tier": "L1", "rules": []},
         actor="human",
         toctou_signed=True,
     )
-    with pytest.raises(eos_mandates.MandateError, match="deny_exceeds_actor_tier"):
-        eos_mandates.propose_amendment(
+    with pytest.raises(cns_mandates.MandateError, match="deny_exceeds_actor_tier"):
+        cns_mandates.propose_amendment(
             repo_l1,
             title="Blocked in L1",
             target_layer="L2",
@@ -653,17 +655,17 @@ def test_p1_propose_amendment_tier_ceiling_and_server_side_widening(tmp_path: Pa
             proposer="worker-1",
             actor_tier="L2",
         )
-    mcp_l1 = eos_mcp.EosMcpServer(repo_l1, profile="cos", agent="arbiter-bot")
+    mcp_l1 = cns_mcp.EosMcpServer(repo_l1, profile="cos", agent="arbiter-bot")
     is_err, err_l1 = _call_tool(
         mcp_l1,
-        "eos_mandate_propose_amendment",
+        "cns_mandate_propose_amendment",
         {"title": "Blocked", "target_layer": "L2", "patch_payload": narrow_patch, "rationale": "Test"},
     )
     assert is_err is True and "deny_exceeds_actor_tier" in err_l1["message"]
 
     # 6c. L2 repo rejects disguised widening patches even when caller supplies is_widening=False
     repo_l2 = _init_git_repo(tmp_path / "l2_repo")
-    eos_mandates.activate_policy(
+    cns_mandates.activate_policy(
         repo_l2,
         {
             "schema_version": 1,
@@ -675,14 +677,14 @@ def test_p1_propose_amendment_tier_ceiling_and_server_side_widening(tmp_path: Pa
         actor="human",
         toctou_signed=True,
     )
-    mcp_l2 = eos_mcp.EosMcpServer(repo_l2, profile="cos", agent="arbiter-bot")
+    mcp_l2 = cns_mcp.EosMcpServer(repo_l2, profile="cos", agent="arbiter-bot")
     for disguised_patch in (
         {"enforcement_mode": "shadow"},
         {"dials": {"daily_cap_usd": 100.0}},
     ):
         is_err, w_err = _call_tool(
             mcp_l2,
-            "eos_mandate_propose_amendment",
+            "cns_mandate_propose_amendment",
             {
                 "title": "Disguised widen",
                 "target_layer": "L2",
@@ -697,7 +699,7 @@ def test_p1_propose_amendment_tier_ceiling_and_server_side_widening(tmp_path: Pa
     # Valid narrowing patch in L2 repo succeeds with tightens badge
     is_err, ok_prop = _call_tool(
         mcp_l2,
-        "eos_mandate_propose_amendment",
+        "cns_mandate_propose_amendment",
         {
             "title": "Valid narrow",
             "target_layer": "L2",
@@ -718,9 +720,9 @@ def test_p1_propose_amendment_tier_ceiling_and_server_side_widening(tmp_path: Pa
 
 def test_p1_cards_purge_select_all_empty_epics_enforces_gate(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "empty_purge_repo")
-    wr_server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    wr_server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     try:
-        hdrs = {"X-EOS-CSRF": wr_server.eos_csrf_token}
+        hdrs = {"X-SwarmCNS-CSRF": wr_server.cns_csrf_token}
         st_agent, res_agent = _dispatch(
             wr_server,
             "POST",
@@ -767,20 +769,20 @@ def test_p2_resolve_blocking_decisions_fails_closed_on_bad_rollback_fence(tmp_pa
     cards, _ = epic_mod.load_cards(ep)
     card = cards["S1-01"]
 
-    fence_path = repo / ".eos-local" / "rollback_fence.json"
+    fence_path = repo / ".cns-local" / "rollback_fence.json"
     fence_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Corrupt JSON -> fail closed
     fence_path.write_text("{not-valid-json", encoding="utf-8")
     os.chmod(fence_path, 0o600)
-    b_corrupt = eos_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards)
+    b_corrupt = cns_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards)
     assert len(b_corrupt) == 1 and b_corrupt[0]["decision_id"] == "DEC-GOVERNANCE-ERROR"
     assert b_corrupt[0]["status"] == "fail_closed"
 
     # Insecure permissions -> fail closed
     fence_path.write_text('{"active": false}\n', encoding="utf-8")
     os.chmod(fence_path, 0o644)
-    b_perm = eos_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards)
+    b_perm = cns_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards)
     assert len(b_perm) == 1 and b_perm[0]["decision_id"] == "DEC-GOVERNANCE-ERROR"
 
     # Symlink -> fail closed
@@ -789,18 +791,18 @@ def test_p2_resolve_blocking_decisions_fails_closed_on_bad_rollback_fence(tmp_pa
     os.chmod(outside, 0o600)
     fence_path.unlink()
     os.symlink(outside, fence_path)
-    b_sym = eos_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards)
+    b_sym = cns_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards)
     assert len(b_sym) == 1 and b_sym[0]["decision_id"] == "DEC-GOVERNANCE-ERROR"
 
     # Clean 0o600 inactive fence -> no blockers
     fence_path.unlink()
     fence_path.write_text('{"active": false}\n', encoding="utf-8")
     os.chmod(fence_path, 0o600)
-    assert eos_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards) == []
+    assert cns_mandates.resolve_blocking_decisions(repo, ep_dir, card, all_cards=cards) == []
 
 
 # ---------------------------------------------------------------------------
-# 9. [P2] eos_mcp_http._read_0600_json_nofollow does not leak FDs
+# 9. [P2] cns_mcp_http._read_0600_json_nofollow does not leak FDs
 # ---------------------------------------------------------------------------
 
 
@@ -817,22 +819,22 @@ def test_p2_mcp_http_read_0600_no_fd_leak(tmp_path: Path) -> None:
         return probe
 
     # Warm up once
-    ok1, _, reason1 = eos_mcp_http._read_0600_json_nofollow(bad_file)
+    ok1, _, reason1 = cns_mcp_http._read_0600_json_nofollow(bad_file)
     assert ok1 is False and "insecure_mode" in reason1
-    ok2, _, reason2 = eos_mcp_http._read_0600_json_nofollow(dir_target)
+    ok2, _, reason2 = cns_mcp_http._read_0600_json_nofollow(dir_target)
     assert ok2 is False and reason2 == "token_store_not_regular_file"
 
     fd_before = _next_fd()
     for _ in range(40):
-        ok_a, _, _ = eos_mcp_http._read_0600_json_nofollow(bad_file)
-        ok_b, _, _ = eos_mcp_http._read_0600_json_nofollow(dir_target)
+        ok_a, _, _ = cns_mcp_http._read_0600_json_nofollow(bad_file)
+        ok_b, _, _ = cns_mcp_http._read_0600_json_nofollow(dir_target)
         assert ok_a is False and ok_b is False
     fd_after = _next_fd()
     assert fd_after == fd_before
 
 
 # ---------------------------------------------------------------------------
-# 10. [P2] eos_email_cos concurrent replay race atomic check-and-reserve
+# 10. [P2] cns_email_cos concurrent replay race atomic check-and-reserve
 # ---------------------------------------------------------------------------
 
 
@@ -862,7 +864,7 @@ def test_p2_email_cos_concurrent_dedup_prevents_double_dispatch(tmp_path: Path) 
 
     def _worker() -> None:
         barrier.wait(timeout=5.0)
-        out = eos_email_cos.process_owner_email_cos(
+        out = cns_email_cos.process_owner_email_cos(
             repo,
             raw_email,
             owner_emails=["nova@novaspivack.com"],
@@ -890,13 +892,13 @@ def test_p2_email_cos_concurrent_dedup_prevents_double_dispatch(tmp_path: Path) 
 
     retry_email = {**raw_email, "message_id": "<msg-retry-002@novaspivack.com>"}
     with pytest.raises(RuntimeError, match="transient handler failure"):
-        eos_email_cos.process_owner_email_cos(
+        cns_email_cos.process_owner_email_cos(
             repo,
             retry_email,
             owner_emails=["nova@novaspivack.com"],
             cos_handler=_failing_handler,
         )
-    ok_retry = eos_email_cos.process_owner_email_cos(
+    ok_retry = cns_email_cos.process_owner_email_cos(
         repo,
         retry_email,
         owner_emails=["nova@novaspivack.com"],
@@ -906,7 +908,7 @@ def test_p2_email_cos_concurrent_dedup_prevents_double_dispatch(tmp_path: Path) 
 
 
 # ---------------------------------------------------------------------------
-# 11. [P2] eos_mcp._tool_request_human_permission preserves reminder_threshold_minutes=0
+# 11. [P2] cns_mcp._tool_request_human_permission preserves reminder_threshold_minutes=0
 # ---------------------------------------------------------------------------
 
 
@@ -918,10 +920,10 @@ def test_p2_mcp_request_human_permission_preserves_zero_threshold(tmp_path: Path
     epic_mod.new_card(ep, "S1-01", "Need approval", "S1", status="todo", owns_paths=["src/app.py"])
     epic_mod.new_card(ep, "S1-02", "Default threshold", "S1", status="todo", owns_paths=["src/app.py"])
 
-    srv = eos_mcp.EosMcpServer(repo, profile="full", agent="worker-1")
+    srv = cns_mcp.EosMcpServer(repo, profile="full", agent="worker-1")
     is_err, res = _call_tool(
         srv,
-        "eos_request_human_permission",
+        "cns_request_human_permission",
         {
             "epic": "EPIC_001_HWW",
             "card_id": "S1-01",
@@ -934,7 +936,7 @@ def test_p2_mcp_request_human_permission_preserves_zero_threshold(tmp_path: Path
 
     is_err2, res2 = _call_tool(
         srv,
-        "eos_request_human_permission",
+        "cns_request_human_permission",
         {
             "epic": "EPIC_001_HWW",
             "card_id": "S1-02",
@@ -944,7 +946,7 @@ def test_p2_mcp_request_human_permission_preserves_zero_threshold(tmp_path: Path
     )
     assert is_err2 is False, res2
 
-    waits = {w["card_id"]: w for w in eos_human_wait.list_active_human_waits(repo)}
+    waits = {w["card_id"]: w for w in cns_human_wait.list_active_human_waits(repo)}
     assert waits["S1-01"]["reminder_threshold_minutes"] == 0.0
     assert waits["S1-02"]["reminder_threshold_minutes"] == 15.0
 
@@ -956,32 +958,32 @@ def test_p2_mcp_request_human_permission_preserves_zero_threshold(tmp_path: Path
 
 def test_p1_plan_decision_rollback_fails_closed_on_corrupt_or_insecure_external_effects(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "ext_ledger_corrupt_repo")
-    eos_mandates.register_decision(
+    cns_mandates.register_decision(
         repo,
         "DEC-EXT-01",
         title="External effect decision",
         blocked_cards=["S1-01"],
         target_paths=["src/app.py"],
     )
-    eos_mandates.resolve_decision(repo, "DEC-EXT-01", resolution="Proceed", actor="human")
+    cns_mandates.resolve_decision(repo, "DEC-EXT-01", resolution="Proceed", actor="human")
 
-    ext_path = repo / ".eos-local" / "external_effects_ledger.json"
+    ext_path = cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local") / "external_effects_ledger.json"
     ext_path.parent.mkdir(parents=True, exist_ok=True)
     # 1. Corrupt JSON must raise MandateError (never NameError or wrong return type)
     ext_path.write_text("{corrupt-json", encoding="utf-8")
     os.chmod(ext_path, 0o600)
-    with pytest.raises(eos_mandates.MandateError, match="external effects ledger"):
-        eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
+    with pytest.raises(cns_mandates.MandateError, match="external effects ledger"):
+        cns_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
 
     # 2. Group/world-readable (0o644) ledger must also fail closed with MandateError
     ext_path.write_text(json.dumps({"effects": []}), encoding="utf-8")
     os.chmod(ext_path, 0o644)
-    with pytest.raises(eos_mandates.MandateError, match="external effects ledger"):
-        eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
+    with pytest.raises(cns_mandates.MandateError, match="external effects ledger"):
+        cns_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
 
     # 3. Restoring valid 0o600 ledger returns normal dict plan
     os.chmod(ext_path, 0o600)
-    plan = eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
+    plan = cns_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
     assert isinstance(plan, dict)
     assert plan["decision_id"] == "DEC-EXT-01"
 
@@ -992,8 +994,8 @@ def test_p1_plan_decision_rollback_fails_closed_on_corrupt_or_insecure_external_
 
 
 def test_p1_delta_enrich_board_payload_card_lifecycle_counts_respects_exclude_private(tmp_path: Path) -> None:
-    import eos_card_lifecycle
-    import eos_site
+    import cns_card_lifecycle
+    import cns_site
 
     repo = _init_git_repo(tmp_path / "lc_counts_repo")
     pub_ep = repo / "specs" / "EPIC_001_PUB"
@@ -1005,7 +1007,7 @@ def test_p1_delta_enrich_board_payload_card_lifecycle_counts_respects_exclude_pr
     priv_ep = repo / "internal" / "specs" / "EPIC_099_PRV"
     (repo / ".gitignore").write_text((repo / ".gitignore").read_text(encoding="utf-8") + "\ninternal/\n", encoding="utf-8")
     epic_mod.init_epic(priv_ep, "EPIC_099_PRV", "Private Epic", light=True)
-    local_streams = repo / "eos" / "eos_local_streams.yaml"
+    local_streams = repo / "eos" / "cns_local_streams.yaml"
     local_streams.parent.mkdir(parents=True, exist_ok=True)
     local_streams.write_text(
         yaml.safe_dump(
@@ -1027,11 +1029,11 @@ def test_p1_delta_enrich_board_payload_card_lifecycle_counts_respects_exclude_pr
     pep = epic_mod.load_epic(priv_ep)
     epic_mod.new_card(pep, "S1-03", "Private trashed", "S1", status="todo", owns_paths=["src/c.py"])
 
-    eos_card_lifecycle.archive_card(repo, pub_ep, "S1-01", actor="human", reason="done")
-    eos_card_lifecycle.trash_card(repo, pub_ep, "S1-02", actor="human", reason="dup")
-    eos_card_lifecycle.trash_card(repo, priv_ep, "S1-03", actor="human", reason="priv")
+    cns_card_lifecycle.archive_card(repo, pub_ep, "S1-01", actor="human", reason="done")
+    cns_card_lifecycle.trash_card(repo, pub_ep, "S1-02", actor="human", reason="dup")
+    cns_card_lifecycle.trash_card(repo, priv_ep, "S1-03", actor="human", reason="priv")
 
-    ctx_all = eos_site._RepoContext(
+    ctx_all = cns_site._RepoContext(
         repo_id="lc_counts",
         raw_repo_id="lc_counts",
         repo_name="lc_counts",
@@ -1051,7 +1053,7 @@ def test_p1_delta_enrich_board_payload_card_lifecycle_counts_respects_exclude_pr
     enr_all = ctx_all.enrich_board_payload({})
     assert enr_all["card_lifecycle_counts"] == {"archived": 1, "trashed": 2, "total": 3}
 
-    ctx_pub = eos_site._RepoContext(
+    ctx_pub = cns_site._RepoContext(
         repo_id="lc_counts",
         raw_repo_id="lc_counts",
         repo_name="lc_counts",

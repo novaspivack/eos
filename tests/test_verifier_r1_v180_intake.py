@@ -1,10 +1,10 @@
 """Regression tests for Cold @verifier-v18-r1 intake, reflex, MCP, and Dashboard UI fixes.
 
 Covers:
-  - P0-1: Path traversal / arbitrary .md write via unvalidated new_id (eos_intake + eos_site)
-  - P1-1: Cloudflare HMAC envelope bypass & unsigned outer-field substitution (eos_intake)
+  - P0-1: Path traversal / arbitrary .md write via unvalidated new_id (cns_intake + cns_site)
+  - P1-1: Cloudflare HMAC envelope bypass & unsigned outer-field substitution (cns_intake)
   - P1-2: Spoofable Authentication-Results via Worker header join & non-fail-closed SPF/DMARC
-  - P1-5: Unauthenticated MCP/CLI sender spoofing & require_0600=False fallback in eos_reflex
+  - P1-5: Unauthenticated MCP/CLI sender spoofing & require_0600=False fallback in cns_reflex
   - P2-1: Repo-path & exc.details leakage in inbox_only MCP error responses
   - P2-2: route_intake_card() TOCTOU race & missing .gitignore/tracked check on markdown-dir fallback
   - P2-4: Dashboard #1 Inbox Triage Drawer invalid stage "S0"
@@ -34,13 +34,13 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_intake  # noqa: E402
-import eos_mcp  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_reflex  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_intake  # noqa: E402
+import cns_mcp  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_reflex  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import streams  # noqa: E402
 
@@ -56,12 +56,12 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     streams.clear_caches()
     return fake_home
@@ -79,7 +79,7 @@ def _init_git_repo(tmp_path: Path, name: str = "r1-intake-repo", *, extra_cfg: s
     _git(repo, "config", "user.email", "dev@example.com")
     _git(repo, "config", "user.name", "Dev")
     (repo / ".gitignore").write_text(
-        ".eos-local/\n.eos-board/\ninternal/private/\nprivate-epics/\n",
+        ".cns-local/\n.cns-board/\n.eos-local/\n.eos-board/\ninternal/private/\nprivate-epics/\n",
         encoding="utf-8",
     )
     (repo / "eos").mkdir(exist_ok=True)
@@ -90,9 +90,9 @@ def _init_git_repo(tmp_path: Path, name: str = "r1-intake-repo", *, extra_cfg: s
         "validate:\n  worktree_check: false\n"
         "security:\n  protected_paths:\n    - secrets/\n"
     )
-    (repo / "eos" / "eos_repo_config.yaml").write_text(base_cfg + extra_cfg, encoding="utf-8")
+    (repo / "eos" / "cns_repo_config.yaml").write_text(base_cfg + extra_cfg, encoding="utf-8")
     (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml", "README.md")
+    _git(repo, "add", ".gitignore", "eos/cns_repo_config.yaml", "README.md")
     _git(repo, "commit", "-m", "init")
     return repo
 
@@ -101,7 +101,7 @@ def _create_epic(repo: Path, rel_path: str, epic_id: str, *, private: bool = Fal
     ep_dir = repo / rel_path
     epic_mod.init_epic(ep_dir, epic_id, f"{epic_id} Title", light=False)
     if private:
-        ep_md = ep_dir / "_eos" / "EPIC.md"
+        ep_md = ep_dir / "_cns" / "EPIC.md"
         txt = ep_md.read_text(encoding="utf-8")
         txt = txt.replace("---\n\n", "private: true\nvisibility: private\n---\n\n", 1)
         ep_md.write_text(txt, encoding="utf-8")
@@ -189,7 +189,7 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
     _git(repo, "add", "specs/EPIC_001_PUB")
     _git(repo, "commit", "-m", "add pub epic")
 
-    drop = eos_intake.create_intake_drop(repo, title="P0-1 traversal test", body="Body", source_channel="cli")
+    drop = cns_intake.create_intake_drop(repo, title="P0-1 traversal test", body="Body", source_channel="cli")
     cid = drop["card_id"]
 
     bad_ids = [
@@ -203,8 +203,8 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
         "D-20261209-01",
     ]
     for bad in bad_ids:
-        with pytest.raises(eos_intake.IntakeValidationError):
-            eos_intake.promote_intake_card(
+        with pytest.raises(cns_intake.IntakeValidationError):
+            cns_intake.promote_intake_card(
                 repo,
                 card_id=cid,
                 to_epic="EPIC_001_PUB",
@@ -217,8 +217,8 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
 
     # Defense-in-depth inside _write_transition_card as well
     dest_ep_obj = epic_mod.load_epic(pub_ep)
-    with pytest.raises(eos_intake.IntakeValidationError):
-        eos_intake._write_transition_card(
+    with pytest.raises(cns_intake.IntakeValidationError):
+        cns_intake._write_transition_card(
             dest_ep_obj,
             target_id="../../ESCAPE",
             title="Escape",
@@ -238,7 +238,7 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
     assert not (pub_ep / "ESCAPE.md").exists()
 
     # HTTP /api/inbox/promote rejects bad new_id with HTTP 400 and allows valid new_id
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
     try:
         _, html = _dispatch_http(srv, "GET", "/")
         m = re.search(r"window\.__EOS_RUNTIME__\s*=\s*(\{.*?\});", html, re.DOTALL)
@@ -249,7 +249,7 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
                 srv,
                 "POST",
                 "/api/inbox/promote",
-                headers={"X-EOS-CSRF": csrf},
+                headers={"X-SwarmCNS-CSRF": csrf},
                 body_json={
                     "card_id": cid,
                     "to_epic": "EPIC_002_PRV",
@@ -266,7 +266,7 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
             srv,
             "POST",
             "/api/inbox/promote",
-            headers={"X-EOS-CSRF": csrf},
+            headers={"X-SwarmCNS-CSRF": csrf},
             body_json={
                 "card_id": cid,
                 "to_epic": "EPIC_002_PRV",
@@ -277,7 +277,7 @@ def test_p0_1_promote_rejects_traversal_and_invalid_new_id(tmp_path: Path) -> No
         )
         assert st_ok == 200, ok_payload
         assert ok_payload["result"]["dest_card_id"] == "S1-09"
-        assert (repo / ".eos-local" / "streams" / "priv" / "EPIC_002_PRV" / "_eos" / "work" / "S1-09.md").is_file()
+        assert (repo / ".eos-local" / "streams" / "priv" / "EPIC_002_PRV" / "_cns" / "work" / "S1-09.md").is_file()
     finally:
         srv.server_close()
 
@@ -297,7 +297,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(
         yaml.safe_dump({
-            "expected_recipient_alias": "nova+eos-inbox-eos@example.com",
+            "expected_recipient_alias": "nova+cns-inbox-eos@example.com",
             "expected_repo_slug": "eos",
             "sender_allowlist": ["trusted@example.com"],
             "hmac_secret_env": "TEST_CF_SECRET",
@@ -311,7 +311,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
     signed_good = {
         "source_channel": "email_cloudflare",
         "sender": "trusted@example.com",
-        "recipient": "nova+eos-inbox-eos@example.com",
+        "recipient": "nova+cns-inbox-eos@example.com",
         "subject": "Signed Real Subject",
         "message_id": "<signed-real-1@example.com>",
         "authentication_results": ["mx.cloudflare.net; dkim=pass; spf=pass; dmarc=pass"],
@@ -320,7 +320,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
     signed_bad_auth = {
         "source_channel": "email_cloudflare",
         "sender": "trusted@example.com",
-        "recipient": "nova+eos-inbox-eos@example.com",
+        "recipient": "nova+cns-inbox-eos@example.com",
         "subject": "Signed Failing Auth",
         "message_id": "<signed-bad-auth@example.com>",
         "authentication_results": ["mx.cloudflare.net; dkim=fail; spf=pass"],
@@ -332,7 +332,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Missing Envelope",
             "message_id": "<missing-env@example.com>",
             "authentication_results": "dkim=pass; spf=pass",
@@ -342,7 +342,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Null Envelope",
             "message_id": "<null-env@example.com>",
             "authentication_results": "dkim=pass; spf=pass",
@@ -353,7 +353,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Outer Spoofed Pass",
             "message_id": "<outer-spoof-auth@example.com>",
             "authentication_results": "dkim=pass; spf=pass; dmarc=pass",
@@ -364,7 +364,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
         {
             "source_channel": "email_cloudflare",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "UNSIGNED OUTER EVIL SUBJECT",
             "message_id": "<outer-spoof-id@example.com>",
             "authentication_results": "dkim=pass; spf=pass",
@@ -375,7 +375,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
         {
             "source_channel": "email_gmail",
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox-eos@example.com",
+            "recipient": "nova+cns-inbox-eos@example.com",
             "subject": "Gmail Pull Drop",
             "message_id": "<gmail-1@example.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass",
@@ -385,7 +385,7 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
 
     jf = tmp_path / "cf_p1_1.json"
     jf.write_text(json.dumps(records), encoding="utf-8")
-    res = eos_intake.sync_email_inbox(repo, from_json=jf, now_ts=float(now_ts))
+    res = cns_intake.sync_email_inbox(repo, from_json=jf, now_ts=float(now_ts))
     assert res["counts"] == {"total": 5, "ingested": 2, "rejected": 3}
     assert [r["decision"] for r in res["rejected"]] == [
         "deny_auth_failed",
@@ -409,29 +409,29 @@ def test_p1_1_cloudflare_hmac_required_and_signed_payload_authoritative(
 def test_p1_2_worker_auth_array_and_fail_closed_spf_dmarc() -> None:
     # 1. Fail-closed picking across dkim, spf, and dmarc
     for token in ("fail", "softfail", "permerror", "temperror"):
-        ok_spf, v_spf = eos_intake.verify_email_auth(f"mx.example; dkim=pass; spf={token}; spf=pass")
+        ok_spf, v_spf = cns_intake.verify_email_auth(f"mx.example; dkim=pass; spf={token}; spf=pass")
         assert v_spf["spf"] == token
         assert ok_spf is False  # dmarc=none and spf failed closed
 
-        ok_dmarc, v_dmarc = eos_intake.verify_email_auth(f"mx.example; dkim=pass; dmarc={token}; dmarc=pass")
+        ok_dmarc, v_dmarc = cns_intake.verify_email_auth(f"mx.example; dkim=pass; dmarc={token}; dmarc=pass")
         assert v_dmarc["dmarc"] == token
         assert ok_dmarc is False
 
-        ok_both, v_both = eos_intake.verify_email_auth(
+        ok_both, v_both = cns_intake.verify_email_auth(
             f"mx.example; dkim=pass; spf={token}; spf=pass; dmarc={token}; dmarc=pass"
         )
         assert v_both["spf"] == token and v_both["dmarc"] == token
         assert ok_both is False
 
     # Valid pass still passes, and spoofed lower header still ignored
-    ok_good, v_good = eos_intake.verify_email_auth([
+    ok_good, v_good = cns_intake.verify_email_auth([
         "mx.cloudflare.net; dkim=pass; spf=pass; dmarc=pass",
         "spoofed.relay; dkim=fail; spf=fail",
     ])
     assert ok_good is True and v_good == {"dkim": "pass", "spf": "pass", "dmarc": "pass"}
 
     # 2. worker.js extractHeadersAndBody emits authentication_results as an array (never .join("; "))
-    worker_path = ROOT / "examples" / "integrations" / "cloudflare-email-to-eos-inbox" / "worker.js"
+    worker_path = ROOT / "examples" / "integrations" / "cloudflare-email-to-cns-inbox" / "worker.js"
     worker_src = worker_path.read_text(encoding="utf-8")
     assert "authResults.join(" not in worker_src
 
@@ -451,12 +451,12 @@ def test_p1_2_worker_auth_array_and_fail_closed_spf_dmarc() -> None:
         parsed = json.loads(proc.stdout)
         assert isinstance(parsed["authResults"], list)
         assert parsed["authResults"] == ["mx.cf; dkim=fail; spf=fail", "spoof.evil; dkim=pass; spf=pass"]
-        ok_worker, v_worker = eos_intake.verify_email_auth(parsed["authResults"])
+        ok_worker, v_worker = cns_intake.verify_email_auth(parsed["authResults"])
         assert ok_worker is False and v_worker["dkim"] == "fail"
 
 
 # ---------------------------------------------------------------------------
-# P1-5: eos_reflex blocks MCP/CLI sender spoofing, omitted auto_dispatch, & 0644 config
+# P1-5: cns_reflex blocks MCP/CLI sender spoofing, omitted auto_dispatch, & 0644 config
 # ---------------------------------------------------------------------------
 
 
@@ -490,13 +490,13 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
     _create_epic(repo, watch_dir, "EPIC_002_WCH", private=True)
 
     # Stream without explicit `auto_dispatch: false` must be rejected by helper
-    assert eos_reflex._is_non_code_allowlisted_intel_stream({
+    assert cns_reflex._is_non_code_allowlisted_intel_stream({
         "id": "competitors", "category": "competitors", "kind": "epic_stream"
     }) is False
-    assert eos_reflex._is_non_code_allowlisted_intel_stream({
+    assert cns_reflex._is_non_code_allowlisted_intel_stream({
         "id": "competitors", "category": "competitors", "kind": "epic_stream", "auto_dispatch": True
     }) is False
-    assert eos_reflex._is_non_code_allowlisted_intel_stream({
+    assert cns_reflex._is_non_code_allowlisted_intel_stream({
         "id": "competitors", "category": "competitors", "kind": "epic_stream", "auto_dispatch": False
     }) is True
 
@@ -510,7 +510,7 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
         encoding="utf-8",
     )
 
-    d_mcp = eos_intake.create_intake_drop(
+    d_mcp = cns_intake.create_intake_drop(
         repo,
         title="Competitor spoof via MCP",
         body="Body",
@@ -518,7 +518,7 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
         sender="analyst@trusted.example",
         suggested_stream="competitors",
     )
-    d_cli = eos_intake.create_intake_drop(
+    d_cli = cns_intake.create_intake_drop(
         repo,
         title="Competitor spoof via CLI",
         body="Body",
@@ -526,7 +526,7 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
         sender="analyst@trusted.example",
         suggested_stream="competitors",
     )
-    d_omit = eos_intake.create_intake_drop(
+    d_omit = cns_intake.create_intake_drop(
         repo,
         title="Watchlist omitted auto_dispatch",
         body="Body",
@@ -534,7 +534,7 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
         sender="analyst@trusted.example",
         suggested_stream="watchlist",
     )
-    d_email = eos_intake.create_intake_drop(
+    d_email = cns_intake.create_intake_drop(
         repo,
         title="Competitor legit email drop",
         body="Body",
@@ -544,7 +544,7 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
     )
 
     # With 0644 bridge_cfg, even d_email must NOT auto-route (require_0600=True fails closed)
-    res_insecure = eos_reflex.evaluate_reflexes(repo, dry_run=False)
+    res_insecure = cns_reflex.evaluate_reflexes(repo, dry_run=False)
     sugs_1 = {s["card_id"]: s for s in res_insecure["inbox_suggestions"]}
     assert sugs_1[d_mcp["card_id"]]["action_taken"] == "suggest_only"
     assert sugs_1[d_cli["card_id"]]["action_taken"] == "suggest_only"
@@ -553,7 +553,7 @@ def test_p1_5_reflex_auto_route_requires_authenticated_email_explicit_auto_dispa
 
     # Fix bridge_cfg mode to 0600 -> ONLY d_email auto-routes; mcp/cli/omitted-auto_dispatch stay suggest_only
     os.chmod(bridge_cfg, 0o600)
-    res_secure = eos_reflex.evaluate_reflexes(repo, dry_run=False)
+    res_secure = cns_reflex.evaluate_reflexes(repo, dry_run=False)
     sugs_2 = {s["card_id"]: s for s in res_secure["inbox_suggestions"]}
     assert sugs_2[d_mcp["card_id"]]["action_taken"] == "suggest_only"
     assert sugs_2[d_mcp["card_id"]]["auto_routed"] is False
@@ -579,13 +579,13 @@ def test_p2_1_inbox_only_mcp_scrubs_repo_paths_and_drops_details(
     _git(repo, "add", ".gitignore")
     _git(repo, "commit", "-m", "drop eos-local gitignore")
 
-    srv_inb = eos_mcp.EosMcpServer(repo, profile="inbox_only", agent="ext-bot")
+    srv_inb = cns_mcp.EosMcpServer(repo, profile="inbox_only", agent="ext-bot")
     resp = srv_inb.handle_message({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
         "params": {
-            "name": "eos_intake_add",
+            "name": "cns_intake_add",
             "arguments": {"title": "Leak check", "body": "Body"},
         },
     })
@@ -598,17 +598,17 @@ def test_p2_1_inbox_only_mcp_scrubs_repo_paths_and_drops_details(
 
     # Also test an exception whose message embeds repo_root and another absolute host path
     def _boom(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        raise eos_intake.IntakeValidationError(
+        raise cns_intake.IntakeValidationError(
             f"Broken config at {repo}/.eos-local/inbox.yaml and /etc/secret/key.pem"
         )
 
-    monkeypatch.setattr(eos_intake, "create_intake_drop", _boom)
+    monkeypatch.setattr(cns_intake, "create_intake_drop", _boom)
     resp2 = srv_inb.handle_message({
         "jsonrpc": "2.0",
         "id": 2,
         "method": "tools/call",
         "params": {
-            "name": "eos_intake_add",
+            "name": "cns_intake_add",
             "arguments": {"title": "Abs path check", "body": "Body"},
         },
     })
@@ -657,18 +657,18 @@ def test_p2_2_route_intake_card_toctou_and_markdown_dir_privacy(
     _git(repo, "add", "tracked-notes/existing.md")
     _git(repo, "commit", "-m", "track note")
 
-    d1 = eos_intake.create_intake_drop(repo, title="Private note 1", body="Secret", source_channel="cli")
+    d1 = cns_intake.create_intake_drop(repo, title="Private note 1", body="Secret", source_channel="cli")
     cid1 = d1["card_id"]
 
     # 1. Markdown-dir private stream NOT in .gitignore -> blocked
-    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_unig:
-        eos_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_unignored")
+    with pytest.raises(cns_privacy.PrivacyPolicyError) as exc_unig:
+        cns_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_unignored")
     assert exc_unig.value.decision == "block_private_not_gitignored"
     assert not (repo / "unignored-notes" / f"{cid1}.md").exists()
 
     # 2. Markdown-dir private stream with tracked files -> blocked
-    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_trk:
-        eos_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_tracked")
+    with pytest.raises(cns_privacy.PrivacyPolicyError) as exc_trk:
+        cns_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_tracked")
     assert exc_trk.value.decision in ("block_private_staged_or_tracked", "block_private_not_gitignored")
     assert not (repo / "tracked-notes" / f"{cid1}.md").exists()
 
@@ -678,7 +678,7 @@ def test_p2_2_route_intake_card_toctou_and_markdown_dir_privacy(
     raced = {"done": False}
 
     def _raced_lock(ep: Any):
-        if not raced["done"] and ep.root.resolve() == eos_intake.resolve_triage_inbox_epic_dir(repo).resolve():
+        if not raced["done"] and ep.root.resolve() == cns_intake.resolve_triage_inbox_epic_dir(repo).resolve():
             raced["done"] = True
             txt = src_path.read_text(encoding="utf-8")
             src_path.write_text(txt.replace("agent: null", "agent: racing-worker", 1), encoding="utf-8")
@@ -686,13 +686,13 @@ def test_p2_2_route_intake_card_toctou_and_markdown_dir_privacy(
 
     monkeypatch.setattr(epic_mod, "epic_lock", _raced_lock)
     with pytest.raises(epic_mod.CardClaimedError):
-        eos_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_safe")
+        cns_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_safe")
     assert not (repo / "internal" / "private" / "notes" / f"{cid1}.md").exists()
 
     # Restore unclaimed state and verify clean route succeeds & renders src_ep
     monkeypatch.setattr(epic_mod, "epic_lock", orig_lock)
     src_path.write_text(src_path.read_text(encoding="utf-8").replace("agent: racing-worker", "agent: null", 1), encoding="utf-8")
-    ok_res = eos_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_safe", note="Verified safe")
+    ok_res = cns_intake.route_intake_card(repo, card_id=cid1, to_stream="notes_safe", note="Verified safe")
     assert ok_res["ok"] is True
     assert Path(ok_res["dest_path"]).is_file()
     assert epic_mod.parse_card(src_path).status == "dropped"

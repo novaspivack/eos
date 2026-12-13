@@ -24,8 +24,8 @@ if str(FRAMEWORK) not in sys.path:
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import eos_v19_gates as gates  # noqa: E402
-import export_eos_tables_to_lean as exporter  # noqa: E402
+import cns_v19_gates as gates  # noqa: E402
+import export_cns_tables_to_lean as exporter  # noqa: E402
 import run_tlc  # noqa: E402
 
 
@@ -40,8 +40,8 @@ def _assert_theorems_present(lean_text: str, theorem_names: tuple[str, ...]) -> 
 
 
 def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
-    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
-    all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
     assert len(all_mods) == 63
     assert len(exporter.generate_lean_files()) == 63
 
@@ -61,11 +61,11 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
         "DecisionBlockGateMatrix",
     )
     for mod in v19_mods:
-        assert re.search(rf"^import\s+EOSFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
-        assert (LEAN_DIR / "EOSFormal" / f"{mod}.lean").is_file()
+        assert re.search(rf"^import\s+CnsFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
+        assert (LEAN_DIR / "CnsFormal" / f"{mod}.lean").is_file()
 
     # 1. OutboundReplyGateMatrix (288 states)
-    or_txt = (LEAN_DIR / "EOSFormal" / "OutboundReplyGateMatrix.lean").read_text(encoding="utf-8")
+    or_txt = (LEAN_DIR / "CnsFormal" / "OutboundReplyGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         or_txt,
         (
@@ -100,7 +100,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
                     )
 
     # 2. SelfHealRetryGateMatrix (64 states)
-    sh_txt = (LEAN_DIR / "EOSFormal" / "SelfHealRetryGateMatrix.lean").read_text(encoding="utf-8")
+    sh_txt = (LEAN_DIR / "CnsFormal" / "SelfHealRetryGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         sh_txt,
         (
@@ -125,7 +125,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
         assert sh_map[combo] == gates.evaluate_self_heal_retry_gate(*combo)
 
     # 3. AutoPrGateMatrix (256 states)
-    pr_txt = (LEAN_DIR / "EOSFormal" / "AutoPrGateMatrix.lean").read_text(encoding="utf-8")
+    pr_txt = (LEAN_DIR / "CnsFormal" / "AutoPrGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         pr_txt,
         (
@@ -154,7 +154,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
         assert pr_map[combo] == gates.evaluate_auto_pr_gate(*combo)
 
     # 4. CrossRepoLinkGateMatrix (64 states)
-    cr_txt = (LEAN_DIR / "EOSFormal" / "CrossRepoLinkGateMatrix.lean").read_text(encoding="utf-8")
+    cr_txt = (LEAN_DIR / "CnsFormal" / "CrossRepoLinkGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         cr_txt,
         (
@@ -179,7 +179,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
         assert cr_map[combo] == gates.evaluate_cross_repo_link_gate(*combo)
 
     # 5. KnowledgeCurationGateMatrix (64 states)
-    kc_txt = (LEAN_DIR / "EOSFormal" / "KnowledgeCurationGateMatrix.lean").read_text(encoding="utf-8")
+    kc_txt = (LEAN_DIR / "CnsFormal" / "KnowledgeCurationGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         kc_txt,
         (
@@ -204,7 +204,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
         assert kc_map[combo] == gates.evaluate_knowledge_curation_gate(*combo)
 
     # 6. MandateEnforcementGateMatrix (25 lattice pairs + 160 enforcement states)
-    me_txt = (LEAN_DIR / "EOSFormal" / "MandateEnforcementGateMatrix.lean").read_text(encoding="utf-8")
+    me_txt = (LEAN_DIR / "CnsFormal" / "MandateEnforcementGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         me_txt,
         (
@@ -250,7 +250,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
             assert me_map[(v, *combo)] == gates.evaluate_mandate_enforcement_gate(v, *combo)
 
     # 7. PolicyAmendmentGateMatrix (400 states)
-    pa_txt = (LEAN_DIR / "EOSFormal" / "PolicyAmendmentGateMatrix.lean").read_text(encoding="utf-8")
+    pa_txt = (LEAN_DIR / "CnsFormal" / "PolicyAmendmentGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         pa_txt,
         (
@@ -285,7 +285,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
                 )
 
     # 8. DecisionBlockGateMatrix (128 block states + 64 rollback states)
-    db_txt = (LEAN_DIR / "EOSFormal" / "DecisionBlockGateMatrix.lean").read_text(encoding="utf-8")
+    db_txt = (LEAN_DIR / "CnsFormal" / "DecisionBlockGateMatrix.lean").read_text(encoding="utf-8")
     _assert_theorems_present(
         db_txt,
         (
@@ -329,7 +329,7 @@ def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
 
 def test_lean_exporter_check_and_tamper_detection_v190(tmp_path: Path) -> None:
     check_live = subprocess.run(
-        [sys.executable, str(SCRIPTS / "export_eos_tables_to_lean.py"), "--check"],
+        [sys.executable, str(SCRIPTS / "export_cns_tables_to_lean.py"), "--check"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -384,7 +384,7 @@ def test_lean_exporter_check_and_tamper_detection_v190(tmp_path: Path) -> None:
         ),
     )
     for fname, old_tok, new_tok in tamper_targets:
-        target = tmp_lean / "EOSFormal" / fname
+        target = tmp_lean / "CnsFormal" / fname
         orig = target.read_text(encoding="utf-8")
         mutated = orig.replace(old_tok, new_tok, 1)
         assert mutated != orig, fname
@@ -503,8 +503,8 @@ def test_canonical_toctou_sha256_helpers() -> None:
     assert r3 != r1
 
 
-def test_eos_v19_gates_is_pure_offline_stdlib() -> None:
-    src_path = FRAMEWORK / "eos_v19_gates.py"
+def test_cns_v19_gates_is_pure_offline_stdlib() -> None:
+    src_path = FRAMEWORK / "cns_v19_gates.py"
     tree = ast.parse(src_path.read_text(encoding="utf-8"))
     forbidden_imports = {"urllib", "http", "socket", "smtplib", "subprocess", "modules"}
     for node in ast.walk(tree):
@@ -574,7 +574,7 @@ def _verify_tla_structure(
 
 def test_tla_two_new_v190_models_and_18_config_discovery() -> None:
     _verify_tla_structure(
-        "EOSAutopilotSelfHealLoop",
+        "CnsAutopilotSelfHealLoop",
         14,
         (
             "ClaimCard",
@@ -601,7 +601,7 @@ def test_tla_two_new_v190_models_and_18_config_discovery() -> None:
     )
 
     _verify_tla_structure(
-        "EOSPolicyEpochDecisionBlock",
+        "CnsPolicyEpochDecisionBlock",
         20,
         (
             "RaisePendingDecision",
@@ -640,10 +640,10 @@ def test_tla_two_new_v190_models_and_18_config_discovery() -> None:
     configs = run_tlc.discover_configs(TLA_DIR)
     assert len(configs) == 20
     by_name = {c["config"].name: c["expected"] for c in configs}
-    assert by_name["EOSAutopilotSelfHealLoop_Fixed.cfg"] == "pass"
-    assert by_name["EOSAutopilotSelfHealLoop_Buggy.cfg"] == "fail"
-    assert by_name["EOSPolicyEpochDecisionBlock_Fixed.cfg"] == "pass"
-    assert by_name["EOSPolicyEpochDecisionBlock_Buggy.cfg"] == "fail"
+    assert by_name["CnsAutopilotSelfHealLoop_Fixed.cfg"] == "pass"
+    assert by_name["CnsAutopilotSelfHealLoop_Buggy.cfg"] == "fail"
+    assert by_name["CnsPolicyEpochDecisionBlock_Fixed.cfg"] == "pass"
+    assert by_name["CnsPolicyEpochDecisionBlock_Buggy.cfg"] == "fail"
     assert len(run_tlc.KNOWN_TLA_MODULES) == 10
 
     proc = subprocess.run(

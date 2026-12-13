@@ -26,15 +26,15 @@ for _p in (str(FRAMEWORK), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_privacy  # noqa: E402
-import eos_site  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_privacy  # noqa: E402
+import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
-GUARD_SCRIPT = ROOT / "plugins" / "antigravity-eos" / "hooks" / "eos_card_guard.py"
+GUARD_SCRIPT = ROOT / "plugins" / "antigravity-swarmcns" / "hooks" / "cns_card_guard.py"
 
 # Generous wall-clock ceilings: the pre-fix code needed ~50s (privacy) / ~2min (notice)
 # for 100 epics, so a ceiling of seconds still catches any O(N^2) regression.
@@ -51,11 +51,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         parts = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
         if _REAL_USER_SITE not in parts:
             monkeypatch.setenv("PYTHONPATH", os.pathsep.join([_REAL_USER_SITE, *parts]))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
     epic_mod.clear_path_caches()
     return fake_home
 
@@ -86,34 +86,34 @@ def _many_epic_repo(tmp_path: Path, n_epics: int = SYNTHETIC_EPICS) -> Path:
 
 def test_check_privacy_many_epics_is_fast_and_scope_does_not_leak(tmp_path: Path) -> None:
     repo = _many_epic_repo(tmp_path)
-    assert eos_privacy._scan_cache() is None
+    assert cns_privacy._scan_cache() is None
     t0 = time.monotonic()
-    report = eos_privacy.check_privacy(repo)
+    report = cns_privacy.check_privacy(repo)
     elapsed = time.monotonic() - t0
     assert report["cards_checked"] >= SYNTHETIC_EPICS
     assert elapsed < FAST_SECONDS, f"check_privacy took {elapsed:.2f}s for {SYNTHETIC_EPICS} epics"
     # Memoization is scoped to a single audit pass and never outlives it.
-    assert eos_privacy._scan_cache() is None
+    assert cns_privacy._scan_cache() is None
 
 
 def test_repo_scan_scope_is_reentrant_and_memoizes_stream_paths(tmp_path: Path) -> None:
     raw = {"id": "s", "path": "specs/streamA"}
     root = tmp_path.resolve()
     (root / "specs").mkdir()
-    with eos_privacy.repo_scan_scope():
-        outer = eos_privacy._scan_cache()
+    with cns_privacy.repo_scan_scope():
+        outer = cns_privacy._scan_cache()
         assert outer is not None
-        first = eos_privacy._stream_paths(raw, root)
-        with eos_privacy.repo_scan_scope():
-            assert eos_privacy._scan_cache() is outer
-            assert eos_privacy._stream_paths(raw, root) == first
-        assert eos_privacy._scan_cache() is outer, "inner scope must not tear down the outer cache"
+        first = cns_privacy._stream_paths(raw, root)
+        with cns_privacy.repo_scan_scope():
+            assert cns_privacy._scan_cache() is outer
+            assert cns_privacy._stream_paths(raw, root) == first
+        assert cns_privacy._scan_cache() is outer, "inner scope must not tear down the outer cache"
         assert len([k for k in outer if k[0] == "stream_paths"]) == 1
         # Callers may mutate the returned list without poisoning the cache.
         first.append("poison")
-        assert "poison" not in eos_privacy._stream_paths(raw, root)
-    assert eos_privacy._scan_cache() is None
-    assert eos_privacy._stream_paths(raw, root) == ["specs/streamA"]
+        assert "poison" not in cns_privacy._stream_paths(raw, root)
+    assert cns_privacy._scan_cache() is None
+    assert cns_privacy._stream_paths(raw, root) == ["specs/streamA"]
 
 
 def test_priv06_result_unchanged_by_memoization(tmp_path: Path) -> None:
@@ -122,10 +122,10 @@ def test_priv06_result_unchanged_by_memoization(tmp_path: Path) -> None:
     (private_ep / "_eos" / "work").mkdir(parents=True)
     (private_ep / "_eos" / "EPIC.md").write_text("---\nid: EPIC_900_SEC\nprivate: true\n---\n", encoding="utf-8")
     body = "See EPIC_900_SEC for details.\n"
-    plain = eos_privacy.check_priv06_references(repo, body=body)
-    with eos_privacy.repo_scan_scope():
-        scoped_first = eos_privacy.check_priv06_references(repo, body=body)
-        scoped_second = eos_privacy.check_priv06_references(repo, body=body)
+    plain = cns_privacy.check_priv06_references(repo, body=body)
+    with cns_privacy.repo_scan_scope():
+        scoped_first = cns_privacy.check_priv06_references(repo, body=body)
+        scoped_second = cns_privacy.check_priv06_references(repo, body=body)
     assert plain and plain == scoped_first == scoped_second
 
 
@@ -151,16 +151,16 @@ def test_site_get_root_and_notice_endpoint_never_block_on_doctor(
     repo = _many_epic_repo(tmp_path, n_epics=8)
     release = threading.Event()
     calls: list[str] = []
-    real_check = eos_doctor.check_post_upgrade_notice
+    real_check = cns_doctor.check_post_upgrade_notice
 
     def _slow_check(repo_root: Any, **kwargs: Any) -> Any:
         calls.append(str(repo_root))
         assert release.wait(timeout=30), "test never released the slow doctor scan"
         return real_check(repo_root, **kwargs)
 
-    monkeypatch.setattr(eos_doctor, "check_post_upgrade_notice", _slow_check)
+    monkeypatch.setattr(cns_doctor, "check_post_upgrade_notice", _slow_check)
 
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, epic_mod=epic_mod)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, epic_mod=epic_mod)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -207,7 +207,7 @@ def test_site_get_root_and_notice_endpoint_never_block_on_doctor(
         assert len(calls) == 1, "completed notice must be served from cache"
 
         # Once acknowledged, the cheap watermark check answers immediately with no scan.
-        eos_doctor.ack_doctor_version(repo)
+        cns_doctor.ack_doctor_version(repo)
         status, cleared, elapsed = _get_json(port, "/api/doctor/notice")
         assert status == 200
         assert cleared["status"] == "ready" and cleared["notice"] is None
@@ -220,7 +220,7 @@ def test_site_get_root_and_notice_endpoint_never_block_on_doctor(
 
 def test_site_notice_endpoint_respects_host_guard(tmp_path: Path) -> None:
     repo = _many_epic_repo(tmp_path, n_epics=1)
-    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, epic_mod=epic_mod)
+    server = cns_site.create_live_server(repo, host="127.0.0.1", port=0, epic_mod=epic_mod)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -261,7 +261,7 @@ def test_doctor_ack_is_fast_and_skips_full_scan(
     def _boom(*_a: Any, **_k: Any) -> Any:
         raise AssertionError("doctor --ack must not run the full run_doctor() scan")
 
-    monkeypatch.setattr(eos_doctor, "run_doctor", _boom)
+    monkeypatch.setattr(cns_doctor, "run_doctor", _boom)
 
     t0 = time.monotonic()
     rc = epic_mod.main(["doctor", "--ack", "--json", "--repo", str(repo)])
@@ -271,14 +271,14 @@ def test_doctor_ack_is_fast_and_skips_full_scan(
     out = json.loads(capsys.readouterr().out)
     assert out["fast_ack"] is True
     assert out["acknowledged"]["reason"] == "cli_ack"
-    mark = repo / ".eos-local" / "last_seen_eos_version.json"
+    mark = repo / ".cns-local" / "last_seen_eos_version.json"
     assert mark.is_file()
     assert json.loads(mark.read_text(encoding="utf-8"))["seen_version"] == out["installed_version"]
-    assert eos_doctor.check_post_upgrade_notice(repo) is None
+    assert cns_doctor.check_post_upgrade_notice(repo) is None
 
     rc_text = epic_mod.main(["doctor", "--ack", "--repo", str(repo)])
     assert rc_text == 0
-    assert "Acknowledged EOS v" in capsys.readouterr().out
+    assert "Acknowledged SwarmCNS v" in capsys.readouterr().out
 
 
 def test_doctor_ack_with_fix_flags_still_runs_full_doctor(
@@ -286,13 +286,13 @@ def test_doctor_ack_with_fix_flags_still_runs_full_doctor(
 ) -> None:
     repo = _many_epic_repo(tmp_path, n_epics=1)
     ran: list[bool] = []
-    real_run = eos_doctor.run_doctor
+    real_run = cns_doctor.run_doctor
 
     def _spy(*a: Any, **k: Any) -> Any:
         ran.append(True)
         return real_run(*a, **k)
 
-    monkeypatch.setattr(eos_doctor, "run_doctor", _spy)
+    monkeypatch.setattr(cns_doctor, "run_doctor", _spy)
     rc = epic_mod.main(["doctor", "--ack", "--fix-gitignore", "--json", "--repo", str(repo)])
     assert rc in (0, 1)
     assert ran, "--fix-gitignore must keep the full doctor path"
@@ -305,7 +305,7 @@ def test_doctor_ack_with_fix_flags_still_runs_full_doctor(
 
 
 def _load_guard() -> Any:
-    spec = importlib.util.spec_from_file_location("eos_card_guard_under_test", GUARD_SCRIPT)
+    spec = importlib.util.spec_from_file_location("cns_card_guard_under_test", GUARD_SCRIPT)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

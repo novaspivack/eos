@@ -1,6 +1,6 @@
 # Native Git Worktrees, IDE Interop & `eos rewind` Handbook
 
-Coordinate parallel AI coding agents across isolated Git worktrees without split-brain state, auto-discover IDE-created worktrees, enforce squash-merge-safe release gates, and roll back failed attempts cleanly with `eos rewind` **Negative Memory**. This handbook covers the core worktree, rewind, and commit-verification engines in `framework/eos_worktree.py`, `framework/eos_rewind.py`, and `framework/eos_proof.py`.
+Coordinate parallel AI coding agents across isolated Git worktrees without split-brain state, auto-discover IDE-created worktrees, enforce squash-merge-safe release gates, and roll back failed attempts cleanly with `eos rewind` **Negative Memory**. This handbook covers the core worktree, rewind, and commit-verification engines in `framework/cns_worktree.py`, `framework/cns_rewind.py`, and `framework/cns_proof.py`.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ Coordinate parallel AI coding agents across isolated Git worktrees without split
 
 ### What It Is
 
-EOS combines two tightly integrated mechanisms for parallel, failure-resilient coding:
+SwarmCNS™ combines two tightly integrated mechanisms for parallel, failure-resilient coding:
 
 - **Native Git Worktree Orchestration (`eos worktree`):** Spawns, discovers, validates, and safely cleans up linked Git worktrees across Antigravity, Claude Code, Cursor, Devin, and manual checkouts while keeping one single source of truth on your primary checkout.
 - **Archive-Before-Reset & Negative Memory (`eos rewind`):** Rolls back dead-end agent attempts cleanly without wiping pre-existing developer files—and automatically records a secret-redacted **"Do Not Repeat" Negative Memory** summary so the next attempt avoids the exact same trap.
@@ -36,9 +36,9 @@ Even worse, when an agent goes down a dead end, blind rollback commands like `gi
 
 ### Key Mental Model & Core Terms
 
-Think of EOS worktrees as **separate workbenches sharing one central dispatch board—plus a flight recorder whenever an experiment is rolled back**:
+Think of SwarmCNS worktrees as **separate workbenches sharing one central dispatch board—plus a flight recorder whenever an experiment is rolled back**:
 
-- **Primary Checkout Authority (`--git-common-dir`):** Every EOS state mutation (`claim`, `release`, `comment`, `checkpoint`, `board`) resolves the repository's primary checkout automatically so `_eos/` and `.eos-board/` never diverge across worker branches.
+- **Primary Checkout Authority (`--git-common-dir`):** Every SwarmCNS state mutation (`claim`, `release`, `comment`, `checkpoint`, `board`) resolves the repository's primary checkout automatically so `_eos/` and `.eos-board/` never diverge across worker branches.
 - **Negative Memory:** When `eos rewind` resets a failed attempt, it first archives the secret-redacted diff and failing test tail locally, then writes a concise `## Prior Attempt Summary (Do Not Repeat)` warning onto the card (or injects it solely into `epic.py brief` for private cards) so future agents learn from the failure without leaking secrets or raw code hunks.
 - **Squash-Merge Release Gate:** Verifies that a bound worktree is clean and integrated into the target branch—even when GitHub squash-merged the PR rather than creating a merge commit.
 
@@ -50,7 +50,7 @@ Think of EOS worktrees as **separate workbenches sharing one central dispatch bo
 
 | Role / Scenario | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
-| **Parallel Multi-IDE Metaswarm** | Running Antigravity `/swarm`, Claude Code, and Cursor on the same repo simultaneously | Each tool works in an isolated worktree while EOS routes all `_eos/` card claims and board messages to the primary checkout with zero split-brain drift |
+| **Parallel Multi-IDE Metaswarm** | Running Antigravity `/swarm`, Claude Code, and Cursor on the same repo simultaneously | Each tool works in an isolated worktree while SwarmCNS routes all `_eos/` card claims and board messages to the primary checkout with zero split-brain drift |
 | **Agent Retry-Loop & Dead-End Recovery** | An agent's refactor causes test deadlocks or breaks architecture after 4 attempts | `eos rewind` archives the failing patch and log tail, restores only post-claim files, and injects **Negative Memory** so the next attempt takes a different path |
 | **Sensitive / Private Card Rollbacks** | A failed attempt happens on a `visibility: private` card | Negative Memory stays strictly inside local `0600` `.eos-local/attempts/` and injects into `epic.py brief`—never touching Git-tracked Markdown |
 | **GitHub Squash-Merge Teams** | Feature branches are squash-merged into `main`, so commit SHAs differ from `main` history | `eos worktree check` and `release --status done` recognize squash-merges via non-mutating `git merge-tree` or `patch-id` equivalence |
@@ -65,7 +65,7 @@ Think of EOS worktrees as **separate workbenches sharing one central dispatch bo
 Suppose two agents are working on `specs/EPIC_001_APP`, and `worker-1` takes on card `S1-01` (`src/auth/`):
 
 1. **Claim with an isolated worktree & pre-claim checkpoint:** Running `epic.py claim S1-01 --worktree auto` creates a sibling worktree on branch `eos/S1-01`, copies allowlisted local env files (such as `.env.local`), and stamps a lightweight pre-claim Git ref alongside a `0600` pre-claim untracked-file manifest.
-2. **Failure & Negative Memory via `eos rewind`:** `worker-1` modifies the auth middleware, hits a test deadlock, and leaves dirty edits behind. Instead of running `git reset --hard && git clean -fd`, you run `epic.py rewind S1-01 --reason "Auth middleware approach caused deadlock" --failure-category test_failure`. EOS archives the bounded, secret-redacted patch and failing `verify-S1-01.log` tail into `.eos-local/attempts/`, resets only post-claim files (sparing any pre-existing untracked files), clears stale evidence hashes, logs `rework_rewind` in FinOps, and writes a compact **Negative Memory** block under `## Prior Attempt Summary (Do Not Repeat)` on `S1-01`.
+2. **Failure & Negative Memory via `eos rewind`:** `worker-1` modifies the auth middleware, hits a test deadlock, and leaves dirty edits behind. Instead of running `git reset --hard && git clean -fd`, you run `epic.py rewind S1-01 --reason "Auth middleware approach caused deadlock" --failure-category test_failure`. SwarmCNS archives the bounded, secret-redacted patch and failing `verify-S1-01.log` tail into `.eos-local/attempts/`, resets only post-claim files (sparing any pre-existing untracked files), clears stale evidence hashes, logs `rework_rewind` in FinOps, and writes a compact **Negative Memory** block under `## Prior Attempt Summary (Do Not Repeat)` on `S1-01`.
 3. **Second attempt succeeds:** A fresh agent runs `epic.py brief S1-01`, reads the Negative Memory warning in the Card Inspector or brief, avoids the middleware deadlock, passes `epic.py verify`, and squash-merges the PR into `main`.
 4. **Squash-merge verification & safe GC:** Running `epic.py worktree check --card S1-01` confirms the tree is clean and squash-merged. Releasing `S1-01` with `--clear-worktree` succeeds, and `epic.py worktree gc --dry-run` previews cleanup before `--confirm` removes the inactive worktree safely.
 
@@ -90,10 +90,10 @@ python3 eos/epic.py worktree bind S1-03 auto --epic specs/EPIC_001_APP
 
 ### Step 2: Configure Worktrees & Safe Local Env Allowlist *(Optional)*
 
-Enable automated worktree merge gating and tune safety thresholds in `eos/eos_repo_config.yaml`:
+Enable automated worktree merge gating and tune safety thresholds in `eos/cns_repo_config.yaml`:
 
 ```yaml
-# eos/eos_repo_config.yaml
+# eos/cns_repo_config.yaml
 worktree:
   enabled: true
   branch_prefix: "eos"
@@ -151,10 +151,10 @@ python3 eos/epic.py worktree gc --confirm
 
 ### Step 6: Opt Into Signed Commit Verification *(Optional)*
 
-When teams want cryptographic commit verification across releases, strict validation, and PR checks, enable `require_signed_commits: true` in `eos/eos_repo_config.yaml`:
+When teams want cryptographic commit verification across releases, strict validation, and PR checks, enable `require_signed_commits: true` in `eos/cns_repo_config.yaml`:
 
 ```yaml
-# eos/eos_repo_config.yaml
+# eos/cns_repo_config.yaml
 security:
   require_signed_commits: true
 pr_proof:
@@ -171,7 +171,7 @@ pr_proof:
 
 Every linked worktree checks out its own copy of tracked repository files, including `specs/` and `_eos/`. If an agent commits `_eos/STATE.md` or card edits inside a worker branch, two parallel branches immediately create **split-brain `_eos/` state**.
 
-EOS prevents split-brain state mechanically:
+SwarmCNS prevents split-brain state mechanically:
 
 - **Automatic primary routing:** All `epic.py` mutations (`claim`, `release`, `comment`, `checkpoint`, `board`) resolve `git rev-parse --git-common-dir` and write `_eos/` and `.eos-board/` strictly on the **primary checkout**.
 - **Split-brain detection:** `epic.py worktree list` and `epic.py doctor` (`DOC-08`) inspect every linked worktree for uncommitted `_eos/` diffs or unmerged commits touching `_eos/` (`split_brain_eos_diff`) so drift is caught before merge.
@@ -186,7 +186,7 @@ EOS prevents split-brain state mechanically:
 | `worktree spawn <ID> --epic <DIR>` | Creates a sibling worktree outside the repo root on a unique `eos/<card>` branch and copies allowlisted local env files. |
 | `worktree bind <ID> <PATH\|auto> --epic <DIR>` | Validates an existing linked worktree (such as an IDE-spawned tree) and records `worktree:` and `branch:` on the card. |
 
-Configuration keys in `eos/eos_repo_config.yaml`:
+Configuration keys in `eos/cns_repo_config.yaml`:
 
 | Config Key | Default | Meaning |
 | :--- | :--- | :--- |
@@ -209,12 +209,12 @@ Configuration keys in `eos/eos_repo_config.yaml`:
 | **`eos`** | Sibling worktrees created by `epic.py worktree spawn`. |
 | **`manual`** | Any other `git worktree add` checkout. |
 
-In the EOS Dashboard (**Overview** and **Board & Swarms → Worktree Health & IDE Interop**), live workers across linked worktrees and `.eos-board/presence.json` appear in real time with provider badges and split-brain warnings.
+In the SwarmCNS Dashboard (**Overview** and **Board & Swarms → Worktree Health & IDE Interop**), live workers across linked worktrees and `.eos-board/presence.json` appear in real time with provider badges and split-brain warnings.
 
 **Safe Env Allowlist (`.eos-local/worktree_env_allowlist`):**
 
 - `git worktree add` checks out tracked files only—gitignored `.env`, `.env.local`, or local tool caches are absent in fresh worktrees.
-- Instead of copying everything blindly, EOS supports an explicit, symlink-safe opt-in allowlist stored strictly in gitignored `.eos-local/worktree_env_allowlist` on the primary checkout (one repo-relative path per line, such as `.env.local`).
+- Instead of copying everything blindly, SwarmCNS supports an explicit, symlink-safe opt-in allowlist stored strictly in gitignored `.eos-local/worktree_env_allowlist` on the primary checkout (one repo-relative path per line, such as `.env.local`).
 - Symlinks, `..` traversal, `.git`, `_eos`, `.eos-board`, and `.eos-local` paths are **rejected fail-closed** (`WorktreeError`).
 - Copied files keep `0600` permissions when source files are restricted; pass `--no-sync-allowlist` on `worktree spawn` to skip copying.
 
@@ -232,7 +232,7 @@ When an implementation attempt fails tests, hits a retry loop, or drifts off arc
 1. **Pre-claim checkpoint ref:** Every `epic.py claim` stamps a lightweight Git ref at `refs/eos/pre-claim/<EPIC>/<CARD>/epoch_<N>` and saves an atomic `0600` pre-claim untracked-file manifest at `.eos-local/attempts/<EPIC>/<CARD>/pre_claim_untracked_e<N>.json`.
 2. **Gate evaluation (`RewindGateMatrix.lean`):** `evaluate_rewind_gate()` fails closed on unclaimed cards, out-of-boundary worktrees, missing checkpoint refs, or unarchived dirty worktrees.
 3. **Archive BEFORE reset:** If the worktree is dirty, `eos rewind` writes a bounded, secret-redacted patch, `git diff HEAD`, failing `verify-*.log` tail, retry-loop signature, and count-only diffstat into `.eos-local/attempts/<EPIC>/<CARD>/epoch_<N>.{json,patch}` (`0600`) **before** `git reset --hard` executes.
-4. **Safe untracked cleanup:** EOS **never** runs blind `git clean -fd`. It removes only post-claim regular non-symlink files that were absent from the pre-claim untracked manifest—preserving pre-existing untracked files, symlinks, and protected EOS paths.
+4. **Safe untracked cleanup:** SwarmCNS **never** runs blind `git clean -fd`. It removes only post-claim regular non-symlink files that were absent from the pre-claim untracked manifest—preserving pre-existing untracked files, symlinks, and protected SwarmCNS paths.
 5. **Receipt invalidation & rework accounting:** Clears stale `evidence_hashes`, stamps `rewound_at_epoch`, and logs `attempt_outcome: rework_rewind` in the FinOps ledger.
 
 **Secret-Safe Negative Memory (`## Prior Attempt Summary (Do Not Repeat)`):**
@@ -243,11 +243,11 @@ When an implementation attempt fails tests, hits a retry loop, or drifts off arc
 
 ### Opt-In Signed Commit Verification & Count-Only Diffstats
 
-- **Opt-In Signed Commit Verification (`require_signed_commits`):** Both `security.require_signed_commits` and `pr_proof.require_signed_commits` default to **`false`** so solo developers encounter zero GPG/SSH signing friction. When enabled (`true`), EOS uses pure-stdlib `git verify-commit --raw` (supporting GPG, SSH, and X.509 signatures) to fail closed on unsigned or untrusted commits across three enforcement points:
+- **Opt-In Signed Commit Verification (`require_signed_commits`):** Both `security.require_signed_commits` and `pr_proof.require_signed_commits` default to **`false`** so solo developers encounter zero GPG/SSH signing friction. When enabled (`true`), SwarmCNS uses pure-stdlib `git verify-commit --raw` (supporting GPG, SSH, and X.509 signatures) to fail closed on unsigned or untrusted commits across three enforcement points:
   1. `epic.py release <ID> --status done` — verifies the card's worktree branch / `HEAD` commit.
-  2. `epic.py validate --strict` — verifies commits touching `DECISIONS.md`, `EPIC.md`, and `eos_repo_config.yaml`.
-  3. `epic.py check-pr --strict --require-signed-commits` (and MCP `eos_check_pr_proof`) — verifies PR commit ranges.
-- **Count-Only Diffstats (`reclaim` & `rewind`):** Whenever `epic.py reclaim` or `epic.py rewind` records a recovery event in a card's `## History`, EOS appends a single secret-safe count-only summary line—for example `diffstat: 3 files changed, +42/-18`—without leaking filenames, paths, or diff contents into Git-tracked Markdown.
+  2. `epic.py validate --strict` — verifies commits touching `DECISIONS.md`, `EPIC.md`, and `cns_repo_config.yaml`.
+  3. `epic.py check-pr --strict --require-signed-commits` (and MCP `cns_check_pr_proof`) — verifies PR commit ranges.
+- **Count-Only Diffstats (`reclaim` & `rewind`):** Whenever `epic.py reclaim` or `epic.py rewind` records a recovery event in a card's `## History`, SwarmCNS appends a single secret-safe count-only summary line—for example `diffstat: 3 files changed, +42/-18`—without leaking filenames, paths, or diff contents into Git-tracked Markdown.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -259,6 +259,6 @@ When an implementation attempt fails tests, hits a retry loop, or drifts off arc
 - **[Power Workflows Handbook](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end workflows combining `eos init`, PR Proof Packets, `eos worktree`, `eos rewind`, and `eos top`
 - **[Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)** — Cross-IDE coordination, Conversation Forking Discipline, and Sentinels
 - **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Crash recovery, `epic.py reclaim`, and `epic.py diff`
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — `EOSWorktreeRewind.tla`, `WorktreeReleaseGateMatrix.lean`, and `RewindGateMatrix.lean`
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — `CnsWorktreeRewind.tla`, `WorktreeReleaseGateMatrix.lean`, and `RewindGateMatrix.lean`
 
 [↑ Back to Top](#table-of-contents)

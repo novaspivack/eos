@@ -60,11 +60,11 @@ jobs:
 
       - name: Smoke-test static Dashboard build
         run: |
-          python framework/epic.py site build --out .eos-site --exclude-private
-          test -s .eos-site/index.html
+          python framework/epic.py site build --out .cns-site --exclude-private
+          test -s .cns-site/index.html
 
-      - name: Run EOS AST, security, and hygiene invariant ratchets
-        run: python scripts/check_eos_invariants.py
+      - name: Run SwarmCNS AST, security, and hygiene invariant ratchets
+        run: python scripts/check_cns_invariants.py
 
       - name: Verify zero-dep imports, Unicode tag hygiene, and core rule boundaries
         run: |
@@ -73,7 +73,7 @@ jobs:
           import pathlib
           import sys
 
-          # 1. Verify framework/ uses only Python stdlib, PyYAML, and sibling EOS modules
+          # 1. Verify framework/ uses only Python stdlib, PyYAML, and sibling SwarmCNS modules
           #    (plus optional disabled/legacy worktree and reconciliation hooks).
           #    Include tomllib (Python 3.11+ stdlib) for Python 3.10 fallback guards.
           stdlib = set(sys.stdlib_module_names) | {"tomllib"}
@@ -99,7 +99,19 @@ jobs:
 
           # 2. Verify zero invisible Unicode tag characters (U+E0000..U+E007F) in tracked text files
           tag_hits = []
-          skip_dirs = {".git", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", ".pytest_cache", "__pycache__"}
+          skip_dirs = {
+              ".git",
+              ".cns-site",
+              ".cns-board",
+              ".cns-chat",
+              ".cns-local",
+              ".eos-site",
+              ".eos-board",
+              ".eos-chat",
+              ".eos-local",
+              ".pytest_cache",
+              "__pycache__",
+          }
           for path in sorted(pathlib.Path(".").rglob("*")):
               if not path.is_file() or any(part in skip_dirs for part in path.parts):
                   continue
@@ -113,7 +125,7 @@ jobs:
 
           # 3. Verify core instruction templates remain free of optional theory-module keywords
           theory_keywords = ("hypothes", "refut", "supersession", "derives_from", "contradicts")
-          for rel in ("instructions/AGENTS.example.md", "instructions/EOS_AGENT_RULES.md"):
+          for rel in ("instructions/AGENTS.example.md", "instructions/CNS_AGENT_RULES.md"):
               lowered = pathlib.Path(rel).read_text(encoding="utf-8").lower()
               hits = [kw for kw in theory_keywords if kw in lowered]
               assert not hits, f"Optional theory keywords {hits} leaked into {rel}"

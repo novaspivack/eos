@@ -18,10 +18,10 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_config  # noqa: E402
-import eos_orchestrator  # noqa: E402
+import cns_config  # noqa: E402
+import cns_orchestrator  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -47,13 +47,13 @@ def _init_git_repo(repo: Path) -> Path:
 
 
 def test_cross_model_audit_gate_matrix_lean_parity_and_128_states() -> None:
-    mismatches = export_eos_tables_to_lean.check_lean_files()
+    mismatches = export_cns_tables_to_lean.check_lean_files()
     assert mismatches == []
 
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    assert re.search(r"^import\s+EOSFormal\.CrossModelAuditGateMatrix\s*$", root_lean, re.M)
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.CrossModelAuditGateMatrix\s*$", root_lean, re.M)
 
-    lean_path = ROOT / "formal" / "lean" / "EOSFormal" / "CrossModelAuditGateMatrix.lean"
+    lean_path = ROOT / "formal" / "lean" / "CnsFormal" / "CrossModelAuditGateMatrix.lean"
     txt = lean_path.read_text(encoding="utf-8")
     assert not re.search(r"\bsorry\b", txt)
     assert not re.search(r"^axiom\b", txt, re.M)
@@ -83,9 +83,9 @@ def test_cross_model_audit_gate_matrix_lean_parity_and_128_states() -> None:
     }
     for bits in range(128):
         vec = tuple(bool((bits >> i) & 1) for i in range(6, -1, -1))
-        expected = eos_orchestrator.evaluate_cross_model_audit_gate(*vec)
+        expected = cns_orchestrator.evaluate_cross_model_audit_gate(*vec)
         assert parsed[vec] == expected
-        assert expected in eos_orchestrator.CROSS_MODEL_AUDIT_GATE_VERDICTS
+        assert expected in cns_orchestrator.CROSS_MODEL_AUDIT_GATE_VERDICTS
 
 
 # ---------------------------------------------------------------------------
@@ -135,16 +135,16 @@ def test_fuzz_model_family_normalization_and_tool_expectation_400_trials() -> No
         # Mutate casing and separators
         mutated = base_raw.upper() if trial % 2 == 0 else base_raw.lower()
         mutated = (" " * rng.randint(0, 2)) + mutated.replace("-", rng.choice(seps)) + (" " * rng.randint(0, 2))
-        assert eos_orchestrator.normalize_model_family(mutated) == expected_fam
+        assert cns_orchestrator.normalize_model_family(mutated) == expected_fam
 
         # Multi-model tools must NEVER force a single expected model family
         mm_tool = rng.choice(multi_model_tools)
         mm_mut = mm_tool.upper() if trial % 3 == 0 else mm_tool
-        assert eos_orchestrator._tool_expected_model_family(mm_mut) is None
+        assert cns_orchestrator._tool_expected_model_family(mm_mut) is None
 
         # Unknown garbage strings fail closed to 'unknown'
         garbage = f"proprietary-engine-{trial}-{rng.randint(100, 999)}"
-        assert eos_orchestrator.normalize_model_family(garbage) == "unknown"
+        assert cns_orchestrator.normalize_model_family(garbage) == "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -167,13 +167,13 @@ def test_fuzz_allowlists_and_recommended_pairings_250_trials() -> None:
         fam = rng.choice(families)
         other_fam = rng.choice([f for f in families if f != fam])
         raw_model = rng.choice(models_by_family[fam])
-        norm = eos_orchestrator.normalize_model_family(raw_model)
+        norm = cns_orchestrator.normalize_model_family(raw_model)
         assert norm == fam
 
         # Broad family allowlist accepts matching models and rejects disjoint families
-        assert eos_orchestrator._model_matches_allowlist(raw_model, norm, [fam]) is True
-        assert eos_orchestrator._model_matches_allowlist(raw_model, norm, [other_fam]) is False
-        assert eos_orchestrator._model_matches_allowlist("", "unknown", [fam]) is False
+        assert cns_orchestrator._model_matches_allowlist(raw_model, norm, [fam]) is True
+        assert cns_orchestrator._model_matches_allowlist(raw_model, norm, [other_fam]) is False
+        assert cns_orchestrator._model_matches_allowlist("", "unknown", [fam]) is False
 
         # Pairing hint supports dict, list-of-pairs, list-of-dicts, recommended_auditor_model, preferred_model
         shape = trial % 4
@@ -185,7 +185,7 @@ def test_fuzz_allowlists_and_recommended_pairings_250_trials() -> None:
             cfg = {"recommended_pairings": [[fam, other_fam]]}
         else:
             cfg = {"recommended_pairings": [{"writer": fam, "auditor": other_fam}]}
-        hint = eos_orchestrator._recommend_auditor_hint(fam, cfg)
+        hint = cns_orchestrator._recommend_auditor_hint(fam, cfg)
         assert hint.startswith(" (") and hint.endswith(")")
 
 
@@ -201,7 +201,7 @@ def test_fuzz_master_policy_lock_and_attestation_conflicts_120_trials(
     rng = random.Random(20262603)
     repo = _init_git_repo(tmp_path / "cm_fuzz_repo")
     (repo / "eos").mkdir()
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         "repo_id: cm-fuzz\n"
         "skeptic:\n"
         "  enabled: true\n"
@@ -219,8 +219,8 @@ def test_fuzz_master_policy_lock_and_attestation_conflicts_120_trials(
         "  require_different_model_family: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(master_policy_path))
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(master_policy_path))
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
 
     ep_dir = repo / "specs" / "EPIC_001_CMA"
     epic_mod.init_epic(ep_dir, "EPIC_001_CMA", "Cross-Model Fuzz", light=True)
@@ -292,10 +292,10 @@ def test_fuzz_master_policy_lock_and_attestation_conflicts_120_trials(
         )
         card_path.write_text(text + "\n- 2026-12-08 — verified pytest -q (PASS)\n", encoding="utf-8")
         cards, _ = epic_mod.load_cards(ep)
-        pol = eos_orchestrator.effective_policy(repo, master_policy_path=master_policy_path)
+        pol = cns_orchestrator.effective_policy(repo, master_policy_path=master_policy_path)
         assert "skeptic.require_different_model_family" in pol["upstream_locked_true"]
 
-        defects = eos_orchestrator._audit_single_done_card(
+        defects = cns_orchestrator._audit_single_done_card(
             ep,
             cards[cid],
             cards,

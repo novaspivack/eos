@@ -43,10 +43,10 @@ for _p in (FRAMEWORK_DIR, SCRIPTS_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_sandbox  # noqa: E402
-import eos_trust  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_sandbox  # noqa: E402
+import cns_trust  # noqa: E402
 import epic  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -66,8 +66,8 @@ def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 
 def _reset_caches() -> None:
-    eos_config._CONFIG = None
-    eos_board.clear_caches()
+    cns_config._CONFIG = None
+    cns_board.clear_caches()
     epic.clear_path_caches()
 
 
@@ -162,9 +162,9 @@ def _setup_demo_topology(tmp_root: Path) -> tuple[Path, Path, Path]:
         "    category: epics",
         "",
     ])
-    (primary / "eos" / "eos_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
+    (primary / "eos" / "cns_repo_config.yaml").write_text(cfg_text, encoding="utf-8")
     (primary / ".gitignore").write_text(
-        ".eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/eos_local_streams.yaml\n",
+        ".eos-board/\n.eos-local/\n.eos-site/\n.eos-chat/\n**/.eos.lock\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
 
@@ -209,7 +209,7 @@ def run_demo() -> dict[str, Any]:
     t_start = time.monotonic()
     violations: list[str] = []
 
-    with tempfile.TemporaryDirectory(prefix="eos_devin_demo_") as td:
+    with tempfile.TemporaryDirectory(prefix="cns_devin_demo_") as td:
         tmp_root = Path(td)
         old_home = os.environ.get("HOME")
         old_devin_sid = os.environ.get("DEVIN_SESSION_ID")
@@ -226,16 +226,16 @@ def run_demo() -> dict[str, Any]:
             ep_primary = epic.load_epic(primary / "specs" / "EPIC_001_DEV")
 
             # 1. Verify devin-cloud hint behavior & non-bypassable bare-metal anti-spoofing
-            container_hints = eos_sandbox._detect_cloud_agent_hints(True)
-            bare_metal_hints = eos_sandbox._detect_cloud_agent_hints(False)
+            container_hints = cns_sandbox._detect_cloud_agent_hints(True)
+            bare_metal_hints = cns_sandbox._detect_cloud_agent_hints(False)
             if "devin-cloud" not in container_hints:
                 violations.append(f"Expected 'devin-cloud' in container hints, got {container_hints}")
             if bare_metal_hints:
                 violations.append(f"Expected empty bare-metal hints when unsandboxed, got {bare_metal_hints}")
 
             # Ensure leader local trust policy allows running offline in this temp repo
-            eos_trust.update_local_trust_policy(primary, joined_multi_user=False, require_sandbox=False)
-            eos_trust.update_local_trust_policy(devin_vm, joined_multi_user=False, require_sandbox=False)
+            cns_trust.update_local_trust_policy(primary, joined_multi_user=False, require_sandbox=False)
+            cns_trust.update_local_trust_policy(devin_vm, joined_multi_user=False, require_sandbox=False)
 
             # 2. Disjoint parallel claims across Antigravity, Claude Code, and Devin Cloud
             claims_plan = [
@@ -263,7 +263,7 @@ def run_demo() -> dict[str, Any]:
                     violations.append(f"Expected claim_epoch >= 1 for {cid}, got {epoch}")
 
             # Verify presence shows all 3 active sessions and distinct tools
-            presence_rows = eos_board.list_presence(primary)
+            presence_rows = cns_board.list_presence(primary)
             active_agents = {str(r.get("agent")): str(r.get("tool") or "") for r in presence_rows if r.get("status") == "active"}
             for _cid, agent, tool, _sid, _owns in claims_plan:
                 if agent not in active_agents:
@@ -309,7 +309,7 @@ def run_demo() -> dict[str, Any]:
 
             # 5. Cross-session board messages & multi-VM Git-ref sync (primary <-> devin_vm)
             _reset_caches()
-            handoff_msg = eos_board.post_message(
+            handoff_msg = cns_board.post_message(
                 primary,
                 from_agent="antigravity-coord",
                 user="alice",
@@ -320,7 +320,7 @@ def run_demo() -> dict[str, Any]:
                 paths=["app/api.py"],
                 message="API health schema locked; proceed with billing rounding in S1-03.",
             )
-            eos_board.post_message(
+            cns_board.post_message(
                 primary,
                 from_agent="claude-code-1",
                 user="claude-dev",
@@ -331,18 +331,18 @@ def run_demo() -> dict[str, Any]:
                 paths=["app/auth.py"],
                 message="Holding app/auth.py for token expiry validation.",
             )
-            eos_board.sync_git_ref(primary, user_handle="alice", verify_signatures=False)
+            cns_board.sync_git_ref(primary, user_handle="alice", verify_signatures=False)
             _reset_caches()
-            eos_board.sync_git_ref(primary, user_handle="claude-dev", verify_signatures=False)
+            cns_board.sync_git_ref(primary, user_handle="claude-dev", verify_signatures=False)
 
             # Devin Cloud VM pulls board refs, verifies handoff receipt, replies, and pushes its shard
             _reset_caches()
-            eos_board.sync_git_ref(devin_vm, user_handle="devin-bot", pull_only=True, verify_signatures=False)
-            vm_msgs = eos_board.read_messages(devin_vm, limit=20)
+            cns_board.sync_git_ref(devin_vm, user_handle="devin-bot", pull_only=True, verify_signatures=False)
+            vm_msgs = cns_board.read_messages(devin_vm, limit=20)
             if not any(m.get("id") == handoff_msg.get("id") for m in vm_msgs):
                 violations.append("Devin VM did not receive antigravity-coord handoff after refs/eos/users sync")
 
-            reply_msg = eos_board.post_message(
+            reply_msg = cns_board.post_message(
                 devin_vm,
                 from_agent="devin-cloud-1",
                 user="devin-bot",
@@ -354,12 +354,12 @@ def run_demo() -> dict[str, Any]:
                 paths=["app/billing.py"],
                 message="Acknowledged in Devin Cloud VM; implementing S1-03 on app/billing.py.",
             )
-            eos_board.sync_git_ref(devin_vm, user_handle="devin-bot", verify_signatures=False)
+            cns_board.sync_git_ref(devin_vm, user_handle="devin-bot", verify_signatures=False)
 
             # Primary checkout syncs Devin's reply back
             _reset_caches()
-            eos_board.sync_git_ref(primary, user_handle="alice", verify_signatures=False)
-            primary_msgs = eos_board.read_messages(primary, limit=20)
+            cns_board.sync_git_ref(primary, user_handle="alice", verify_signatures=False)
+            primary_msgs = cns_board.read_messages(primary, limit=20)
             if not any(m.get("id") == reply_msg.get("id") for m in primary_msgs):
                 violations.append("Primary checkout did not receive devin-cloud-1 reply after refs/eos/users sync")
 

@@ -122,9 +122,14 @@ def _empty(cards: dict, errors: list[str]) -> tuple[dict, list[str]]:
             'issues': issues, 'validation_errors': errors}, errors
 
 
+def _resolve_audit_dir(root: Path) -> Path:
+    from claim_store import layout
+    return layout(root)
+
+
 def _load(epic: Any, cards: dict) -> tuple[dict, list[str]]:
     root = _root(epic)
-    path = root / '_eos/audit/claims.yaml'
+    path = _resolve_audit_dir(root) / 'claims.yaml'
     errors = []
     try:
         from claim_store import read_registry
@@ -257,7 +262,7 @@ def evaluate_epic(epic: Any, cards: dict | None = None) -> list[dict[str, Any]]:
     instead of silently ignoring broken audit state.
     """
     root = _root(epic)
-    audit_dir = root / '_eos/audit'
+    audit_dir = _resolve_audit_dir(root)
     if not ((audit_dir / 'claims.yaml').is_file() or (audit_dir / 'AUTHORITY.json').is_file()):
         return []
     if cards is None:
@@ -340,8 +345,9 @@ def brief_section(epic: Any, card: Any, cards: dict, limit: int = BRIEF_LIMIT) -
     overlay, errors = _load(epic, cards)
     rows = _relevant(overlay, card, cards)
     limit = max(0, limit)
+    meta_name = '_cns' if (_root(epic) / '_cns').is_dir() else '_eos'
     out = ['## Scientific audit state', '', CAUTION, '',
-           f'Full index: `{_root(epic)}/_eos/generated/AUDIT_STATE.md`; '
+           f'Full index: `{_root(epic)}/{meta_name}/generated/AUDIT_STATE.md`; '
            f'lookup: `audit_state.py lookup --epic {_root(epic)} --card {card if isinstance(card, str) else _meta(card).get("id")}`.',
            f'Relevant claims: {len(rows)}; showing {min(limit, len(rows))}; omitted {max(0, len(rows)-limit)}.']
     if errors:

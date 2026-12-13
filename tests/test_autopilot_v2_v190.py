@@ -22,10 +22,11 @@ if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
 import epic as epic_mod  # noqa: E402
-import eos_autopilot_kernel  # noqa: E402
-import eos_device  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_remote_transport  # noqa: E402
+import cns_autopilot_kernel  # noqa: E402
+import cns_config  # noqa: E402
+import cns_device  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_remote_transport  # noqa: E402
 from modules.autopilot import autopilot, hooks, runners, watchdog  # noqa: E402
 from modules.github_bridge import bridge as github_bridge  # noqa: E402
 
@@ -61,9 +62,9 @@ def _init_git_repo(
     (repo / "tests" / "test_alpha.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
     (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
 
-    eos_dir = repo / "eos"
-    (eos_dir / "footers").mkdir(parents=True, exist_ok=True)
-    (eos_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
+    cns_dir = repo / "eos"
+    (cns_dir / "footers").mkdir(parents=True, exist_ok=True)
+    (cns_dir / "footers" / "portable.md").write_text("Portable footer.\n", encoding="utf-8")
     ap_v2 = {
         "enabled": True,
         "max_workers": 2,
@@ -92,7 +93,7 @@ def _init_git_repo(
     }
     if push_policy != "no_push":
         rc_data["push_policy"] = push_policy
-    (eos_dir / "eos_repo_config.yaml").write_text(yaml.safe_dump(rc_data, sort_keys=False), encoding="utf-8")
+    (cns_dir / "cns_repo_config.yaml").write_text(yaml.safe_dump(rc_data, sort_keys=False), encoding="utf-8")
 
     epic_dir = repo / "specs" / "EPIC_001_V2T"
     epic_mod.init_epic(epic_dir, "EPIC_001_V2T", "Hardened Autopilot V2 Test Epic", light=False, scope="Test scope.")
@@ -154,12 +155,12 @@ def _write_local_runner(
 def test_budget_reservation_kills_zero_dollar_illusion_and_reconciles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
     # Even if runner reports $0.00 / missing telemetry, $0.50 floor is reserved before spawn
-    # and reconciled into eos_device on exit!
+    # and reconciled into cns_device on exit!
     _write_local_runner(repo, "custom-local", "raise SystemExit(0)")
 
     res = autopilot.dispatch_epic(
@@ -185,8 +186,8 @@ def test_budget_reservation_kills_zero_dollar_illusion_and_reconciles(
     assert rec["reserved_usd"] == pytest.approx(0.50)
     assert rec["actual_usd"] == pytest.approx(0.50)
 
-    # Next dispatch with cap=0.60 fails closed because $0.50 floor was reconciled into eos_device!
-    summary_24h = eos_device.summarize_rolling_24h_usage(repo)
+    # Next dispatch with cap=0.60 fails closed because $0.50 floor was reconciled into cns_device!
+    summary_24h = cns_device.summarize_rolling_24h_usage(repo)
     assert summary_24h["cost_usd_24h"] >= 0.50
 
     res2 = autopilot.dispatch_epic(
@@ -206,7 +207,7 @@ def test_budget_reservation_kills_zero_dollar_illusion_and_reconciles(
 def test_budget_reservation_blocks_concurrent_stampede(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, _epic_dir = _init_git_repo(tmp_path, extra_cards=4, use_src_subdir_owns=True)
 
@@ -216,7 +217,7 @@ def test_budget_reservation_blocks_concurrent_stampede(
     ]
 
     def _call(idx: int) -> dict[str, Any]:
-        return eos_autopilot_kernel.reserve_dispatch_slots(
+        return cns_autopilot_kernel.reserve_dispatch_slots(
             repo,
             candidates=[cands[idx % len(cands)]],
             cap_usd=1.00,
@@ -238,7 +239,7 @@ def test_budget_reservation_blocks_concurrent_stampede(
 def test_hourly_invocation_and_wall_minute_caps_with_monotonic_master_policy_clamp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     repo, _epic_dir = _init_git_repo(
         tmp_path,
         autopilot_v2_cfg={
@@ -254,12 +255,12 @@ def test_hourly_invocation_and_wall_minute_caps_with_monotonic_master_policy_cla
             "default_run_reservation_usd": 0.75,
         }
     }
-    limits = eos_autopilot_kernel.resolve_effective_autopilot_limits(repo, master_policy=mp)
+    limits = cns_autopilot_kernel.resolve_effective_autopilot_limits(repo, master_policy=mp)
     assert limits["max_runner_invocations_per_hour"] == 2
     assert limits["max_runner_wall_minutes_per_hour"] == 3
     assert limits["default_run_reservation_usd"] == pytest.approx(0.75)
 
-    r1 = eos_autopilot_kernel.reserve_dispatch_slots(
+    r1 = cns_autopilot_kernel.reserve_dispatch_slots(
         repo,
         candidates=[{"card_uid": "E/S1-01", "epic_id": "E", "card_id": "S1-01", "runner": "mock"}],
         cap_usd=100.0,
@@ -268,14 +269,14 @@ def test_hourly_invocation_and_wall_minute_caps_with_monotonic_master_policy_cla
         max_wall_minutes_per_hour=limits["max_runner_wall_minutes_per_hour"],
     )
     assert r1["allowed"] is True
-    eos_autopilot_kernel.reconcile_budget_reservation(
+    cns_autopilot_kernel.reconcile_budget_reservation(
         repo,
         r1["reserved"][0]["reservation_id"],
         actual_cost_usd=0.75,
         wall_seconds=190.0,  # > 3 wall minutes!
         record_usage=False,
     )
-    r2 = eos_autopilot_kernel.reserve_dispatch_slots(
+    r2 = cns_autopilot_kernel.reserve_dispatch_slots(
         repo,
         candidates=[{"card_uid": "E/S1-02", "epic_id": "E", "card_id": "S1-02", "runner": "mock"}],
         cap_usd=100.0,
@@ -295,7 +296,7 @@ def test_hourly_invocation_and_wall_minute_caps_with_monotonic_master_policy_cla
 def test_exit_0_empty_diff_and_missing_receipt_refused_in_strict_v2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
@@ -335,7 +336,7 @@ def test_exit_0_empty_diff_and_missing_receipt_refused_in_strict_v2(
     assert res_no_verify["dispatched"][0]["reason"] == "missing_or_stale_verify_receipt"
 
     # Kernel enforces transition invariant directly too:
-    j_direct = eos_autopilot_kernel.create_journal_entry(
+    j_direct = cns_autopilot_kernel.create_journal_entry(
         repo,
         run_token="direct-tok",
         card_uid="EPIC_001_V2T/S1-01",
@@ -345,8 +346,8 @@ def test_exit_0_empty_diff_and_missing_receipt_refused_in_strict_v2(
         agent="worker",
         session_id="direct-sess",
     )
-    with pytest.raises(eos_autopilot_kernel.AutopilotPolicyError):
-        eos_autopilot_kernel.transition_journal_phase(
+    with pytest.raises(cns_autopilot_kernel.AutopilotPolicyError):
+        cns_autopilot_kernel.transition_journal_phase(
             repo,
             j_direct["run_id"],
             "DONE",
@@ -360,7 +361,7 @@ def test_exit_0_empty_diff_and_missing_receipt_refused_in_strict_v2(
 def test_diff_size_breaker_holds_oversized_patch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
@@ -391,7 +392,7 @@ def test_diff_size_breaker_holds_oversized_patch(
 def test_full_4_phase_verified_and_cross_model_audited_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
@@ -446,9 +447,9 @@ def test_full_4_phase_verified_and_cross_model_audited_pass(
 def test_results_ledger_tombstones_on_rollback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     repo, _epic_dir = _init_git_repo(tmp_path)
-    ledger = eos_autopilot_kernel.ResultsLedger(repo)
+    ledger = cns_autopilot_kernel.ResultsLedger(repo)
     ledger.record_outcome("win", card_uid="EPIC_001_V2T/S1-01", card_id="S1-01", epic_id="EPIC_001_V2T", summary="win 1")
     ledger.record_outcome("win", card_uid="EPIC_001_V2T/S1-02", card_id="S1-02", epic_id="EPIC_001_V2T", summary="win 2")
 
@@ -462,7 +463,7 @@ def test_results_ledger_tombstones_on_rollback(
     assert s1["tombstoned_by_decision"] == "DEC-ROLLBACK-001"
     assert s2.get("status") != "tombstoned_by_rollback"
 
-    mw = eos_autopilot_kernel.StartupContextMiddleware(repo)
+    mw = cns_autopilot_kernel.StartupContextMiddleware(repo)
     ctx = mw.build_context(
         active_card={"id": "S1-03", "uid": "EPIC_001_V2T/S1-03", "epic_id": "EPIC_001_V2T", "title": "Next", "status": "todo"},
         active_epic={"id": "EPIC_001_V2T", "title": "V2"},
@@ -479,7 +480,7 @@ def test_results_ledger_tombstones_on_rollback(
 def test_crash_journal_reconciler_recovers_orphaned_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
@@ -489,14 +490,14 @@ def test_crash_journal_reconciler_recovers_orphaned_run(
     c = cards["S1-01"]
     wt_path = epic_mod.card_worktree_path(ep, c.opt("worktree"))
 
-    res_pack = eos_autopilot_kernel.reserve_dispatch_slots(
+    res_pack = cns_autopilot_kernel.reserve_dispatch_slots(
         repo,
         candidates=[{"card_uid": "EPIC_001_V2T/S1-01", "epic_id": "EPIC_001_V2T", "card_id": "S1-01", "runner": "mock"}],
         cap_usd=25.0,
         base_spent_usd=0.0,
     )
     rid = res_pack["reserved"][0]["reservation_id"]
-    j_entry = eos_autopilot_kernel.create_journal_entry(
+    j_entry = cns_autopilot_kernel.create_journal_entry(
         repo,
         run_token="orphan-tok",
         card_uid="EPIC_001_V2T/S1-01",
@@ -511,24 +512,24 @@ def test_crash_journal_reconciler_recovers_orphaned_run(
         reservation_id=rid,
         owner_pid=99999999,
     )
-    eos_autopilot_kernel.transition_journal_phase(repo, j_entry["run_id"], "RUNNING")
+    cns_autopilot_kernel.transition_journal_phase(repo, j_entry["run_id"], "RUNNING")
 
     rec = autopilot.reconcile_autopilot_crash_journal(repo)
     assert any(a["run_id"] == j_entry["run_id"] for a in rec["actions"])
 
-    j_doc = eos_autopilot_kernel.load_autopilot_journal(repo)
+    j_doc = cns_autopilot_kernel.load_autopilot_journal(repo)
     assert j_doc["entries"][j_entry["run_id"]]["phase"] == "REWOUND_TODO"
 
     cards_after, _ = epic_mod.load_cards(ep)
     assert cards_after["S1-01"].status == "todo"
     assert not cards_after["S1-01"].opt("worktree")
 
-    b_doc = eos_autopilot_kernel.get_budget_reservation_summary(repo)
+    b_doc = cns_autopilot_kernel.get_budget_reservation_summary(repo)
     assert b_doc["active_reserved_usd"] == pytest.approx(0.0)
 
 
 # ---------------------------------------------------------------------------
-# 4. Landmine #4: Fail-Closed _on_spawn, EOS_RUN_TOKEN, Live Freeze/Epoch Halt
+# 4. Landmine #4: Fail-Closed _on_spawn, CNS_RUN_TOKEN, Live Freeze/Epoch Halt
 # ---------------------------------------------------------------------------
 
 
@@ -563,7 +564,7 @@ def test_runners_preserve_eos_run_token_while_scrubbing_secrets() -> None:
         },
         run_token="uuid-run-token-xyz",
     )
-    assert env["EOS_RUN_TOKEN"] == "uuid-run-token-xyz"
+    assert env["CNS_RUN_TOKEN"] == "uuid-run-token-xyz"
     assert "GH_TOKEN" not in env
     assert "OPENAI_API_KEY" not in env
     assert "MY_CUSTOM_TOKEN" not in env
@@ -572,7 +573,7 @@ def test_runners_preserve_eos_run_token_while_scrubbing_secrets() -> None:
 def test_watchdog_heartbeat_and_live_mandate_epoch_bump_halts_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
@@ -580,7 +581,7 @@ def test_watchdog_heartbeat_and_live_mandate_epoch_bump_halts_worker(
 
     def _bumper() -> None:
         time.sleep(0.8)
-        eos_mandates.bump_mandate_epoch(repo, reason="test_live_bump", actor="test")
+        cns_mandates.bump_mandate_epoch(repo, reason="test_live_bump", actor="test")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         fut = pool.submit(_bumper)
@@ -610,15 +611,15 @@ def test_watchdog_heartbeat_and_live_mandate_epoch_bump_halts_worker(
 def test_self_heal_oscillation_monotonic_ratchet_and_3wave_churn() -> None:
     t1 = "2026-12-09T10:11:12Z FAIL tests/test_foo.py:42 in /tmp/wt_abc/src/a.py"
     t2 = "2026-12-09T11:22:33Z FAIL tests/test_foo.py:99 in /var/folders/xx/tmp999/src/a.py"
-    assert eos_autopilot_kernel._normalize_retry_loop_text(t1) == eos_autopilot_kernel._normalize_retry_loop_text(t2)
+    assert cns_autopilot_kernel._normalize_retry_loop_text(t1) == cns_autopilot_kernel._normalize_retry_loop_text(t2)
 
-    parsed = eos_autopilot_kernel.parse_test_counts("10 passed, 2 failed in 0.4s")
+    parsed = cns_autopilot_kernel.parse_test_counts("10 passed, 2 failed in 0.4s")
     assert parsed == (10, 2)
 
-    assert eos_autopilot_kernel.evaluate_monotonic_test_progress(
+    assert cns_autopilot_kernel.evaluate_monotonic_test_progress(
         prev_failed=3, new_failed=2, prev_passed=9, new_passed=10
     ) is True
-    assert eos_autopilot_kernel.evaluate_monotonic_test_progress(
+    assert cns_autopilot_kernel.evaluate_monotonic_test_progress(
         prev_failed=2, new_failed=3, prev_passed=10, new_passed=10
     ) is False
 
@@ -626,11 +627,11 @@ def test_self_heal_oscillation_monotonic_ratchet_and_3wave_churn() -> None:
 def test_self_heal_3wave_churn_and_epic_24h_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     repo, _epic_dir = _init_git_repo(tmp_path)
 
     for wave in (1, 2, 3):
-        eos_autopilot_kernel.record_wave_history_event(
+        cns_autopilot_kernel.record_wave_history_event(
             repo,
             epic_id="EPIC_001_V2T",
             card_id="S1-01",
@@ -641,7 +642,7 @@ def test_self_heal_3wave_churn_and_epic_24h_cap(
             files=["src/alpha.py"],
         )
 
-    ev = eos_autopilot_kernel.evaluate_self_heal_candidate(
+    ev = cns_autopilot_kernel.evaluate_self_heal_candidate(
         repo,
         epic_id="EPIC_001_V2T",
         card_id="S1-01",
@@ -661,7 +662,7 @@ def test_self_heal_3wave_churn_and_epic_24h_cap(
 
     # Also test 24h epic cap (= 10)
     for idx in range(4, 11):
-        eos_autopilot_kernel.record_wave_history_event(
+        cns_autopilot_kernel.record_wave_history_event(
             repo,
             epic_id="EPIC_001_V2T",
             card_id=f"S1-0{idx}",
@@ -671,7 +672,7 @@ def test_self_heal_3wave_churn_and_epic_24h_cap(
             outcome="retry",
             files=[f"src/other_{idx}.py"],
         )
-    ev_cap = eos_autopilot_kernel.evaluate_self_heal_candidate(
+    ev_cap = cns_autopilot_kernel.evaluate_self_heal_candidate(
         repo,
         epic_id="EPIC_001_V2T",
         card_id="S1-99",
@@ -692,7 +693,7 @@ def test_self_heal_3wave_churn_and_epic_24h_cap(
 def test_self_heal_loop_inside_dispatch_recovers_on_retry_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path)
 
@@ -726,7 +727,7 @@ def test_self_heal_loop_inside_dispatch_recovers_on_retry_two(
     )
     assert res["ok"] is True
     assert res["dispatched"][0]["phase"] == "DONE"
-    wh = repo / ".eos-local" / "wave_history.json"
+    wh = cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local") / "wave_history.json"
     assert (wh.stat().st_mode & 0o777) == 0o600
 
 
@@ -738,7 +739,7 @@ def test_self_heal_loop_inside_dispatch_recovers_on_retry_two(
 def test_multi_wave_canary_cooloff_freeze_and_arbiter_cascade_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
     repo, epic_dir = _init_git_repo(tmp_path, extra_cards=3, use_src_subdir_owns=True)
 
@@ -761,7 +762,7 @@ def test_multi_wave_canary_cooloff_freeze_and_arbiter_cascade_limits(
     assert mw_canary["waves"][0]["result"]["clamped_max_workers"] == 1
 
     # Human unlocks Canary; test arbiter cascade limit -> max_waves=1
-    eos_mandates.unlock_canary(repo, actor="human", reason="clear_for_test")
+    cns_mandates.unlock_canary(repo, actor="human", reason="clear_for_test")
     mw_arb = autopilot.dispatch_multi_wave(
         repo,
         epic_path=epic_dir,
@@ -774,8 +775,8 @@ def test_multi_wave_canary_cooloff_freeze_and_arbiter_cascade_limits(
     assert "arbiter_cascade_limit" in mw_arb["cap_reasons"]
 
     # Activate Cooloff via 2 consecutive rollbacks -> forced max_waves=1
-    eos_mandates.record_cooloff_event(repo, kind="rollback", reason="rb1")
-    eos_mandates.record_cooloff_event(repo, kind="rollback", reason="rb2")
+    cns_mandates.record_cooloff_event(repo, kind="rollback", reason="rb1")
+    cns_mandates.record_cooloff_event(repo, kind="rollback", reason="rb2")
     mw_cool = autopilot.dispatch_multi_wave(
         repo,
         epic_path=epic_dir,
@@ -788,7 +789,7 @@ def test_multi_wave_canary_cooloff_freeze_and_arbiter_cascade_limits(
     assert "rollback_cooloff_limit" in mw_cool["cap_reasons"]
 
     # Freeze autopilot -> fails closed on dispatch_epic, dispatch_multi_wave, and dispatch_from_reflex
-    eos_mandates.freeze_autopilot(repo, reason="emergency", actor="test")
+    cns_mandates.freeze_autopilot(repo, reason="emergency", actor="test")
     assert autopilot.dispatch_epic(repo, epic_path=epic_dir, dry_run=True)["gate_reason"] == "deny_autopilot_frozen"
     assert autopilot.dispatch_multi_wave(repo, epic_path=epic_dir, dry_run=True)["gate_reason"] == "deny_autopilot_frozen"
     assert autopilot.dispatch_from_reflex(repo, epic_path=epic_dir, dry_run=True)["gate_reason"] == "deny_autopilot_frozen"
@@ -797,7 +798,7 @@ def test_multi_wave_canary_cooloff_freeze_and_arbiter_cascade_limits(
 def test_reflex_bridge_and_hooks_reexports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     repo, epic_dir = _init_git_repo(tmp_path)
 
     res = hooks.dispatch_from_reflex(
@@ -814,7 +815,7 @@ def test_reflex_bridge_and_hooks_reexports(
 def test_guarded_auto_pr_delegates_through_bridge_and_remote_transport(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     repo, epic_dir = _init_git_repo(
         tmp_path,
         autopilot_v2_cfg={"auto_pr_enabled": True},
@@ -834,7 +835,7 @@ def test_guarded_auto_pr_delegates_through_bridge_and_remote_transport(
         repo,
         card=card,
         epic_id=ep.name,
-        owner_repo="novaspivack/eos",
+        owner_repo="swarmcns/swarmcns",
         branch="eos/autopilot/S1-01",
         verify_head_fresh=True,
         cross_model_verifier_pass=False,
@@ -853,16 +854,16 @@ def test_guarded_auto_pr_delegates_through_bridge_and_remote_transport(
 
     def _fake_pr(repo_root: Path, *, owner_repo: str, branch: str, title: str, **kw: Any) -> dict[str, Any]:
         calls.append(f"pr:{branch}:{title}")
-        return {"ok": True, "pr_number": 77, "url": "https://github.com/novaspivack/eos/pull/77", "draft": True}
+        return {"ok": True, "pr_number": 77, "url": "https://github.com/swarmcns/swarmcns/pull/77", "draft": True}
 
-    monkeypatch.setattr(eos_remote_transport, "push_autopilot_branch", _fake_push)
-    monkeypatch.setattr(eos_remote_transport, "open_autopilot_pr", _fake_pr)
+    monkeypatch.setattr(cns_remote_transport, "push_autopilot_branch", _fake_push)
+    monkeypatch.setattr(cns_remote_transport, "open_autopilot_pr", _fake_pr)
 
     opened = autopilot.open_guarded_autopilot_pr(
         repo,
         card=card,
         epic_id=ep.name,
-        owner_repo="novaspivack/eos",
+        owner_repo="swarmcns/swarmcns",
         branch="eos/autopilot/S1-01",
         verify_head_fresh=True,
         cross_model_verifier_pass=True,
@@ -874,7 +875,7 @@ def test_guarded_auto_pr_delegates_through_bridge_and_remote_transport(
     assert opened["pr_number"] == 77
     assert len(calls) == 2
 
-    prs_file = repo / ".eos-local" / "autopilot_prs.json"
+    prs_file = cns_config.resolve_repo_state_dir(repo, ".cns-local", ".eos-local") / "autopilot_prs.json"
     assert prs_file.is_file()
     assert (prs_file.stat().st_mode & 0o777) == 0o600
     prs_doc = json.loads(prs_file.read_text(encoding="utf-8"))
@@ -889,7 +890,7 @@ def test_guarded_auto_pr_delegates_through_bridge_and_remote_transport(
 def test_ast_zero_git_push_and_zero_network_imports() -> None:
     forbidden_net = {"urllib", "http", "http.client", "socket", "smtplib", "ftplib", "requests", "httpx"}
     targets = [
-        REPO_ROOT / "framework" / "eos_autopilot_kernel.py",
+        REPO_ROOT / "framework" / "cns_autopilot_kernel.py",
         *(REPO_ROOT / "modules" / "autopilot").glob("*.py"),
     ]
     for path in targets:

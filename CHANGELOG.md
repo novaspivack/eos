@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0 — 2026-12-12
+
+**SwarmCNS™ (CNS) is the Central Nervous System for AI agent swarms — like a CMS, for agents.**
+
+Ships **SwarmCNS v2.0.0** (rebrand from EOS to **SwarmCNS / CNS**, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge license transition, and zero-breakage dual-read compatibility; pure Python 3.10+ stdlib + `PyYAML`, **lightweight core by default**):
+
+### Changed
+- **Rebrand (`EOS` → `SwarmCNS` / `CNS`):** Renamed canonical product identity (*Central Nervous System for AI agent swarms — like a CMS, for agents*; natural phrases like *"card this in your CNS"* / *"add this to your CNS"*), repository (`github.com/swarmcns/swarmcns`), domain (`swarmcns.ai`, `mcp.swarmcns.ai`, `support@swarmcns.ai`), PyPI package (`swarmcns`), MCP server (`ai.swarmcns/swarmcns`), and `cns_*` modules/CLI (`cns`, `swarmcns`, `cns-mcp`, `swarmcns-mcp`).
+- **License Transition (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge):**
+  - Core framework and CLI are now **Fair Source (`FSL-1.1-Apache-2.0`)** — free unlimited internal commercial & personal use, auto-converting to `Apache-2.0` after 2 years (see [fsl.software](https://fsl.software) and [fair.io](https://fair.io)).
+  - Repo-touching CI Actions (`actions/cns-proof-check/`), IDE plugins (`plugins/`), skills, and CI templates (`examples/ci/`) are **`Apache-2.0`**.
+  - Historical releases `<= v1.10.x` published under the legacy name (`novaspivack/eos`) remain irrevocably **`AGPL-3.0-only`**.
+- **Zero-Breakage Dual-Read Compatibility & Migration:**
+  - Dual-read support for legacy `_eos/` directories, `EOS_*` environment/config keys, and `+eos-inbox` email aliases.
+  - Deprecated `eos` and `eos-mcp` CLI aliases remain active with a 12-month / `v3.0` sunset window.
+  - Added `cns migrate` and `cns service migrate-launchd` plus CI action/workflow forwarders for seamless upgrades.
+
 ## 1.10.4 — 2026-12-12
 
 **EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**

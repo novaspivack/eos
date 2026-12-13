@@ -23,13 +23,13 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eos_backlog  # noqa: E402
-import eos_card_lifecycle  # noqa: E402
-import eos_config  # noqa: E402
-import eos_doctor  # noqa: E402
-import eos_mandates  # noqa: E402
-import eos_orchestrator  # noqa: E402
-import eos_proof  # noqa: E402
+import cns_backlog  # noqa: E402
+import cns_card_lifecycle  # noqa: E402
+import cns_config  # noqa: E402
+import cns_doctor  # noqa: E402
+import cns_mandates  # noqa: E402
+import cns_orchestrator  # noqa: E402
+import cns_proof  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 import streams  # noqa: E402
@@ -46,15 +46,15 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
     monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
-    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
-    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
-    monkeypatch.delenv("EOS_MCP_CLIENT", raising=False)
-    monkeypatch.delenv("EOS_ACTOR_KIND", raising=False)
-    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_config.clear_module_hook_cache()
-    eos_mandates.clear_governance_cache()
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("CNS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("CNS_AGENT_ID", raising=False)
+    monkeypatch.delenv("CNS_MCP_CLIENT", raising=False)
+    monkeypatch.delenv("CNS_ACTOR_KIND", raising=False)
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_config.clear_module_hook_cache()
+    cns_mandates.clear_governance_cache()
     epic_mod.clear_repo_config_cache()
     streams.clear_caches()
     return fake_home
@@ -82,11 +82,11 @@ def _init_repo(
     _git(repo, "config", "user.name", "Dev")
     install_mod.install(repo, with_starter=False)
     (repo / ".gitignore").write_text(
-        ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/eos_local_streams.yaml\n",
+        ".eos-local/\n.eos-board/\n.eos-site/\n.eos-chat/\neos/cns_local_streams.yaml\n",
         encoding="utf-8",
     )
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
-    cfg_data = eos_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["privacy"] = {"repo_posture": "private_may_publish"}
     cfg_data.setdefault("worktree", {})["enabled"] = False
     cfg_data.setdefault("validate", {})["worktree_check"] = False
@@ -230,9 +230,9 @@ def test_existing_custom_prefix_card_non_crash_and_private_error_hint_redaction(
 
     # Traversal, NUL, symlink, and D-* must still fail closed
     for bad in ("../ADHC-07", "a/b", "ADHC-07\x00", "D-20261210-01"):
-        with pytest.raises(epic_mod.EosError):
+        with pytest.raises(epic_mod.CnsError):
             epic_mod.add_card_comment_epic(pub_ep, bad, author="reviewer", message="bad")
-        with pytest.raises(epic_mod.EosError):
+        with pytest.raises(epic_mod.CnsError):
             epic_mod._resolve_epic_and_card_for_diff(repo, bad)
 
     # Private local stream with custom prefix SEC: cache invalidation + private creation + zero public leak
@@ -240,9 +240,9 @@ def test_existing_custom_prefix_card_non_crash_and_private_error_hint_redaction(
     epic_mod.init_epic(priv_ep_dir, "EPIC_002_SEC", "Private Sec", light=True)
     priv_ep = epic_mod.load_epic(priv_ep_dir)
 
-    # Prime repo config cache BEFORE creating eos_local_streams.yaml
+    # Prime repo config cache BEFORE creating cns_local_streams.yaml
     epic_mod._effective_stages(repo)
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     local_cfg.write_text(
         yaml.safe_dump(
@@ -270,10 +270,10 @@ def test_existing_custom_prefix_card_non_crash_and_private_error_hint_redaction(
     assert sec_card_path.is_file()
 
     # Public epic error hint MUST NEVER disclose private prefix SEC
-    with pytest.raises(epic_mod.EosError) as exc_pub:
+    with pytest.raises(epic_mod.CnsError) as exc_pub:
         epic_mod.new_card(pub_ep, "SEC-07", "Leak test", "SEC")
     assert "SEC" not in str(exc_pub.value).split("is not a valid card id")[1:] if "is not a valid card id" in str(exc_pub.value) else True
-    with pytest.raises(epic_mod.EosError) as exc_stage:
+    with pytest.raises(epic_mod.CnsError) as exc_stage:
         epic_mod.new_card(pub_ep, "S1-99", "Bad stage test", "BADSTAGE")
     assert "SEC" not in str(exc_stage.value)
 
@@ -308,10 +308,10 @@ def test_stream_scoped_skeptic_policy_code_touching_guard_and_promote_block(
         "  require_evidence_files: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_path))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
 
     # Default scope is delivery_epics; project cannot relax scope to code_cards under locked master
-    pol = eos_orchestrator.effective_policy(
+    pol = cns_orchestrator.effective_policy(
         repo,
         project_cfg={
             "orchestrator": {"skeptic": {"scope": "code_cards", "lock_even_for_human": False}},
@@ -370,10 +370,10 @@ def test_stream_scoped_skeptic_policy_code_touching_guard_and_promote_block(
         epic_mod.set_status(ideas_ep, "IDE-04", "done", "Dirty code tree outside _eos/")
     (repo / "src" / "app.py").unlink()
 
-    # Block eos_backlog.promote_card from laundering code-owning card into skip stream
+    # Block cns_backlog.promote_card from laundering code-owning card into skip stream
     _make_clean_card(dev_ep, "S1-02", owns_paths=["src/launder.py"], evidence=[])
-    with pytest.raises(epic_mod.EosError, match="skip stream"):
-        eos_backlog.promote_card(
+    with pytest.raises(epic_mod.CnsError, match="skip stream"):
+        cns_backlog.promote_card(
             repo,
             src_card_id="S1-02",
             from_epic="EPIC_001_DEV",
@@ -391,7 +391,7 @@ def test_stream_scoped_skeptic_policy_code_touching_guard_and_promote_block(
         "  require_evidence_files: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_all))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_all))
     _make_clean_card(ideas_ep, "IDE-05", stage="IDE", evidence=[])
     with pytest.raises(epic_mod.SkepticQaError):
         epic_mod.set_status(ideas_ep, "IDE-05", "done", "Blocked under scope: all")
@@ -418,7 +418,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
         "  require_evidence_files: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_path))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
 
     # Tier 3: Worker Agent & MCP Client unconditionally DENIED BEFORE status mutation (zero done flash!)
     _make_clean_card(ep, "S1-01", owns_paths=["src/a.py"], evidence=[])
@@ -450,7 +450,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
         "non-tty attempt",
         "--note",
         "attempt",
-        env_extra={"EOS_MASTER_POLICY_PATH": str(mp_path)},
+        env_extra={"CNS_MASTER_POLICY_PATH": str(mp_path)},
     )
     assert cli_denied.returncode != 0
     assert "deny_override_unauthorized" in (cli_denied.stderr + cli_denied.stdout)
@@ -491,7 +491,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
     assert c2.opt("skeptic_override_reason") == "Verified live production incident rollback"
     assert c2.opt("skeptic_override_at")
     assert "[SKEPTIC OVERRIDE" in c2.body
-    fr_rows = eos_mandates.read_flight_recorder(repo, limit=20)
+    fr_rows = cns_mandates.read_flight_recorder(repo, limit=20)
     assert any(r["event_type"] == "skeptic_override" and r["card_id"] == "S1-02" for r in fr_rows)
 
     # lock_even_for_human: true blocks even explicit human override!
@@ -503,7 +503,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
         "  lock_even_for_human: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_lock_human))
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_lock_human))
     _make_clean_card(ep, "S1-03", owns_paths=["src/c.py"], evidence=[])
     with pytest.raises(epic_mod.SkepticQaError) as exc_lh:
         epic_mod.set_status(
@@ -519,9 +519,9 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
     assert epic_mod.parse_card(ep.work / "S1-03.md").status == "todo"
 
     # Tier 2: Mandated Orchestrator requires ALL 4 mechanical proofs
-    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(mp_path))
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
-    cfg_data = eos_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_path))
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["orchestrator"] = {
         "enabled": True,
         "leader_type": "agent",
@@ -567,7 +567,7 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
         ),
         encoding="utf-8",
     )
-    eos_mandates.clear_governance_cache()
+    cns_mandates.clear_governance_cache()
 
     # Proof 3 negative: orchestrator == card writer/holder -> MUST STILL BE DENIED
     _make_clean_card(ep, "S1-05", owns_paths=["src/e.py"], evidence=[])
@@ -603,24 +603,24 @@ def test_3_tier_pre_mutation_override_skeptic_and_honest_provenance(
 
 
 # ---------------------------------------------------------------------------
-# 4. Fast-Delete Safety, done->dropped Cleanup, eos_proof.py & DOC-11
+# 4. Fast-Delete Safety, done->dropped Cleanup, cns_proof.py & DOC-11
 # ---------------------------------------------------------------------------
 
 
 def test_archive_trash_gate_parity_and_protected_card_enforcement(tmp_path: Path) -> None:
     # 1. Backward compatibility on 160-state legacy gate calls
     for action, human, claimed, in_trash, confirm, priv_ok in itertools.product(
-        eos_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS,
+        cns_card_lifecycle.VALID_CARD_LIFECYCLE_ACTIONS,
         (False, True),
         (False, True),
         (False, True),
         (False, True),
         (False, True),
     ):
-        dec = eos_card_lifecycle.evaluate_card_archive_trash_gate(
+        dec = cns_card_lifecycle.evaluate_card_archive_trash_gate(
             action, human, claimed, in_trash, confirm, priv_ok
         )
-        assert dec in eos_card_lifecycle.CARD_ARCHIVE_TRASH_GATE_DECISIONS
+        assert dec in cns_card_lifecycle.CARD_ARCHIVE_TRASH_GATE_DECISIONS
 
     repo = _init_repo(tmp_path, "lifecycle_guard_repo")
     ep_dir = repo / "specs" / "EPIC_001_LCG"
@@ -638,34 +638,34 @@ def test_archive_trash_gate_parity_and_protected_card_enforcement(tmp_path: Path
 
     # Non-human agent CANNOT trash done/verified, BUG, or audit cards
     for protected_id in ("BUG-01", "S1-02", "S1-03"):
-        with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_ag:
-            eos_card_lifecycle.trash_card(repo, ep_dir, protected_id, actor="worker-bot")
+        with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_ag:
+            cns_card_lifecycle.trash_card(repo, ep_dir, protected_id, actor="worker-bot")
         assert exc_ag.value.decision == "deny_agent_trash_protected_card"
 
     # Non-human CAN trash plain unclaimed todo card
-    tr_ok = eos_card_lifecycle.trash_card(repo, ep_dir, "S1-01", actor="worker-bot", reason="dup")
+    tr_ok = cns_card_lifecycle.trash_card(repo, ep_dir, "S1-01", actor="worker-bot", reason="dup")
     assert tr_ok["ok"] is True
 
     # Human trashing verified done card requires confirm_verified_delete=True
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_conf:
-        eos_card_lifecycle.trash_card(repo, ep_dir, "S1-03", actor="human", reason="cleanup")
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_conf:
+        cns_card_lifecycle.trash_card(repo, ep_dir, "S1-03", actor="human", reason="cleanup")
     assert exc_conf.value.decision == "deny_verified_delete_requires_confirm"
 
-    tr_human = eos_card_lifecycle.trash_card(
+    tr_human = cns_card_lifecycle.trash_card(
         repo, ep_dir, "S1-03", actor="human", reason="confirmed cleanup", confirm_verified_delete=True
     )
     assert tr_human["ok"] is True
     assert tr_human["is_done_verified"] is True
 
     # Purge remains human-only and logs to flight recorder
-    with pytest.raises(eos_card_lifecycle.CardLifecycleError) as exc_p:
-        eos_card_lifecycle.purge_trashed_cards(repo, ep_dir, ["S1-03"], actor="worker-bot", confirm_purge=True)
+    with pytest.raises(cns_card_lifecycle.CardLifecycleError) as exc_p:
+        cns_card_lifecycle.purge_trashed_cards(repo, ep_dir, ["S1-03"], actor="worker-bot", confirm_purge=True)
     assert exc_p.value.decision == "deny_purge_human_only"
 
-    purged = eos_card_lifecycle.purge_trashed_cards(repo, ep_dir, ["S1-03"], actor="human", confirm_purge=True)
+    purged = cns_card_lifecycle.purge_trashed_cards(repo, ep_dir, ["S1-03"], actor="human", confirm_purge=True)
     assert purged["purged_ids"] == ["S1-03"]
 
-    fr = eos_mandates.read_flight_recorder(repo, limit=20)
+    fr = cns_mandates.read_flight_recorder(repo, limit=20)
     assert any(r["event_type"] == "card_trash" and r["card_id"] == "S1-03" for r in fr)
     assert any(r["event_type"] == "card_purge" and r["card_id"] == "S1-03" for r in fr)
 
@@ -703,7 +703,7 @@ def test_done_to_dropped_clears_proof_and_eos_proof_hardening(tmp_path: Path) ->
     assert dropped_c.opt("skeptic_override_reason") is None
     assert not dropped_c.evidence_hashes
 
-    # 2. Override transparency in eos_proof.py: never forges cross_model_distinct & fails locked cross-model PRs
+    # 2. Override transparency in cns_proof.py: never forges cross_model_distinct & fails locked cross-model PRs
     _make_clean_card(ep, "S1-05", owns_paths=["src/ovr2.py"], status="todo")
     (repo / "src" / "ovr2.py").write_text("O = 2\n", encoding="utf-8")
     _git(repo, "add", ".")
@@ -724,7 +724,7 @@ def test_done_to_dropped_clears_proof_and_eos_proof_hardening(tmp_path: Path) ->
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "Mark S1-05 done with receipt and human override")
 
-    proof_ovr = eos_proof.run_pr_proof_check(
+    proof_ovr = cns_proof.run_pr_proof_check(
         repo,
         card_ids=["S1-05"],
         diff_paths=["src/ovr2.py"],
@@ -737,7 +737,7 @@ def test_done_to_dropped_clears_proof_and_eos_proof_hardening(tmp_path: Path) ->
 
     # 3. Non-code PR whose only card diff marks an unused card `dropped` passes cleanly
     epic_mod.set_status(ep, "S1-02", "dropped", "No longer needed")
-    proof_drop_ok = eos_proof.run_pr_proof_check(
+    proof_drop_ok = cns_proof.run_pr_proof_check(
         repo,
         auto_discover=True,
         diff_paths=[ep.display(ep.work / "S1-02.md")],
@@ -746,7 +746,7 @@ def test_done_to_dropped_clears_proof_and_eos_proof_hardening(tmp_path: Path) ->
     assert proof_drop_ok["passed"] is True, proof_drop_ok["remediation"]
 
     # Code-modifying diff against a dropped card MUST FAIL closed
-    proof_drop_bad = eos_proof.run_pr_proof_check(
+    proof_drop_bad = cns_proof.run_pr_proof_check(
         repo,
         auto_discover=True,
         diff_paths=[ep.display(ep.work / "S1-02.md"), "src/unused.py"],
@@ -755,8 +755,8 @@ def test_done_to_dropped_clears_proof_and_eos_proof_hardening(tmp_path: Path) ->
     assert proof_drop_bad["passed"] is False
 
     # 4. Multi-card PR referencing a trashed card fails closed
-    eos_card_lifecycle.trash_card(repo, ep_dir, "S1-03", actor="human", reason="Trash before PR")
-    proof_trashed = eos_proof.run_pr_proof_check(
+    cns_card_lifecycle.trash_card(repo, ep_dir, "S1-03", actor="human", reason="Trash before PR")
+    proof_trashed = cns_proof.run_pr_proof_check(
         repo,
         pr_meta={"title": "Implement S1-01 and S1-03", "body": "", "head": {"ref": "feat/multi"}},
         diff_paths=["src/a.py"],
@@ -768,7 +768,7 @@ def test_done_to_dropped_clears_proof_and_eos_proof_hardening(tmp_path: Path) ->
 
 def test_doctor_doc11_catches_tracked_private_stream_settings_and_invalid_prefix(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path, "doc11_repo")
-    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg = repo / ".eos-local" / "cns_local_streams.yaml"
     local_cfg.parent.mkdir(parents=True, exist_ok=True)
     local_cfg.write_text(
         yaml.safe_dump(
@@ -788,15 +788,15 @@ def test_doctor_doc11_catches_tracked_private_stream_settings_and_invalid_prefix
         encoding="utf-8",
     )
 
-    cfg_p = repo / "eos" / "eos_repo_config.yaml"
-    cfg_data = eos_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    cfg_p = repo / "eos" / "cns_repo_config.yaml"
+    cfg_data = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
     cfg_data["stream_settings"] = {
         "founder_notes": {"card_id_prefix": "FNT"},
         "epics": {"card_id_prefix": "EPIC"},  # reserved prefix -> invalid
     }
     cfg_p.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
 
-    rep = eos_doctor.run_doctor(repo, check_epics=False)
+    rep = cns_doctor.run_doctor(repo, check_epics=False)
     doc11 = [f for f in rep["findings"] if f["code"] == "DOC-11"]
     cats = {f["category"] for f in doc11}
     assert "private_stream_settings_in_tracked_config" in cats
@@ -820,7 +820,7 @@ def test_epic_card_confinement_and_fail_closed_skeptic_policy_load(tmp_path: Pat
             epic_mod.set_status(ep, bad_cid, "done", "escape attempt")
 
     # P0-2: Corrupted master_policy.yaml fails closed on set_status(..., "done")
-    bad_mp = eos_config.master_policy_path()
+    bad_mp = cns_config.master_policy_path()
     bad_mp.parent.mkdir(parents=True, exist_ok=True)
     bad_mp.write_text(":::invalid_yaml: [unclosed", encoding="utf-8")
     with pytest.raises(epic_mod.SkepticQaError):

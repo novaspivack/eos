@@ -25,10 +25,10 @@ for _p in (ROOT, FRAMEWORK, SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import check_eos_invariants  # noqa: E402
-import eos_config  # noqa: E402
+import check_cns_invariants  # noqa: E402
+import cns_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import export_eos_tables_to_lean  # noqa: E402
+import export_cns_tables_to_lean  # noqa: E402
 import install as install_mod  # noqa: E402
 from modules.trackers import bridge as trackers_bridge  # noqa: E402
 
@@ -54,10 +54,10 @@ def _init_epic_repo(
     _git(repo, "config", "user.name", "Test Agent")
     _git(repo, "config", "user.email", "test@example.com")
 
-    eos_dir = repo / "eos"
-    eos_dir.mkdir(exist_ok=True)
+    cns_dir = repo / "eos"
+    cns_dir.mkdir(exist_ok=True)
     mods_yaml = ", ".join(modules)
-    (eos_dir / "eos_repo_config.yaml").write_text(
+    (cns_dir / "cns_repo_config.yaml").write_text(
         f"repo_id: {repo.name}\n"
         "approval_authority: Project Owner\n"
         f"modules: [{mods_yaml}]\n"
@@ -230,7 +230,7 @@ def test_fuzz_malformed_tracker_payloads_fail_closed_across_all_providers() -> N
                 payload = _wrap_payload(provider, [rng.choice(["str", 123, None])])  # type: ignore[list-item]
             else:
                 payload = _wrap_payload(provider, [{"unexpected_only": rng.randint(1, 999)}])
-            with pytest.raises(epic_mod.EosError):
+            with pytest.raises(epic_mod.CnsError):
                 trackers_bridge.normalize_tracker_items(provider, payload)
 
 
@@ -310,7 +310,7 @@ def test_fuzz_pii_and_secret_injection_denied_public_and_gated_private(tmp_path:
         payload = _wrap_payload(provider, [item])
         # Tracked public stream ALWAYS denies, even if allow_pii_private=True
         for allow_priv in (False, True):
-            with pytest.raises(epic_mod.EosError, match="deny_(?:pii_or_secret|raw_secret)"):
+            with pytest.raises(epic_mod.CnsError, match="deny_(?:pii_or_secret|raw_secret)"):
                 trackers_bridge.sync_import(
                     pub_ep.root,
                     provider,
@@ -319,7 +319,7 @@ def test_fuzz_pii_and_secret_injection_denied_public_and_gated_private(tmp_path:
                 )
 
         # Private gitignored stream denies without --allow-pii-private
-        with pytest.raises(epic_mod.EosError, match="deny_(?:pii_or_secret|raw_secret)"):
+        with pytest.raises(epic_mod.CnsError, match="deny_(?:pii_or_secret|raw_secret)"):
             trackers_bridge.sync_import(priv_ep.root, provider, payload, allow_pii_private=False)
 
         # v1.9.3 Seam #7: raw credentials/SSN/PAN stay fail-closed (deny_raw_secret) even with allow_pii_private=True;
@@ -338,7 +338,7 @@ def test_fuzz_oversized_batch_denied(tmp_path: Path) -> None:
     _repo, ep = _init_epic_repo(tmp_path / "batch_cap_repo")
 
     for bad_lim in (0, -5, 101, True, "25"):
-        with pytest.raises(epic_mod.EosError):
+        with pytest.raises(epic_mod.CnsError):
             trackers_bridge.sync_plan(ep.root, "generic", {"items": []}, limit=bad_lim)  # type: ignore[arg-type]
 
     for idx in range(15):
@@ -353,7 +353,7 @@ def test_fuzz_oversized_batch_denied(tmp_path: Path) -> None:
         assert plan["gate_verdict"] == "deny_over_limit"
         assert plan["summary"]["excess_items"] == batch_len - limit
 
-        with pytest.raises(epic_mod.EosError, match="deny_over_limit"):
+        with pytest.raises(epic_mod.CnsError, match="deny_over_limit"):
             trackers_bridge.sync_import(ep.root, provider, payload, limit=limit)
 
 
@@ -437,7 +437,7 @@ def test_chaos_forked_session_claim_release_collision_sequences(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("EOS_SESSION_ID", raising=False)
+    monkeypatch.delenv("CNS_SESSION_ID", raising=False)
     monkeypatch.setattr(epic_mod, "detect_agent_session", lambda: (None, None))
     rng = random.Random(20261306)
     repo, ep = _init_epic_repo(tmp_path / "fork_chaos_repo")
@@ -692,7 +692,7 @@ def test_fuzz_randomized_jsonl_retry_loop_transcripts(tmp_path: Path) -> None:
 
 def test_ast_network_ban_ratchet_on_modules_trackers(tmp_path: Path) -> None:
     real_errs: list[str] = []
-    check_eos_invariants.check_v130_trackers_invariants(real_errs, repo_root=ROOT)
+    check_cns_invariants.check_v130_trackers_invariants(real_errs, repo_root=ROOT)
     assert real_errs == []
 
     for mod_import in (
@@ -710,7 +710,7 @@ def test_ast_network_ban_ratchet_on_modules_trackers(tmp_path: Path) -> None:
         tdir.mkdir(parents=True)
         (tdir / "evil.py").write_text(f"{mod_import}\n", encoding="utf-8")
         errs: list[str] = []
-        check_eos_invariants.check_v130_trackers_invariants(errs, repo_root=synth_root)
+        check_cns_invariants.check_v130_trackers_invariants(errs, repo_root=synth_root)
         assert len(errs) == 1
         assert "Offline ratchet violation" in errs[0]
 
@@ -718,7 +718,7 @@ def test_ast_network_ban_ratchet_on_modules_trackers(tmp_path: Path) -> None:
 def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: Path) -> None:
     # 1. Live repo must pass with 0 errors
     real_errs: list[str] = []
-    check_eos_invariants.check_dashboard_i18n_parity(real_errs, repo_root=ROOT)
+    check_cns_invariants.check_dashboard_i18n_parity(real_errs, repo_root=ROOT)
     assert real_errs == []
 
     # Verify all KNOWN_MODULES have localized keys in every registered locale
@@ -726,15 +726,15 @@ def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: P
     locales_meta = json.loads((i18n_src / "locales.json").read_text(encoding="utf-8"))
     for entry in locales_meta:
         cat = json.loads((i18n_src / f"{entry['code']}.json").read_text(encoding="utf-8"))
-        for mod_name in eos_config.KNOWN_MODULES:
+        for mod_name in cns_config.KNOWN_MODULES:
             assert cat.get(f"modules.{mod_name}"), f"Missing modules.{mod_name} in {entry['code']}.json"
 
     def _copy_i18n_tree(dest: Path) -> Path:
         target_i18n = dest / "framework" / "site_assets" / "i18n"
         target_i18n.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(i18n_src, target_i18n)
-        (dest / "framework" / "eos_config.py").write_text(
-            (FRAMEWORK / "eos_config.py").read_text(encoding="utf-8"),
+        (dest / "framework" / "cns_config.py").write_text(
+            (FRAMEWORK / "cns_config.py").read_text(encoding="utf-8"),
             encoding="utf-8",
         )
         return target_i18n
@@ -747,7 +747,7 @@ def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: P
     (i18n_15 / "locales.json").write_text(json.dumps(meta_15, indent=2) + "\n", encoding="utf-8")
     shutil.copyfile(i18n_15 / "en.json", i18n_15 / "pl.json")
     errs_15: list[str] = []
-    check_eos_invariants.check_dashboard_i18n_parity(errs_15, repo_root=r15)
+    check_cns_invariants.check_dashboard_i18n_parity(errs_15, repo_root=r15)
     assert errs_15 == []
 
     # 3. Negative: missing key in one locale
@@ -757,7 +757,7 @@ def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: P
     fr_cat.pop("modules.trackers")
     (i18n_miss / "fr.json").write_text(json.dumps(fr_cat, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     errs_miss: list[str] = []
-    check_eos_invariants.check_dashboard_i18n_parity(errs_miss, repo_root=r_miss)
+    check_cns_invariants.check_dashboard_i18n_parity(errs_miss, repo_root=r_miss)
     assert any("missing 1 key(s)" in e and "fr.json" in e for e in errs_miss)
 
     # 4. Negative: extra locale in locales.json missing its .json file AND unregistered extra .json file
@@ -768,7 +768,7 @@ def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: P
     (i18n_extra / "locales.json").write_text(json.dumps(meta_extra, indent=2) + "\n", encoding="utf-8")
     (i18n_extra / "unregistered.json").write_text("{}\n", encoding="utf-8")
     errs_extra: list[str] = []
-    check_eos_invariants.check_dashboard_i18n_parity(errs_extra, repo_root=r_extra)
+    check_cns_invariants.check_dashboard_i18n_parity(errs_extra, repo_root=r_extra)
     assert any("sv.json" in e for e in errs_extra)
     assert any("unregistered.json" in e for e in errs_extra)
 
@@ -779,7 +779,7 @@ def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: P
     de_cat["alerts.epic_complete_body"] = "Broken \u202e placeholder {wrong}"
     (i18n_bad / "de.json").write_text(json.dumps(de_cat, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     errs_bad: list[str] = []
-    check_eos_invariants.check_dashboard_i18n_parity(errs_bad, repo_root=r_bad)
+    check_cns_invariants.check_dashboard_i18n_parity(errs_bad, repo_root=r_bad)
     assert any("BiDi Trojan Source" in e for e in errs_bad)
     assert any("placeholder mismatch" in e for e in errs_bad)
 
@@ -790,23 +790,23 @@ def test_dynamic_dashboard_i18n_parity_ratchet_positive_and_negative(tmp_path: P
 
 
 def test_lean_4_14_modules_exported_zero_sorry_and_in_root_module() -> None:
-    mismatches = export_eos_tables_to_lean.check_lean_files()
+    mismatches = export_cns_tables_to_lean.check_lean_files()
     assert mismatches == []
 
-    root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
-    imports = re.findall(r"^import\s+(EOSFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
+    root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
+    imports = re.findall(r"^import\s+(CnsFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
     assert len(imports) >= 17
     for expected_mod in (
-        "EOSFormal.TrackerImportGateMatrix",
-        "EOSFormal.ForkedSessionGateMatrix",
-        "EOSFormal.RetryLoopStallGateMatrix",
-        "EOSFormal.CardPrivacyGateMatrix",
-        "EOSFormal.DirtyDiffGateMatrix",
-        "EOSFormal.BacklogPromotionGateMatrix",
+        "CnsFormal.TrackerImportGateMatrix",
+        "CnsFormal.ForkedSessionGateMatrix",
+        "CnsFormal.RetryLoopStallGateMatrix",
+        "CnsFormal.CardPrivacyGateMatrix",
+        "CnsFormal.DirtyDiffGateMatrix",
+        "CnsFormal.BacklogPromotionGateMatrix",
     ):
         assert expected_mod in imports
 
-    lean_dir = ROOT / "formal" / "lean" / "EOSFormal"
+    lean_dir = ROOT / "formal" / "lean" / "CnsFormal"
     lean_files = sorted(lean_dir.glob("*.lean"))
     assert len(lean_files) == len(imports)
     for lf in lean_files:
@@ -816,7 +816,7 @@ def test_lean_4_14_modules_exported_zero_sorry_and_in_root_module() -> None:
 
 
 def test_install_with_module_trackers_and_sync_cli_end_to_end(tmp_path: Path) -> None:
-    assert "trackers" in eos_config.KNOWN_MODULES
+    assert "trackers" in cns_config.KNOWN_MODULES
     assert "trackers" in install_mod.MODULES
     assert "trackers" in install_mod.MODULE_POINTERS
 
@@ -832,11 +832,11 @@ def test_install_with_module_trackers_and_sync_cli_end_to_end(tmp_path: Path) ->
     assert (target / "modules" / "trackers" / "TRACKERS_RULES.md").is_file()
     assert (target / "modules" / "trackers" / "__init__.py").is_file()
 
-    cfg_data = yaml.safe_load((target / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg_data = yaml.safe_load((target / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert "trackers" in (cfg_data.get("modules") or [])
     assert install_mod.MODULE_POINTERS["trackers"] in (dest / "AGENTS.eos.example.md").read_text(encoding="utf-8")
 
-    manifest = json.loads((target / "EOS_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest = json.loads((target / "CNS_MANIFEST.json").read_text(encoding="utf-8"))
     assert "modules/trackers/bridge.py" in manifest["file_sha256"]
     assert "modules/trackers/hooks.py" in manifest["file_sha256"]
 
@@ -863,7 +863,7 @@ def test_install_with_module_trackers_and_sync_cli_end_to_end(tmp_path: Path) ->
     epic_cli = str(target / "epic.py")
     epic_dir = str(dest / "specs" / "EPIC_000_EOS")
 
-    env = {k: v for k, v in os.environ.items() if k != "EOS_TRUSTED_RUNTIME"}
+    env = {k: v for k, v in os.environ.items() if k != "CNS_TRUSTED_RUNTIME"}
 
     plan_proc = subprocess.run(
         [sys.executable, epic_cli, "sync", "plan", "--provider", "linear", "--epic", epic_dir, "--from-file", str(sample_json), "--json"],

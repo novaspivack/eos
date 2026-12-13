@@ -3,18 +3,19 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "epic-operating-system"
-version = "1.10.4"
-description = "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer for AI agents and swarms."
+name = "swarmcns"
+version = "2.0.0"
+description = "SwarmCNS (CNS) — the Central Nervous System for AI agents and swarms (like a CMS, for agents): Git-native coordination, verification, and MCP server."
 readme = "README.md"
-license = "AGPL-3.0-only"
+license = "FSL-1.1-ALv2"
+license-files = ["LICENSE", "LICENSE-APACHE"]
 requires-python = ">=3.10"
 authors = [
     { name = "Nova Spivack" },
 ]
 keywords = [
-    "eos",
-    "epic-operating-system",
+    "swarmcns",
+    "cns",
     "mcp",
     "ai-agents",
     "multi-agent",
@@ -43,18 +44,24 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/novaspivack/eos"
-Repository = "https://github.com/novaspivack/eos"
-Documentation = "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md"
-Changelog = "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md"
-Issues = "https://github.com/novaspivack/eos/issues"
+Homepage = "https://swarmcns.ai"
+Repository = "https://github.com/swarmcns/swarmcns"
+Documentation = "https://github.com/swarmcns/swarmcns/blob/main/docs/handbooks/README.md"
+Changelog = "https://github.com/swarmcns/swarmcns/blob/main/CHANGELOG.md"
+Issues = "https://github.com/swarmcns/swarmcns/issues"
 
 [project.scripts]
-eos = "eos_pkg:main"
-eos-mcp = "eos_pkg:main_mcp"
+cns = "swarmcns_pkg:main"
+scns = "swarmcns_pkg:main"
+swarmcns = "swarmcns_pkg:main"
+cns-mcp = "swarmcns_pkg:main_mcp"
+scns-mcp = "swarmcns_pkg:main_mcp"
+swarmcns-mcp = "swarmcns_pkg:main_mcp"
+eos = "swarmcns_pkg:main_legacy_eos"
+eos-mcp = "swarmcns_pkg:main_legacy_eos_mcp"
 
 [tool.hatch.build.targets.wheel]
-packages = ["eos_pkg"]
+packages = ["swarmcns_pkg"]
 exclude = [
     "**/__pycache__",
     "**/*.pyc",
@@ -63,18 +70,19 @@ exclude = [
 ]
 
 [tool.hatch.build.targets.wheel.force-include]
-"framework" = "eos_pkg/_framework"
-"modules" = "eos_pkg/_modules"
-"instructions" = "eos_pkg/_instructions"
+"framework" = "swarmcns_pkg/_framework"
+"modules" = "swarmcns_pkg/_modules"
+"instructions" = "swarmcns_pkg/_instructions"
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/eos_pkg",
+    "/swarmcns_pkg",
     "/framework",
     "/modules",
     "/instructions",
     "/README.md",
     "/LICENSE",
+    "/LICENSE-APACHE",
     "/CHANGELOG.md",
     "/requirements.txt",
 ]

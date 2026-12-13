@@ -1,35 +1,35 @@
 #!/usr/bin/env python3
-"""Install official EOS IDE plugin bundles and non-destructive MCP/skill snippets.
+"""Install official SwarmCNS IDE plugin bundles and non-destructive MCP/skill snippets.
 
 Supports ten IDE/agent targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
-- ``antigravity``: installs ``plugins/antigravity-eos/`` into ``<prefix>/plugins/eos/``
+- ``antigravity``: installs ``plugins/antigravity-swarmcns/`` into ``<prefix>/plugins/cns/``
   (default ``~/.gemini/config``).
-- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets, 16 native
-  ``commands/eos*.md`` slash commands, and ``.eos-plugin.json`` under ``<prefix>``
+- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets, native
+  ``commands/cns*.md`` slash commands, and ``.cns-plugin.json`` under ``<prefix>``
   (default ``~/.claude``).
-- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets, 16
-  ``commands/eos*.md`` slash commands, and ``.eos-plugin.json`` under ``<prefix>``
+- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets,
+  ``commands/cns*.md`` slash commands, and ``.cns-plugin.json`` under ``<prefix>``
   (default ``~/.cursor``).
 - ``codex``: writes dedicated non-clobbering MCP TOML+JSON, skill, AGENTS snippets, and
-  ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.codex``).
-- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.eos`` snippet, skill, 16
-  ``commands/eos*.md`` slash commands, ``eos-opencode.snippet.md``, and ``.eos-plugin.json``
+  ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.codex``).
+- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.cns`` snippet, skill,
+  ``commands/cns*.md`` slash commands, ``cns-opencode.snippet.md``, and ``.cns-plugin.json``
   under ``<prefix>`` (default ``~/.config/opencode``).
-- ``cline``: writes dedicated non-clobbering MCP/skill/``eos-cline.snippet.md`` snippets and
-  ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.cline``).
-- ``roo``: writes dedicated non-clobbering MCP/skill/``rules/eos.md`` snippets and
-  ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.roo``).
-- ``zed``: writes dedicated non-clobbering Zed ``context_servers.eos`` snippet, skill,
-  ``eos-zed.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.config/zed``).
-- ``goose``: writes dedicated non-clobbering Block Goose ``extensions.eos`` YAML+JSON snippets,
-  skill, ``eos-goose.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>``
-  (default ``~/.config/goose``).
-- ``amp``: writes dedicated non-clobbering Sourcegraph Amp ``amp.mcpServers.eos`` snippet, skill,
-  ``eos-amp.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.config/amp``).
-- ``all`` (with ``--upgrade``): detects and upgrades every already-installed IDE plugin
-  without creating directories or files for unused IDEs.
+- ``cline``: writes dedicated non-clobbering MCP/skill/``cns-cline.snippet.md`` snippets and
+  ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.cline``).
+- ``roo``: writes dedicated non-clobbering MCP/skill/``rules/cns.md`` snippets and
+  ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.roo``).
+- ``zed``: writes dedicated non-clobbering Zed ``context_servers.cns`` snippet, skill,
+  ``cns-zed.snippet.md``, and ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.config/zed``).
+- ``goose``: writes dedicated non-clobbering Block Goose ``extensions.cns`` YAML+JSON snippets,
+  skill, ``cns-goose.snippet.md``, and ``.cns-plugin.json``
+  under ``<prefix>`` (default ``~/.config/goose``).
+- ``amp``: writes dedicated non-clobbering Sourcegraph Amp ``amp.mcpServers.cns`` snippet, skill,
+  ``cns-amp.snippet.md``, and ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.config/amp``).
+- ``all`` (with ``--upgrade``): detects and upgrades every already-installed SwarmCNS/EOS IDE plugin
+  (including legacy ``plugins/eos`` and ``.eos-plugin.json``) without creating directories or files for unused IDEs.
 
-Existing EOS plugin files are never overwritten unless ``--upgrade`` is passed, and
+Existing SwarmCNS plugin files are never overwritten unless ``--upgrade`` is passed, and
 existing user files (``settings.json``, ``config.yaml``, ``CLAUDE.md``, ``AGENTS.md``,
 ``.clinerules``, ``.goosehints``, ``.rules``, ``opencode.md``, ``mcp.json``, ``config.toml``)
 are never clobbered.
@@ -51,10 +51,10 @@ _FRAMEWORK_DIR = str(ROOT / "framework")
 if _FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, _FRAMEWORK_DIR)
 
-import eos_clients  # noqa: E402
+import cns_clients  # noqa: E402
 
-BUNDLE_DIR = ROOT / "plugins" / "antigravity-eos"
-CLAUDE_COMMANDS_DIR = ROOT / "plugins" / "claude-eos" / "commands"
+BUNDLE_DIR = ROOT / "plugins" / "antigravity-swarmcns"
+CLAUDE_COMMANDS_DIR = ROOT / "plugins" / "claude-swarmcns" / "commands"
 VALID_TARGETS: tuple[str, ...] = (
     "antigravity",
     "claude",
@@ -72,19 +72,30 @@ _SKIP_FILENAMES: frozenset[str] = frozenset({".DS_Store", "Thumbs.db", "desktop.
 
 
 def _default_prefix(target: str) -> Path:
-    spec = eos_clients.CLIENT_SPECS_BY_ID.get(target)
+    spec = cns_clients.CLIENT_SPECS_BY_ID.get(target)
     if spec is not None and spec.plugin_target == target and spec.plugin_prefix_rel:
         return Path.home().joinpath(*Path(spec.plugin_prefix_rel).parts)
     raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
 
 
-def _resolve_eos_home(eos_home: Path | str | None = None) -> Path:
-    if eos_home is not None:
-        return Path(eos_home).expanduser().resolve()
-    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
-    if env_home:
-        return Path(env_home).expanduser().resolve()
-    return (Path.home() / ".eos").expanduser().resolve()
+def _resolve_eos_home(cns_home: Path | str | None = None) -> Path:
+    if cns_home is not None:
+        return Path(cns_home).expanduser().resolve()
+    for env_key in ("CNS_GLOBAL_HOME", "EOS_GLOBAL_HOME"):
+        env_home = os.environ.get(env_key, "").strip()
+        if env_home:
+            return Path(env_home).expanduser().resolve()
+    primary = (Path.home() / ".cns").expanduser().resolve()
+    legacy = (Path.home() / ".eos").expanduser().resolve()
+    try:
+        if not (primary / "bin" / "cns").exists() and not primary.exists() and legacy.exists():
+            return legacy
+    except OSError:
+        pass
+    return primary
+
+
+_resolve_cns_home = _resolve_eos_home
 
 
 def _load_bundle_version(bundle_dir: Path) -> str:
@@ -101,7 +112,7 @@ def _load_bundle_version(bundle_dir: Path) -> str:
 
 def _build_plugin_stamp_bytes(target: str, version: str) -> bytes:
     payload = {
-        "name": "eos",
+        "name": "cns",
         "target": target,
         "version": version,
     }
@@ -115,7 +126,7 @@ def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
             os.chmod(dest, stat.S_IRUSR | stat.S_IWUSR)
         except OSError:
             pass
-    fd, tmp_raw = tempfile.mkstemp(prefix=".eos-plugin.", suffix=".tmp", dir=str(dest.parent))
+    fd, tmp_raw = tempfile.mkstemp(prefix=".cns-plugin.", suffix=".tmp", dir=str(dest.parent))
     tmp = Path(tmp_raw)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -177,7 +188,7 @@ def _build_cursor_mdc(rules_bytes: bytes) -> bytes:
     body = rules_bytes.decode("utf-8").lstrip("\n")
     frontmatter = (
         "---\n"
-        "description: EOS (Epic Operating System) pointer rule for repositories using specs/EOS_HOME.md or eos/epic.py\n"
+        "description: SwarmCNS pointer rule for repositories using specs/CNS_HOME.md or eos/epic.py\n"
         "globs:\n"
         "alwaysApply: true\n"
         "---\n\n"
@@ -187,9 +198,10 @@ def _build_cursor_mdc(rules_bytes: bytes) -> bytes:
 
 def _parse_mcp_command_and_args(mcp_bytes: bytes) -> tuple[str, list[str]]:
     cfg = json.loads(mcp_bytes.decode("utf-8"))
-    eos_cfg = cfg.get("mcpServers", {}).get("eos", {})
-    command = str(eos_cfg.get("command", "~/.eos/bin/eos"))
-    args = [str(a) for a in eos_cfg.get("args", ["mcp", "serve", "--profile", "cos"])]
+    servers = cfg.get("mcpServers", {}) if isinstance(cfg, dict) else {}
+    cns_cfg = servers.get("cns") or servers.get("eos") or {}
+    command = str(cns_cfg.get("command", "~/.cns/bin/cns"))
+    args = [str(a) for a in cns_cfg.get("args", ["mcp", "serve", "--profile", "cos"])]
     return command, args
 
 
@@ -197,8 +209,8 @@ def _build_codex_toml_snippet(mcp_bytes: bytes) -> bytes:
     command, args = _parse_mcp_command_and_args(mcp_bytes)
     args_toml = ", ".join(json.dumps(a) for a in args)
     text = (
-        "# EOS Chief of Staff stdio MCP server snippet (add to ~/.codex/config.toml)\n"
-        "[mcp_servers.eos]\n"
+        "# SwarmCNS Chief of Staff stdio MCP server snippet (add to ~/.codex/config.toml)\n"
+        "[mcp_servers.cns]\n"
         f"command = {json.dumps(command)}\n"
         f"args = [{args_toml}]\n"
     )
@@ -209,7 +221,7 @@ def _build_opencode_mcp_snippet(mcp_bytes: bytes) -> bytes:
     command, args = _parse_mcp_command_and_args(mcp_bytes)
     payload = {
         "mcp": {
-            "eos": {
+            "cns": {
                 "type": "local",
                 "command": [command, *args],
                 "enabled": True,
@@ -223,7 +235,7 @@ def _build_zed_mcp_snippet(mcp_bytes: bytes) -> bytes:
     command, args = _parse_mcp_command_and_args(mcp_bytes)
     payload = {
         "context_servers": {
-            "eos": {
+            "cns": {
                 "command": {
                     "path": command,
                     "args": args,
@@ -238,10 +250,10 @@ def _build_goose_mcp_yaml_snippet(mcp_bytes: bytes) -> bytes:
     command, args = _parse_mcp_command_and_args(mcp_bytes)
     args_lines = "\n".join(f"      - {json.dumps(a)}" for a in args)
     text = (
-        "# EOS Chief of Staff stdio MCP extension snippet (merge into ~/.config/goose/config.yaml)\n"
+        "# SwarmCNS Chief of Staff stdio MCP extension snippet (merge into ~/.config/goose/config.yaml)\n"
         "extensions:\n"
-        "  eos:\n"
-        '    name: "eos"\n'
+        "  cns:\n"
+        '    name: "cns"\n'
         '    type: "stdio"\n'
         "    enabled: true\n"
         f"    cmd: {json.dumps(command)}\n"
@@ -255,8 +267,8 @@ def _build_goose_mcp_json_snippet(mcp_bytes: bytes) -> bytes:
     command, args = _parse_mcp_command_and_args(mcp_bytes)
     payload = {
         "extensions": {
-            "eos": {
-                "name": "eos",
+            "cns": {
+                "name": "cns",
                 "type": "stdio",
                 "enabled": True,
                 "cmd": command,
@@ -271,7 +283,7 @@ def _build_amp_mcp_snippet(mcp_bytes: bytes) -> bytes:
     command, args = _parse_mcp_command_and_args(mcp_bytes)
     payload = {
         "amp.mcpServers": {
-            "eos": {
+            "cns": {
                 "command": command,
                 "args": args,
             }
@@ -282,7 +294,7 @@ def _build_amp_mcp_snippet(mcp_bytes: bytes) -> bytes:
 
 def _build_marker_rule_bytes(rules_bytes: bytes, existing_text: str = "") -> bytes:
     body = rules_bytes.decode("utf-8").strip("\n")
-    return eos_clients.apply_marker_rule(existing_text, body).encode("utf-8")
+    return cns_clients.apply_marker_rule(existing_text, body).encode("utf-8")
 
 
 def _plan_target_files(
@@ -294,14 +306,14 @@ def _plan_target_files(
         raise FileNotFoundError(f"Bundled plugin directory not found: {bundle_dir}")
 
     mcp_bytes = _read_bundle_text(bundle_dir, "mcp_config.json")
-    _read_bundle_text(bundle_dir, "skills/eos-workflow/SKILL.md")
-    _read_bundle_text(bundle_dir, "skills/eos-govern/SKILL.md")
+    _read_bundle_text(bundle_dir, "skills/cns-workflow/SKILL.md")
+    _read_bundle_text(bundle_dir, "skills/cns-govern/SKILL.md")
     bundle_skills = _load_bundle_skills(bundle_dir)
     rules_bytes = _read_bundle_text(bundle_dir, "rules/AGENTS.md")
     version = _load_bundle_version(bundle_dir)
 
     if target == "antigravity":
-        install_dir = prefix / "plugins" / "eos"
+        install_dir = prefix / "plugins" / "cns"
         planned: list[tuple[Path, bytes]] = []
         for src in sorted(bundle_dir.rglob("*")):
             if (
@@ -316,8 +328,8 @@ def _plan_target_files(
             rel = src.relative_to(bundle_dir)
             planned.append((install_dir / rel, src.read_bytes()))
         next_steps = [
-            f"EOS Antigravity plugin installed at {install_dir}.",
-            "Toggle or inspect the `eos` plugin in Antigravity Customizations.",
+            f"SwarmCNS Antigravity plugin installed at {install_dir}.",
+            "Toggle or inspect the `cns` plugin in Antigravity Customizations.",
         ]
         return install_dir, planned, next_steps
 
@@ -325,16 +337,16 @@ def _plan_target_files(
         install_dir = prefix
         slash_commands = _load_slash_commands()
         planned = [
-            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "cns-mcp.snippet.json", mcp_bytes),
             *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
-            (install_dir / "eos-claude.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-claude.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge {install_dir / 'eos-mcp.snippet.json'} into your Claude MCP config (`~/.claude.json` or `~/.claude/settings.json` -> `mcpServers`).",
-            f"Optionally import {install_dir / 'eos-claude.snippet.md'} into your Claude instructions without clobbering existing `CLAUDE.md`.",
-            f"{len(slash_commands)} native `/eos*` slash commands installed in `{install_dir / 'commands'}`.",
+            f"Merge {install_dir / 'cns-mcp.snippet.json'} into your Claude MCP config (`~/.claude.json` or `~/.claude/settings.json` -> `mcpServers`).",
+            f"Optionally import {install_dir / 'cns-claude.snippet.md'} into your Claude instructions without clobbering existing `CLAUDE.md`.",
+            f"{len(slash_commands)} native `/cns*` slash commands installed in `{install_dir / 'commands'}`.",
         ]
         return install_dir, planned, next_steps
 
@@ -342,16 +354,16 @@ def _plan_target_files(
         install_dir = prefix
         slash_commands = _load_slash_commands()
         planned = [
-            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
-            (install_dir / "rules" / "eos.mdc", _build_cursor_mdc(rules_bytes)),
+            (install_dir / "cns-mcp.snippet.json", mcp_bytes),
+            (install_dir / "rules" / "cns.mdc", _build_cursor_mdc(rules_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge {install_dir / 'eos-mcp.snippet.json'} into `{install_dir / 'mcp.json'}` -> `mcpServers`.",
-            f"Cursor/Grok Build rule snippet written to `{install_dir / 'rules' / 'eos.mdc'}`.",
-            f"{len(slash_commands)} `/eos*` slash commands installed in `{install_dir / 'commands'}`.",
+            f"Merge {install_dir / 'cns-mcp.snippet.json'} into `{install_dir / 'mcp.json'}` -> `mcpServers`.",
+            f"Cursor/Grok Build rule snippet written to `{install_dir / 'rules' / 'cns.mdc'}`.",
+            f"{len(slash_commands)} `/cns*` slash commands installed in `{install_dir / 'commands'}`.",
         ]
         return install_dir, planned, next_steps
 
@@ -359,16 +371,16 @@ def _plan_target_files(
         install_dir = prefix
         slash_commands = _load_slash_commands()
         planned = [
-            (install_dir / "eos-mcp.snippet.toml", _build_codex_toml_snippet(mcp_bytes)),
-            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "cns-mcp.snippet.toml", _build_codex_toml_snippet(mcp_bytes)),
+            (install_dir / "cns-mcp.snippet.json", mcp_bytes),
             *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
-            (install_dir / "eos-agents.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-agents.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Append `{install_dir / 'eos-mcp.snippet.toml'}` to `{install_dir / 'config.toml'}`.",
-            f"Optionally merge `{install_dir / 'eos-agents.snippet.md'}` into `{install_dir / 'AGENTS.md'}`.",
+            f"Append `{install_dir / 'cns-mcp.snippet.toml'}` to `{install_dir / 'config.toml'}`.",
+            f"Optionally merge `{install_dir / 'cns-agents.snippet.md'}` into `{install_dir / 'AGENTS.md'}`.",
         ]
         return install_dir, planned, next_steps
 
@@ -376,87 +388,87 @@ def _plan_target_files(
         install_dir = prefix
         slash_commands = _load_slash_commands()
         planned = [
-            (install_dir / "eos-mcp.snippet.json", _build_opencode_mcp_snippet(mcp_bytes)),
+            (install_dir / "cns-mcp.snippet.json", _build_opencode_mcp_snippet(mcp_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
-            (install_dir / "eos-opencode.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-opencode.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your OpenCode `opencode.json` -> `mcp`.",
-            f"Optionally include `{install_dir / 'eos-opencode.snippet.md'}` or pass `--repo <path>` to wire `opencode.md` non-destructively.",
-            f"{len(slash_commands)} `/eos*` slash commands installed in `{install_dir / 'commands'}`.",
+            f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into your OpenCode `opencode.json` -> `mcp`.",
+            f"Optionally include `{install_dir / 'cns-opencode.snippet.md'}` or pass `--repo <path>` to wire `opencode.md` non-destructively.",
+            f"{len(slash_commands)} `/cns*` slash commands installed in `{install_dir / 'commands'}`.",
         ]
         return install_dir, planned, next_steps
 
     if target == "cline":
         install_dir = prefix
         planned = [
-            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "cns-mcp.snippet.json", mcp_bytes),
             *((install_dir / rel, data) for rel, data in bundle_skills),
-            (install_dir / "eos-cline.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-cline.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your Cline `cline_mcp_settings.json` -> `mcpServers`.",
-            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `.clinerules` without touching existing rules.",
+            f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into your Cline `cline_mcp_settings.json` -> `mcpServers`.",
+            f"Pass `--repo <path>` to insert reversible `{cns_clients.CNS_MARKER_START}` markers into `.clinerules` without touching existing rules.",
         ]
         return install_dir, planned, next_steps
 
     if target == "roo":
         install_dir = prefix
         planned = [
-            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
-            (install_dir / "rules" / "eos.md", _build_marker_rule_bytes(rules_bytes)),
+            (install_dir / "cns-mcp.snippet.json", mcp_bytes),
+            (install_dir / "rules" / "cns.md", _build_marker_rule_bytes(rules_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your Roo Code `.roo/mcp.json` / `mcp_settings.json` -> `mcpServers`.",
-            f"Roo Code dedicated rule written to `{install_dir / 'rules' / 'eos.md'}` (pass `--repo <path>` to write `.roo/rules/eos.md`).",
+            f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into your Roo Code `.roo/mcp.json` / `mcp_settings.json` -> `mcpServers`.",
+            f"Roo Code dedicated rule written to `{install_dir / 'rules' / 'cns.md'}` (pass `--repo <path>` to write `.roo/rules/eos.md`).",
         ]
         return install_dir, planned, next_steps
 
     if target == "zed":
         install_dir = prefix
         planned = [
-            (install_dir / "eos-mcp.snippet.json", _build_zed_mcp_snippet(mcp_bytes)),
+            (install_dir / "cns-mcp.snippet.json", _build_zed_mcp_snippet(mcp_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
-            (install_dir / "eos-zed.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-zed.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into `{install_dir / 'settings.json'}` -> `context_servers`.",
-            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `.rules` without clobbering existing Zed rules.",
+            f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into `{install_dir / 'settings.json'}` -> `context_servers`.",
+            f"Pass `--repo <path>` to insert reversible `{cns_clients.CNS_MARKER_START}` markers into `.rules` without clobbering existing Zed rules.",
         ]
         return install_dir, planned, next_steps
 
     if target == "goose":
         install_dir = prefix
         planned = [
-            (install_dir / "eos-mcp.snippet.yaml", _build_goose_mcp_yaml_snippet(mcp_bytes)),
-            (install_dir / "eos-mcp.snippet.json", _build_goose_mcp_json_snippet(mcp_bytes)),
+            (install_dir / "cns-mcp.snippet.yaml", _build_goose_mcp_yaml_snippet(mcp_bytes)),
+            (install_dir / "cns-mcp.snippet.json", _build_goose_mcp_json_snippet(mcp_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
-            (install_dir / "eos-goose.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-goose.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge `{install_dir / 'eos-mcp.snippet.yaml'}` into `{install_dir / 'config.yaml'}` -> `extensions`.",
-            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `.goosehints` without clobbering existing Goose hints.",
+            f"Merge `{install_dir / 'cns-mcp.snippet.yaml'}` into `{install_dir / 'config.yaml'}` -> `extensions`.",
+            f"Pass `--repo <path>` to insert reversible `{cns_clients.CNS_MARKER_START}` markers into `.goosehints` without clobbering existing Goose hints.",
         ]
         return install_dir, planned, next_steps
 
     if target == "amp":
         install_dir = prefix
         planned = [
-            (install_dir / "eos-mcp.snippet.json", _build_amp_mcp_snippet(mcp_bytes)),
+            (install_dir / "cns-mcp.snippet.json", _build_amp_mcp_snippet(mcp_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
-            (install_dir / "eos-amp.snippet.md", rules_bytes),
-            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+            (install_dir / "cns-amp.snippet.md", rules_bytes),
+            (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
-            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into `{install_dir / 'settings.json'}` -> `amp.mcpServers`.",
-            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `AGENTS.md` without clobbering existing instructions.",
+            f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into `{install_dir / 'settings.json'}` -> `amp.mcpServers`.",
+            f"Pass `--repo <path>` to insert reversible `{cns_clients.CNS_MARKER_START}` markers into `AGENTS.md` without clobbering existing instructions.",
         ]
         return install_dir, planned, next_steps
 
@@ -473,7 +485,7 @@ def apply_repo_rule_for_target(
     """Safely wire repo-local EOS pointer rules for ``target`` without clobbering existing user prose."""
     if target not in VALID_TARGETS:
         raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
-    spec = eos_clients.CLIENT_SPECS_BY_ID[target]
+    spec = cns_clients.CLIENT_SPECS_BY_ID[target]
     raw_repo = Path(repo_root).expanduser()
     if raw_repo.is_symlink():
         raise ValueError(f"Refusing symlinked repository root: {raw_repo}")
@@ -495,12 +507,12 @@ def apply_repo_rule_for_target(
     if spec.rule_mode == "dedicated" and target == "cursor":
         existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
         if existing:
-            new_text = eos_clients.apply_marker_rule(existing, rules_text)
+            new_text = cns_clients.apply_marker_rule(existing, rules_text)
         else:
             new_text = _build_cursor_mdc(_build_marker_rule_bytes(rules_bytes)).decode("utf-8")
     else:
         existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
-        new_text = eos_clients.apply_marker_rule(existing, rules_text)
+        new_text = cns_clients.apply_marker_rule(existing, rules_text)
 
     if not dry_run:
         _atomic_write_bytes(dest, new_text.encode("utf-8"), mode=0o644)
@@ -535,7 +547,7 @@ def install_plugin(
     dry_run: bool = False,
     upgrade: bool = False,
     bundle_dir: Path | None = None,
-    eos_home: Path | str | None = None,
+    cns_home: Path | str | None = None,
 ) -> dict[str, Any]:
     """Install or preview EOS plugin artifacts for ``target`` without clobbering user files."""
     if target not in VALID_TARGETS:
@@ -545,10 +557,18 @@ def install_plugin(
     resolved_prefix = (
         Path(prefix).expanduser().resolve() if prefix is not None else _default_prefix(target).expanduser().resolve()
     )
-    resolved_eos_home = _resolve_eos_home(eos_home)
-    global_cli_path = resolved_eos_home / "bin" / "eos"
+    resolved_eos_home = _resolve_eos_home(cns_home)
+    primary_cli_path = resolved_eos_home / "bin" / "cns"
+    legacy_cli_path = resolved_eos_home / "bin" / "eos"
+    global_cli_path = primary_cli_path
     try:
-        global_cli_installed = global_cli_path.is_file()
+        if primary_cli_path.is_file():
+            global_cli_installed = True
+        elif legacy_cli_path.is_file():
+            global_cli_installed = True
+            global_cli_path = legacy_cli_path
+        else:
+            global_cli_installed = False
     except OSError:
         global_cli_installed = False
 
@@ -556,8 +576,8 @@ def install_plugin(
         ""
         if global_cli_installed
         else (
-            "Global Trusted EOS CLI not found at ~/.eos/bin/eos. "
-            "Run `python3 scripts/install_global.py` to install it before launching the EOS MCP server."
+            "Global Trusted SwarmCNS CLI not found at ~/.cns/bin/cns. "
+            "Run `python3 scripts/install_global.py` to install it before launching the SwarmCNS MCP server."
         )
     )
 
@@ -589,8 +609,8 @@ def install_plugin(
             "global_cli_installed": global_cli_installed,
             "global_cli_hint": global_cli_hint,
             "message": (
-                f"EOS plugin artifacts for target '{target}' already exist at {install_dir}. "
-                "Re-run with --upgrade to update existing EOS files cleanly."
+                f"SwarmCNS plugin artifacts for target '{target}' already exist at {install_dir}. "
+                "Re-run with --upgrade to update existing SwarmCNS files cleanly."
             ),
             "next_steps": [
                 f"Re-run `python3 scripts/install_plugin.py --target {target} --prefix {resolved_prefix} --upgrade` to update."
@@ -634,7 +654,7 @@ def install_plugin(
         "global_cli_path": str(global_cli_path),
         "global_cli_installed": global_cli_installed,
         "global_cli_hint": global_cli_hint,
-        "message": f"{status.capitalize()} EOS v{version} bundle for target '{target}' at {install_dir}.",
+        "message": f"{status.capitalize()} SwarmCNS v{version} bundle for target '{target}' at {install_dir}.",
         "next_steps": next_steps,
     }
 
@@ -666,7 +686,7 @@ def _read_json_version(path: Path) -> tuple[bool, str | None]:
 
 
 def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Inspect all default IDE/agent locations for installed EOS plugins (stamped or legacy un-stamped)."""
+    """Inspect all default IDE/agent locations for installed SwarmCNS/EOS plugins (stamped or legacy un-stamped)."""
     raw_home = home_dir if home_dir is not None else Path.home()
     eff_home = Path(raw_home).expanduser()
     try:
@@ -677,56 +697,74 @@ def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any
     detected: list[dict[str, Any]] = []
 
     ag_prefix = eff_home / ".gemini" / "config"
-    ag_dir = ag_prefix / "plugins" / "eos"
-    ag_manifest = ag_dir / "plugin.json"
-    has_ag_manifest, ag_ver = _read_json_version(ag_manifest)
-    if has_ag_manifest:
-        detected.append(
-            {
-                "target": "antigravity",
-                "prefix": str(ag_prefix),
-                "install_dir": str(ag_dir),
-                "manifest_path": str(ag_manifest),
-                "version": ag_ver,
-                "legacy_unstamped": ag_ver is None,
-            }
-        )
-    elif _safe_is_file(ag_dir / "mcp_config.json") and _safe_is_file(ag_dir / "skills" / "eos-workflow" / "SKILL.md"):
-        detected.append(
-            {
-                "target": "antigravity",
-                "prefix": str(ag_prefix),
-                "install_dir": str(ag_dir),
-                "manifest_path": str(ag_manifest),
-                "version": None,
-                "legacy_unstamped": True,
-            }
-        )
+    for ag_name in ("cns", "eos"):
+        ag_dir = ag_prefix / "plugins" / ag_name
+        ag_manifest = ag_dir / "plugin.json"
+        has_ag_manifest, ag_ver = _read_json_version(ag_manifest)
+        if has_ag_manifest:
+            detected.append(
+                {
+                    "target": "antigravity",
+                    "prefix": str(ag_prefix),
+                    "install_dir": str(ag_dir),
+                    "manifest_path": str(ag_manifest),
+                    "version": ag_ver,
+                    "legacy_unstamped": ag_ver is None,
+                    "legacy_layout": ag_name == "eos",
+                }
+            )
+            break
+        elif _safe_is_file(ag_dir / "mcp_config.json") and (
+            _safe_is_file(ag_dir / "skills" / "cns-workflow" / "SKILL.md")
+            or _safe_is_file(ag_dir / "skills" / "eos-workflow" / "SKILL.md")
+        ):
+            detected.append(
+                {
+                    "target": "antigravity",
+                    "prefix": str(ag_prefix),
+                    "install_dir": str(ag_dir),
+                    "manifest_path": str(ag_manifest),
+                    "version": None,
+                    "legacy_unstamped": True,
+                    "legacy_layout": ag_name == "eos",
+                }
+            )
+            break
 
-    for spec in eos_clients.CLIENT_DETECTION_SPECS:
+    for spec in cns_clients.CLIENT_DETECTION_SPECS:
         target = spec.plugin_target
         if not target or target == "antigravity" or not spec.plugin_prefix_rel:
             continue
         prefix = eff_home.joinpath(*Path(spec.plugin_prefix_rel).parts)
-        stamp_path = prefix / ".eos-plugin.json"
-        has_stamp, ver = _read_json_version(stamp_path)
-        if has_stamp:
-            detected.append(
-                {
-                    "target": target,
-                    "prefix": str(prefix),
-                    "install_dir": str(prefix),
-                    "manifest_path": str(stamp_path),
-                    "version": ver,
-                    "legacy_unstamped": ver is None,
-                }
-            )
+        matched_stamp = False
+        for stamp_name in (".cns-plugin.json", ".eos-plugin.json"):
+            stamp_path = prefix / stamp_name
+            has_stamp, ver = _read_json_version(stamp_path)
+            if has_stamp:
+                detected.append(
+                    {
+                        "target": target,
+                        "prefix": str(prefix),
+                        "install_dir": str(prefix),
+                        "manifest_path": str(stamp_path),
+                        "version": ver,
+                        "legacy_unstamped": ver is None,
+                        "legacy_layout": stamp_name == ".eos-plugin.json",
+                    }
+                )
+                matched_stamp = True
+                break
+        if matched_stamp:
             continue
-        has_skill = _safe_is_file(prefix / "skills" / "eos-workflow" / "SKILL.md")
+        has_skill = (
+            _safe_is_file(prefix / "skills" / "cns-workflow" / "SKILL.md")
+            or _safe_is_file(prefix / "skills" / "eos-workflow" / "SKILL.md")
+        )
         has_mcp = (
-            _safe_is_file(prefix / "eos-mcp.snippet.json")
-            or (target == "codex" and _safe_is_file(prefix / "eos-mcp.snippet.toml"))
-            or (target == "goose" and _safe_is_file(prefix / "eos-mcp.snippet.yaml"))
+            _safe_is_file(prefix / "cns-mcp.snippet.json")
+            or _safe_is_file(prefix / "eos-mcp.snippet.json")
+            or (target == "codex" and (_safe_is_file(prefix / "cns-mcp.snippet.toml") or _safe_is_file(prefix / "eos-mcp.snippet.toml")))
+            or (target == "goose" and (_safe_is_file(prefix / "cns-mcp.snippet.yaml") or _safe_is_file(prefix / "eos-mcp.snippet.yaml")))
         )
         if has_skill and has_mcp:
             detected.append(
@@ -734,7 +772,7 @@ def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any
                     "target": target,
                     "prefix": str(prefix),
                     "install_dir": str(prefix),
-                    "manifest_path": str(stamp_path),
+                    "manifest_path": str(prefix / ".cns-plugin.json"),
                     "version": None,
                     "legacy_unstamped": True,
                 }
@@ -748,9 +786,9 @@ def upgrade_installed_plugins(
     home_dir: Path | None = None,
     dry_run: bool = False,
     bundle_dir: Path | None = None,
-    eos_home: Path | str | None = None,
+    cns_home: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Upgrade every already-installed EOS IDE plugin without creating installs for unused IDEs."""
+    """Upgrade every already-installed SwarmCNS/EOS IDE plugin without creating installs for unused IDEs."""
     src_bundle = (bundle_dir or BUNDLE_DIR).expanduser().resolve()
     version = _load_bundle_version(src_bundle)
     installed = detect_installed_plugins(home_dir=home_dir)
@@ -762,7 +800,7 @@ def upgrade_installed_plugins(
             "dry_run": bool(dry_run),
             "targets": [],
             "results": [],
-            "message": "No installed EOS IDE plugins detected; nothing to upgrade.",
+            "message": "No installed SwarmCNS IDE plugins detected; nothing to upgrade.",
         }
 
     results: list[dict[str, Any]] = []
@@ -775,7 +813,7 @@ def upgrade_installed_plugins(
             dry_run=dry_run,
             upgrade=True,
             bundle_dir=src_bundle,
-            eos_home=eos_home,
+            cns_home=cns_home,
         )
         results.append(res)
         targets.append(target)
@@ -789,7 +827,7 @@ def upgrade_installed_plugins(
         "dry_run": bool(dry_run),
         "targets": targets,
         "results": results,
-        "message": f"{action_word} {len(targets)} installed EOS IDE plugin(s) ({', '.join(targets)}) to v{version}.",
+        "message": f"{action_word} {len(targets)} installed SwarmCNS IDE plugin(s) ({', '.join(targets)}) to v{version}.",
     }
 
 
@@ -824,10 +862,12 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     ap.add_argument(
+        "--cns-home",
         "--eos-home",
+        dest="cns_home",
         type=Path,
         default=None,
-        help="optional override for Global Trusted EOS home when checking bin/eos (default: ~/.eos)",
+        help="optional override for Global Trusted SwarmCNS home when checking bin/cns (default: ~/.cns, legacy fallback: ~/.eos)",
     )
     ap.add_argument(
         "--home-dir",
@@ -836,7 +876,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="optional user home override when scanning installed plugins with --target all (default: ~)",
     )
     ap.add_argument("--dry-run", action="store_true", help="preview planned file writes without modifying disk")
-    ap.add_argument("--upgrade", action="store_true", help="update existing EOS-managed plugin/snippet files")
+    ap.add_argument("--upgrade", action="store_true", help="update existing SwarmCNS/EOS-managed plugin/snippet files")
     ap.add_argument("--json", dest="as_json", action="store_true", help="emit machine-readable JSON output")
     return ap
 
@@ -863,7 +903,7 @@ def main(argv: list[str] | None = None) -> int:
         result = upgrade_installed_plugins(
             home_dir=args.home_dir,
             dry_run=args.dry_run,
-            eos_home=args.eos_home,
+            cns_home=args.cns_home,
         )
         if args.as_json:
             print(json.dumps(result, indent=2))
@@ -885,7 +925,7 @@ def main(argv: list[str] | None = None) -> int:
         prefix=args.prefix,
         dry_run=args.dry_run,
         upgrade=args.upgrade,
-        eos_home=args.eos_home,
+        cns_home=args.cns_home,
     )
     if args.repo is not None and result.get("ok"):
         try:

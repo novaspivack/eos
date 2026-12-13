@@ -19,9 +19,9 @@ FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
-import eos_board  # noqa: E402
-import eos_config  # noqa: E402
-import eos_control  # noqa: E402
+import cns_board  # noqa: E402
+import cns_config  # noqa: E402
+import cns_control  # noqa: E402
 import epic  # noqa: E402
 import yaml  # noqa: E402
 
@@ -44,10 +44,10 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     fake_home = tmp_path / "_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
-    monkeypatch.delenv(eos_config.CONFIG_ENV_VAR, raising=False)
-    monkeypatch.setattr(eos_config, "_CONFIG", None)
-    eos_board.clear_caches()
+    monkeypatch.delenv("CNS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.delenv(cns_config.CONFIG_ENV_VAR, raising=False)
+    monkeypatch.setattr(cns_config, "_CONFIG", None)
+    cns_board.clear_caches()
 
 
 def _init_chaos_topology(tmp_path: Path, seed: int) -> tuple[Path, Path, Path, epic.Epic]:
@@ -105,7 +105,7 @@ def _init_chaos_topology(tmp_path: Path, seed: int) -> tuple[Path, Path, Path, e
         "    category: epics",
         "",
     ])
-    (clone_a / "eos" / "eos_repo_config.yaml").write_text(cfg, encoding="utf-8")
+    (clone_a / "eos" / "cns_repo_config.yaml").write_text(cfg, encoding="utf-8")
 
     ep_dir = clone_a / "specs" / "EPIC_001_CHS"
     epic.init_epic(ep_dir, "EPIC_001_CHS", "Chaos Fuzz Epic", light=True)
@@ -132,7 +132,7 @@ def _init_chaos_topology(tmp_path: Path, seed: int) -> tuple[Path, Path, Path, e
     _git(clone_b, "config", "user.name", "Bob Member")
     _git(clone_b, "config", "user.email", "bob@example.com")
 
-    eos_board.clear_caches()
+    cns_board.clear_caches()
     return bare, clone_a, clone_b, epic.load_epic(ep_dir)
 
 
@@ -153,7 +153,7 @@ def _assert_step_invariants(
         if epic.is_card_claimed(c):
             holder = epic.claimed_by(c)
             assert holder, f"Claimed card {cid} has empty holder"
-            owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
+            owns = cns_board.normalize_owned_paths(c.lst("owns_paths"))
             active_by_card[cid] = (holder, owns)
             assert cid in shadow_claims, f"Disk card {cid} unexpectedly claimed by {holder}"
             assert shadow_claims[cid][0] == holder, f"Holder mismatch on {cid}: {holder} vs {shadow_claims[cid][0]}"
@@ -169,28 +169,28 @@ def _assert_step_invariants(
             cid_b, (holder_b, owns_b) = active_list[j]
             if holder_a == holder_b:
                 continue
-            hits = eos_board.find_path_overlaps(owns_a, owns_b)
+            hits = cns_board.find_path_overlaps(owns_a, owns_b)
             assert not hits, f"Overlapping active owns_paths between {cid_a} ({holder_a}) and {cid_b} ({holder_b}): {hits}"
 
-    active_res = eos_board.list_reservations(repo)
+    active_res = cns_board.list_reservations(repo)
     for rec in active_res:
         if rec.get("kind") != "path":
             continue
         r_agent = str(rec.get("agent") or "")
         r_path = str(rec.get("resource") or "")
         for cid, (c_holder, c_owns) in active_by_card.items():
-            if r_agent != c_holder and eos_board.find_path_overlaps([r_path], c_owns):
+            if r_agent != c_holder and cns_board.find_path_overlaps([r_path], c_owns):
                 raise AssertionError(
                     f"Path reservation {r_path} ({r_agent}) overlaps active card {cid} ({c_holder})"
                 )
 
     # 3. Control state pause parity
-    ctrl = eos_board.get_control_state(repo)
+    ctrl = cns_board.get_control_state(repo)
     assert bool(ctrl.get("paused")) is shadow_paused
 
     # 4. Archived messages never resurrect into active stream
     if archived_ids:
-        active_msgs = eos_board.read_messages(repo, limit=5000)
+        active_msgs = cns_board.read_messages(repo, limit=5000)
         active_ids = {str(m.get("id") or "") for m in active_msgs}
         resurrected = archived_ids & active_ids
         assert not resurrected, f"Archived messages resurrected: {sorted(resurrected)}"
@@ -235,10 +235,10 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
             cid = rng.choice(card_ids)
             agent = rng.choice(agents)
             c_obj = cards[cid]
-            c_owns = eos_board.normalize_owned_paths(c_obj.lst("owns_paths"))
+            c_owns = cns_board.normalize_owned_paths(c_obj.lst("owns_paths"))
             already_holder = shadow_claims.get(cid, (None,))[0]
             if shadow_paused and already_holder != agent:
-                with pytest.raises(epic.EosError):
+                with pytest.raises(epic.CnsError):
                     epic.claim_card(
                         ep, cid, agent=agent, note=f"step {step}",
                         accept_remote_card=True, ack_precedence="chaos",
@@ -252,11 +252,11 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
             else:
                 # Check if path overlap with another holder's card or reservation should refuse
                 overlap_block = any(
-                    o_holder != agent and eos_board.find_path_overlaps(c_owns, o_owns)
+                    o_holder != agent and cns_board.find_path_overlaps(c_owns, o_owns)
                     for o_cid, (o_holder, _ep, o_owns) in shadow_claims.items()
                     if o_cid != cid
                 ) or any(
-                    r_agent != agent and eos_board.find_path_overlaps(c_owns, [r_key.split(":", 1)[1]])
+                    r_agent != agent and cns_board.find_path_overlaps(c_owns, [r_key.split(":", 1)[1]])
                     for r_key, r_agent in shadow_reservations.items()
                 )
                 if overlap_block:
@@ -313,17 +313,17 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
                     )
 
         elif op == "reorder_cards":
-            cur_rev = eos_control.compute_queue_rev_unlocked(ep, cards, clone_a, epic_mod=epic)
+            cur_rev = cns_control.compute_queue_rev_unlocked(ep, cards, clone_a, epic_mod=epic)
             claimed_before = {
                 cid: (c.opt("priority"), c.status, c.opt("agent"))
                 for cid, c in cards.items()
                 if epic.is_card_claimed(c)
             }
-            todo_ids = [c.id for c in sorted(cards.values(), key=eos_control.card_queue_sort_key) if c.status == "todo"]
+            todo_ids = [c.id for c in sorted(cards.values(), key=cns_control.card_queue_sort_key) if c.status == "todo"]
             if len(todo_ids) >= 2:
                 if rng.random() < 0.35:
-                    with pytest.raises(eos_control.ControlError) as exc_info:
-                        eos_control.reorder_cards(
+                    with pytest.raises(cns_control.ControlError) as exc_info:
+                        cns_control.reorder_cards(
                             clone_a, "EPIC_001_CHS", list(reversed(todo_ids)),
                             dragged_card_id=todo_ids[-1], expected_queue_rev="q0:deadbeef",
                             epic_mod=epic,
@@ -334,7 +334,7 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
                     if unclaimed_todos:
                         drag_cid = unclaimed_todos[-1]
                         new_order = [drag_cid] + [x for x in todo_ids if x != drag_cid]
-                        eos_control.reorder_cards(
+                        cns_control.reorder_cards(
                             clone_a, "EPIC_001_CHS", new_order,
                             dragged_card_id=drag_cid, expected_queue_rev=cur_rev,
                             epic_mod=epic,
@@ -352,7 +352,7 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
                     for cid, c in cards.items()
                     if epic.is_card_claimed(c)
                 }
-                res_qc = eos_control.quick_capture_card(
+                res_qc = cns_control.quick_capture_card(
                     clone_a,
                     "EPIC_001_CHS",
                     f"Urgent top capture {quick_counter}",
@@ -376,31 +376,31 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
                     assert new_prio <= min(other_unclaimed_prios)
 
         elif op == "pause":
-            eos_board.pause_board(clone_a, message=f"Chaos pause {step}", by="alice")
+            cns_board.pause_board(clone_a, message=f"Chaos pause {step}", by="alice")
             shadow_paused = True
 
         elif op == "post_while_paused":
             if shadow_paused:
-                with pytest.raises(eos_board.BoardPausedError):
-                    eos_board.post_message(
+                with pytest.raises(cns_board.BoardPausedError):
+                    cns_board.post_message(
                         clone_a, from_agent="bob-agent", user="bob", to="@all",
                         kind="note", message=f"Should be blocked {step}",
                     )
 
         elif op == "checkin":
-            msg = eos_board.post_message(
+            msg = cns_board.post_message(
                 clone_a, from_agent="bob-agent", user="bob", to="@all",
                 kind="checkin", message=f"Check-in at step {step}",
             )
             assert msg["kind"] == "checkin"
-            ctrl = eos_board.get_control_state(clone_a)
+            ctrl = cns_board.get_control_state(clone_a)
             assert any(
                 isinstance(rec, dict) and rec.get("agent") == "bob-agent"
                 for rec in (ctrl.get("checkins") or {}).values()
             )
 
         elif op == "resume":
-            eos_board.resume_board(clone_a, message=f"Chaos resume {step}", by="alice")
+            cns_board.resume_board(clone_a, message=f"Chaos resume {step}", by="alice")
             shadow_paused = False
 
         elif op == "reserve":
@@ -408,20 +408,20 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
             r_path = rng.choice(["app/res_0.py", "app/res_1.py", "app/shared.py"])
             r_key = f"path:{r_path}"
             if shadow_paused:
-                with pytest.raises(eos_board.BoardPausedError):
-                    eos_board.reserve_paths(clone_a, paths=[r_path], agent=agent, user="alice")
+                with pytest.raises(cns_board.BoardPausedError):
+                    cns_board.reserve_paths(clone_a, paths=[r_path], agent=agent, user="alice")
             else:
                 conflict = (
                     r_key in shadow_reservations and shadow_reservations[r_key] != agent
                 ) or any(
-                    c_holder != agent and eos_board.find_path_overlaps([r_path], c_owns)
+                    c_holder != agent and cns_board.find_path_overlaps([r_path], c_owns)
                     for c_holder, _ep, c_owns in shadow_claims.values()
                 )
                 if conflict:
-                    with pytest.raises(eos_board.ReservationConflictError):
-                        eos_board.reserve_paths(clone_a, paths=[r_path], agent=agent, user="alice")
+                    with pytest.raises(cns_board.ReservationConflictError):
+                        cns_board.reserve_paths(clone_a, paths=[r_path], agent=agent, user="alice")
                 else:
-                    eos_board.reserve_paths(clone_a, paths=[r_path], agent=agent, user="alice")
+                    cns_board.reserve_paths(clone_a, paths=[r_path], agent=agent, user="alice")
                     shadow_reservations[r_key] = agent
 
         elif op == "unreserve":
@@ -429,41 +429,41 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
                 r_key = rng.choice(sorted(shadow_reservations.keys()))
                 holder = shadow_reservations[r_key]
                 wrong = next(a for a in agents if a != holder)
-                with pytest.raises(eos_board.ReservationConflictError):
-                    eos_board.unreserve(clone_a, key=r_key, agent=wrong)
+                with pytest.raises(cns_board.ReservationConflictError):
+                    cns_board.unreserve(clone_a, key=r_key, agent=wrong)
                 # Allowed even when paused
-                eos_board.unreserve(clone_a, key=r_key, agent=holder)
+                cns_board.unreserve(clone_a, key=r_key, agent=holder)
                 shadow_reservations.pop(r_key)
                 if not shadow_paused and r_key == "path:app/shared.py":
-                    eos_board.sync_git_ref(clone_a, user_handle="alice", push_only=True, verify_signatures=False)
+                    cns_board.sync_git_ref(clone_a, user_handle="alice", push_only=True, verify_signatures=False)
 
         elif op == "archive":
             if not shadow_paused:
-                eos_board.post_message(
+                cns_board.post_message(
                     clone_a, from_agent="alice-agent", user="alice", to="@all",
                     kind="note", message=f"Pre-archive note {step}",
                 )
-                pre_msgs = eos_board.read_messages(clone_a, limit=5000)
+                pre_msgs = cns_board.read_messages(clone_a, limit=5000)
                 pre_ids = {str(m["id"]) for m in pre_msgs if m.get("id")}
-                eos_board.archive_board(clone_a, reason=f"Chaos archive {step}", archived_by="alice", force=True)
+                cns_board.archive_board(clone_a, reason=f"Chaos archive {step}", archived_by="alice", force=True)
                 archived_ids.update(pre_ids)
                 # Sync clone_b so it reflects resumed state, then push a fresh post-archive message
-                eos_board.sync_git_ref(clone_b, user_handle="bob", pull_only=True, verify_signatures=False)
-                if not eos_board.get_control_state(clone_b).get("paused"):
+                cns_board.sync_git_ref(clone_b, user_handle="bob", pull_only=True, verify_signatures=False)
+                if not cns_board.get_control_state(clone_b).get("paused"):
                     time.sleep(0.01)
-                    eos_board.post_message(
+                    cns_board.post_message(
                         clone_b, from_agent="bob-agent", user="bob", to="@all",
                         kind="note", message=f"Clone B fresh note {step}",
                     )
-                    eos_board.sync_git_ref(clone_b, user_handle="bob", verify_signatures=False)
+                    cns_board.sync_git_ref(clone_b, user_handle="bob", verify_signatures=False)
 
         elif op == "sync_git_ref":
-            eos_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
-            ctrl_now = eos_board.get_control_state(clone_a)
+            cns_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
+            ctrl_now = cns_board.get_control_state(clone_a)
             shadow_paused = bool(ctrl_now.get("paused"))
             shadow_reservations = {
                 str(rec["key"]): str(rec["agent"])
-                for rec in eos_board.list_reservations(clone_a)
+                for rec in cns_board.list_reservations(clone_a)
                 if rec.get("kind") == "path"
             }
 
@@ -471,16 +471,16 @@ def test_stateful_chaos_fuzzer(tmp_path: Path, seed: int) -> None:
 
     # Guarantee at least one archive + sync_git_ref non-resurrection check per seed
     if shadow_paused:
-        eos_board.resume_board(clone_a, message="Final fuzzer resume", by="alice")
+        cns_board.resume_board(clone_a, message="Final fuzzer resume", by="alice")
         shadow_paused = False
-    eos_board.post_message(
+    cns_board.post_message(
         clone_a, from_agent="alice-agent", user="alice", to="@all",
         kind="note", message="Final pre-archive check",
     )
-    pre_msgs_final = eos_board.read_messages(clone_a, limit=5000)
+    pre_msgs_final = cns_board.read_messages(clone_a, limit=5000)
     archived_ids.update(str(m["id"]) for m in pre_msgs_final if m.get("id"))
-    eos_board.archive_board(clone_a, reason="Final chaos archive", archived_by="alice", force=True)
-    eos_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
+    cns_board.archive_board(clone_a, reason="Final chaos archive", archived_by="alice", force=True)
+    cns_board.sync_git_ref(clone_a, user_handle="alice", verify_signatures=False)
     _assert_step_invariants(clone_a, ep, shadow_claims, shadow_paused, archived_ids)
 
     # Verify any accumulated zombie epochs remain blocked
@@ -709,7 +709,7 @@ def test_metaswarm_sim_smoke() -> None:
 
 def test_perf_cache_invalidation_and_worktree_git_email(tmp_path: Path) -> None:
     """Verify _EPIC_INGEST_CACHE invalidates cleanly on tracked_only, top-level docs, dag_nodes isolation, and worktree git email."""
-    import eos_config
+    import cns_config
     import streams
 
     streams.clear_caches()
@@ -721,7 +721,7 @@ def test_perf_cache_invalidation_and_worktree_git_email(tmp_path: Path) -> None:
 
     ep_dir = repo / "specs" / "IN-PROCESS" / "EPIC_001_TST"
     epic.init_epic(ep_dir, "EPIC_001_TST", "Test Epic")
-    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-01.md").write_text(
         "---\nid: S1-01\ntitle: Card 1\nstage: S1\nstatus: todo\npriority: 100\n"
         "evidence: [evidence/proof.md]\ncreated: '2026-12-05'\nupdated: '2026-12-05'\n---\n# S1-01\n## Scope\nTest.\n",
         encoding="utf-8",
@@ -730,7 +730,7 @@ def test_perf_cache_invalidation_and_worktree_git_email(tmp_path: Path) -> None:
     (ep_dir / "evidence" / "proof.md").write_text("proof\n", encoding="utf-8")
     master_md = ep_dir / "001_000_TST_MASTER_ORCHESTRATION.md"
     master_md.write_text("# Master V1\n", encoding="utf-8")
-    cfg = repo / "eos" / "eos_repo_config.yaml"
+    cfg = repo / "eos" / "cns_repo_config.yaml"
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text(
         "repo_id: cache-test\n"
@@ -751,7 +751,7 @@ def test_perf_cache_invalidation_and_worktree_git_email(tmp_path: Path) -> None:
 
     # 2. tracked_only=False vs tracked_only=True uses distinct cache keys (gitignored missing evidence)
     (repo / ".gitignore").write_text("*.ignored.md\n", encoding="utf-8")
-    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+    (ep_dir / "_cns" / "work" / "S1-01.md").write_text(
         "---\nid: S1-01\ntitle: Card 1\nstage: S1\nstatus: done\npriority: 100\n"
         "evidence: [evidence/missing.ignored.md]\ncreated: '2026-12-05'\nupdated: '2026-12-05'\n---\n# S1-01\n## Scope\nTest.\n",
         encoding="utf-8",
@@ -770,7 +770,7 @@ def test_perf_cache_invalidation_and_worktree_git_email(tmp_path: Path) -> None:
     # 4. Linked git worktree email change invalidates _GIT_EMAIL_CACHE
     wt = tmp_path / "wt_linked"
     subprocess.run(["git", "worktree", "add", "-b", "wt-branch", str(wt)], cwd=repo, check=True, capture_output=True)
-    assert eos_config._read_git_email(wt) == "alice@example.com"
+    assert cns_config._read_git_email(wt) == "alice@example.com"
     time.sleep(0.02)
     subprocess.run(["git", "config", "user.email", "bob@example.com"], cwd=wt, check=True, capture_output=True)
-    assert eos_config._read_git_email(wt) == "bob@example.com"
+    assert cns_config._read_git_email(wt) == "bob@example.com"

@@ -26,10 +26,10 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import epic as epic_mod  # noqa: E402
-import eos_control  # noqa: E402
-import eos_human_wait  # noqa: E402
-import eos_site  # noqa: E402
-import eos_top  # noqa: E402
+import cns_control  # noqa: E402
+import cns_human_wait  # noqa: E402
+import cns_site  # noqa: E402
+import cns_top  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -43,7 +43,7 @@ def _init_git_repo(tmp_path: Path, name: str = "ux-repo") -> Path:
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
     (repo / "eos").mkdir(exist_ok=True)
-    (repo / "eos" / "eos_repo_config.yaml").write_text(
+    (repo / "eos" / "cns_repo_config.yaml").write_text(
         f"repo_id: {name}\n"
         "approval_authority: Owner\n"
         "worktree:\n  enabled: false\n"
@@ -119,11 +119,11 @@ class _FakeResp:
 
 
 # ---------------------------------------------------------------------------
-# 1. eos_control.py LLM HTTP Client & $0 Local Assistant Counts
+# 1. cns_control.py LLM HTTP Client & $0 Local Assistant Counts
 # ---------------------------------------------------------------------------
 
 
-def test_eos_control_openai_compat_headers_reasoning_and_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cns_control_openai_compat_headers_reasoning_and_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[dict[str, Any]] = []
 
     class _FakeOpener:
@@ -149,7 +149,7 @@ def test_eos_control_openai_compat_headers_reasoning_and_providers(monkeypatch: 
             ("deepseek", "https://api.deepseek.com/v1/chat/completions"),
             ("mistral", "https://api.mistral.ai/v1/chat/completions"),
         ):
-            txt, err = eos_control._call_openai_compat_provider({"provider": prov}, "{}", "hello", [])
+            txt, err = cns_control._call_openai_compat_provider({"provider": prov}, "{}", "hello", [])
             assert err == "" and txt is not None
             last = captured[-1]
             assert last["url"] == expected_url
@@ -157,7 +157,7 @@ def test_eos_control_openai_compat_headers_reasoning_and_providers(monkeypatch: 
             assert last["timeout"] >= 60
 
         # Reasoning model (o3-mini, gpt-5) uses max_completion_tokens and omits temperature
-        txt_r, err_r = eos_control._call_openai_compat_provider(
+        txt_r, err_r = cns_control._call_openai_compat_provider(
             {"provider": "openai", "model": "o3-mini", "base_url": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY", "requires_key": True},
             "{}",
             "analyze",
@@ -170,7 +170,7 @@ def test_eos_control_openai_compat_headers_reasoning_and_providers(monkeypatch: 
         assert "response_format" not in r_body
 
 
-def test_eos_control_gemini_quoting_thinking_budget_and_http_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cns_control_gemini_quoting_thinking_budget_and_http_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[dict[str, Any]] = []
 
     def _fake_urlopen(req: Any, timeout: int = 0) -> _FakeResp:
@@ -188,7 +188,7 @@ def test_eos_control_gemini_quoting_thinking_budget_and_http_errors(monkeypatch:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-ant-key")
 
     with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
-        txt, err = eos_control._call_gemini_provider(
+        txt, err = cns_control._call_gemini_provider(
             {"provider": "gemini", "model": "models/gemini-2.5-flash"},
             "{}",
             "status?",
@@ -214,7 +214,7 @@ def test_eos_control_gemini_quoting_thinking_budget_and_http_errors(monkeypatch:
         io.BytesIO(json.dumps({"error": {"message": "Rate limit exceeded for tokens"}}).encode("utf-8")),
     )
     with patch("urllib.request.urlopen", side_effect=http_429):
-        txt_err, err_msg = eos_control._call_gemini_provider({"provider": "gemini", "model": "gemini-2.5-flash"}, "{}", "hi", [])
+        txt_err, err_msg = cns_control._call_gemini_provider({"provider": "gemini", "model": "gemini-2.5-flash"}, "{}", "hi", [])
         assert txt_err is None
         assert "HTTP 429" in err_msg and "Rate limit exceeded" in err_msg
 
@@ -226,39 +226,39 @@ def test_eos_control_gemini_quoting_thinking_budget_and_http_errors(monkeypatch:
         io.BytesIO(b"upstream overloaded"),
     )
     with patch("urllib.request.urlopen", side_effect=http_502):
-        txt_a, err_a = eos_control._call_anthropic_provider({"provider": "anthropic"}, "{}", "hi", [])
+        txt_a, err_a = cns_control._call_anthropic_provider({"provider": "anthropic"}, "{}", "hi", [])
         assert txt_a is None
         assert "HTTP 502" in err_a and "upstream overloaded" in err_a
 
     with patch("urllib.request.urlopen", return_value=_FakeResp({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": '{"rep'}]}}]})):
-        txt_t, err_t = eos_control._call_gemini_provider({"provider": "gemini", "model": "gemini-2.5-flash"}, "{}", "hi", [])
+        txt_t, err_t = cns_control._call_gemini_provider({"provider": "gemini", "model": "gemini-2.5-flash"}, "{}", "hi", [])
         assert txt_t is None and "MAX_TOKENS" in err_t
 
 
-def test_eos_control_assistant_counts_refreshed(tmp_path: Path) -> None:
+def test_cns_control_assistant_counts_refreshed(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
     _create_epic_with_cards(repo)
-    snap = eos_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
-    res_new = eos_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
+    snap = cns_site.site_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    res_new = cns_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
     assert "28 templates" in res_new["reply"]
     assert "19 blueprints" in res_new["reply"]
     assert "45 operational handbooks" in res_new["reply"]
 
-    res_des = eos_control.handle_chat_message(repo, snap, "Tell me about /eos-design", writable=False)
+    res_des = cns_control.handle_chat_message(repo, snap, "Tell me about /cns-design", writable=False)
     assert "28 templates" in res_des["reply"]
     assert "19 blueprints" in res_des["reply"]
     assert "45 operational handbooks" in res_des["reply"]
 
 
 # ---------------------------------------------------------------------------
-# 2. eos_site.py HTTP Policy Studio, Settings, Security & Lifecycle Endpoints
+# 2. cns_site.py HTTP Policy Studio, Settings, Security & Lifecycle Endpoints
 # ---------------------------------------------------------------------------
 
 
-def test_eos_site_policy_studio_prompt_settings_env_and_security_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cns_site_policy_studio_prompt_settings_env_and_security_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _init_git_repo(tmp_path)
     ep = _create_epic_with_cards(repo)
-    eos_human_wait.request_human_wait(
+    cns_human_wait.request_human_wait(
         repo,
         ep.name,
         "S1-01",
@@ -268,10 +268,10 @@ def test_eos_site_policy_studio_prompt_settings_env_and_security_guards(tmp_path
     )
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-dummy-test-value-not-real")
-    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
-    hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+    hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
     try:
         # 1. Policy Studio wizard honors prompt (daily cap, mode, tier, preset, /help)
         st, wiz = _http_call(
@@ -329,13 +329,13 @@ def test_eos_site_policy_studio_prompt_settings_env_and_security_guards(tmp_path
             srv,
             "POST",
             "/api/card/resume-human",
-            headers={"X-EOS-CSRF": "wrong"},
+            headers={"X-SwarmCNS-CSRF": "wrong"},
             body_json={"epic_id": ep.name, "card_id": "S1-01"},
         )
         assert st_403_csrf == 403
 
         # Oversized body (> MAX_POST_BYTES) -> 413
-        oversized = b'{"x":"' + (b"a" * (eos_site.MAX_POST_BYTES + 32)) + b'"}'
+        oversized = b'{"x":"' + (b"a" * (cns_site.MAX_POST_BYTES + 32)) + b'"}'
         st_413, err_413 = _http_call(
             srv,
             "POST",
@@ -366,21 +366,21 @@ def test_eos_site_policy_studio_prompt_settings_env_and_security_guards(tmp_path
         srv.server_close()
 
 
-def test_eos_site_rejects_non_loopback_bind(tmp_path: Path) -> None:
+def test_cns_site_rejects_non_loopback_bind(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
     with pytest.raises(ValueError, match="loopback"):
-        eos_site.create_live_server(repo, host="0.0.0.0", port=0, writable=False, epic_mod=epic_mod)
+        cns_site.create_live_server(repo, host="0.0.0.0", port=0, writable=False, epic_mod=epic_mod)
 
 
 # ---------------------------------------------------------------------------
-# 3. eos_top.py Empty-Repo Onboarding Banner
+# 3. cns_top.py Empty-Repo Onboarding Banner
 # ---------------------------------------------------------------------------
 
 
-def test_eos_top_empty_repo_shows_onboarding_hint(tmp_path: Path) -> None:
+def test_cns_top_empty_repo_shows_onboarding_hint(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path)
-    snap = eos_top.collect_top_snapshot(repo, force=True)
-    rendered = eos_top.render_plain_snapshot(snap, width=100, no_color=True)
+    snap = cns_top.collect_top_snapshot(repo, force=True)
+    rendered = cns_top.render_plain_snapshot(snap, width=100, no_color=True)
     assert "Onboarding: No EOS epics found" in rendered
     assert "eos init" in rendered
 

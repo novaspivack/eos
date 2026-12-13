@@ -1,0 +1,14 @@
+# Verified by SwarmCNS — PR & Direct-Push Proof Gate Workflow (Copy to .github/workflows/cns-pr-proof.yml)
+name: Verified by SwarmCNS
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+jobs:
+  eos-proof:
+    uses: swarmcns/swarmcns/.github/workflows/cns-pr-proof-reusable.yml@v2
