@@ -3255,6 +3255,88 @@ def _card_attr(card: Any, key: str, default: Any = None) -> Any:
     return meta.get(key, default)
 
 
+def _resolve_card_epic_and_uid(
+    epic_root: Path | str | None,
+    card: Any,
+    raw_card_id: str,
+) -> tuple[str, str, str]:
+    """Resolve ``(epic_id, bare_card_id, card_uid)`` from ``epic_root`` and ``card`` metadata."""
+    bare_cid = str(raw_card_id or "").strip()
+    epic_id = ""
+    if "/" in bare_cid:
+        left, right = bare_cid.split("/", 1)
+        epic_id = left.strip()
+        bare_cid = right.strip()
+
+    if epic_root is not None and str(epic_root).strip():
+        ep_path = Path(epic_root).expanduser()
+        if ep_path.name in ("_cns", "_eos"):
+            ep_path = ep_path.parent
+        epic_id = cns_config.epic_display_name(ep_path).strip()
+
+    if not epic_id:
+        epic_id = str(
+            _card_attr(card, "epic_id", "") or _card_attr(card, "epic", "") or ""
+        ).strip()
+
+    raw_uid = str(
+        _card_attr(card, "card_uid", "") or _card_attr(card, "uid", "") or ""
+    ).strip()
+    if raw_uid and "/" in raw_uid:
+        u_ep, u_cid = raw_uid.split("/", 1)
+        if not epic_id:
+            epic_id = u_ep.strip()
+        if not bare_cid:
+            bare_cid = u_cid.strip()
+
+    if not epic_id:
+        cpath = getattr(card, "path", None)
+        if isinstance(cpath, Path) and cpath.parent.name == "work" and cpath.parent.parent.name in ("_cns", "_eos"):
+            epic_id = cns_config.epic_display_name(cpath.parent.parent.parent).strip()
+
+    card_uid = f"{epic_id}/{bare_cid}" if (epic_id and bare_cid) else ""
+    return epic_id, bare_cid, card_uid
+
+
+def _matches_card_scope(
+    refs: Any,
+    *,
+    entry_epic: str,
+    card_id: str,
+    epic_id: str,
+    card_uid: str,
+    empty_matches: bool = False,
+) -> bool:
+    """Match ``card_uid`` first, falling back to bare ``card_id`` only when epic metadata is absent."""
+    clean_refs = [str(r).strip() for r in (refs or ()) if str(r).strip()]
+    clean_entry_epic = str(entry_epic or "").strip()
+    if not clean_refs:
+        if not empty_matches:
+            return False
+        if clean_entry_epic and epic_id:
+            return clean_entry_epic == epic_id
+        return True
+
+    qualified_refs = {r for r in clean_refs if "/" in r}
+    bare_refs = {r for r in clean_refs if "/" not in r}
+    if card_uid:
+        if card_uid in qualified_refs:
+            return True
+        if card_id and card_id in bare_refs:
+            if clean_entry_epic:
+                return clean_entry_epic == epic_id
+            if any(q.endswith(f"/{card_id}") for q in qualified_refs):
+                return False
+            return True
+        return False
+
+    if card_id and card_id in bare_refs:
+        return True
+    if card_id and any(q.rsplit("/", 1)[-1] == card_id for q in qualified_refs):
+        return True
+    return False
+
+
 def resolve_blocking_decisions(
     repo_root: Path | str,
     epic_root: Path | str | None,
@@ -3272,9 +3354,9 @@ def resolve_blocking_decisions(
 
     Lock-free read over crash-atomic JSON so callers inside ``epic_lock`` never nest locks.
     """
-    _ = epic_root
     root = _resolve_primary_root(repo_root)
-    card_id = str(_card_attr(card, "id", "") or "").strip()
+    raw_card_id = str(_card_attr(card, "id", "") or "").strip()
+    epic_id, card_id, card_uid = _resolve_card_epic_and_uid(epic_root, card, raw_card_id)
     card_owns = cns_board.normalize_owned_paths(list(_card_attr(card, "owns_paths", []) or []))
     cards_map = all_cards if isinstance(all_cards, dict) else {}
 
@@ -3288,7 +3370,7 @@ def resolve_blocking_decisions(
                 "status": "fail_closed",
                 "block_type": "governance_error",
                 "reason": str(exc),
-                "via_card": card_id,
+                "via_card": card_uid or card_id,
                 "dispute_stage": 4,
             }
         ]
@@ -3298,15 +3380,25 @@ def resolve_blocking_decisions(
     try:
         fence = _load_private_json_doc(root, _ROLLBACK_FENCE_REL, {"active": False})
         if isinstance(fence, dict) and fence.get("active"):
-            f_cards = set(str(c) for c in (fence.get("affected_cards") or []))
-            if not f_cards or card_id in f_cards:
-                f_dec = str(fence.get("decision_id") or "DEC-ROLLBACK-FENCE")
+            f_dec = str(fence.get("decision_id") or "DEC-ROLLBACK-FENCE").strip() or "DEC-ROLLBACK-FENCE"
+            fence_epic = str(fence.get("epic") or fence.get("epic_id") or "").strip()
+            if not fence_epic and isinstance(ledger_decs.get(f_dec), dict):
+                fence_epic = str(ledger_decs[f_dec].get("epic") or "").strip()
+            f_refs = list(fence.get("affected_card_uids") or []) + list(fence.get("affected_cards") or [])
+            if _matches_card_scope(
+                f_refs,
+                entry_epic=fence_epic,
+                card_id=card_id,
+                epic_id=epic_id,
+                card_uid=card_uid,
+                empty_matches=True,
+            ):
                 blockers[f_dec] = {
                     "decision_id": f_dec,
                     "status": "rollback_fence_active",
                     "block_type": "rollback_fence",
                     "reason": str(fence.get("reason") or f"Rollback fence active for {f_dec}"),
-                    "via_card": card_id,
+                    "via_card": card_uid or card_id,
                     "dispute_stage": 4,
                 }
     except MandateError as exc:
@@ -3316,13 +3408,19 @@ def resolve_blocking_decisions(
                 "status": "fail_closed",
                 "block_type": "governance_error",
                 "reason": str(exc),
-                "via_card": card_id,
+                "via_card": card_uid or card_id,
                 "dispute_stage": 4,
             }
         ]
 
     def _is_unresolved_dec(dec_id: str) -> tuple[bool, str, dict[str, Any]]:
-        ld = ledger_decs.get(dec_id)
+        ld = ledger_decs.get(f"{epic_id}/{dec_id}") if epic_id else None
+        if not isinstance(ld, dict):
+            cand_ld = ledger_decs.get(dec_id)
+            if isinstance(cand_ld, dict):
+                ld_epic = str(cand_ld.get("epic") or "").strip()
+                if not epic_id or not ld_epic or ld_epic == epic_id:
+                    ld = cand_ld
         if isinstance(ld, dict):
             st = str(ld.get("status") or "pending")
             if st in ("pending", "open", "rolled_back"):
@@ -3425,14 +3523,23 @@ def resolve_blocking_decisions(
         st = str(ld.get("status") or "pending")
         if st not in ("pending", "open", "rolled_back"):
             continue
-        if card_id and card_id in (ld.get("blocked_cards") or []):
+        ld_epic = str(ld.get("epic") or "").strip()
+        blocked_refs = list(ld.get("blocked_card_uids") or []) + list(ld.get("blocked_cards") or [])
+        if _matches_card_scope(
+            blocked_refs,
+            entry_epic=ld_epic,
+            card_id=card_id,
+            epic_id=epic_id,
+            card_uid=card_uid,
+            empty_matches=False,
+        ):
             _add_blocker(
                 dec_id,
                 st,
                 "rolled_back" if st == "rolled_back" else "direct",
-                card_id,
+                card_uid or card_id,
                 ld,
-                f"Card {card_id} explicitly blocked by {st} decision {dec_id}",
+                f"Card {card_uid or card_id} explicitly blocked by {st} decision {dec_id}",
             )
         tpaths = cns_board.normalize_owned_paths(list(ld.get("target_paths") or []))
         if card_owns and tpaths and cns_board.find_path_overlaps(card_owns, tpaths):
@@ -3440,7 +3547,7 @@ def resolve_blocking_decisions(
                 dec_id,
                 st,
                 "owns_paths",
-                card_id,
+                card_uid or card_id,
                 ld,
                 f"Overlapping owns_paths with {st} decision {dec_id}",
             )
@@ -3457,7 +3564,7 @@ def resolve_blocking_decisions(
                 cid,
                 cst,
                 "owns_paths",
-                card_id,
+                card_uid or card_id,
                 {"title": str(_card_attr(c_obj, "title", cid) or cid), "dispute_stage": 4},
                 f"Overlapping owns_paths with open decision card {cid}",
             )

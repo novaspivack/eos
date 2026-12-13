@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import re
@@ -1398,7 +1399,7 @@ def spawn_worktree(
     parent_branch: str | None = None,
     record_lineage: bool = True,
 ) -> dict[str, Any]:
-    """Create a sibling worktree ``../<repo>-wt-<card_slug>-e<epoch>`` on ``<branch_prefix>/<epic_id>/<card_id>``."""
+    """Create a sibling worktree ``../<repo>-wt-<epic_slug>-<card_slug>-e<epoch>`` on ``<branch_prefix>/<epic_id>/<card_id>``."""
     primary = resolve_primary_repo_root(repo_root)
     if resolve_git_common_dir(primary) is None:
         raise WorktreeError(f"Repository {primary} is not a Git repository")
@@ -1440,8 +1441,14 @@ def spawn_worktree(
     else:
         parent_dir = _realpath_path(primary.parent)
 
-    card_slug = re.sub(r"[^A-Za-z0-9._-]+", "-", safe_card).strip("-")
-    wt_dir = parent_dir / f"{primary.name}-wt-{card_slug}-e{epoch_num}"
+    epic_slug = re.sub(r"[^A-Za-z0-9._-]+", "-", safe_epic).strip(".-") or "epic"
+    card_slug = re.sub(r"[^A-Za-z0-9._-]+", "-", safe_card).strip(".-") or "card"
+    dir_name = f"{primary.name}-wt-{epic_slug}-{card_slug}-e{epoch_num}"
+    if len(dir_name) > 200:
+        epic_hash = hashlib.sha256(safe_epic.encode("utf-8")).hexdigest()[:8]
+        short_epic = (epic_slug[:48].rstrip(".-") or "epic") + f"-{epic_hash}"
+        dir_name = f"{primary.name}-wt-{short_epic}-{card_slug}-e{epoch_num}"
+    wt_dir = parent_dir / dir_name
     if wt_dir.exists() or wt_dir.is_symlink():
         raise WorktreeError(f"Target worktree path already exists: {wt_dir}")
 

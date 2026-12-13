@@ -805,29 +805,92 @@ def resolve_single_owner_authority(
     }
 
 
+def _extract_event_epic_and_card(ev: Mapping[str, Any]) -> tuple[str, str, str]:
+    """Extract ``(epic_id, card_id, card_uid)`` from a dispatch/reflex/attempt event."""
+    eid = str(ev.get("epic_id") or ev.get("epic") or "").strip()
+    cid = str(ev.get("card_id") or ev.get("card") or "").strip()
+    cuid = str(ev.get("card_uid") or "").strip()
+    if cuid and "/" in cuid:
+        left, right = cuid.split("/", 1)
+        eid = eid or left.strip()
+        cid = cid or right.strip()
+    if cid and "/" in cid:
+        left, right = cid.split("/", 1)
+        eid = eid or left.strip()
+        cid = right.strip()
+    if not cid or not eid:
+        for key in ("card_hop_key", "target_key", "chain_id"):
+            raw = str(ev.get(key) or "").strip()
+            if not raw:
+                continue
+            for pfx in ("card:", "wake_on:"):
+                if raw.startswith(pfx):
+                    raw = raw[len(pfx) :].strip()
+            if raw.startswith(("board:", "budget:", "schedule:", "/")):
+                continue
+            if "/" in raw:
+                left, right = raw.split("/", 1)
+                left_s = left.strip()
+                right_s = right.strip()
+                if right_s:
+                    eid = eid or left_s
+                    cid = cid or right_s
+                    break
+    eff_uid = f"{eid}/{cid}" if (eid and cid) else ""
+    return eid, cid, eff_uid
+
+
 def _extract_event_card_id(ev: Mapping[str, Any]) -> str:
-    direct = str(ev.get("card_id") or ev.get("card") or "").strip()
-    if direct:
-        return direct
-    for key in ("card_hop_key", "target_key", "chain_id"):
-        raw = str(ev.get(key) or "").strip()
-        if not raw:
-            continue
-        if raw.startswith("card:"):
-            raw = raw[len("card:") :].strip()
-        if raw.startswith(("board:", "budget:", "schedule:", "/")):
-            continue
-        if "/" in raw:
-            part = raw.rsplit("/", 1)[-1].strip()
-            if part:
-                return part
-    return ""
+    _, cid, _ = _extract_event_epic_and_card(ev)
+    return cid
+
+
+def _normalize_card_target(
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    card_uid: str | None = None,
+) -> tuple[str, str, str]:
+    """Normalize ``(epic_id, card_id, card_uid)`` filter arguments."""
+    target_uid = str(card_uid or "").strip()
+    target_epic = str(epic_id or "").strip()
+    target_card = str(card_id or "").strip()
+    if "/" in target_card:
+        left, right = target_card.split("/", 1)
+        target_uid = target_uid or target_card
+        target_epic = target_epic or left.strip()
+        target_card = right.strip()
+    if target_uid and "/" in target_uid:
+        left, right = target_uid.split("/", 1)
+        target_epic = target_epic or left.strip()
+        target_card = target_card or right.strip()
+    if target_epic and target_card and not target_uid:
+        target_uid = f"{target_epic}/{target_card}"
+    return target_epic, target_card, target_uid
+
+
+def _event_matches_card_target(
+    ev_epic: str,
+    ev_card: str,
+    *,
+    target_epic: str,
+    target_card: str,
+) -> bool:
+    """Match by ``(epic_id, card_id)``, falling back only when legacy records lack epic metadata."""
+    if not ev_card:
+        return False
+    if target_card and ev_card != target_card:
+        return False
+    if target_epic and ev_epic and ev_epic != target_epic:
+        return False
+    return True
 
 
 def collect_dispatch_cycle_history(
     repo_root: Path | str,
     *,
     card_id: str | None = None,
+    epic_id: str | None = None,
+    card_uid: str | None = None,
 ) -> list[dict[str, Any]]:
     """Collect offline dispatch/fail/rewind cycle history from reflex, autopilot journal, and rewind attempts."""
     root = Path(repo_root).expanduser().resolve()
@@ -840,7 +903,7 @@ def collect_dispatch_cycle_history(
     except OSError:
         return []
 
-    clean_card = str(card_id or "").strip()
+    target_epic, target_card, _target_uid = _normalize_card_target(card_id, epic_id, card_uid)
     events: list[dict[str, Any]] = []
 
     rx_state = _read_safe_json_nofollow(local_dir / "reflex_state.json", root)
@@ -848,11 +911,15 @@ def collect_dispatch_cycle_history(
         for item in rx_state.get("dedup_history") or ():
             if not isinstance(item, Mapping):
                 continue
-            cid = _extract_event_card_id(item)
-            if not cid or (clean_card and cid != clean_card):
+            eid, cid, cuid = _extract_event_epic_and_card(item)
+            if not _event_matches_card_target(eid, cid, target_epic=target_epic, target_card=target_card):
                 continue
             ev = dict(item)
             ev["card_id"] = cid
+            if eid:
+                ev["epic_id"] = eid
+            if cuid:
+                ev["card_uid"] = cuid
             if not ev.get("phase"):
                 ev["phase"] = "reflex"
             events.append(ev)
@@ -862,15 +929,15 @@ def collect_dispatch_cycle_history(
         for entry in journal_doc["entries"].values():
             if not isinstance(entry, Mapping):
                 continue
-            cid = str(entry.get("card_id") or "").strip()
-            if not cid or (clean_card and cid != clean_card):
+            eid, cid, cuid = _extract_event_epic_and_card(entry)
+            if not _event_matches_card_target(eid, cid, target_epic=target_epic, target_card=target_card):
                 continue
-            eid = str(entry.get("epic_id") or "").strip()
             created_at = entry.get("created_at") or entry.get("updated_at")
             events.append(
                 {
                     "card_id": cid,
                     "epic_id": eid,
+                    **({"card_uid": cuid} if cuid else {}),
                     "phase": "autopilot",
                     "timestamp": created_at,
                 }
@@ -882,6 +949,7 @@ def collect_dispatch_cycle_history(
                     {
                         "card_id": cid,
                         "epic_id": eid,
+                        **({"card_uid": cuid} if cuid else {}),
                         "phase": "fail",
                         "timestamp": updated_at,
                     }
@@ -891,6 +959,7 @@ def collect_dispatch_cycle_history(
                     {
                         "card_id": cid,
                         "epic_id": eid,
+                        **({"card_uid": cuid} if cuid else {}),
                         "phase": "rewind",
                         "timestamp": updated_at,
                     }
@@ -906,19 +975,26 @@ def collect_dispatch_cycle_history(
                     for card_dir in sorted(ep_dir.iterdir()):
                         if card_dir.is_symlink() or not card_dir.is_dir():
                             continue
-                        if clean_card and card_dir.name != clean_card:
+                        if target_card and card_dir.name != target_card:
                             continue
                         for jf in sorted(card_dir.glob("epoch_*.json")):
                             rec = _read_safe_json_nofollow(jf, root)
                             if not isinstance(rec, Mapping):
                                 continue
                             rcid = str(rec.get("card_id") or card_dir.name).strip()
-                            if clean_card and rcid != clean_card:
+                            reid = str(rec.get("epic_id") or ep_dir.name).strip()
+                            if not _event_matches_card_target(
+                                reid,
+                                rcid,
+                                target_epic=target_epic,
+                                target_card=target_card,
+                            ):
                                 continue
                             events.append(
                                 {
                                     "card_id": rcid,
-                                    "epic_id": str(rec.get("epic_id") or ep_dir.name).strip(),
+                                    "epic_id": reid,
+                                    **({"card_uid": f"{reid}/{rcid}"} if reid and rcid else {}),
                                     "phase": "rewind",
                                     "timestamp": rec.get("archived_at") or rec.get("created_at") or jf.stat().st_mtime,
                                 }
@@ -933,17 +1009,19 @@ def detect_cyclic_dispatch_deadlock(
     history_events: Iterable[Mapping[str, Any]],
     *,
     card_id: str | None,
+    epic_id: str | None = None,
+    card_uid: str | None = None,
     max_cycles: int = 2,
     window_seconds: int = 3600,
 ) -> dict[str, Any]:
     """Detect cyclic ``reflex -> autopilot -> fail -> rewind -> reflex`` deadlocks.
 
-    Filters ``history_events`` to ``card_id`` (if given) within the rolling
+    Filters ``history_events`` to ``card_uid`` / ``(epic_id, card_id)`` (if given) within the rolling
     ``window_seconds`` window anchored at the newest timestamp in the filtered
     stream (deterministic without wall-clock dependence). Counts closed failure/rewind
     dispatch cycles and trips when ``cycle_count >= max(1, max_cycles)``.
     """
-    clean_card = str(card_id or "").strip()
+    target_epic, clean_card, target_uid = _normalize_card_target(card_id, epic_id, card_uid)
     eff_max_cycles = max(1, int(max_cycles)) if not isinstance(max_cycles, bool) else 2
     eff_window = max(1, int(window_seconds)) if not isinstance(window_seconds, bool) else 3600
 
@@ -951,10 +1029,12 @@ def detect_cyclic_dispatch_deadlock(
     for idx, ev in enumerate(history_events or ()):
         if not isinstance(ev, Mapping):
             continue
-        ev_card = _extract_event_card_id(ev)
+        ev_epic, ev_card, _ev_uid = _extract_event_epic_and_card(ev)
         if clean_card and ev_card and ev_card != clean_card:
             continue
         if clean_card and not ev_card:
+            continue
+        if target_epic and ev_epic and ev_epic != target_epic:
             continue
         ts = None
         for tkey in ("timestamp", "ts", "at", "created_at"):
@@ -1005,20 +1085,23 @@ def detect_cyclic_dispatch_deadlock(
             cycle_count += 1
 
     detected = cycle_count >= eff_max_cycles
+    label = target_uid or clean_card or "<card>"
     if detected:
         reason = (
             f"Detected {cycle_count} cyclic dispatch/fail/rewind iteration(s) for "
-            f"{clean_card or '<card>'} within {eff_window}s (threshold={eff_max_cycles}); halting loop."
+            f"{label} within {eff_window}s (threshold={eff_max_cycles}); halting loop."
         )
     else:
         reason = (
             f"No cyclic deadlock ({cycle_count}/{eff_max_cycles} cycle(s) observed for "
-            f"{clean_card or '<card>'} within {eff_window}s)."
+            f"{label} within {eff_window}s)."
         )
 
     return {
         "cyclic_loop_detected": detected,
         "card_id": clean_card or None,
+        "epic_id": target_epic or None,
+        "card_uid": target_uid or None,
         "cycle_count": cycle_count,
         "max_cycles": eff_max_cycles,
         "window_seconds": eff_window,
@@ -1087,7 +1170,11 @@ def route_control_event(
     disk_quarantined = _check_card_quarantined_on_disk(root, card_id)
     eff_quarantined = bool(item_quarantined or (norm_event in _QUARANTINE_EVENT_KINDS) or disk_quarantined)
 
-    cycle_info = detect_cyclic_dispatch_deadlock(history_events, card_id=card_id)
+    cycle_info = detect_cyclic_dispatch_deadlock(
+        history_events,
+        card_id=card_id,
+        epic_id=clean_target_epic or None,
+    )
     cyclic_detected = bool(cycle_info["cyclic_loop_detected"])
 
     authority = resolve_single_owner_authority(topology, norm_event)

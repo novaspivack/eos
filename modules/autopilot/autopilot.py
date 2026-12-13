@@ -170,8 +170,14 @@ def is_board_paused(repo_root: Path | str) -> bool:
         return True
 
 
-def is_rollback_fence_active(repo_root: Path | str, *, card_id: str | None = None) -> bool:
-    """Return True if ``.eos-local/rollback_fence.json`` is active (or corrupt/symlinked)."""
+def is_rollback_fence_active(
+    repo_root: Path | str,
+    *,
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    card_uid: str | None = None,
+) -> bool:
+    """Return True if ``.eos-local/rollback_fence.json`` is active for the target card/epic (or corrupt/symlinked)."""
     root = cns_worktree.resolve_primary_repo_root(Path(repo_root).expanduser().resolve())
     try:
         fence = cns_mandates._load_private_json_doc(root, cns_mandates._ROLLBACK_FENCE_REL, {"active": False})
@@ -181,10 +187,67 @@ def is_rollback_fence_active(repo_root: Path | str, *, card_id: str | None = Non
         return True
     if not bool(fence.get("active", False)):
         return False
-    affected = {str(c).strip() for c in (fence.get("affected_cards") or []) if str(c).strip()}
-    if not affected or card_id is None:
+
+    clean_uid = str(card_uid or "").strip()
+    clean_epic = str(epic_id or "").strip()
+    clean_cid = str(card_id or "").strip()
+    if "/" in clean_cid:
+        left, right = clean_cid.split("/", 1)
+        clean_uid = clean_uid or clean_cid
+        clean_epic = clean_epic or left.strip()
+        clean_cid = right.strip()
+    if clean_uid and "/" in clean_uid:
+        left, right = clean_uid.split("/", 1)
+        clean_epic = clean_epic or left.strip()
+        clean_cid = clean_cid or right.strip()
+    if clean_epic and clean_cid and not clean_uid:
+        clean_uid = f"{clean_epic}/{clean_cid}"
+
+    fence_epic = str(fence.get("epic") or fence.get("epic_id") or "").strip()
+    f_dec = str(fence.get("decision_id") or "").strip()
+    if not fence_epic and f_dec:
+        try:
+            ledger = cns_mandates._load_private_json_doc(
+                root,
+                cns_mandates._DECISION_LEDGER_REL,
+                {"schema_version": 1, "decisions": {}},
+            )
+            decs = ledger.get("decisions") if isinstance(ledger, dict) else {}
+            if isinstance(decs, dict) and isinstance(decs.get(f_dec), dict):
+                fence_epic = str(decs[f_dec].get("epic") or "").strip()
+        except Exception:  # noqa: BLE001
+            return True
+
+    f_refs = [
+        str(c).strip()
+        for c in (list(fence.get("affected_card_uids") or []) + list(fence.get("affected_cards") or []))
+        if str(c).strip()
+    ]
+    if clean_cid or clean_uid:
+        return cns_mandates._matches_card_scope(
+            f_refs,
+            entry_epic=fence_epic,
+            card_id=clean_cid,
+            epic_id=clean_epic,
+            card_uid=clean_uid,
+            empty_matches=True,
+        )
+
+    if not f_refs:
+        if clean_epic and fence_epic:
+            return fence_epic == clean_epic
         return True
-    return str(card_id).strip() in affected
+    if clean_epic:
+        qualified_refs = {r for r in f_refs if "/" in r}
+        bare_refs = {r for r in f_refs if "/" not in r}
+        if any(q.startswith(f"{clean_epic}/") for q in qualified_refs):
+            return True
+        if fence_epic:
+            return fence_epic == clean_epic
+        if qualified_refs and not bare_refs:
+            return False
+        return True
+    return True
 
 
 def _load_ap_v2_limits(
@@ -1464,6 +1527,7 @@ def tombstone_results_ledger(
     decision_id: str,
     *,
     reason: str = "",
+    epic_id: str | None = None,
 ) -> dict[str, Any]:
     """Tombstone ``ResultsLedger`` entries affected by a causal decision rollback."""
     return cns_autopilot_kernel.tombstone_results_ledger(
@@ -1471,6 +1535,7 @@ def tombstone_results_ledger(
         card_ids,
         decision_id,
         reason=reason,
+        epic_id=epic_id,
     )
 
 
@@ -1874,7 +1939,7 @@ def _execute_claimed_card_worker(
             return "mandate_epoch_error"
         if int(live_epoch) != int(initial_mandate_epoch):
             return "mandate_epoch_changed"
-        if is_rollback_fence_active(primary_root, card_id=card.id):
+        if is_rollback_fence_active(primary_root, card_id=card.id, epic_id=ep.name, card_uid=card_uid):
             return "rollback_fence_active"
         live_budget = evaluate_budget_state(
             primary_root,
@@ -2258,7 +2323,15 @@ def _execute_claimed_card_worker(
                         max_card_files=max_card_files,
                         max_card_loc=max_card_loc,
                         kill_switch_clear=not is_kill_switch_active(primary_root),
-                        freeze_clear=not (cns_mandates.is_autopilot_frozen(primary_root) or is_rollback_fence_active(primary_root, card_id=card.id)),
+                        freeze_clear=not (
+                            cns_mandates.is_autopilot_frozen(primary_root)
+                            or is_rollback_fence_active(
+                                primary_root,
+                                card_id=card.id,
+                                epic_id=ep.name,
+                                card_uid=card_uid,
+                            )
+                        ),
                     )
                     if sh_eval["allow"]:
                         cns_autopilot_kernel.record_wave_history_event(
@@ -2345,7 +2418,15 @@ def _execute_claimed_card_worker(
                         max_card_files=max_card_files,
                         max_card_loc=max_card_loc,
                         kill_switch_clear=not is_kill_switch_active(primary_root),
-                        freeze_clear=not (cns_mandates.is_autopilot_frozen(primary_root) or is_rollback_fence_active(primary_root, card_id=card.id)),
+                        freeze_clear=not (
+                            cns_mandates.is_autopilot_frozen(primary_root)
+                            or is_rollback_fence_active(
+                                primary_root,
+                                card_id=card.id,
+                                epic_id=ep.name,
+                                card_uid=card_uid,
+                            )
+                        ),
                     )
                     if sh_eval["allow"]:
                         cns_autopilot_kernel.record_wave_history_event(
@@ -2757,7 +2838,6 @@ def dispatch_epic(
     ks_active = is_kill_switch_active(primary_root)
     paused = is_board_paused(primary_root)
     frozen = cns_mandates.is_autopilot_frozen(primary_root)
-    fence_active = is_rollback_fence_active(primary_root, card_id=card_id)
     canary_active = cns_mandates.is_canary_active(primary_root)
     cooloff_state = cns_mandates.get_cooloff_state(primary_root)
     eff_auto_pr = (
@@ -2812,6 +2892,24 @@ def dispatch_epic(
         exclude_private=exclude_private,
         repo_root=primary_root,
     ) if available_slots > 0 else []
+    if candidates:
+        fence_active = all(
+            is_rollback_fence_active(
+                primary_root,
+                card_id=c.id,
+                epic_id=ep.name,
+                card_uid=f"{ep.name}/{c.id}",
+            )
+            for ep, c, _ in candidates
+        )
+    elif len(epics) == 1:
+        fence_active = is_rollback_fence_active(
+            primary_root,
+            card_id=card_id,
+            epic_id=epics[0].name,
+        )
+    else:
+        fence_active = is_rollback_fence_active(primary_root, card_id=card_id)
 
     # Determine required capability for the requested runner / mode.
     is_dry_noop = bool(dry_run and runner_spec.name in ("dry-run", "mock"))
@@ -2905,6 +3003,11 @@ def dispatch_epic(
         else (epics[0].name if epics else None)
     )
     target_cid_for_gate = candidates[0][1].id if candidates else card_id
+    target_cuid_for_gate = (
+        f"{target_epic_for_gate}/{target_cid_for_gate}"
+        if target_epic_for_gate and target_cid_for_gate and "/" not in str(target_cid_for_gate)
+        else target_cid_for_gate
+    )
     target_swarm_post_verify = False
     if target_epic_for_gate:
         te_cf = target_epic_for_gate.casefold()
@@ -2917,11 +3020,15 @@ def dispatch_epic(
         cycle_hist = cns_control_loops.collect_dispatch_cycle_history(
             primary_root,
             card_id=target_cid_for_gate,
+            epic_id=target_epic_for_gate,
+            card_uid=target_cuid_for_gate,
         )
         cyclic_loop_detected = bool(
             cns_control_loops.detect_cyclic_dispatch_deadlock(
                 cycle_hist,
                 card_id=target_cid_for_gate,
+                epic_id=target_epic_for_gate,
+                card_uid=target_cuid_for_gate,
             ).get("cyclic_loop_detected")
         )
 
@@ -3116,12 +3223,23 @@ def dispatch_epic(
         )
         if not card_ok:
             continue
-        if is_rollback_fence_active(primary_root, card_id=card.id):
+        cand_uid = f"{ep.name}/{card.id}"
+        if is_rollback_fence_active(primary_root, card_id=card.id, epic_id=ep.name, card_uid=cand_uid):
             continue
         if cns_control_loops._check_epic_post_verify_on_disk(primary_root, ep.name):
             continue
-        cand_hist = cns_control_loops.collect_dispatch_cycle_history(primary_root, card_id=card.id)
-        if cns_control_loops.detect_cyclic_dispatch_deadlock(cand_hist, card_id=card.id).get("cyclic_loop_detected"):
+        cand_hist = cns_control_loops.collect_dispatch_cycle_history(
+            primary_root,
+            card_id=card.id,
+            epic_id=ep.name,
+            card_uid=cand_uid,
+        )
+        if cns_control_loops.detect_cyclic_dispatch_deadlock(
+            cand_hist,
+            card_id=card.id,
+            epic_id=ep.name,
+            card_uid=cand_uid,
+        ).get("cyclic_loop_detected"):
             continue
         eligible_candidates.append((ep, card, is_priv, p_spec_loop, cand_profile, route_loop))
 
@@ -3506,7 +3624,24 @@ def dispatch_from_reflex(
     ks_active = is_kill_switch_active(primary_root)
     paused = is_board_paused(primary_root)
     frozen = cns_mandates.is_autopilot_frozen(primary_root)
-    fence_active = is_rollback_fence_active(primary_root, card_id=card_id)
+    eff_reflex_epic = ""
+    eff_reflex_uid = None
+    if isinstance(reflex_event, Mapping):
+        eff_reflex_epic = str(reflex_event.get("epic_id") or reflex_event.get("epic") or "").strip()
+        raw_ruid = str(reflex_event.get("card_uid") or "").strip()
+        if raw_ruid:
+            eff_reflex_uid = raw_ruid
+    if not eff_reflex_epic and epic_path is not None and str(epic_path).strip():
+        ep_p = Path(epic_path).expanduser()
+        if ep_p.name in ("_cns", "_eos"):
+            ep_p = ep_p.parent
+        eff_reflex_epic = cns_config.epic_display_name(ep_p).strip()
+    fence_active = is_rollback_fence_active(
+        primary_root,
+        card_id=card_id,
+        epic_id=eff_reflex_epic or None,
+        card_uid=eff_reflex_uid,
+    )
     if frozen or ks_active or paused or fence_active:
         deny_reason = (
             "deny_autopilot_frozen"
