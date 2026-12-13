@@ -113,7 +113,7 @@ Verified all 5 fail-closed preflight refusals (`exit_code=2`, `$0.00` spent) in 
 | **F-05** | **P1** | Built-in runner defaults omit write permissions (`codex exec`, `claude --print`) and `agy run` binary is absent on `PATH` | `modules/autopilot/runners.py:310-333` | **Patch** |
 | **F-06** | **P2** | Repo-wide `.cns-local/decision_ledger.json` cross-epic card ID & decision ID collision | `framework/cns_mandates.py:566,2950-3043,3275,3422-3436` | **Patch** |
 | **F-07** | **P2** | `kill-switch clear` leaves `.cns-board/` paused without resuming or surfacing `board_paused=true` | `framework/cns_board.py:4393-4424,4851-4892`, `framework/epic.py:24434-24447`, `modules/autopilot/autopilot.py:3450,3507` | **Patch** |
-| **F-08** | **P2** | Single-card failure in `dispatch_multi_wave()` halts all remaining waves + zero `cns_leases` integration | `modules/autopilot/autopilot.py:3467-3468` (plus zero `cns_leases` calls in `modules/autopilot/`) | **Patch + Follow-on Epic** |
+| **F-08** | **P2** | Single-card failure in `dispatch_multi_wave()` halts all remaining waves + zero `cns_remote_leases` integration | `modules/autopilot/autopilot.py:3467-3468` (plus zero `cns_remote_leases` calls in `modules/autopilot/`) | **Patch + Follow-on Epic** |
 | **F-09** | **P2** | `build_runner_env()` silently ignores `allow_env` keys that match `_FORBIDDEN_ENV_SUFFIXES` | `modules/autopilot/runners.py:237-242` | **Patch** |
 
 ### Detailed Defect Evidence & Reproductions
@@ -128,7 +128,7 @@ Verified all 5 fail-closed preflight refusals (`exit_code=2`, `$0.00` spent) in 
 
 2. **F-02 (`P1`) — Cross-epic worktree directory collision:**
    - **Root cause:** `framework/cns_worktree.py:1415` includes `safe_epic` in the branch name (`f"{eff_prefix}/{safe_epic}/{safe_card}"`), **but** `framework/cns_worktree.py:1444` constructs the sibling directory without `safe_epic`: `wt_dir = parent_dir / f"{primary.name}-wt-{card_slug}-e{epoch_num}"`. Two concurrent or sequential epics sharing a standard card ID (`S1-01` at `epoch=1`) collide on `wt_dir` and raise `WorktreeError: Target worktree path already exists` (`L1446`).
-   - **Reproduction:** Create `EPIC_001_A/S1-01` and `EPIC_002_B/S1-01` in the same repo and call `cns_worktree.create_worktree(repo, "EPIC_001_A", "S1-01", epoch=1)` followed by `cns_worktree.create_worktree(repo, "EPIC_002_B", "S1-01", epoch=1)`.
+   - **Reproduction:** Create `EPIC_001_A/S1-01` and `EPIC_002_B/S1-01` in the same repo and call `cns_worktree.spawn_worktree(repo, "EPIC_001_A", "S1-01", epoch=1)` followed by `cns_worktree.spawn_worktree(repo, "EPIC_002_B", "S1-01", epoch=1)`.
 
 3. **F-03 (`P1`) — Silent `claim_card()` exception swallow in `modules/autopilot/autopilot.py`:**
    - **Root cause:** `modules/autopilot/autopilot.py:3204-3255` wraps `epic_mod.claim_card(...)` and `create_journal_entry(...)` in a bare `except Exception:` (`L3242`), reconciles `attempt_outcome="released_claim_race"` (`L3252`), and `continue`s (`L3255`) without logging or appending the error class/message to `base_summary`. Real failures from `F-02` (`WorktreeError`) or `F-04` (`PersonaPermissionError`) become invisible `dispatched: []` runs.
@@ -145,8 +145,8 @@ Verified all 5 fail-closed preflight refusals (`exit_code=2`, `$0.00` spent) in 
 7. **F-07 (`P2`) — `kill-switch clear` leaves `.cns-board/` paused:**
    - **Root cause:** `framework/cns_board.py:4394-4424` pauses `.cns-board/` when `trigger_kill_switch()` fires, whereas `clear_kill_switch()` (`L4851-4892`) only resets `kill_switch.json` (`active: False`) and `framework/epic.py:24434-24447` prints `KILL-SWITCH CLEARED` without resuming the board or alerting the operator that `is_board_paused()` (`modules/autopilot/autopilot.py:3450,3507`) still blocks `dispatch`.
 
-8. **F-08 (`P2`) — Single-card failure aborts healthy sibling waves + `cns_leases` unused:**
-   - **Root cause:** `modules/autopilot/autopilot.py:3467-3468` runs `if not wave_res.get("ok"): break`, aborting all remaining waves even when independent cards/branches are healthy; additionally, `modules/autopilot/` makes zero calls to `framework/cns_leases.py` for multi-user remote lease fencing.
+8. **F-08 (`P2`) — Single-card failure aborts healthy sibling waves + `cns_remote_leases` unused:**
+   - **Root cause:** `modules/autopilot/autopilot.py:3467-3468` runs `if not wave_res.get("ok"): break`, aborting all remaining waves even when independent cards/branches are healthy; additionally, `modules/autopilot/` makes zero calls to `framework/cns_remote_leases.py` for multi-user remote lease fencing.
 
 9. **F-09 (`P2`) — Silent `allow_env` drop in `build_runner_env()`:**
    - **Root cause:** `modules/autopilot/runners.py:239` silently `continue`s when a caller passes a credential-suffixed key in `allow_env`, giving no warning or diagnostic hint why an API-key runner loses its configured env variable.
