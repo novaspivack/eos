@@ -8,14 +8,7 @@
 
 #### Stream (no stream)
 
-- [S1-01](../work/S1-01.md) — Unify strict verify-receipt integrity checks and refuse same-PR forged receipts
-- [S1-02](../work/S1-02.md) — Detect alternating A/B/A/B failure signatures in transcript retry-loop detector
-- [S1-03](../work/S1-03.md) — Make Owner Inbox Acked At monotonic on re-acks so unclaimed watchdog cannot reset indefinitely
-- [S1-04](../work/S1-04.md) — Eliminate silent $0 unpriced FinOps output, add gpt-5.3 pricing, and bound prefix fallback
-- [S1-05](../work/S1-05.md) — Add diff-level test-weakening heuristic to check-pr and PR Proof Packet
-- [S1-06](../work/S1-06.md) — Document claim-lock scope clearly and add opt-in pre-commit/pre-push owns_paths & epoch git hook
-- [S1-07](../work/S1-07.md) — Surface structured StaleClaimEpochError diagnostics and persist 4-signal reclaim liveness telemetry
-- [S2-02](../work/S2-02.md) — Dashboard brand-mark/tab-strip CSS polish & release.yml Discussion PAT fallback
+- [S2-03](../work/S2-03.md) — Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and close Issue #7
 
 ## In progress
 
@@ -31,7 +24,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: S1-01 (todo) → S2-03 (todo)
+1 cards: S2-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -41,19 +34,7 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Unify strict verify-receipt integrity checks and refuse sam…"]:::todo
-    S1_02["S1-02 · Detect alternating A/B/A/B failure signatures in transcript…"]:::todo
-    S1_03["S1-03 · Make Owner Inbox Acked At monotonic on re-acks so unclaimed…"]:::todo
-    S1_04["S1-04 · Eliminate silent $0 unpriced FinOps output, add gpt-5.3 pri…"]:::todo
-    S1_05["S1-05 · Add diff-level test-weakening heuristic to check-pr and PR…"]:::todo
-    S1_06["S1-06 · Document claim-lock scope clearly and add opt-in pre-commit…"]:::todo
-  end
   subgraph stage_S2 [S2]
-    S1_07["S1-07 · Surface structured StaleClaimEpochError diagnostics and per…"]:::todo
-    S2_02["S2-02 · Dashboard brand-mark/tab-strip CSS polish & release.yml Dis…"]:::todo
     S2_03["S2-03 · Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and…"]:::todo
   end
-  S1_01 --> S2_03
-  S1_04 --> S2_03
 ```

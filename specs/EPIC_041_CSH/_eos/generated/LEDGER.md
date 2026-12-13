@@ -8,9 +8,9 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 6 |
-| S2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **9** | **0** | **0** | **0** | **0** | **0** | **0** | **9** |
+| S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
+| S2 | 1 | 0 | 0 | 2 | 0 | 0 | 0 | 3 |
+| **Total** | **1** | **0** | **0** | **8** | **0** | **0** | **0** | **9** |
 
 ## Spec coverage
 
@@ -22,17 +22,17 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Unify strict verify-receipt integrity checks and refuse same-PR forged receipts | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Detect alternating A/B/A/B failure signatures in transcript retry-loop detector | todo | — | — | — | — | — |
-| [S1-03](../work/S1-03.md) | Make Owner Inbox Acked At monotonic on re-acks so unclaimed watchdog cannot reset indefinitely | todo | — | — | — | — | — |
-| [S1-04](../work/S1-04.md) | Eliminate silent $0 unpriced FinOps output, add gpt-5.3 pricing, and bound prefix fallback | todo | — | — | — | — | — |
-| [S1-05](../work/S1-05.md) | Add diff-level test-weakening heuristic to check-pr and PR Proof Packet | todo | — | — | — | — | — |
-| [S1-06](../work/S1-06.md) | Document claim-lock scope clearly and add opt-in pre-commit/pre-push owns_paths & epoch git hook | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Unify strict verify-receipt integrity checks and refuse same-PR forged receipts | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Detect alternating A/B/A/B failure signatures in transcript retry-loop detector | done | — | — | — | — | — |
+| [S1-03](../work/S1-03.md) | Make Owner Inbox Acked At monotonic on re-acks so unclaimed watchdog cannot reset indefinitely | done | — | — | — | — | — |
+| [S1-04](../work/S1-04.md) | Eliminate silent $0 unpriced FinOps output, add gpt-5.3 pricing, and bound prefix fallback | done | — | — | — | — | — |
+| [S1-05](../work/S1-05.md) | Add diff-level test-weakening heuristic to check-pr and PR Proof Packet | done | — | — | — | — | — |
+| [S1-06](../work/S1-06.md) | Document claim-lock scope clearly and add opt-in pre-commit/pre-push owns_paths & epoch git hook | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-07](../work/S1-07.md) | Surface structured StaleClaimEpochError diagnostics and persist 4-signal reclaim liveness telemetry | todo | — | — | — | — | — |
-| [S2-02](../work/S2-02.md) | Dashboard brand-mark/tab-strip CSS polish & release.yml Discussion PAT fallback | todo | — | — | — | — | — |
+| [S1-07](../work/S1-07.md) | Surface structured StaleClaimEpochError diagnostics and persist 4-signal reclaim liveness telemetry | done | — | — | — | — | — |
+| [S2-02](../work/S2-02.md) | Dashboard brand-mark/tab-strip CSS polish & release.yml Discussion PAT fallback | done | — | — | — | — | — |
 | [S2-03](../work/S2-03.md) | Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and close Issue #7 | todo | — | — | — | — | S1-01, S1-04 |
