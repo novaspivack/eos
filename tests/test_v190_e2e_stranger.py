@@ -124,9 +124,9 @@ def test_v190_zero_tax_non_autopilot_stranger_e2e(tmp_path: Path) -> None:
     # 1. Fresh eos init without Autopilot or governance configured
     init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
-    epic_dir = repo / "specs" / "EPIC_000_EOS"
+    epic_dir = repo / "specs" / "EPIC_000_CNS"
     assert (epic_dir / "_cns" / "EPIC.md").is_file()
-    assert not (repo / "eos" / "mandates.yaml").exists()
+    assert not (repo / "cns" / "mandates.yaml").exists()
 
     assert _git(repo, env, "add", ".").returncode == 0
     assert _git(repo, env, "commit", "-m", "chore: initial EOS zero-tax repo").returncode == 0
@@ -268,7 +268,7 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
 
     # 1. Init repo & install github_bridge + theory modules via real installer
     assert _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open").returncode == 0
-    epic_dir = repo / "specs" / "EPIC_000_EOS"
+    epic_dir = repo / "specs" / "EPIC_000_CNS"
     mod_install = subprocess.run(
         [
             sys.executable,
@@ -301,7 +301,7 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
     assert con_res.returncode == 0, con_res.stdout + con_res.stderr
     assert "eos/constitution.yaml" in json.loads(con_res.stdout)["constitutional_immutable_paths"]
 
-    mand_yaml = repo / "eos" / "mandates.yaml"
+    mand_yaml = repo / "cns" / "mandates.yaml"
     mand_yaml.write_text(
         yaml.safe_dump(
             {
@@ -333,7 +333,7 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
     assert act_res.returncode == 0, act_res.stdout + act_res.stderr
     assert json.loads(act_res.stdout)["ok"] is True
 
-    assert _git(repo, env, "add", "eos/mandates.yaml").returncode == 0
+    assert _git(repo, env, "add", "cns/mandates.yaml").returncode == 0
     assert _git(repo, env, "commit", "-m", "chore: activate mandates").returncode == 0
 
     # 3. DEC-* unconditional claim block (even with --ack-precedence) -> decide resolve -> claim/verify/release -> decide rollback

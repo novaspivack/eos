@@ -117,7 +117,7 @@ def test_stranger_one_commit_pr_proof_flow(tmp_path: Path, with_master_policy: b
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
     assert "README badge:" in init_res.stdout
     assert "[![Verified by SwarmCNS](" in init_res.stdout
-    epic_dir = repo / "specs" / "EPIC_000_EOS"
+    epic_dir = repo / "specs" / "EPIC_000_CNS"
     assert (epic_dir / "_cns" / "EPIC.md").is_file()
 
     assert _git(repo, env, "add", ".").returncode == 0
@@ -233,7 +233,7 @@ def test_stranger_tamper_detection_fail_closed(tmp_path: Path) -> None:
     _init_fresh_git_repo(repo_pre, env_pre)
 
     assert _eos(repo_pre, env_pre, "init", "--repo", str(repo_pre), "--yes", "--no-open").returncode == 0
-    epic_pre = repo_pre / "specs" / "EPIC_000_EOS"
+    epic_pre = repo_pre / "specs" / "EPIC_000_CNS"
     assert _git(repo_pre, env_pre, "add", ".").returncode == 0
     assert _git(repo_pre, env_pre, "commit", "-m", "chore: initial").returncode == 0
     assert _git(repo_pre, env_pre, "checkout", "-b", "feat/pre-tamper").returncode == 0
@@ -328,7 +328,7 @@ def test_stranger_tamper_detection_fail_closed(tmp_path: Path) -> None:
     _init_fresh_git_repo(repo_post, env_post)
 
     assert _eos(repo_post, env_post, "init", "--repo", str(repo_post), "--yes", "--no-open").returncode == 0
-    epic_post = repo_post / "specs" / "EPIC_000_EOS"
+    epic_post = repo_post / "specs" / "EPIC_000_CNS"
     assert _git(repo_post, env_post, "add", ".").returncode == 0
     assert _git(repo_post, env_post, "commit", "-m", "chore: initial").returncode == 0
     assert _git(repo_post, env_post, "checkout", "-b", "feat/post-tamper").returncode == 0
@@ -431,7 +431,7 @@ def test_stranger_v150_power_fleet_cli_loop(tmp_path: Path) -> None:
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
     assert "README badge:" in init_res.stdout
     assert "[![Verified by SwarmCNS](" in init_res.stdout
-    epic_dir = repo / "specs" / "EPIC_000_EOS"
+    epic_dir = repo / "specs" / "EPIC_000_CNS"
 
     for cid, title, owns in (
         ("S1-03", "Worktree feature", "app/hello.py"),
@@ -506,7 +506,7 @@ def test_stranger_v150_power_fleet_cli_loop(tmp_path: Path) -> None:
         "verify",
         "S1-03",
         "--epic",
-        "specs/EPIC_000_EOS",
+        "specs/EPIC_000_CNS",
         "--",
         sys.executable,
         "-c",

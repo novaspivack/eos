@@ -1069,7 +1069,7 @@ def test_zero_mock_wheel_isolated_venv_stranger_e2e(tmp_path: Path) -> None:
 
     # 1. eos init -> git commit -> eos new -> eos brief -> eos claim --worktree auto
     _run_eos("init", "--repo", str(repo), "--yes", "--no-open")
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     assert (ep_dir / "_cns" / "EPIC.md").is_file()
     _git(repo, "add", ".", env=env)
     _git(repo, "commit", "-m", "chore: eos init", env=env)
@@ -1095,7 +1095,7 @@ def test_zero_mock_wheel_isolated_venv_stranger_e2e(tmp_path: Path) -> None:
     _git(wt_path, "add", "app/hello.py", env=env)
     _git(wt_path, "commit", "-m", "feat(S1-03): greet hello wheel", env=env)
 
-    _run_eos("verify", "S1-03", "--epic", "specs/EPIC_000_EOS", "--", str(venv_py), "-c", "import runpy; assert runpy.run_path('app/hello.py')['greet']() == 'hello wheel'", cwd=wt_path)
+    _run_eos("verify", "S1-03", "--epic", "specs/EPIC_000_CNS", "--", str(venv_py), "-c", "import runpy; assert runpy.run_path('app/hello.py')['greet']() == 'hello wheel'", cwd=wt_path)
     _run_eos("release", "S1-03", "--epic", str(ep_dir), "--agent", "stranger-dev", "--status", "done", "--accept-worktree", "PR branch verified on worktree branch", "--note", "Verified")
     _run_eos("checkpoint", "--epic", str(ep_dir))
 

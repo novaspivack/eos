@@ -80,7 +80,7 @@ def _create_repo(
     )
 
     if multi_user:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         raw_cfg = cfg_path.read_text(encoding="utf-8")
         cfg_path.write_text(
             raw_cfg.rstrip()
@@ -347,7 +347,7 @@ def test_finops_resource_privacy_and_pr_proof_signed_commits(tmp_path: Path) -> 
     epic_mod.release_card(priv_ep, "S1-01", status="done", agent="alice")
 
     # Configure private stream in cns_local_streams.yaml
-    local_streams_cfg = repo / "eos" / "cns_local_streams.yaml"
+    local_streams_cfg = repo / "cns" / "cns_local_streams.yaml"
     local_streams_cfg.write_text(
         "streams:\n  secret_stream:\n    path: .eos-local/streams/EPIC_999_PRV\n    private: true\n",
         encoding="utf-8",
@@ -568,7 +568,7 @@ def test_mcp_worktree_gc_skipped_and_status_private_redaction(tmp_path: Path) ->
     epic_mod.init_epic(priv_dir, "EPIC_999_PRV", "Secret Private Stream", light=False, scope="Private scope")
     priv_ep = epic_mod.load_epic(priv_dir)
     epic_mod.new_card(priv_ep, "S1-99", "Confidential private task", "S1", scope="Private work")
-    (repo / "eos" / "cns_local_streams.yaml").write_text(
+    (repo / "cns" / "cns_local_streams.yaml").write_text(
         "streams:\n  secret_stream:\n    path: .eos-local/streams/EPIC_999_PRV\n    private: true\n",
         encoding="utf-8",
     )

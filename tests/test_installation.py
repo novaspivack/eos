@@ -16,9 +16,9 @@ def test_install_preserves_existing_agent_rules_and_refuses_second_install(tmp_p
     with pytest.raises(FileExistsError):module('install').install(tmp_path)
 
 def test_preflight_existing_example_leaves_framework_absent(tmp_path):
-    (tmp_path/'AGENTS.eos.example.md').write_text('Existing example')
+    (tmp_path/'AGENTS.cns.example.md').write_text('Existing example')
     with pytest.raises(FileExistsError):module('install').install(tmp_path)
-    assert not (tmp_path/'eos').exists()
+    assert not (tmp_path/'cns').exists()
 
 def test_clean_example_validates_and_second_creation_preserves_it(tmp_path):
     output=tmp_path/'EPIC_001_DEM';creator=module('create_example');creator.create(output)
@@ -39,9 +39,10 @@ def test_install_and_upgrade_never_copy_examples_or_showcase_demo(tmp_path):
     installer.install(dest_plain, with_starter=False)
     for forbidden in (
         dest_plain / 'examples',
-        dest_plain / 'eos' / 'examples',
+        dest_plain / 'cns' / 'examples',
+        dest_plain / 'eos',
         dest_plain / 'showcase-demo',
-        dest_plain / 'eos' / 'showcase-demo',
+        dest_plain / 'cns' / 'showcase-demo',
         dest_plain / 'specs' / 'EPIC_016_OBS',
     ):
         assert not forbidden.exists(), f'Unexpected example leak: {forbidden}'
@@ -51,7 +52,7 @@ def test_install_and_upgrade_never_copy_examples_or_showcase_demo(tmp_path):
     # 2. Fresh install with --with-starter
     dest_starter = tmp_path / 'starter_repo'
     installer.install(dest_starter, with_starter=True)
-    assert (dest_starter / 'specs' / 'EPIC_000_EOS').is_dir()
+    assert (dest_starter / 'specs' / 'EPIC_000_CNS').is_dir()
     starter_names = [str(p.relative_to(dest_starter)) for p in dest_starter.rglob('*')]
     assert not any(
         'examples' in Path(n).parts or 'showcase-demo' in n or 'EPIC_016_OBS' in n or 'EPIC_001_COR' in n
@@ -60,7 +61,7 @@ def test_install_and_upgrade_never_copy_examples_or_showcase_demo(tmp_path):
 
     # 3. --upgrade over an existing install must also never copy examples/
     upgrade_res = installer.upgrade(dest_starter, refresh_guide=True)
-    assert upgrade_res['target'] == (dest_starter / 'eos').resolve()
+    assert upgrade_res['target'] == (dest_starter / 'cns').resolve()
     after_upgrade_names = [str(p.relative_to(dest_starter)) for p in dest_starter.rglob('*')]
     assert not any(
         'examples' in Path(n).parts or 'showcase-demo' in n or 'EPIC_016_OBS' in n or 'EPIC_001_COR' in n

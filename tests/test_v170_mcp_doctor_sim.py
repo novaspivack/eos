@@ -84,7 +84,7 @@ def _create_repo(
     )
 
     if multi_user:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         raw_cfg = cfg_path.read_text(encoding="utf-8")
         team_lines = [
             "",
@@ -122,7 +122,7 @@ def _create_repo(
 
     priv_ep: epic_mod.Epic | None = None
     if with_private_stream:
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         cfg_path.write_text(
             cfg_path.read_text(encoding="utf-8").rstrip()
             + "\n\nstreams:\n  - id: secret-vault\n    path: .eos-local/streams/EPIC_900_SEC\n    private: true\n",
@@ -148,7 +148,7 @@ def _create_repo(
         f"{yaml_site}{os.pathsep}{render_env['PYTHONPATH']}" if render_env.get("PYTHONPATH") else yaml_site
     )
     subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(pub_ep.root)],
+        [sys.executable, str(repo / "cns" / "epic.py"), "render", "--epic", str(pub_ep.root)],
         cwd=str(repo),
         env=render_env,
         capture_output=True,

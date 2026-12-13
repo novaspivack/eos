@@ -93,7 +93,7 @@ def test_install_writes_manifest_and_never_copies_formal_or_specs(tmp_path: Path
     # Even with --with-starter, only starter EPIC_000_EOS is created (never EPIC_004_UXG or formal/)
     dest_starter = tmp_path / "consumer_starter"
     target_starter = installer.install(dest_starter, with_starter=True)
-    assert (dest_starter / "specs" / "EPIC_000_EOS").is_dir()
+    assert (dest_starter / "specs" / "EPIC_000_CNS").is_dir()
     assert not (dest_starter / "formal").exists()
     assert not (target_starter / "formal").exists()
     assert not (target_starter / "specs").exists()
@@ -141,7 +141,7 @@ def test_upgrade_refuses_local_edits_and_allows_with_force(tmp_path: Path) -> No
     )
     assert proc.returncode != 0
     combined = proc.stdout + proc.stderr
-    assert "eos/epic.py" in combined
+    assert "cns/epic.py" in combined
     assert "--force" in combined
     assert "# local fork edit" in epic_py.read_text(encoding="utf-8")
 
@@ -171,7 +171,7 @@ def test_pre_manifest_git_upgrade_guard(tmp_path: Path) -> None:
     # Editing cns_repo_config.yaml in a second commit should still allow smooth upgrade
     cfg_path = target_a / "cns_repo_config.yaml"
     cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "\n# project comment\n", encoding="utf-8")
-    _git(single_repo, "add", "eos/cns_repo_config.yaml")
+    _git(single_repo, "add", "cns/cns_repo_config.yaml")
     _git(single_repo, "commit", "-m", "Configure cns_repo_config.yaml")
 
     installer.upgrade(single_repo)
@@ -188,10 +188,10 @@ def test_pre_manifest_git_upgrade_guard(tmp_path: Path) -> None:
 
     epic_b = target_b / "epic.py"
     epic_b.write_text(epic_b.read_text(encoding="utf-8") + "\n# fork patch\n", encoding="utf-8")
-    _git(multi_repo, "add", "eos/epic.py")
+    _git(multi_repo, "add", "cns/epic.py")
     _git(multi_repo, "commit", "-m", "Fork edit to epic.py")
 
-    with pytest.raises(ValueError, match="eos/epic.py"):
+    with pytest.raises(ValueError, match="cns/epic.py"):
         installer.upgrade(multi_repo)
 
     installer.upgrade(multi_repo, force=True)
@@ -229,7 +229,7 @@ def test_upgrade_refuses_active_in_progress_work_cards_but_allows_standing_ledge
 
     # With --force, upgrade succeeds
     res = installer.upgrade(dest, force=True)
-    assert res["target"] == (dest / "eos").resolve()
+    assert res["target"] == (dest / "cns").resolve()
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +336,7 @@ def test_comment_cli_and_claim_brief_surfacing_solo_and_multi_user(
     cli_todo = subprocess.run(
         [
             sys.executable,
-            str(repo / "eos" / "epic.py"),
+            str(repo / "cns" / "epic.py"),
             "comment",
             "S1-01",
             "--by",
@@ -397,7 +397,7 @@ def test_comment_cli_and_claim_brief_surfacing_solo_and_multi_user(
     mu_repo = tmp_path / "mu_comment_repo"
     _init_git_repo(mu_repo)
     installer.install(mu_repo)
-    (mu_repo / "eos" / "cns_repo_config.yaml").write_text(
+    (mu_repo / "cns" / "cns_repo_config.yaml").write_text(
         "repo_id: mu-comment\n"
         "worktree:\n  enabled: false\n"
         "brief:\n  footer_template: portable\n"
@@ -414,7 +414,7 @@ def test_comment_cli_and_claim_brief_surfacing_solo_and_multi_user(
         encoding="utf-8",
     )
     monkeypatch.setenv("CNS_GLOBAL_SETTINGS_PATH", str(tmp_path / "global_settings.json"))
-    monkeypatch.setenv("PORTABLE_EOS_CONFIG", str(mu_repo / "eos" / "cns_repo_config.yaml"))
+    monkeypatch.setenv("PORTABLE_EOS_CONFIG", str(mu_repo / "cns" / "cns_repo_config.yaml"))
     cns_config._CONFIG = None
     try:
         mu_ep = _setup_epic(mu_repo)

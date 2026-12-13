@@ -718,3 +718,85 @@ def test_v200_conveniences_and_official_logo_kit(tmp_path: Path) -> None:
     assert "#E2553F" in idx_html and "#0F1B2D" in idx_html
     assert "SwarmCNS™" in idx_html
     assert ".brand-svg-cns" in css_txt and "#E2553F" in css_txt
+
+
+def test_v200_cns_defaults_doc20_and_licensing_guide(tmp_path: Path) -> None:
+    import cns_doctor  # noqa: PLC0415
+    import cns_init  # noqa: PLC0415
+
+    # 1. Plain-English docs/LICENSING.md exists, covers Can/Cannot/Fair Source/future commercial products, and is linked in README
+    lic_guide = ROOT / "docs" / "LICENSING.md"
+    assert lic_guide.is_file()
+    lic_txt = lic_guide.read_text(encoding="utf-8")
+    assert "SwarmCNS™" in lic_txt
+    assert "FSL-1.1-Apache-2.0" in lic_txt
+    assert "support@swarmcns.ai" in lic_txt
+    assert "What You CAN Do" in lic_txt
+    assert "What You CANNOT Do" in lic_txt
+    assert "Future Commercial & Premium Products" in lic_txt
+    readme_txt = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "docs/LICENSING.md" in readme_txt
+    assert "support@swarmcns.ai" in readme_txt
+
+    # 2. Fresh `cns init` creates cns/ (ZERO eos/), AGENTS.cns.example.md, .cursor/rules/cns.mdc, specs/EPIC_000_CNS
+    fresh = tmp_path / "fresh_cns_repo"
+    fresh.mkdir()
+    subprocess.run(["git", "-C", str(fresh), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(fresh), "config", "user.name", "Test"], check=True)
+    subprocess.run(["git", "-C", str(fresh), "config", "user.email", "test@example.com"], check=True)
+    (fresh / "README.md").write_text("# Fresh\n", encoding="utf-8")
+    (fresh / ".cursor").mkdir()
+    subprocess.run(["git", "-C", str(fresh), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(fresh), "commit", "-q", "-m", "init"], check=True)
+    fake_home = tmp_path / "fake_home"
+    fake_home.mkdir()
+
+    init_res = cns_init.run_repo_init(fresh, yes=True, no_open=True, home_dir=fake_home, is_tty=False)
+    assert init_res["ok"] is True, init_res
+    assert (fresh / "cns" / "epic.py").is_file()
+    assert (fresh / "AGENTS.cns.example.md").is_file()
+    assert (fresh / ".cursor" / "rules" / "cns.mdc").is_file()
+    assert (fresh / "specs" / "EPIC_000_CNS" / "_cns" / "EPIC.md").is_file()
+    assert not (fresh / "eos").exists(), "Fresh cns init must not create legacy eos/ directory"
+
+    # 3. `cns doctor` DOC-20 detects legacy EOS paths as info (never breaking strict) and `--fix-legacy-paths` migrates them
+    legacy = tmp_path / "legacy_eos_repo"
+    legacy.mkdir()
+    subprocess.run(["git", "-C", str(legacy), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(legacy), "config", "user.name", "Test"], check=True)
+    subprocess.run(["git", "-C", str(legacy), "config", "user.email", "test@example.com"], check=True)
+    (legacy / "eos").mkdir()
+    (legacy / "eos" / "epic.py").write_text("# legacy stub\n", encoding="utf-8")
+    (legacy / "eos" / "eos_repo_config.yaml").write_text("schema_version: 1\ntool_path: eos/epic.py\n", encoding="utf-8")
+    (legacy / "AGENTS.eos.example.md").write_text("Use eos/epic.py\n", encoding="utf-8")
+    (legacy / ".cursor" / "rules").mkdir(parents=True)
+    (legacy / ".cursor" / "rules" / "eos.mdc").write_text("Run eos/epic.py\n", encoding="utf-8")
+    (legacy / ".roo" / "rules").mkdir(parents=True)
+    (legacy / ".roo" / "rules" / "eos.md").write_text("Run eos/epic.py\n", encoding="utf-8")
+    (legacy / "specs").mkdir()
+    (legacy / "specs" / "EOS_HOME.md").write_text("# Legacy Home\n", encoding="utf-8")
+
+    rep_before = cns_doctor.run_doctor(legacy, include_global=False, check_epics=False, epic_mod=epic)
+    assert "DOC-20" in rep_before["checks_executed"]
+    doc20_before = [f for f in rep_before["findings"] if f["code"] == "DOC-20"]
+    assert len(doc20_before) == 1
+    assert doc20_before[0]["severity"] == "info"
+    assert doc20_before[0]["auto_fixable"] is True
+
+    rep_fixed = cns_doctor.run_doctor(
+        legacy,
+        include_global=False,
+        check_epics=False,
+        fix_legacy_paths=True,
+        epic_mod=epic,
+    )
+    assert (legacy / "cns" / "epic.py").is_file()
+    assert not (legacy / "eos").exists()
+    assert (legacy / "cns" / "cns_repo_config.yaml").is_file()
+    assert "tool_path: cns/epic.py" in (legacy / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8")
+    assert (legacy / "AGENTS.cns.example.md").is_file()
+    assert "cns/epic.py" in (legacy / "AGENTS.cns.example.md").read_text(encoding="utf-8")
+    assert (legacy / ".cursor" / "rules" / "cns.mdc").is_file()
+    assert (legacy / ".roo" / "rules" / "cns.md").is_file()
+    assert (legacy / "specs" / "CNS_HOME.md").is_file()
+    assert [f for f in rep_fixed["findings"] if f["code"] == "DOC-20"] == []

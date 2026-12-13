@@ -292,8 +292,8 @@ def test_yes_apply_manifest_install_upgrade_lint_and_uninstall_roundtrip(tmp_pat
     assert res["verification"]["validate_ok"] is True
 
     # Config defaults cross-model to false and never leaks ephemeral cache paths
-    cfg = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
-    assert cfg["tool_path"] == "eos/epic.py"
+    cfg = yaml.safe_load((repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    assert cfg["tool_path"] == "cns/epic.py"
     assert cfg["push_policy"] == "no_push"
     assert cfg["skeptic"]["require_different_model_family"] is False
 
@@ -302,7 +302,7 @@ def test_yes_apply_manifest_install_upgrade_lint_and_uninstall_roundtrip(tmp_pat
     claude_after = (repo / "CLAUDE.md").read_text(encoding="utf-8")
     assert agents_after.startswith(orig_agents)
     assert claude_after.startswith(orig_claude)
-    assert (repo / ".cursor" / "rules" / "eos.mdc").is_file()
+    assert (repo / ".cursor" / "rules" / "cns.mdc").is_file()
     assert (repo / ".clinerules").is_file()
     assert len(cns_init.CNS_INIT_RULE_BLOCK_BODY) < 1500
 
@@ -316,16 +316,16 @@ def test_yes_apply_manifest_install_upgrade_lint_and_uninstall_roundtrip(tmp_pat
     lint_rep = cns_rules_lint.lint_repo_rules(repo)
     assert lint_rep["strict_ok"] is True, lint_rep["findings"]
 
-    # Reversible --uninstall restores AGENTS.md and CLAUDE.md byte-for-byte, removes eos/ & created rules, keeps specs/
+    # Reversible --uninstall restores AGENTS.md and CLAUDE.md byte-for-byte, removes cns/ & created rules, keeps specs/
     un = cns_init.run_repo_init(repo, uninstall=True, home_dir=home, is_tty=False)
     assert un["ok"] is True
     assert un["status"] == "uninstalled"
     assert (repo / "AGENTS.md").read_text(encoding="utf-8") == orig_agents
     assert (repo / "CLAUDE.md").read_text(encoding="utf-8") == orig_claude
-    assert not (repo / ".cursor" / "rules" / "eos.mdc").exists()
+    assert not (repo / ".cursor" / "rules" / "cns.mdc").exists()
     assert not (repo / ".clinerules").exists()
-    assert not (repo / "eos").exists()
-    assert (repo / "specs" / "EPIC_000_EOS" / "_cns" / "EPIC.md").is_file()
+    assert not (repo / "cns").exists()
+    assert (repo / "specs" / "EPIC_000_CNS" / "_cns" / "EPIC.md").is_file()
 
 
 def test_trial_mode_creates_sibling_clone_without_touching_original_repo(tmp_path: Path) -> None:
@@ -338,13 +338,14 @@ def test_trial_mode_creates_sibling_clone_without_touching_original_repo(tmp_pat
     assert res["status"] == "trial_applied"
     assert res["trial"] is True
     trial_dir = Path(res["trial_dir"])
-    assert trial_dir == tmp_path / "real_repo-eos-trial"
-    assert (trial_dir / "eos" / "epic.py").is_file()
+    assert trial_dir == tmp_path / "real_repo-cns-trial"
+    assert (trial_dir / "cns" / "epic.py").is_file()
     assert (trial_dir / "specs" / "CNS_HOME.md").is_file()
-    cfg = yaml.safe_load((trial_dir / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((trial_dir / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert cfg["push_policy"] == "no_push"
 
     # Original repo remained completely untouched
+    assert not (repo / "cns").exists()
     assert not (repo / "eos").exists()
     assert not (repo / "specs").exists()
     assert not (repo / "AGENTS.md").exists()
@@ -367,7 +368,7 @@ def test_interactive_cross_model_opt_in_and_uvx_cache_path_isolation(
     )
     assert res["ok"] is True, res
     assert res["cross_model"] is True
-    cfg = yaml.safe_load((repo / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((repo / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8"))
     assert cfg["skeptic"]["require_different_model_family"] is True
     assert cfg["skeptic"]["auto_on_done"] is True
     assert cfg["skeptic"]["require_different_agent"] is True
@@ -380,10 +381,10 @@ def test_interactive_cross_model_opt_in_and_uvx_cache_path_isolation(
     repo2 = _make_git_repo(tmp_path, "uvx_target")
     res2 = cns_init.run_repo_init(repo2, yes=True, no_open=True, cross_model=True, home_dir=home, is_tty=False)
     assert res2["ok"] is True, res2
-    cfg2_text = (repo2 / "eos" / "cns_repo_config.yaml").read_text(encoding="utf-8")
+    cfg2_text = (repo2 / "cns" / "cns_repo_config.yaml").read_text(encoding="utf-8")
     assert "archive-v0" not in cfg2_text
     assert ".cache/uv" not in cfg2_text
-    assert "tool_path: eos/epic.py" in cfg2_text
+    assert "tool_path: cns/epic.py" in cfg2_text
 
     # Ephemeral tool_path explicitly rejected
     with pytest.raises(ValueError, match="ephemeral"):
@@ -422,17 +423,17 @@ def test_global_trusted_init_filters_trusted_artifacts_copies_instructions_and_d
     assert res["ok"] is True, res
     assert res["status"] == "applied"
 
-    # Global-only artifacts and opt-in modules MUST NOT pollute <target>/eos/
-    assert not (repo / "eos" / "OFFICIAL_MANIFEST.json").exists()
-    assert not (repo / "eos" / "CNS_GLOBAL_SAFETY_RULE.md").exists()
-    assert not (repo / "eos" / "modules").exists()
-    assert not (repo / "eos" / "instructions").exists()
+    # Global-only artifacts and opt-in modules MUST NOT pollute <target>/cns/
+    assert not (repo / "cns" / "OFFICIAL_MANIFEST.json").exists()
+    assert not (repo / "cns" / "CNS_GLOBAL_SAFETY_RULE.md").exists()
+    assert not (repo / "cns" / "modules").exists()
+    assert not (repo / "cns" / "instructions").exists()
 
-    # Core rules + AGENTS.eos.example.md MUST be written cleanly and verify-repo passes against OFFICIAL_MANIFEST.json
-    assert (repo / "eos" / "CNS_AGENT_RULES.md").is_file()
-    assert (repo / "eos" / "EPIC_DEVELOPMENT_DISCIPLINE.md").is_file()
-    assert (repo / "AGENTS.eos.example.md").is_file()
-    assert "eos/CNS_AGENT_RULES.md" in (repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+    # Core rules + AGENTS.cns.example.md MUST be written cleanly and verify-repo passes against OFFICIAL_MANIFEST.json
+    assert (repo / "cns" / "CNS_AGENT_RULES.md").is_file()
+    assert (repo / "cns" / "EPIC_DEVELOPMENT_DISCIPLINE.md").is_file()
+    assert (repo / "AGENTS.cns.example.md").is_file()
+    assert "cns/CNS_AGENT_RULES.md" in (repo / "AGENTS.cns.example.md").read_text(encoding="utf-8")
     trust_rep = cns_trust.verify_repo_security(repo)
     assert trust_rep["ok"] is True, trust_rep
 

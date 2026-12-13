@@ -81,18 +81,18 @@ def _init_repo(tmp_path: Path, name: str = "proj") -> Path:
 
 def test_verify_repo_separates_os_junk_from_supply_chain_warnings(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    (repo / "eos" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
-    (repo / "eos" / "._epic.py").write_bytes(b"appledouble")
-    (repo / "eos" / "Thumbs.db").write_bytes(b"thumbs")
+    (repo / "cns" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+    (repo / "cns" / "._epic.py").write_bytes(b"appledouble")
+    (repo / "cns" / "Thumbs.db").write_bytes(b"thumbs")
 
     rep = cns_trust.verify_repo_security(repo)
     assert rep["ok"] is True
     assert rep["status"] == "verified"
     assert rep["warnings"] == []
-    assert sorted(rep["os_junk_files"]) == ["eos/.DS_Store", "eos/._epic.py", "eos/Thumbs.db"]
+    assert sorted(rep["os_junk_files"]) == ["cns/.DS_Store", "cns/._epic.py", "cns/Thumbs.db"]
 
-    # Unexpected executable code files inside eos/ still fail CRITICAL
-    (repo / "eos" / "rogue.py").write_text("print('evil')\n", encoding="utf-8")
+    # Unexpected executable code files inside cns/ still fail CRITICAL
+    (repo / "cns" / "rogue.py").write_text("print('evil')\n", encoding="utf-8")
     rep_bad = cns_trust.verify_repo_security(repo)
     assert rep_bad["ok"] is False
     assert any("rogue.py" in c for c in rep_bad["critical_findings"])
@@ -201,7 +201,7 @@ def test_rules_lint_rl09_skips_gitignored_and_backup_dirs(tmp_path: Path) -> Non
 
 def test_legacy_numeric_stages_s8_plus_pass_closed_and_warn_only_open(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep_dir = repo / "specs" / "EPIC_000_CNS"
     ep = epic_mod.load_epic(ep_dir)
 
     # Closed legacy card with stage S14 -> 0 errors, 0 S8+ warnings!
@@ -248,28 +248,28 @@ def test_legacy_numeric_stages_s8_plus_pass_closed_and_warn_only_open(tmp_path: 
 def test_pre_manifest_clean_multi_upgrade_and_migrate_legacy_flag(tmp_path: Path) -> None:
     # Case 1: Clean multi-version pre-manifest repo (subsequent commits bumped cns_version.py) -> smooth upgrade!
     repo1 = _init_repo(tmp_path, "legacy_multi_upgrade")
-    (repo1 / "eos" / "CNS_MANIFEST.json").unlink()
+    (repo1 / "cns" / "CNS_MANIFEST.json").unlink()
     _git(repo1, "add", "-A")
     _git(repo1, "commit", "-m", "v0.4 pre-manifest install")
 
-    (repo1 / "eos" / "cns_version.py").write_text('CNS_VERSION = "0.6.2"\n', encoding="utf-8")
-    (repo1 / "eos" / "epic.py").write_text((repo1 / "eos" / "epic.py").read_text(encoding="utf-8") + "\n# v0.6.2\n", encoding="utf-8")
-    _git(repo1, "add", "eos/cns_version.py", "eos/epic.py")
+    (repo1 / "cns" / "cns_version.py").write_text('CNS_VERSION = "0.6.2"\n', encoding="utf-8")
+    (repo1 / "cns" / "epic.py").write_text((repo1 / "cns" / "epic.py").read_text(encoding="utf-8") + "\n# v0.6.2\n", encoding="utf-8")
+    _git(repo1, "add", "cns/cns_version.py", "cns/epic.py")
     _git(repo1, "commit", "-m", "Upgrade EOS to v0.6.2")
 
     res1 = install_mod.upgrade(repo1)
     assert res1["from_version"] == "0.6.2"
     assert res1["to_version"] == CNS_VERSION
     assert res1["legacy_migration"] is True
-    assert (repo1 / "eos" / "CNS_MANIFEST.json").is_file()
+    assert (repo1 / "cns" / "CNS_MANIFEST.json").is_file()
 
     # Case 2: --migrate-legacy migrates pre-manifest multi-commit repo while STILL refusing active in_progress cards
     repo2 = _init_repo(tmp_path, "legacy_migrate_flag")
-    (repo2 / "eos" / "CNS_MANIFEST.json").unlink()
+    (repo2 / "cns" / "CNS_MANIFEST.json").unlink()
     _git(repo2, "add", "-A")
     _git(repo2, "commit", "-m", "Pre-manifest base")
-    (repo2 / "eos" / "epic.py").write_text((repo2 / "eos" / "epic.py").read_text(encoding="utf-8") + "\n# older commit\n", encoding="utf-8")
-    _git(repo2, "add", "eos/epic.py")
+    (repo2 / "cns" / "epic.py").write_text((repo2 / "cns" / "epic.py").read_text(encoding="utf-8") + "\n# older commit\n", encoding="utf-8")
+    _git(repo2, "add", "cns/epic.py")
     _git(repo2, "commit", "-m", "Second touch to epic.py")
 
     # Without --migrate-legacy, still refuses and suggests --migrate-legacy
@@ -277,7 +277,7 @@ def test_pre_manifest_clean_multi_upgrade_and_migrate_legacy_flag(tmp_path: Path
         install_mod.upgrade(repo2)
 
     # With an active in_progress card, --migrate-legacy STILL refuses!
-    ep2 = epic_mod.load_epic(repo2 / "specs" / "EPIC_000_EOS")
+    ep2 = epic_mod.load_epic(repo2 / "specs" / "EPIC_000_CNS")
     epic_mod.claim_card(ep2, "S1-01", agent="worker-1")
     with pytest.raises(ValueError, match="actively in_progress"):
         install_mod.upgrade(repo2, migrate_legacy=True)
@@ -286,7 +286,7 @@ def test_pre_manifest_clean_multi_upgrade_and_migrate_legacy_flag(tmp_path: Path
     epic_mod.release_card(ep2, "S1-01", agent="worker-1", status="todo")
     res2 = install_mod.upgrade(repo2, migrate_legacy=True)
     assert res2["legacy_migration"] is True
-    assert (repo2 / "eos" / "CNS_MANIFEST.json").is_file()
+    assert (repo2 / "cns" / "CNS_MANIFEST.json").is_file()
 
 
 # ---------------------------------------------------------------------------
@@ -301,8 +301,8 @@ def test_doctor_detects_fixes_acks_and_surfaces_per_machine_notice(tmp_path: Pat
     # 2. Stale AGENTS.md referencing EOS v0.4.0
     # 3. Stale global rule referencing EOS v0.2-v0.4.1
     # 4. Finder .DS_Store inside eos/
-    (repo / "AGENTS.md").write_text("# EOS v0.4.0 Operating Contract\nUse eos/epic.py.\n", encoding="utf-8")
-    (repo / "eos" / ".DS_Store").write_bytes(b"finder")
+    (repo / "AGENTS.md").write_text("# EOS v0.4.0 Operating Contract\nUse cns/epic.py.\n", encoding="utf-8")
+    (repo / "cns" / ".DS_Store").write_bytes(b"finder")
 
     fake_home = tmp_path / "user_home"
     gdir = fake_home / ".gemini" / "config" / "rules"
@@ -340,7 +340,7 @@ def test_doctor_detects_fixes_acks_and_surfaces_per_machine_notice(tmp_path: Pat
         global_home=fake_home,
     )
     assert len(rep_fix["applied_fixes"]) == 2
-    assert not (repo / "eos" / ".DS_Store").exists()
+    assert not (repo / "cns" / ".DS_Store").exists()
     gi_txt = (repo / ".gitignore").read_text(encoding="utf-8")
     for req in cns_doctor.REQUIRED_GITIGNORE_ENTRIES:
         assert req in gi_txt
@@ -391,12 +391,12 @@ def test_install_upgrade_and_cross_repo_doctor_use_target_config_and_sys_executa
     assert install_res.returncode == 0, install_res.stderr
 
     # Customize target repo config so validating against EOS's own framework/cns_repo_config.yaml would fail
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_txt = cfg_path.read_text(encoding="utf-8")
     cfg_path.write_text(cfg_txt.replace("approval_authority: Project Owner", "approval_authority: Custom Target Owner"), encoding="utf-8")
-    # Render starter epic under target repo's own eos/epic.py
+    # Render starter epic under target repo's own cns/epic.py
     render_res = subprocess.run(
-        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(repo / "specs" / "EPIC_000_EOS")],
+        [sys.executable, str(repo / "cns" / "epic.py"), "render", "--epic", str(repo / "specs" / "EPIC_000_CNS")],
         cwd=str(repo),
         capture_output=True,
         text=True,

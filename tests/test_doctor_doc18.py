@@ -125,7 +125,7 @@ def test_evaluate_stale_lock_gate_all_64_states() -> None:
 def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> None:
     repo = _init_clean_repo(tmp_path, "clean_primary")
     rep = cns_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
-    assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 20)]
+    assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 21)]
     assert rep["ok"] is True, rep["findings"]
     assert rep["clean"] is True, rep["findings"]
     assert [f for f in rep["findings"] if f["code"] == "DOC-18"] == []
@@ -477,7 +477,7 @@ def test_doc18_broken_worktree_gitdir_and_dead_claim_pids(tmp_path: Path) -> Non
     (wt2 / ".git").write_text("gitdir: /nonexistent/path/worktrees/wrong\n", encoding="utf-8")
 
     # Seed cards: dead same-host PID, live PID, dead remote-host PID
-    ep = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    ep = epic_mod.load_epic(repo / "specs" / "EPIC_000_CNS")
     epic_mod.new_card(ep, "S1-91", "Dead local pid card", "S1", status="todo")
     epic_mod.new_card(ep, "S1-92", "Live local pid card", "S1", status="todo")
     epic_mod.new_card(ep, "S1-93", "Remote host pid card", "S1", status="todo")
@@ -649,7 +649,7 @@ def test_doc19_zero_noise_and_governance_ledger_checks(tmp_path: Path) -> None:
     os.chmod(journal, 0o600)
 
     # 4. Invalid eos/mandates.yaml -> DOC-19 lint error
-    (repo / "eos" / "mandates.yaml").write_text(
+    (repo / "cns" / "mandates.yaml").write_text(
         "version: 1\nrules:\n  - id: bad-rule\n    verdict: allow\n    when:\n      field: arbitrary_code\n      op: eq\n      value: x\n",
         encoding="utf-8",
     )

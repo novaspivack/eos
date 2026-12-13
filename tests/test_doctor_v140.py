@@ -177,7 +177,7 @@ def test_doc13_catches_pwn_request_shell_injection_and_shallow_checkout(tmp_path
     wf_dir.mkdir(parents=True)
 
     # 1. pull_request_target + checkout of github.event.pull_request.head.* (even in non-eos workflow when github_bridge enabled)
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "\nmodules: [github_bridge]\n", encoding="utf-8")
     (wf_dir / "unsafe-prt.yml").write_text(
         "name: Unsafe PRT\n"
@@ -326,12 +326,12 @@ def test_doc14_catches_malformed_markers_and_ephemeral_tool_path(tmp_path: Path)
         encoding="utf-8",
     )
 
-    # Ephemeral uvx/pipx/temp tool_path in eos/cns_repo_config.yaml
-    cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    # Ephemeral uvx/pipx/temp tool_path in cns/cns_repo_config.yaml
+    cfg_path = repo / "cns" / "cns_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8").replace(
-            "tool_path: eos/epic.py",
-            "tool_path: ~/.cache/uv/archive-v0/abc123/bin/eos",
+            "tool_path: cns/epic.py",
+            "tool_path: ~/.cache/uv/archive-v0/abc123/bin/cns",
         ),
         encoding="utf-8",
     )
@@ -345,9 +345,9 @@ def test_doc14_catches_malformed_markers_and_ephemeral_tool_path(tmp_path: Path)
 
     tp_hits = [f for f in doc14 if f["category"] == "ephemeral_tool_path"]
     assert len(tp_hits) == 1
-    assert tp_hits[0]["path"] == "eos/cns_repo_config.yaml"
-    assert "eos/epic.py" in tp_hits[0]["recommendation"]
-    assert "~/.eos/bin/eos" in tp_hits[0]["recommendation"]
+    assert tp_hits[0]["path"] == "cns/cns_repo_config.yaml"
+    assert "cns/epic.py" in tp_hits[0]["recommendation"]
+    assert "~/.cns/bin/cns" in tp_hits[0]["recommendation"]
 
     # Also test other ephemeral markers (/tmp/, /pipx/venvs/, /var/folders/) in root cns_repo_config.yaml
     for bad_tp in (
@@ -377,8 +377,8 @@ def test_doc14_passes_valid_markers_and_durable_tool_paths(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    for durable_tp in ("eos/epic.py", "~/.eos/bin/eos"):
-        cfg_path = repo / "eos" / "cns_repo_config.yaml"
+    for durable_tp in ("cns/epic.py", "eos/epic.py", "~/.cns/bin/cns", "~/.eos/bin/eos"):
+        cfg_path = repo / "cns" / "cns_repo_config.yaml"
         lines = [ln for ln in cfg_path.read_text(encoding="utf-8").splitlines() if not ln.startswith("tool_path:")]
         lines.append(f"tool_path: {durable_tp}")
         cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
