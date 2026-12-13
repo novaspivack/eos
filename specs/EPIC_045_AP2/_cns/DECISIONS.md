@@ -80,3 +80,15 @@ Open questions for a person are not entries here: put them on the card they bloc
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** `specs/EPIC_038_APL/evidence/AUTOPILOT_READINESS_VERDICT.md` §4 Decision 5 & Gate 5 chat approval (2026-12-13 13:10 ET).
+
+## D-20261213-06 — Roll Stage S1 & Stage S2 Directly Into SwarmCNS v2.2.0
+
+- **date/time (ET):** 2026-12-13 14:15
+- **by:** Project Owner
+- **decision:** Ship `SwarmCNS v2.1.0` from `fdbc535`, then roll `EPIC_045_AP2` Stage `S1` (`BUG-001`..`BUG-006`) and Stage `S2` (`S2-01`..`S2-05`) directly into `SwarmCNS v2.2.0` rather than cutting an intermediate `v2.1.1` tag.
+- **verbatim:** "Can you ship those V2.2 features now, or do you want to do that after we release? Just roll right into it and ship it."
+- **rationale:** Delivers both the critical Autopilot patch fixes and the full v2.2.0 reporting, breaker, multi-user lease, `/swarm` bridge, and `/cns-autopilot` UX upgrade together cleanly with a single full verification and release pass.
+- **supersedes:** [D-20261213-01]
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner chat directive (2026-12-13 14:15 ET).

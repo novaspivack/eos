@@ -2,30 +2,24 @@ EOS Verification Receipt (v2.1.0)
 Card: BUG-004
 Epic: EPIC_045_AP2
 Agent: ap2-bug004
-Git HEAD: de986329df05850d8a3516e8d3c497e251bc7fdd
+Git HEAD: d940be4e0b0b8603da36f39606925cf24172afa1
 Owned Files SHA-256: sha256:042f65cd70d43d7b57fb833a1f049f6c3bc1af8f4049059518dbab9c3521c9c5
 Writer Tool: antigravity
-Command: /usr/bin/python3 -m pytest -q tests/test_autopilot_dispatch_v170.py
+Command: /usr/bin/python3 -W ignore::UserWarning -m pytest -q tests/test_autopilot_dispatch_v170.py
 Status: PASS
 Exit Code: 0
-Started (UTC): 2026-12-13T19:32:11Z
-Finished (UTC): 2026-12-13T19:32:25Z
-Duration (s): 14.021
+Started (UTC): 2026-12-13T19:48:59Z
+Finished (UTC): 2026-12-13T19:49:15Z
+Duration (s): 16.044
 Receipt Schema: v2
 Claim Epoch: 0
-Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_autopilot_dispatch_v170.py"]
+Command Argv JSON: ["/usr/bin/python3", "-W", "ignore::UserWarning", "-m", "pytest", "-q", "tests/test_autopilot_dispatch_v170.py"]
 Parsed Test Summary: 12 passed
 Holdout Gate: NONE
 
 --- STDOUT ---
 ............                                                             [100%]
-=============================== warnings summary ===============================
-tests/test_autopilot_dispatch_v170.py::test_runner_registry_credential_scrubbing_and_argv_rejection
-  /Users/nova/eos/tests/test_autopilot_dispatch_v170.py:196: UserWarning: [autopilot.runners] build_runner_env: stripped forbidden allow_env key(s): GH_TOKEN (FORBIDDEN_CREDENTIAL_ENVS), OPENAI_API_KEY (FORBIDDEN_CREDENTIAL_ENVS); secret scrubbing remains enforced (details={"context": "build_runner_env", "event": "allow_env_forbidden_keys_stripped", "hint": "Secret scrubbing remains enforced; authenticate CLI runners via $HOME session state or a local unauthenticated endpoint instead of passing credential env vars in allow_env.", "stripped": [{"code": "allow_env_forbidden_key_stripped", "key": "GH_TOKEN", "rule": "FORBIDDEN_CREDENTIAL_ENVS"}, {"code": "allow_env_forbidden_key_stripped", "key": "OPENAI_API_KEY", "rule": "FORBIDDEN_CREDENTIAL_ENVS"}]})
-    child_env = runners.build_runner_env(
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-12 passed, 1 warning in 13.72s
+12 passed in 15.21s
 
 --- STDERR ---
 

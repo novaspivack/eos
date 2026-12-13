@@ -8,21 +8,21 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 6 |
+| S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
 | S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **12** | **0** | **0** | **0** | **0** | **0** | **0** | **12** |
+| **Total** | **6** | **0** | **0** | **6** | **0** | **0** | **0** | **12** |
 
 ## By stream
 
 | Stream | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | multi-user-and-swarm | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| patch-fixes | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 6 |
+| patch-fixes | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | release-assurance | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | reporting-and-breakers | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | ux-and-discoverability | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **12** | **0** | **0** | **0** | **0** | **0** | **0** | **12** |
+| **Total** | **6** | **0** | **0** | **6** | **0** | **0** | **0** | **12** |
 
 ## Spec coverage
 
@@ -34,12 +34,12 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [BUG-001](../work/BUG-001.md) | Fix cross-epic worktree directory and repo-wide card_uid/dec_id collisions | todo | — | — | patch-fixes | G1-PATCHES-VERIFIED | — |
-| [BUG-002](../work/BUG-002.md) | Fix silent claim_card exception swallow, multi-wave single-card abort, and cycle phase mismatch | todo | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-001 |
-| [BUG-003](../work/BUG-003.md) | Fix cns_yaml_fallback multi-line single-quoted strings in cns_repo_config.yaml | todo | — | — | patch-fixes | G1-PATCHES-VERIFIED | — |
-| [BUG-004](../work/BUG-004.md) | Fix built-in runner non-interactive edit flags, safe PATH, and allow_env diagnostics | todo | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-001 |
-| [BUG-005](../work/BUG-005.md) | Fix technical_writer evidence path scope and L1 vs L3 autonomous persona envelope | todo | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-001 |
-| [BUG-006](../work/BUG-006.md) | Fix kill-switch clear board-pause visibility, topbar pill visibility, and doc count/brand drift | todo | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-005 |
+| [BUG-001](../work/BUG-001.md) | Fix cross-epic worktree directory and repo-wide card_uid/dec_id collisions | done | — | — | patch-fixes | G1-PATCHES-VERIFIED | — |
+| [BUG-002](../work/BUG-002.md) | Fix silent claim_card exception swallow, multi-wave single-card abort, and cycle phase mismatch | done | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-001 |
+| [BUG-003](../work/BUG-003.md) | Fix cns_yaml_fallback multi-line single-quoted strings in cns_repo_config.yaml | done | — | — | patch-fixes | G1-PATCHES-VERIFIED | — |
+| [BUG-004](../work/BUG-004.md) | Fix built-in runner non-interactive edit flags, safe PATH, and allow_env diagnostics | done | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-001 |
+| [BUG-005](../work/BUG-005.md) | Fix technical_writer evidence path scope and L1 vs L3 autonomous persona envelope | done | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-001 |
+| [BUG-006](../work/BUG-006.md) | Fix kill-switch clear board-pause visibility, topbar pill visibility, and doc count/brand drift | done | — | — | patch-fixes | G1-PATCHES-VERIFIED | BUG-005 |
 
 ### S2
 

@@ -6,10 +6,9 @@
 
 ### Lane (no lane)
 
-#### Stream patch-fixes
+#### Stream reporting-and-breakers
 
-- [BUG-001](../work/BUG-001.md) — Fix cross-epic worktree directory and repo-wide card_uid/dec_id collisions · gate G1-PATCHES-VERIFIED
-- [BUG-003](../work/BUG-003.md) — Fix cns_yaml_fallback multi-line single-quoted strings in cns_repo_config.yaml · gate G1-PATCHES-VERIFIED
+- [S2-01](../work/S2-01.md) — Implement Periodic Status Reports, Durable Status Record, cns autopilot report CLI, cns_autopilot_report MCP, and webhook digest · gate G2-AP2-IMPLEMENTED
 
 ## In progress
 
@@ -23,25 +22,23 @@ _None._
 
 ### G1-PATCHES-VERIFIED
 
-Open cards on this gate: 6 of 6; open cards upstream of them: 0.
-
-Longest open chain (3 cards): BUG-001 (todo) → BUG-005 (todo) → BUG-006 (todo)
+All 6 cards on this gate are done or dropped.
 
 ### G2-AP2-IMPLEMENTED
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 5.
+Open cards on this gate: 5 of 5; open cards upstream of them: 0.
 
-Longest open chain (7 cards): BUG-001 (todo) → BUG-005 (todo) → BUG-006 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo)
+Longest open chain (4 cards): S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo)
 
 ### G3-AP2-VERIFIED
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 11.
+Open cards on this gate: 1 of 1; open cards upstream of them: 5.
 
-Longest open chain (8 cards): BUG-001 (todo) → BUG-005 (todo) → BUG-006 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo) → S3-01 (todo)
+Longest open chain (5 cards): S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo) → S3-01 (todo)
 
 ### Longest open chain overall
 
-8 cards: BUG-001 (todo) → BUG-005 (todo) → BUG-006 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo) → S3-01 (todo)
+5 cards: S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo) → S3-01 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -51,14 +48,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    BUG_001["BUG-001 · Fix cross-epic worktree directory and repo-wide card_uid/de…"]:::todo
-    BUG_002["BUG-002 · Fix silent claim_card exception swallow, multi-wave single-…"]:::todo
-    BUG_003["BUG-003 · Fix cns_yaml_fallback multi-line single-quoted strings in c…"]:::todo
-    BUG_004["BUG-004 · Fix built-in runner non-interactive edit flags, safe PATH,…"]:::todo
-    BUG_005["BUG-005 · Fix technical_writer evidence path scope and L1 vs L3 auton…"]:::todo
-    BUG_006["BUG-006 · Fix kill-switch clear board-pause visibility, topbar pill v…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Implement Periodic Status Reports, Durable Status Record, c…"]:::todo
     S2_02["S2-02 · Implement 4-Tier Escalation Matrix, Idle-Stdout Stall Detec…"]:::todo
@@ -69,28 +58,10 @@ graph TD
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Run Full Autopilot v2.2 Verification, Formal Proofs, 14-Loc…"]:::todo
   end
-  BUG_001 --> BUG_002
-  BUG_001 --> BUG_004
-  BUG_001 --> BUG_005
-  BUG_005 --> BUG_006
-  BUG_002 --> S2_01
-  BUG_004 --> S2_01
-  BUG_006 --> S2_01
-  BUG_004 --> S2_02
-  BUG_005 --> S2_02
-  BUG_006 --> S2_02
   S2_01 --> S2_02
   S2_02 --> S2_03
   S2_03 --> S2_04
-  BUG_005 --> S2_05
-  BUG_006 --> S2_05
   S2_01 --> S2_05
-  BUG_001 --> S3_01
-  BUG_002 --> S3_01
-  BUG_003 --> S3_01
-  BUG_004 --> S3_01
-  BUG_005 --> S3_01
-  BUG_006 --> S3_01
   S2_01 --> S3_01
   S2_02 --> S3_01
   S2_03 --> S3_01
