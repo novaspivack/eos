@@ -54,9 +54,10 @@ except ImportError:
     KNOWN_MODULES = _ast_load_str_tuple("framework/cns_config.py", "KNOWN_MODULES")
 
 try:
-    from cns_trust import PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
+    from cns_trust import PRESERVED_UNHASHED_EOS_FILES, is_legacy_v1_shipped_rel  # noqa: E402
 except ImportError:
     PRESERVED_UNHASHED_EOS_FILES = frozenset(_ast_load_str_tuple("framework/cns_trust.py", "PRESERVED_UNHASHED_EOS_FILES"))
+    is_legacy_v1_shipped_rel = None  # type: ignore[assignment]
 
 MANIFEST_FILENAME = "CNS_MANIFEST.json"
 DEFAULT_UPSTREAM_REPO = "swarmcns/swarmcns"
@@ -147,6 +148,7 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "cns_deps.py",
     "cns_hygiene.py",
     "cns_bulk.py",
+    "cns_gc.py",
     "cns_v19_gates.py",
     "cns_cross_repo.py",
     "cns_mandates.py",
@@ -774,6 +776,86 @@ def install(destination, *, with_starter: bool = False, modules=()):
     return target
 
 
+def _collect_old_manifest_paths(target: Path) -> set[str]:
+    """Read file paths listed in pre-existing ``EOS_MANIFEST.json`` / ``CNS_MANIFEST.json``."""
+    paths: set[str] = set()
+    for name in ("EOS_MANIFEST.json", MANIFEST_FILENAME):
+        cand = target / name
+        if not cand.is_file() or cand.is_symlink():
+            continue
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        fmap = data.get("file_sha256") if isinstance(data, dict) else None
+        if isinstance(fmap, dict):
+            for rel in fmap:
+                if isinstance(rel, str) and rel.strip():
+                    paths.add(rel.strip().replace("\\", "/").lstrip("./"))
+    return paths
+
+
+def _is_legacy_shipped_fallback(rel_posix: str, *, include_manifest: bool = False) -> bool:
+    if is_legacy_v1_shipped_rel is not None:
+        return is_legacy_v1_shipped_rel(rel_posix, include_manifest=include_manifest)
+    norm = rel_posix.replace("\\", "/").lstrip("./")
+    if include_manifest and norm in ("EOS_MANIFEST.json", "EOS_MANIFEST.json.sig"):
+        return True
+    if norm in ("EOS_AGENT_RULES.md", "EOS_ASSISTANT_KNOWLEDGE.md", "EOS_DEVELOPMENT_DISCIPLINE.md", "site_assets/eos-widget.js"):
+        return True
+    if norm.startswith("eos_templates/"):
+        return True
+    return bool(re.fullmatch(r"eos_[a-z0-9_]+\.py", norm))
+
+
+def _prune_legacy_shipped_files(
+    target: Path,
+    old_manifest_paths: set[str],
+    current_shipped: set[str],
+) -> list[str]:
+    """Safely prune obsolete v1.x shipped framework files inside ``target`` while preserving user configs."""
+    target_res = target.resolve()
+    preserved_configs = PRESERVED_ON_UPGRADE - {"EOS_MANIFEST.json", "EOS_MANIFEST.json.sig"}
+    pruned: list[str] = []
+    for cand in sorted(target.rglob("*")):
+        if "__pycache__" in cand.parts or cand.is_symlink() or not cand.is_file():
+            continue
+        try:
+            if not cand.resolve().is_relative_to(target_res):
+                continue
+        except OSError:
+            continue
+        rel_posix = cand.relative_to(target).as_posix()
+        if rel_posix in current_shipped:
+            continue
+        if rel_posix == MANIFEST_FILENAME or rel_posix == "CNS_MANIFEST.json.sig":
+            continue
+        if rel_posix in preserved_configs or rel_posix.startswith("footers/"):
+            continue
+        is_legacy_manifest = rel_posix in ("EOS_MANIFEST.json", "EOS_MANIFEST.json.sig")
+        is_known_legacy = _is_legacy_shipped_fallback(rel_posix, include_manifest=True)
+        if not (is_legacy_manifest or is_known_legacy or rel_posix in old_manifest_paths):
+            continue
+        try:
+            cand.unlink()
+            pruned.append(rel_posix)
+        except OSError:
+            pass
+
+    legacy_tpl_dir = target / "eos_templates"
+    if legacy_tpl_dir.is_dir() and not legacy_tpl_dir.is_symlink():
+        for dirpath, _dirnames, _filenames in os.walk(legacy_tpl_dir, topdown=False, followlinks=False):
+            d = Path(dirpath)
+            if d.is_symlink():
+                continue
+            try:
+                if d.resolve().is_relative_to(target_res) and not any(d.iterdir()):
+                    d.rmdir()
+            except OSError:
+                pass
+    return sorted(pruned)
+
+
 def upgrade(
     destination,
     *,
@@ -782,6 +864,8 @@ def upgrade(
     modules=(),
     force: bool = False,
     migrate_legacy: bool = False,
+    prune_legacy: bool = True,
+    refresh_rule_blocks: bool = True,
 ):
     """Upgrade an existing ``<destination>/eos`` copy without touching project config or AGENTS.md.
 
@@ -800,6 +884,7 @@ def upgrade(
         raise FileNotFoundError(f'Cannot upgrade: {target} does not exist. Run without --upgrade for a fresh install.')
 
     from_version = _detect_installed_version(target)
+    old_manifest_paths = _collect_old_manifest_paths(target)
     drift_info = {"legacy_pre_manifest": not ((target / MANIFEST_FILENAME).exists() or (target / "EOS_MANIFEST.json").exists())}
     if not force:
         drift_info = _check_manifest_or_git_drift(destination, target, migrate_legacy=migrate_legacy)
@@ -887,13 +972,30 @@ def upgrade(
         _atomic_copy_bytes(guide, guide_data)
         updated.append(guide_name)
 
+    pruned: list[str] = []
+    if prune_legacy:
+        current_shipped = set(_shipped_rel_paths(target))
+        pruned = _prune_legacy_shipped_files(target, old_manifest_paths, current_shipped)
+
     manifest_path = _write_manifest(target)
+
+    refreshed_rules: list[str] = []
+    if refresh_rule_blocks:
+        try:
+            import cns_doctor  # noqa: PLC0415
+
+            refreshed_rules = cns_doctor.refresh_managed_rule_blocks(destination)
+        except Exception:
+            refreshed_rules = []
+
     return {
         'target': target,
         'from_version': from_version,
         'to_version': CNS_VERSION,
         'legacy_migration': bool(drift_info.get('legacy_pre_manifest')),
         'updated': updated,
+        'pruned': pruned,
+        'refreshed_rules': refreshed_rules,
         'preserved': preserved,
         'manifest': manifest_path,
     }
@@ -907,6 +1009,7 @@ if __name__ == '__main__':
     p.add_argument('--migrate-legacy', dest='migrate_legacy', action='store_true', help='with --upgrade, migrate a valid pre-manifest install cleanly while still protecting active in_progress cards and tampered manifests')
     p.add_argument('--fix-gitignore', dest='fix_gitignore', action='store_true', help='with --upgrade, append missing SwarmCNS local artifact patterns to <destination>/.gitignore')
     p.add_argument('--no-ingest', dest='no_ingest', action='store_true', help='with --upgrade, skip automatic repo-scoped FinOps usage telemetry ingestion')
+    p.add_argument('--no-prune-legacy', dest='no_prune_legacy', action='store_true', help='with --upgrade, skip pruning obsolete v1.x shipped framework files inside cns/ (or legacy eos/)')
     p.add_argument('--force', action='store_true', help='with --upgrade, proceed even if shipped files were locally modified or non-ledger cards are in_progress')
     p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.cns.example.md (never touches AGENTS.md)')
     p.add_argument('--with-discipline', action='store_true', help='deprecated no-op (EPIC_DEVELOPMENT_DISCIPLINE.md is now installed/updated by default on --upgrade)')
@@ -924,14 +1027,19 @@ if __name__ == '__main__':
                 modules=args.with_module,
                 force=args.force,
                 migrate_legacy=args.migrate_legacy,
+                prune_legacy=not args.no_prune_legacy,
             )
             for n in _resolve_modules(args.with_module):
                 print(f"Module {n} installed and enabled. Add this line to the repo's agent instructions "
                       f"(AGENTS.md / CLAUDE.md / .cursor/rules):\n  {MODULE_POINTERS[n]}")
             leg_tag = " [legacy pre-manifest migration -> seeded CNS_MANIFEST.json]" if res.get('legacy_migration') else ""
+            pruned_list = res.get('pruned') or []
+            pruned_tag = f", {len(pruned_list)} legacy pruned" if pruned_list else ""
+            refreshed_list = res.get('refreshed_rules') or []
+            rules_tag = f", {len(refreshed_list)} managed rule block(s) refreshed" if refreshed_list else ""
             print(
                 f"Upgraded {res['target']} ({res['from_version']} -> v{res['to_version']}){leg_tag}: "
-                f"{len(res['updated'])} updated, "
+                f"{len(res['updated'])} updated{pruned_tag}{rules_tag}, "
                 f"{len(res['preserved'])} project files preserved ({', '.join(res['preserved']) or 'none'})."
             )
             print(
@@ -970,11 +1078,14 @@ if __name__ == '__main__':
                     print("")
                     print(cns_doctor.format_doctor_report(doc_report))
                     err_tail = (doc_proc.stderr or '').strip().splitlines()
+                    target_label = Path(res['target']).name
                     if err_tail:
-                        print(f"Note: target epic validation skipped ({err_tail[-1]}); run `eos/epic.py doctor` with your project's Python.")
-                print("Tip: Run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation.", flush=True)
+                        print(f"Note: target epic validation skipped ({err_tail[-1]}); run `{target_label}/epic.py doctor` with your project's Python.")
+                target_label = Path(res['target']).name
+                print(f"Tip: Run `python3 {target_label}/epic.py doctor` anytime for full epic-by-epic validation.", flush=True)
             except Exception as exc:  # noqa: BLE001
-                print(f"Note: post-upgrade doctor check skipped ({exc}); run `eos/epic.py doctor` manually.")
+                target_label = Path(res['target']).name
+                print(f"Note: post-upgrade doctor check skipped ({exc}); run `{target_label}/epic.py doctor` manually.")
             if not args.no_ingest and os.environ.get('CNS_SKIP_UPGRADE_INGEST', os.environ.get('EOS_SKIP_UPGRADE_INGEST')) != '1':
                 try:
                     dest_resolved = Path(args.destination).expanduser().resolve()
@@ -1019,7 +1130,8 @@ if __name__ == '__main__':
                                 f"FinOps telemetry: up to date ({n_files} session(s) checked, 0 new events; pass --no-ingest to skip)."
                             )
                 except Exception as exc:  # noqa: BLE001
-                    print(f"Note: FinOps telemetry refresh skipped ({exc}); run `python3 eos/epic.py usage ingest --tool all` anytime.")
+                    target_label = Path(res['target']).name
+                    print(f"Note: FinOps telemetry refresh skipped ({exc}); run `python3 {target_label}/epic.py usage ingest --tool all` anytime.")
         else:
             result = install(args.destination, with_starter=args.with_starter, modules=args.with_module)
             extra = ' and starter onboarding epic specs/EPIC_000_CNS' if args.with_starter else ''

@@ -103,6 +103,7 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "cns_deps.py",
     "cns_hygiene.py",
     "cns_bulk.py",
+    "cns_gc.py",
     "_atomic.py",
 )
 
@@ -128,6 +129,41 @@ PRESERVED_UNHASHED_EOS_FILES: frozenset[str] = frozenset(
 EXECUTABLE_CODE_SUFFIXES: frozenset[str] = frozenset(
     {".py", ".pyc", ".pyo", ".pyd", ".pth", ".so", ".dylib", ".dll", ".sh", ".bash", ".zsh"}
 )
+
+LEGACY_V1_EXACT_SHIPPED_FILES: frozenset[str] = frozenset(
+    {
+        "EOS_AGENT_RULES.md",
+        "EOS_ASSISTANT_KNOWLEDGE.md",
+        "EOS_DEVELOPMENT_DISCIPLINE.md",
+        "site_assets/eos-widget.js",
+    }
+)
+LEGACY_V1_MANIFEST_FILES: frozenset[str] = frozenset(
+    {
+        "EOS_MANIFEST.json",
+        "EOS_MANIFEST.json.sig",
+    }
+)
+_LEGACY_V1_PY_RE = re.compile(r"^eos_[a-z0-9_]+\.py$")
+_PRESERVED_CONFIG_EXACT: frozenset[str] = PRESERVED_UNHASHED_EOS_FILES - LEGACY_V1_MANIFEST_FILES
+
+
+def is_legacy_v1_shipped_rel(rel_posix: str, *, include_manifest: bool = False) -> bool:
+    """Return True iff ``rel_posix`` is a verified legacy v1.x shipped framework path safe to prune in v2.x."""
+    norm = str(rel_posix or "").replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm or norm.startswith("/") or ".." in Path(norm).parts:
+        return False
+    if norm in _PRESERVED_CONFIG_EXACT or norm.startswith("footers/"):
+        return False
+    if include_manifest and norm in LEGACY_V1_MANIFEST_FILES:
+        return True
+    if norm in LEGACY_V1_EXACT_SHIPPED_FILES:
+        return True
+    if norm.startswith("eos_templates/"):
+        return True
+    return bool(_LEGACY_V1_PY_RE.fullmatch(norm))
 
 INSTRUCTION_CANDIDATES: tuple[str, ...] = (
     "AGENTS.md",

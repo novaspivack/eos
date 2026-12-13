@@ -33,7 +33,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from cns_version import CNS_VERSION  # noqa: E402
-from cns_trust import CORE_REQUIRED_EOS_FILES, PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
+from cns_trust import CORE_REQUIRED_EOS_FILES, PRESERVED_UNHASHED_EOS_FILES, is_legacy_v1_shipped_rel  # noqa: E402
 import install_plugin  # noqa: E402
 
 OFFICIAL_UPSTREAM_REPO = "swarmcns/swarmcns"
@@ -192,20 +192,11 @@ def _resolve_global_prefix(prefix: Path | str | None = None) -> Path:
     return (Path.home() / ".cns").resolve()
 
 
-def install_global_cns(
-    prefix: Path | str | None = None,
-    *,
-    python_exe: str | None = None,
-    install_global_rule_to: Path | str | None = None,
-    upgrade: bool = False,
-    force: bool = False,
-) -> dict[str, Path]:
-    """Install read-only official SwarmCNS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/cns``."""
-    base = _resolve_global_prefix(prefix)
-    trusted_dir = base / "trusted"
-    bin_dir = base / "bin"
+def _sync_trusted_dir(trusted_dir: Path) -> tuple[dict[str, object], Path]:
+    """Populate/refresh a read-only ``trusted/`` runtime directory and write ``OFFICIAL_MANIFEST.json``."""
     trusted_dir.mkdir(parents=True, exist_ok=True)
-    bin_dir.mkdir(parents=True, exist_ok=True)
+    trusted_res = trusted_dir.resolve()
+    current_rel_files: set[str] = set()
 
     for src in sorted((ROOT / "framework").rglob("*")):
         if _is_ignored_global_source(src):
@@ -215,14 +206,17 @@ def install_global_cns(
         if src.is_dir():
             dest.mkdir(parents=True, exist_ok=True)
         elif src.is_file():
+            rel_posix = rel.as_posix()
+            current_rel_files.add(rel_posix)
             data = src.read_bytes()
-            if rel.as_posix() == "cns_repo_config.yaml":
+            if rel_posix == "cns_repo_config.yaml":
                 data = data.replace(b"tool_path: framework/epic.py", b"tool_path: eos/epic.py")
             _atomic_write_bytes(dest, data, mode=0o444)
 
     for extra_name in ("CNS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md", "CNS_GLOBAL_SAFETY_RULE.md"):
         extra_src = ROOT / "instructions" / extra_name
         if extra_src.is_file():
+            current_rel_files.add(extra_name)
             _atomic_write_bytes(trusted_dir / extra_name, extra_src.read_bytes(), mode=0o444)
 
     for instr_name in ("AGENTS.example.md", "CNS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
@@ -240,7 +234,30 @@ def install_global_cns(
             if mod_src.is_dir():
                 dest.mkdir(parents=True, exist_ok=True)
             elif mod_src.is_file():
+                current_rel_files.add(f"modules/{rel.as_posix()}")
                 _atomic_write_bytes(dest, mod_src.read_bytes(), mode=0o444)
+
+    # Prune obsolete legacy v1.x framework files from trusted_dir so OFFICIAL_MANIFEST.json stays synced with v2.x
+    for existing in sorted(trusted_dir.rglob("*")):
+        if existing.is_symlink() or not existing.is_file():
+            continue
+        try:
+            if not existing.resolve().is_relative_to(trusted_res):
+                continue
+        except OSError:
+            continue
+        rel_posix = existing.relative_to(trusted_dir).as_posix()
+        if rel_posix in current_rel_files or rel_posix == "OFFICIAL_MANIFEST.json":
+            continue
+        if is_legacy_v1_shipped_rel(rel_posix, include_manifest=True):
+            try:
+                os.chmod(existing, stat.S_IRUSR | stat.S_IWUSR)
+            except OSError:
+                pass
+            try:
+                existing.unlink()
+            except OSError:
+                pass
 
     manifest = _build_official_manifest(trusted_dir)
     _staged_v19_core = frozenset(
@@ -263,6 +280,56 @@ def install_global_cns(
         )
     manifest_path = trusted_dir / "OFFICIAL_MANIFEST.json"
     _atomic_write_bytes(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"), mode=0o444)
+    return manifest, manifest_path
+
+
+def _legacy_eos_trusted_candidates(base: Path, home_dir: Path | str | None = None) -> list[Path]:
+    """Return existing non-symlink legacy ``.eos/trusted`` directories that should stay synced on ``--upgrade``."""
+    candidates: list[Path] = []
+    if base.name == ".cns":
+        candidates.append(base.parent / ".eos" / "trusted")
+    if home_dir is not None:
+        candidates.append(Path(home_dir).expanduser().resolve() / ".eos" / "trusted")
+    out: list[Path] = []
+    seen: set[Path] = set()
+    primary_trusted = (base / "trusted").resolve() if (base / "trusted").exists() else (base / "trusted")
+    for cand in candidates:
+        eos_parent = cand.parent
+        if eos_parent.is_symlink() or cand.is_symlink() or not cand.is_dir():
+            continue
+        try:
+            res_cand = cand.resolve()
+        except OSError:
+            continue
+        if res_cand == primary_trusted or res_cand in seen:
+            continue
+        seen.add(res_cand)
+        out.append(cand)
+    return out
+
+
+def install_global_cns(
+    prefix: Path | str | None = None,
+    *,
+    python_exe: str | None = None,
+    install_global_rule_to: Path | str | None = None,
+    upgrade: bool = False,
+    force: bool = False,
+    home_dir: Path | str | None = None,
+) -> dict[str, Path]:
+    """Install read-only official SwarmCNS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/cns``."""
+    base = _resolve_global_prefix(prefix)
+    trusted_dir = base / "trusted"
+    bin_dir = base / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+
+    _manifest, manifest_path = _sync_trusted_dir(trusted_dir)
+
+    legacy_manifest_paths: list[Path] = []
+    if upgrade:
+        for legacy_trusted in _legacy_eos_trusted_candidates(base, home_dir=home_dir):
+            _l_manifest, l_manifest_path = _sync_trusted_dir(legacy_trusted)
+            legacy_manifest_paths.append(l_manifest_path)
 
     launcher_path = bin_dir / "cns"
     scns_launcher_path = bin_dir / "scns"
@@ -283,6 +350,8 @@ def install_global_cns(
         "swarmcns_launcher_path": swarmcns_launcher_path,
         "legacy_launcher_path": legacy_launcher_path,
     }
+    if legacy_manifest_paths:
+        out["legacy_manifest_path"] = legacy_manifest_paths[0]
     if install_global_rule_to is not None:
         rule_dest_dir = Path(install_global_rule_to).expanduser().resolve()
         rule_dest_dir.mkdir(parents=True, exist_ok=True)
@@ -421,12 +490,17 @@ def main(argv: list[str] | None = None) -> int:
             "legacy_launcher_path": eff_prefix / "bin" / "eos",
             "dry_run": True,
         }
+        if args.upgrade:
+            legacy_cands = _legacy_eos_trusted_candidates(eff_prefix, home_dir=args.home_dir)
+            if legacy_cands:
+                res["legacy_manifest_path"] = legacy_cands[0] / "OFFICIAL_MANIFEST.json"
     else:
         res = install_global_cns(
             args.prefix,
             install_global_rule_to=args.install_rule_dir,
             upgrade=args.upgrade,
             force=args.force,
+            home_dir=args.home_dir,
         )
     upgraded_plugins: dict[str, Any] | None = None
     if args.upgrade_plugins:
@@ -457,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Launcher:          {res['launcher_path']} (legacy alias: {res['legacy_launcher_path']})")
         print(f"  Trusted runtime:   {res['trusted_dir']} (read-only 0444)")
         print(f"  Official manifest: {res['manifest_path']}")
+        if "legacy_manifest_path" in res:
+            print(f"  Legacy manifest:   {res['legacy_manifest_path']}")
         if "global_rule_path" in res:
             print(f"  Global agent rule: {res['global_rule_path']}")
         if upgraded_plugins is not None:

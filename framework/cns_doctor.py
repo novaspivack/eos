@@ -90,6 +90,16 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_worktree
 
 try:
+    import cns_gc
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_gc
+
+try:
+    import cns_init
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_init
+
+try:
     from cns_version import CNS_VERSION
 except ImportError:  # pragma: no cover - package-relative fallback
     from .cns_version import CNS_VERSION
@@ -135,6 +145,24 @@ _EOS_VERSION_REF_RE = re.compile(
 )
 # Matches version range tails like "v0.2-v0.4.1" so we compare the HIGHEST version in a range
 _RANGE_VERSION_RE = re.compile(r"\bv?(\d+\.\d+(?:\.\d+)?)\b")
+# Intentional historical continuity / upgrade prose lines that should NOT trigger false DOC-02/DOC-03 drift
+_HISTORICAL_EOS_REF_RE = re.compile(
+    r"(?:"
+    r"\bformerly\s+(?:named\s+)?EOS\b"
+    r"|\bupgraded\s+from\s+(?:EOS\s+)?v?(?:0|1)\b"
+    r"|\bmigrated\s+from\s+(?:EOS\s+)?v?(?:0|1)\b"
+    r"|\brebranded\s+from\s+(?:EOS\b|v?(?:0|1)\b)"
+    r"|\bprior\s+to\s+(?:SwarmCNS|EOS)?\s*v?2\b"
+    r"|\bthrough\s+`?v?(?:0|1)\.[0-9.]+"
+    r"|\blegacy\s+(?:EOS\s+)?<=?\s*v?(?:0|1)\b"
+    r"|\b(?:EOS|SwarmCNS)\s*\(?\s*<=\s*v?(?:0|1)\b"
+    r"|\breplaced\s+legacy\s+EOS\b"
+    r"|\bsuperseded\s+(?:legacy\s+)?EOS\b"
+    r"|\bpre-v?2(?:\.0)?\b"
+    r"|\b(?:historical|previously)\s+(?:EOS\s+)?v?(?:0|1)\b"
+    r")",
+    re.IGNORECASE,
+)
 
 
 def _utc_iso() -> str:
@@ -375,6 +403,8 @@ def _find_stale_eos_version_refs(
             continue
         if in_fence or not stripped:
             continue
+        if _HISTORICAL_EOS_REF_RE.search(raw_line):
+            continue
         if not _EOS_VERSION_REF_RE.search(raw_line):
             continue
         # Compare the highest version mentioned on this line (handles ranges like "v0.2-v0.4.1"
@@ -397,6 +427,148 @@ def _find_stale_eos_version_refs(
             if len(hits) >= 3:
                 break
     return hits
+
+
+def _line_inside_valid_marker_block(text: str, lineno: int) -> bool:
+    """Return True if 1-based ``lineno`` falls strictly within a valid ``<!-- cns/eos:start..end -->`` block."""
+    if cns_clients.inspect_marker_state(text) != "valid":
+        return False
+    for s_tok, e_tok in (
+        (cns_clients.CNS_MARKER_START, cns_clients.CNS_MARKER_END),
+        (cns_clients.LEGACY_EOS_MARKER_START, cns_clients.LEGACY_EOS_MARKER_END),
+    ):
+        if s_tok in text and e_tok in text:
+            s_idx = text.index(s_tok)
+            e_idx = text.index(e_tok) + len(e_tok)
+            start_line = text[:s_idx].count("\n") + 1
+            end_line = text[:e_idx].count("\n") + 1
+            return start_line <= lineno <= end_line
+    return False
+
+
+def refresh_managed_rule_blocks(repo_root: Path | str) -> list[str]:
+    """Safely refresh valid ``<!-- cns:start..end -->`` / ``<!-- eos:start..end -->`` rule blocks.
+
+    All custom content outside the managed markers is preserved byte-for-byte.
+    Files without markers or with malformed markers are never modified.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    runtime_label = cns_config.resolve_runtime_dir(root).name
+    block_body = cns_init.CNS_INIT_RULE_BLOCK_BODY.strip("\n")
+    if runtime_label == "eos":
+        block_body = (
+            block_body
+            .replace("cns/epic.py", "eos/epic.py")
+            .replace("cns/CNS_AGENT_RULES.md", "eos/CNS_AGENT_RULES.md")
+        )
+
+    candidates: list[Path] = list(cns_rules_lint._discover_repo_rule_files(root))
+    seen: set[Path] = {p.resolve() for p in candidates}
+    for rel in _MARKER_RULE_CANDIDATES:
+        cand = root / rel
+        cur = root
+        is_sym = False
+        for part in Path(rel).parts:
+            cur = cur / part
+            try:
+                if cur.is_symlink():
+                    is_sym = True
+                    break
+            except OSError:
+                is_sym = True
+                break
+        if is_sym or not cand.is_file():
+            continue
+        try:
+            res_cand = cand.resolve()
+        except OSError:
+            continue
+        if not res_cand.is_relative_to(root) or res_cand in seen:
+            continue
+        seen.add(res_cand)
+        candidates.append(cand)
+
+    refreshed: list[str] = []
+    for cand in candidates:
+        try:
+            existing = cand.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if cns_clients.inspect_marker_state(existing) != "valid":
+            continue
+        try:
+            updated = cns_clients.apply_marker_rule(existing, block_body)
+        except cns_clients.MarkerRuleError:
+            continue
+        if updated != existing:
+            atomic_write_text(cand, updated)
+            refreshed.append(cand.relative_to(root).as_posix())
+    return sorted(refreshed)
+
+
+def _find_leftover_v1_framework_files(cns_dir: Path) -> list[str]:
+    """Detect verified legacy v1.x shipped framework files left inside an already-upgraded ``cns/`` or ``eos/`` dir."""
+    if not cns_dir.is_dir() or cns_dir.is_symlink():
+        return []
+    manifest_p = cns_dir / "CNS_MANIFEST.json"
+    if not manifest_p.is_file() or manifest_p.is_symlink():
+        return []
+    try:
+        manifest_data = json.loads(manifest_p.read_text(encoding="utf-8"))
+        manifest_keys = set((manifest_data.get("file_sha256") or {}).keys())
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return []
+
+    cns_res = cns_dir.resolve()
+    leftover: list[str] = []
+    for cand in sorted(cns_dir.rglob("*")):
+        if "__pycache__" in cand.parts or cand.is_symlink() or not cand.is_file():
+            continue
+        try:
+            if not cand.resolve().is_relative_to(cns_res):
+                continue
+        except OSError:
+            continue
+        rel_posix = cand.relative_to(cns_dir).as_posix()
+        if rel_posix in manifest_keys:
+            continue
+        if cns_trust.is_legacy_v1_shipped_rel(rel_posix, include_manifest=True):
+            leftover.append(rel_posix)
+    return leftover
+
+
+def _prune_leftover_v1_framework_files(cns_dir: Path, leftover_rels: list[str]) -> list[str]:
+    """Remove only verified legacy v1.x shipped framework files inside ``cns_dir``."""
+    if not leftover_rels or not cns_dir.is_dir() or cns_dir.is_symlink():
+        return []
+    cns_res = cns_dir.resolve()
+    removed: list[str] = []
+    for rel_posix in leftover_rels:
+        if not cns_trust.is_legacy_v1_shipped_rel(rel_posix, include_manifest=True):
+            continue
+        cand = cns_dir / rel_posix
+        try:
+            if (
+                cand.is_file()
+                and not cand.is_symlink()
+                and cand.resolve().is_relative_to(cns_res)
+            ):
+                cand.unlink()
+                removed.append(rel_posix)
+        except OSError:
+            continue
+    legacy_tpl_dir = cns_dir / "eos_templates"
+    if legacy_tpl_dir.is_dir() and not legacy_tpl_dir.is_symlink():
+        for dirpath, _dirnames, _filenames in os.walk(legacy_tpl_dir, topdown=False, followlinks=False):
+            d = Path(dirpath)
+            if d.is_symlink():
+                continue
+            try:
+                if d.resolve().is_relative_to(cns_res) and not any(d.iterdir()):
+                    d.rmdir()
+            except OSError:
+                continue
+    return removed
 
 
 _STAGE_NUM_RE = re.compile(r"^S([1-9][0-9]*)$", re.IGNORECASE)
@@ -1536,6 +1708,7 @@ def _scan_finops_hygiene_doc15(
     root: Path,
     *,
     fix_permissions: bool = False,
+    reprice_records: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
     """Run DOC-15 FinOps local ledger Git-tracking, .gitignore, 0o600, and pricing staleness checks."""
     findings: list[dict[str, Any]] = []
@@ -1654,6 +1827,18 @@ def _scan_finops_hygiene_doc15(
 
     rollup_p = cns_finops.finops_rollup_path(root)
     ledger_p = cns_finops.cns_device.usage_ledger_path(root)
+    if (rollup_p.is_file() or ledger_p.is_file()) and reprice_records:
+        try:
+            rep_res = cns_finops.reprice_unpriced_records(root, dry_run=False)
+            n_ev = int(rep_res.get("repriced_events") or 0)
+            n_bk = int(rep_res.get("repriced_buckets") or 0)
+            if n_ev > 0 or n_bk > 0:
+                models_lbl = ", ".join(rep_res.get("repriced_models") or [])
+                applied.append(
+                    f"Re-priced {n_ev} ledger event(s) and {n_bk} rollup bucket(s) against current rates ({models_lbl})"
+                )
+        except (ValueError, OSError):
+            pass
     if rollup_p.is_file() or ledger_p.is_file():
         try:
             model_audit = cns_finops.summarize_unpriced_and_prefix_models(root)
@@ -4168,6 +4353,61 @@ def _scan_legacy_eos_paths_doc20(
     }
 
 
+def _scan_shipped_closeout_doc21(
+    root: Path,
+    *,
+    epic_mod: Any | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run read-only DOC-21 Shipped-Card Closeout & GC drift scan."""
+    findings: list[dict[str, Any]] = []
+    try:
+        scan = cns_gc.scan_shipped_drift(root, include_private=True, epic_mod=epic_mod)
+    except Exception as exc:  # noqa: BLE001
+        findings.append(
+            {
+                "code": "DOC-21",
+                "category": "shipped_gc_scan_error",
+                "severity": "warning",
+                "path": "specs/",
+                "summary": f"Failed to scan shipped-card closeout drift: {exc}",
+                "recommendation": "Run `python3 cns/epic.py gc --shipped --dry-run` to inspect shipped epics/cards.",
+                "auto_fixable": False,
+            }
+        )
+        return findings, {}
+
+    runtime_label = cns_config.resolve_runtime_dir(root).name
+    for item in scan.get("items") or []:
+        target_path = str(item.get("card_rel") or item.get("epic_rel") or "specs/")
+        findings.append(
+            {
+                "code": "DOC-21",
+                "category": str(item.get("kind") or "shipped_card_unclosed"),
+                "severity": "warning",
+                "path": target_path,
+                "summary": str(item.get("reason") or ""),
+                "recommendation": (
+                    f"Preview with `python3 {runtime_label}/epic.py gc --shipped --dry-run` "
+                    f"and close cleanly with `python3 {runtime_label}/epic.py gc --shipped --apply` "
+                    "(never deletes files)."
+                ),
+                "auto_fixable": True,
+                "details": {
+                    "epic_id": item.get("epic_id"),
+                    "card_id": item.get("card_id"),
+                    "target_status": item.get("target_status"),
+                    "matched_ref": item.get("matched_ref"),
+                    "is_private": bool(item.get("is_private")),
+                },
+            }
+        )
+    return findings, {
+        "epics_scanned": int(scan.get("epics_scanned") or 0),
+        "cards_scanned": int(scan.get("cards_scanned") or 0),
+        "counts": dict(scan.get("counts") or {}),
+    }
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -4217,10 +4457,12 @@ def run_doctor(
         findings.append(item)
 
     # 1. .gitignore drift (DOC-01)
+    cns_dir = cns_config.resolve_runtime_dir(root)
+    runtime_label = cns_dir.name
     missing_gi = _find_missing_gitignore_entries(root)
-    if missing_gi and fix_gitignore:
+    if missing_gi and (fix_gitignore or fix):
         added_gi = _apply_gitignore_fix(root, missing_gi)
-        applied_fixes.append(f"Appended {len(added_gi)} missing EOS entries to .gitignore: {', '.join(added_gi)}")
+        applied_fixes.append(f"Appended {len(added_gi)} missing SwarmCNS entries to .gitignore: {', '.join(added_gi)}")
         missing_gi = []
     if missing_gi:
         _add(
@@ -4228,15 +4470,22 @@ def run_doctor(
             category="gitignore",
             severity="warning",
             path=".gitignore",
-            summary=f".gitignore is missing {len(missing_gi)} EOS local artifact pattern(s): {', '.join(missing_gi)}",
+            summary=f".gitignore is missing {len(missing_gi)} SwarmCNS local artifact pattern(s): {', '.join(missing_gi)}",
             recommendation=(
-                "Run `python3 cns/epic.py doctor --fix-gitignore` (append-only) or add those lines to `.gitignore`."
+                f"Run `python3 {runtime_label}/epic.py doctor --fix-gitignore` (append-only) or add those lines to `.gitignore`."
             ),
             auto_fixable=True,
             details={"missing_entries": missing_gi},
         )
 
     # 2. Repo & global rule files (DOC-02 & DOC-03)
+    if fix:
+        refreshed_blocks = refresh_managed_rule_blocks(root)
+        if refreshed_blocks:
+            applied_fixes.append(
+                f"Refreshed managed rule block(s) in {len(refreshed_blocks)} file(s): {', '.join(refreshed_blocks)}"
+            )
+
     eff_global_home = home_dir if home_dir is not None else global_home
     lint_report = cns_rules_lint.lint_repo_rules(
         root,
@@ -4261,18 +4510,32 @@ def run_doctor(
     for rf in cns_rules_lint._discover_repo_rule_files(root):
         rel = rf.relative_to(root).as_posix()
         stale_hits = _find_stale_eos_version_refs(rf, installed_ver)
+        if not stale_hits:
+            continue
+        try:
+            rf_text = rf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            rf_text = ""
         for lineno, stale_v, excerpt in stale_hits:
+            in_managed = _line_inside_valid_marker_block(rf_text, lineno)
+            rec_msg = (
+                f"Run `python3 {runtime_label}/epic.py doctor --fix` or `scripts/install.py --destination . --upgrade` "
+                f"to refresh the managed marker block in `{rel}` (preserves custom prose outside markers)."
+                if in_managed
+                else (
+                    f"Review {rel} against `{runtime_label}/CNS_AGENT_RULES.md` and `AGENTS.cns.example.md` "
+                    f"(or run `scripts/install.py --destination . --upgrade --refresh-guide`) and update stale v{stale_v} clauses."
+                )
+            )
             _add(
                 code="DOC-02",
                 category="stale_repo_rules",
                 severity="warning",
                 path=f"{rel}:{lineno}",
                 summary=f"Repo rule file references older EOS v{stale_v} (installed: v{installed_ver}).",
-                recommendation=(
-                    f"Review {rel} against `cns/CNS_AGENT_RULES.md` and `AGENTS.cns.example.md` "
-                    f"(or run `scripts/install.py --destination . --upgrade --refresh-guide`) and update stale v{stale_v} clauses."
-                ),
-                details={"stale_version": stale_v, "excerpt": excerpt},
+                recommendation=rec_msg,
+                auto_fixable=in_managed,
+                details={"stale_version": stale_v, "excerpt": excerpt, "in_managed_block": in_managed},
             )
 
     # Check accessible global IDE rule files for stale EOS version strings (never crashes on PermissionError)
@@ -4331,17 +4594,26 @@ def run_doctor(
         except (OSError, json.JSONDecodeError):
             pass
 
-    # 3. Un-manifested files, OS junk, and supply-chain verification inside cns/ (or legacy eos/) (DOC-04)
+    # 3. Un-manifested files, leftover v1.x shipped files, OS junk, and supply-chain verification (DOC-04)
+    leftover_v1 = _find_leftover_v1_framework_files(cns_dir)
+    if leftover_v1 and fix:
+        pruned_v1 = _prune_leftover_v1_framework_files(cns_dir, leftover_v1)
+        if pruned_v1:
+            applied_fixes.append(
+                f"Removed {len(pruned_v1)} obsolete v1.x shipped framework file(s) inside {runtime_label}/: "
+                + ", ".join(pruned_v1[:5])
+                + (f" (+{len(pruned_v1) - 5} more)" if len(pruned_v1) > 5 else "")
+            )
+            leftover_v1 = [p for p in leftover_v1 if p not in pruned_v1]
+
     sec_report = cns_trust.verify_repo_security(
         root,
         trusted_manifest_path=eff_trusted,
         include_global=include_global,
         global_home=eff_global_home,
     )
-    cns_dir = cns_config.resolve_runtime_dir(root)
-    runtime_label = cns_dir.name
     os_junk_files = list(sec_report.get("os_junk_files") or [])
-    if os_junk_files and clean_junk and cns_dir.is_dir() and not cns_dir.is_symlink():
+    if os_junk_files and (clean_junk or fix) and cns_dir.is_dir() and not cns_dir.is_symlink():
         removed_junk: list[str] = []
         cns_res = cns_dir.resolve()
         for rel_j in os_junk_files:
@@ -4361,6 +4633,31 @@ def run_doctor(
             applied_fixes.append(f"Removed {len(removed_junk)} OS metadata file(s) inside {runtime_label}/: {', '.join(removed_junk)}")
             os_junk_files = [p for p in os_junk_files if p not in removed_junk]
 
+    if leftover_v1:
+        has_exec_v1 = any(
+            Path(rel).suffix.lower() in cns_trust.EXECUTABLE_CODE_SUFFIXES
+            for rel in leftover_v1
+        )
+        sample_v1 = ", ".join(f"{runtime_label}/{p}" for p in leftover_v1[:5])
+        extra_v1 = f" (+{len(leftover_v1) - 5} more)" if len(leftover_v1) > 5 else ""
+        _add(
+            code="DOC-04",
+            category="legacy_v1_framework_files",
+            severity="error" if has_exec_v1 else "warning",
+            path=f"{runtime_label}/",
+            summary=(
+                f"Found {len(leftover_v1)} obsolete v1.x shipped framework file(s) inside `{runtime_label}/` "
+                f"not in `CNS_MANIFEST.json`: {sample_v1}{extra_v1}."
+            ),
+            recommendation=(
+                f"Run `python3 {runtime_label}/epic.py doctor --fix` (or `scripts/install.py --destination . --upgrade`) "
+                f"to safely prune obsolete v1.x framework files while preserving user configs."
+            ),
+            auto_fixable=True,
+            details={"files": leftover_v1},
+        )
+
+    leftover_v1_prefixes = tuple(f"{runtime_label}/{p}" for p in leftover_v1)
     if os_junk_files:
         _add(
             code="DOC-04",
@@ -4377,21 +4674,27 @@ def run_doctor(
         )
 
     for w in sec_report.get("warnings") or []:
+        w_str = str(w)
+        if leftover_v1_prefixes and any(pref in w_str for pref in leftover_v1_prefixes):
+            continue
         _add(
             code="DOC-04",
             category="cns_hygiene",
             severity="warning",
             path=f"{runtime_label}/",
-            summary=str(w),
+            summary=w_str,
             recommendation=f"Inspect the file inside `{runtime_label}/`; remove deprecated leftover files or re-run `install.py --upgrade`.",
         )
     for crit in sec_report.get("critical_findings") or []:
+        c_str = str(crit)
+        if leftover_v1_prefixes and any(pref in c_str for pref in leftover_v1_prefixes):
+            continue
         _add(
             code="DOC-04",
             category="security",
             severity="error",
             path=str(root),
-            summary=str(crit),
+            summary=c_str,
             recommendation="Run `cns verify-repo --strict` and resolve all critical security/integrity findings before claiming cards.",
         )
 
@@ -4883,7 +5186,9 @@ def run_doctor(
 
     # 14. FinOps & local runtime artifact hygiene (DOC-15)
     finops_findings, finops_fixes, finops_pricing_status = _scan_finops_hygiene_doc15(
-        root, fix_permissions=bool(fix or fix_finops)
+        root,
+        fix_permissions=bool(fix or fix_finops),
+        reprice_records=bool(fix or fix_finops),
     )
     applied_fixes.extend(finops_fixes)
     for fo_finding in finops_findings:
@@ -4987,9 +5292,23 @@ def run_doctor(
             details=lp20.get("details") if isinstance(lp20.get("details"), dict) else None,
         )
 
+    # 20. Shipped-Card Closeout & GC drift check (DOC-21)
+    doc21_findings, shipped_gc_summary = _scan_shipped_closeout_doc21(root, epic_mod=em)
+    for sc21 in doc21_findings:
+        _add(
+            code=str(sc21.get("code") or "DOC-21"),
+            category=str(sc21.get("category") or "shipped_card_unclosed"),
+            severity=str(sc21.get("severity") or "warning"),
+            path=str(sc21.get("path") or "specs/"),
+            summary=str(sc21.get("summary") or ""),
+            recommendation=str(sc21.get("recommendation") or ""),
+            auto_fixable=bool(sc21.get("auto_fixable", True)),
+            details=sc21.get("details") if isinstance(sc21.get("details"), dict) else None,
+        )
+
     checks_executed = [
         f"DOC-{idx:02d}"
-        for idx in range(1, 21)
+        for idx in range(1, 22)
         if check_epics or idx not in (5, 6, 7, 12)
     ]
 
@@ -5023,6 +5342,7 @@ def run_doctor(
         "workspace_friction_summary": workspace_friction_summary,
         "governance_hygiene_summary": governance_hygiene_summary,
         "legacy_paths_summary": legacy_paths_summary,
+        "shipped_gc_summary": shipped_gc_summary,
         "runtime_health": runtime_health,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
@@ -5070,9 +5390,12 @@ def check_post_upgrade_notice(
 
     cats = sorted({str(f.get("category") or "hygiene") for f in report["findings"] if f.get("severity") in ("error", "warning")})
     ver_span = f"v{prev_seen} -> v{installed_ver}" if prev_seen else f"v{installed_ver}"
+    runtime_label = cns_config.resolve_runtime_dir(root).name
+    doc_cmd = f"python3 {runtime_label}/epic.py doctor"
+    ack_cmd = f"python3 {runtime_label}/epic.py doctor --ack"
     banner_lines = [
         f"⬆️ SwarmCNS POST-UPGRADE CHECK ({ver_span}): {actionable} hygiene item(s) need review ({', '.join(cats[:5])}).",
-        "   Run `python3 cns/epic.py doctor` to review with the owner before fixing, then `cns doctor --ack` to clear.",
+        f"   Run `{doc_cmd}` to review with the owner before fixing, then `cns doctor --ack` (or `{ack_cmd}`) to clear.",
     ]
     return {
         "installed_version": installed_ver,
@@ -5080,16 +5403,18 @@ def check_post_upgrade_notice(
         "actionable_count": actionable,
         "categories": cats,
         "banner_lines": banner_lines,
-        "command": "python3 cns/epic.py doctor",
-        "ack_command": "python3 cns/epic.py doctor --ack",
+        "command": doc_cmd,
+        "ack_command": ack_cmd,
     }
 
 
 def format_doctor_report(report: dict[str, Any]) -> str:
-    """Format a human- and agent-readable EOS Doctor & Post-Upgrade Checklist."""
+    """Format a human- and agent-readable SwarmCNS Doctor & Post-Upgrade Checklist."""
     ver_hdr = f"v{report['installed_version']}"
     if report.get("from_version") and report["from_version"] != report["installed_version"]:
         ver_hdr = f"v{report['from_version']} -> v{report['installed_version']}"
+    raw_root = report.get("repo_root")
+    runtime_label = cns_config.resolve_runtime_dir(Path(raw_root)).name if raw_root else "cns"
     c = report["counts"]
     lines = [
         f"SwarmCNS Doctor ({ver_hdr}) — {report['repo_root']}",
@@ -5103,7 +5428,7 @@ def format_doctor_report(report: dict[str, Any]) -> str:
 
     if not report["findings"]:
         lines.append("")
-        lines.append("OK: repository `.gitignore`, rules, `eos/` manifest, and epics look clean!")
+        lines.append(f"OK: repository `.gitignore`, rules, `{runtime_label}/` manifest, and epics look clean!")
     else:
         lines.append("")
         lines.append("Post-Upgrade & Hygiene Findings (read-only — ask owner before modifying rules/files):")
@@ -5116,7 +5441,7 @@ def format_doctor_report(report: dict[str, Any]) -> str:
 
     if report.get("missing_gitignore"):
         lines.append("")
-        lines.append("Copy-ready .gitignore snippet (or run `python3 cns/epic.py doctor --fix-gitignore`):")
+        lines.append(f"Copy-ready .gitignore snippet (or run `python3 {runtime_label}/epic.py doctor --fix-gitignore`):")
         for pat in report["missing_gitignore"]:
             lines.append(f"  {pat}")
 
@@ -5135,7 +5460,7 @@ def format_doctor_report(report: dict[str, Any]) -> str:
     lines.append(report["automation_tip"])
     if c["actionable"] > 0:
         lines.append(
-            "When finished reviewing/applying fixes, run `python3 cns/epic.py doctor --ack` "
+            f"When finished reviewing/applying fixes, run `cns doctor --ack` (or `python3 {runtime_label}/epic.py doctor --ack`) "
             "to silence the post-upgrade notice for this version on this machine."
         )
     return "\n".join(lines)
@@ -5154,6 +5479,7 @@ __all__ = [
     "format_doctor_report",
     "load_seen_version",
     "parse_semver",
+    "refresh_managed_rule_blocks",
     "run_doctor",
     "watermark_path",
 ]

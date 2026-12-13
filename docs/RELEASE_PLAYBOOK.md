@@ -118,6 +118,7 @@ python3 scripts/run_tlc.py
 python3 framework/epic.py check-rules --strict
 python3 framework/epic.py check-privacy --strict
 python3 framework/epic.py stale --strict
+python3 framework/epic.py gc --shipped --dry-run --strict
 python3 framework/epic.py doctor --no-global --strict
 python3 framework/epic.py validate --strict --epic examples/EPIC_001_DEM
 ```
@@ -175,6 +176,10 @@ Unit tests and `--dry-run` checks are **NOT sufficient** to push or tag a releas
    - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/swarmcns/swarmcns/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block), refreshed the idempotent `<!-- cns-latest-release:start/end -->` summary block in the Discussion `#5` body (plus title sync when `CNS_DISCUSSION_PAT` is configured, falling back with a non-fatal warning on `FORBIDDEN` if using default `GITHUB_TOKEN`), and pinned Discussion `#5` (unpinning any superseded release thread).
    - Audit GitHub Discussions and Releases to verify every release since the previous announcement (including intermediate dot releases) is clearly represented, and check for any unanswered community Discussions or Issues.
 7. **Update Community Tracker & Local Maintainer Workstation:**
+   - Close every shipped release-gate card, completed epic (`status: complete`), and linked roadmap/strategy/inbox card immediately after tagging/publishing (zero file deletions):
+     ```sh
+     python3 framework/epic.py gc --shipped --apply
+     ```
    - Update shipped items in the community feature-request tracker when applicable.
    - Refresh the local workstation and verify zero drift:
      ```sh

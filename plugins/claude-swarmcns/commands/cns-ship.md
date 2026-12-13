@@ -11,6 +11,7 @@ Run every mandatory SwarmCNS pre-push gate (all must exit `0`) before pushing or
 ```sh
 python3 cns/epic.py check-pr --strict
 python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py gc --shipped --dry-run --strict
 python3 cns/epic.py check-privacy --strict
 python3 cns/epic.py validate --strict --epic <EPIC_DIR>
 python3 cns/epic.py check-rules --strict
@@ -22,4 +23,4 @@ git status
 git ls-files
 python3 cns/epic.py worktree list
 ```
-Report PASS/FAIL for each gate and confirm zero untracked secrets, zero private-card leaks, zero unmerged worktrees, and zero unhandled directives.
+Report PASS/FAIL for each gate and confirm zero untracked secrets, zero private-card leaks, zero unmerged worktrees, zero unclosed shipped cards (`cns gc --shipped --apply` if needed), and zero unhandled directives.

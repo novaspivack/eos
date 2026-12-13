@@ -13,6 +13,7 @@ Run every mandatory SwarmCNS pre-push gate and verify clean Git state before pus
 ```sh
 python3 cns/epic.py check-pr --strict
 python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py gc --shipped --dry-run --strict
 python3 cns/epic.py check-privacy --strict
 python3 cns/epic.py validate --strict --epic <EPIC_DIR>
 python3 cns/epic.py check-rules --strict
@@ -31,6 +32,7 @@ Confirm:
 - Zero untracked secrets, private cards, or `.cns-local/` files in `git ls-files`.
 - Zero unmerged worktrees or uncommitted edits left behind.
 - Zero unaddressed high-priority `.cns-board/` directives.
+- Zero unclosed shipped epics, release-gate cards, or linked shipped cards (run `python3 cns/epic.py gc --shipped --apply` if needed; never deletes files).
 
 ## 3. Report Readiness
 
