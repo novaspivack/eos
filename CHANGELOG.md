@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.1.0 — 2026-12-13
+
+**SwarmCNS™ (CNS) `v2.1.0` — Multi-Stream Intake Routing, Shipped-Card GC (`DOC-21`), Compact `core` MCP Profile, Core Extension Hook SPI, Upgrade Hardening & Advanced Test Lab / 50-Agent Scale Benchmarks.**
+
+Ships **SwarmCNS v2.1.0** (zero-breaking-change feature & hardening release; pure Python 3.10+ stdlib + `PyYAML`, **lightweight core by default**, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge):
+
+### Added
+- **Multi-Address & Multi-Stream MCP/Email Intake Routing (`framework/cns_routing.py`, `IntakeRoutingGateMatrix.lean` `#64`):**
+  - Declarative routing configuration in `cns/cns_routing.yaml` (or `.cns-local/cns_routing.yaml` / `inbox_bridge.yaml` `routes:` section) mapping multiple inbound email addresses/aliases (`support@`, `inquiries@`, `ideas@`, `notes@`, `+cns-inbox-<stream>`) and per-route MCP `cns_intake_add` bindings (`route` / `target_stream`) into specialized inboxes or non-code streams (`support`, `customer_inquiries`, `ideas`, `notes`, custom streams).
+  - Pairs a `$0` deterministic Reflex classifier (keyword/sender/header/regex rules with confidence scoring) with an opt-in local LLM Router classifier (`surface="inbox_triage"` via `framework/cns_llm_router.py`), a turnkey multi-address Cloudflare Email Worker generator (`cns intake render-worker`), and CLI route inspection/simulation (`cns intake routes`).
+  - Formally verified across all **96 states** in Lean 4 module `#64` [`IntakeRoutingGateMatrix.lean`](formal/lean/CnsFormal/IntakeRoutingGateMatrix.lean) (`8` zero-`sorry` `decide` theorems): untrusted external drops **never** auto-enter `executable_code` streams without `has_human_promotion`, and low-confidence classifications always fail closed to quarantined Stream #1 `Inbox`.
+- **Non-Destructive Shipped-Card Closeout & Garbage Collection (`framework/cns_gc.py`, `cns gc --shipped`, `DOC-21`):**
+  - Detects and cleanly closes unclosed shipped epics (`N/N` cards done still marked `status: active`), open release-gate cards on already-tagged versions, and open linked shipped/`public_ref` cards (`--dry-run` default, `--apply` transitions statuses and checkpoints affected epics with **strictly zero file deletions**), backed by `DOC-21` in `cns doctor`, `docs/RELEASE_PLAYBOOK.md`, `CNS_AGENT_RULES.md`, `/cns-ship`, and a `14`-locale Dashboard GC & Routing Settings UI (`framework/cns_site.py`, `framework/site_assets/app.js`, `2,461` keys × `14` locales).
+- **Compact `19`-Tool Default `core` MCP Profile (`framework/cns_mcp.py`, `swarmcns_pkg/__init__.py`, `McpProfileMatrix.lean`):**
+  - Added the compact **`core`** profile (`CORE_PROFILE_TOOLS`: `10` read + `1` intake + `6` CoS write + `2` claim/release = `19` tools) as the default for `cns-mcp`, `serve_stdio`, and `build_mcp_client_config`, keeping `readonly` (`33`), `owner_readonly` (`33`), `inbox_only` (`1`), `cos` (`67`), and `full` (`69`) preserved across `6` profiles (`33/33/1/19/67/69`) and verified across all **30 finite states** in `McpProfileMatrix.lean`.
+- **Core Extension Hook Boundary SPI (`framework/cns_extensions.py`, `EXTENSION_API_VERSION = "1.0"`):**
+  - Pure-stdlib extension hook boundary via `importlib.metadata.entry_points(group="cns_extensions")` and programmatic registration for CLI, MCP, Dashboard tab/route, intake, and governance hooks with a cached `O(1)` zero-overhead fast path when no extensions are installed, strict `repo_posture` / zero-trust sandbox checks, and non-bypassable `HUMAN_ONLY_ESCAPE_TOOLS` and Layer-1 security gates.
+- **Shippable 7+1 Advanced Test Lab & 20–50 Agent Swarm Scale Simulation & Chaos Harness (`examples/advanced-test-lab/`):**
+  - Added `examples/advanced-test-lab/` (`create_lab.py`, `run_lab.py`, `scale_sim.py`, `tests/test_advanced_test_lab.py`, `tests/test_swarm_scale_sim_v21.py`; never copied by `scripts/install.py`): runs `8/8` `$0` deterministic Autopilot & Orchestration suites (`36/36` checks in `~47–51s`) plus bounded `--mode live` bake-offs and `20–50` concurrent OS-process POSIX `flock` + `--chaos` scale simulations (`0` double-claims, `0` corrupted cards, `0` lost `.cns-board/` messages).
+
+### Fixed & Improved
+- **Upgrade Path, Doctor Auto-Remediation & FinOps Pricing Hardening (`scripts/install.py`, `scripts/install_global.py`, `framework/cns_doctor.py`, `framework/cns_finops.py`):**
+  - `scripts/install.py --upgrade` safely prunes obsolete legacy v1.x shipped framework artifacts inside the install dir (preserving user configs, `mandates.yaml`, and custom footers; `--no-prune-legacy` to opt out), and `scripts/install_global.py --upgrade` synchronizes both `~/.cns/trusted/OFFICIAL_MANIFEST.json` and legacy `~/.eos/trusted/OFFICIAL_MANIFEST.json` when present.
+  - `cns doctor --fix` cleans leftover legacy v1.x framework files, refreshes managed `<!-- cns:start/end -->` / `<!-- eos:start/end -->` rule blocks without touching custom rules (`DOC-02`, ignoring intentional historical continuity prose), and invokes `reprice_unpriced_records()` alongside expanded `DEFAULT_PRICING_FALLBACK` (`gemini-4-helium`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5.3-codex-spark`, `gpt-4o`, `gpt-4o-mini`, `o3-mini`, `claude-3-7-sonnet`, `claude-3-5-sonnet`, `claude-3-5-haiku`, `codex-auto-review`, `gpt-6.3`, `gpt-6.3-astra`) and clean effort-suffix normalization (`-high`, `-medium`, `-low`, `-xhigh`, `-thinking`) to clear stale `DOC-15` warnings.
+- **Documentation & Front-Door Readability:** Decluttered `README.md` formal verification walls, added the concise Test Lab & 20–50 Agent Scale Benchmarks table, updated `docs/VERIFICATION.md`, `docs/ARCHITECTURE.md`, `docs/PLATFORM_ARCHITECTURE_MAP.md`, `docs/COMPARISON_MATRIX.md`, `docs/AGENT_PERMISSIONS.md`, `docs/FAQ.md` (`106` Q&A), operational handbooks, `framework/CNS_ASSISTANT_KNOWLEDGE.md`, `$0` Chat Assistant (`framework/cns_control.py`), and all `14` `docs/i18n/` front-door translations.
+
 ## 2.0.1 — 2026-12-13
 
 **SwarmCNS™ (CNS) `v2.0.1` — Community Security, FinOps Honesty, Watchdog Hardening & Visual Refresh.**

@@ -43,7 +43,7 @@ Most tools in the AI coding ecosystem fall into one of three layers:
 | **Multi-Agent File-Scope Locks & Atomic Claims** | **Built-in** (`flock`, `claim_epoch`, `owns_paths`, `protected_paths`, `/fork` guard, plus optional Remote Git CAS Leases) | Task-level sandbox isolation (few offer shared-repo file locks) | Worktree isolation (Gas Town) / per-task container (OpenHands) | Built-in worktrees (Codex/Claude Teams); no cross-IDE lock | Up to the application developer |
 | **Composable Workflows, Teams & Hybrid Panels** | **Built-in opt-in** (`13` contained personas, `5` named teams with human seats, `/cns-panel`, `/cns-flow` `max_depth <= 6` / `<= 40` cards) | Pipeline/workflow steps inside vendor cloud | Custom scripts / runtime loops | Ad-hoc prompt subagents | Authored manually in Python/TS graph code |
 | **Cryptographic Verify Receipts & PR Proof Gate** | **Built-in** (`Owned Files SHA-256`, `HEAD`-drift & `approved_base_commit` check, Holdouts, `Writer != Auditor`, opt-in `plan_gate`/`qa_gate`, SLSA provenance) | CI/preview feedback loops & merge-risk checks | Test execution inside sandbox; no standardized proof packet | Agent runs tests in session; no tamper-evident PR receipt | Up to the application developer |
-| **Formal Verification of Guardrails** | **63 Lean 4 modules** (`550` public / `714` total theorems, `0 sorry`) + **10 TLA+ models** (`20` configs) + AST & context-budget ratchets | Not documented | Not documented | Not documented | Not documented |
+| **Formal Verification of Guardrails** | **64 Lean 4 modules** (`559` public / `723` total theorems, `0 sorry`) + **10 TLA+ models** (`20` configs) + AST & context-budget ratchets | Not documented | Not documented | Not documented | Not documented |
 | **Governance, Constitution & Causal Rollback** | **Built-in opt-in Zero-Tax Governance** (`Layer 0.5` AI Constitution, 3-Choice Policy Studio, `8` dials, `plan_gate`/`qa_gate`, `cns rewind` + Causal `DEC-*` Rollback Sagas) | Workspace RBAC / PR close | Git branch reset / container discard | Git undo / session checkpoints (Aider auto-commits) | StateGraph time-travel checkpoints |
 | **Price & License** | **100% Free** (Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; commercial license optional); zero API keys or usage markup | Freemium / seat + usage / enterprise pricing (SuperPlane Apache 2.0 core + `/ee`) | Free OSS (MIT/Apache); you pay model APIs + host infra | Subscriptions / metered tokens per vendor | OSS core (MIT) + optional paid cloud/platform tiers |
 | **Data Residency** | **100% local & Git-native** (zero outbound network calls by default) | Cloud SaaS by default (VPC/self-host on higher tiers) | Self-hosted or cloud | Local CLI or vendor cloud VMs (Cursor Cloud / Codex Cloud) | Wherever you deploy your service |
@@ -142,6 +142,6 @@ Because SwarmCNS is pure Git-native files plus local `stdio` MCP/ACP and a 5-lin
 
 ---
 
-*See also: [README](../README.md) · [Platform Architecture Map](PLATFORM_ARCHITECTURE_MAP.md) · [Architecture & Limits](ARCHITECTURE.md) · [All 45 Handbooks](handbooks/README.md) · [FAQ (102 Q&A)](FAQ.md)*
+*See also: [README](../README.md) · [Platform Architecture Map](PLATFORM_ARCHITECTURE_MAP.md) · [Architecture & Limits](ARCHITECTURE.md) · [All 45 Handbooks](handbooks/README.md) · [FAQ (106 Q&A)](FAQ.md)*
 
 [↑ Back to Top](#table-of-contents)

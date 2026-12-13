@@ -258,8 +258,8 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "RemoteCasLeaseGateMatrix.lean",
         "ForkContributorClaimGateMatrix.lean",
         "PlanAndQaGateMatrix.lean",
-        "CnsRemoteCasLease.tla",
-        "63 Lean 4 modules with `550` public theorems",
+        "IntakeRoutingGateMatrix.lean",
+        "64 Lean 4 modules with `559` public theorems",
         "scripts/run_tlc.py",
         "scripts/export_cns_tables_to_lean.py",
         "scripts/check_cns_invariants.py",
@@ -295,7 +295,7 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     assert f"v{CNS_VERSION}" in readme
     assert "45 Operational Handbooks" in readme
     assert "45 Operational Handbooks" in quickstart
-    assert "Recent Releases (`v1.9.3`–`v2.0.0`)" in readme
+    assert "Recent Releases (`v1.9.3`–`v2.0.1`)" in readme
     assert "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md" in readme
     assert "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md" in readme
     assert "meridian" not in quickstart.lower()

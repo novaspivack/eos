@@ -1,6 +1,6 @@
 # SwarmCNS™ Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **SwarmCNS `v2.0.1`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **SwarmCNS `v2.1.0`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how SwarmCNS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -316,7 +316,7 @@ Supervise single repos or multi-repo portfolios visually in the browser or headl
 
 ### 7.1 Zero-CDN 14-Language RTL Dashboard & Multi-Repo Portfolio Mode
 
-`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer + Archive/Trash Bin + `wait-human` Attention badges, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, Settings Privacy Posture, Stream Settings (`card_id_prefix`, `skeptic_policy`), Model Router & Human Exceptions panels, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,388` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
+`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer + Archive/Trash Bin + `wait-human` Attention badges, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, Settings Privacy Posture, Stream Settings (`card_id_prefix`, `skeptic_policy`), Model Router & Human Exceptions panels, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,461` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
 
 - **Learn more:** [User Guide](USER_GUIDE.md) · [Architecture §3](ARCHITECTURE.md#3-dashboard-multi-repo-portfolio--public-export-boundaries)
 
@@ -478,6 +478,6 @@ SwarmCNS enforces **4 repository postures** (`public`, `private_may_publish`, `p
 
 ---
 
-*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 45 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (102 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
+*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 45 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (106 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
 
 [↑ Back to Top](#table-of-contents)

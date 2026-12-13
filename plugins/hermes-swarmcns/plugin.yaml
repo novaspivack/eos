@@ -1,5 +1,5 @@
 name: cns
-version: "2.0.1"
+version: "2.1.0"
 requires_hermes: ">=0.21.6"
 description: "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms."
 author: Nova Spivack
@@ -17,6 +17,9 @@ mcp_servers:
       - --profile
       - cos
 profiles:
+  core:
+    tools: 19
+    description: "Compact default cns-mcp profile (10 read, 1 intake, 6 CoS write, 2 claim/release)."
   readonly:
     tools: 33
     description: "Read-only portfolio, epic, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection."

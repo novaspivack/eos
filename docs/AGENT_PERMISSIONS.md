@@ -226,16 +226,19 @@ Run SwarmCNS's read-only board and queue commands via the Global Trusted CLI aga
 ~/.cns/bin/cns --repo <path-to-repo> ready --epic <EPIC_DIR>
 ```
 
-#### (b) Built-In SwarmCNS MCP Server Over `stdio` (`--profile readonly`)
+#### (b) Built-In SwarmCNS MCP Server Over `stdio` (`--profile readonly` vs. Default `core`)
 
-Start SwarmCNS's zero-dependency `stdio` MCP server locally on your machine with `--profile readonly` while keeping writes and card claims approval-gated:
+Start SwarmCNS's zero-dependency `stdio` MCP server locally on your machine with `--profile readonly` (`33` read-only tools, zero writes) while keeping mutations and card claims approval-gated — or use the compact **`core`** profile (`19` tools, the default for `cns-mcp` / `cns mcp serve` when `--profile` is omitted) alongside `owner_readonly` (`33`), `inbox_only` (`1`), `cos` (`67`), and `full` (`69`):
 
 ```sh
-# Start the local read-only MCP stdio server on your workstation
+# Start the local read-only MCP stdio server on your workstation (33 read-only tools)
 ~/.cns/bin/cns --repo <path-to-repo> mcp serve --profile readonly
+
+# Or start the compact default core MCP profile (19 tools: 10 read, 1 intake, 6 CoS write, 2 claim/release)
+~/.cns/bin/cns --repo <path-to-repo> mcp serve --profile core
 ```
 
-The `--profile readonly` server exposes all 23 read-only SwarmCNS tools (zero writes):
+The `--profile readonly` server exposes all 33 read-only SwarmCNS tools (zero writes), whereas `--profile core` narrows the tool surface to `19` core tools (`10` read, `1` blind intake `cns_intake_add`, `6` CoS write, and `2` execution claim/release tools; `HUMAN_ONLY_ESCAPE_TOOLS` stay blocked across every profile):
 
 | Tool Category | Exposed Read-Only Tools (`readonly` Profile) |
 | :--- | :--- |

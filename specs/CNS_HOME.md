@@ -4,11 +4,15 @@ Short project handoff for humans and AI agents working on the `swarmcns/swarmcns
 
 ## Active Roadmap
 
-**Shipped Baseline (`SwarmCNS™ v2.0.1` — `github.com/swarmcns/swarmcns`, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; historical `<= v1.10.x` releases remain `AGPL-3.0-only`):**
+**Shipped / Staged Release (`SwarmCNS™ v2.1.0` — `github.com/swarmcns/swarmcns`, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; historical `<= v1.10.x` releases remain `AGPL-3.0-only`):**
+
+_Completed in `v2.1.0` (Gate 4/5 verification in progress):_
+- **`specs/EPIC_044_RGC`** ([EPIC.md](EPIC_044_RGC/_cns/EPIC.md)) — Configurable Multi-Address & Multi-Stream MCP/Email Intake Routing (`cns_routing.py`, `$0` Reflex + opt-in LLM Router, Cloudflare Worker generator, `IntakeRoutingGateMatrix.lean` `#64`), Shipped-Card Closeout & GC (`cns_gc.py`, `DOC-21`, `cns gc --shipped`, 14-locale Dashboard GC/Routing UI), Upgrade Path Hardening (`install.py --upgrade` legacy v1.x pruning, `cns doctor --fix`, `DOC-02`/`DOC-15` pricing + effort normalization + `codex-auto-review`/`gpt-6.3-astra`), Compact `19`-Tool Default `core` MCP Profile (`McpProfileMatrix.lean` `30` states), Core `cns_extensions` Hook SPI, and `README.md` readability declutter.
+- **`specs/EPIC_038_APL`** ([EPIC.md](EPIC_038_APL/_eos/EPIC.md)) — Shippable 7+1 Advanced Test Lab & 20–50 Agent Swarm Scale Simulation & Chaos Harness (`examples/advanced-test-lab/`: `8/8` suites / `36/36` checks in `~47–51s` at `$0`, 20-agent & 50-agent chaos scale benchmarks with `0` double-claims/corrupted cards/lost messages), empirical runner probes, forensic audits, and `AUTOPILOT_READINESS_VERDICT.md` triage.
 
 _Next planned waves:_
-- **Phase 1 (`v2.1.0`):** `EPIC_038_APL` (Advanced Autopilot & Orchestration Test Lab), `EPIC_040_ADP` (Light-vs-Full Adoption & Progressive Discovery), and `EPIC_044_RGC` (Configurable Multi-Address & Multi-Stream MCP/Email Routing + Local AI/Reflex Router, Shipped-Card GC `DOC-21` & `cns gc --shipped`, and Core `cns_extensions` Hook Boundary).
-- **Phase 2 (`v2.2.0`):** `EPIC_042_SWX` (Developer & Swarm Ergonomics), `EPIC_039_PFL` (Two-Tier Preflight Gate), plus Agent Framework Interop & Verification-First Triage.
+- **Surgical Patch Candidate Queue (`v2.1.x`):** `specs/EPIC_045_AP2` ([EPIC.md](EPIC_045_AP2/_cns/EPIC.md), Stage `S1` `BUG-001`..`BUG-006`) — small `< ~150 LOC` fixes triaged from `EPIC_038_APL` (`cns_worktree.py` epic-scoped path + `cns_mandates.py` cross-epic ledger isolation, `claim_card()` exception reporting + `dispatch_multi_wave` isolation, `cns_yaml_fallback.py` multi-line single-quoted strings, runner non-interactive edit flags, `L1`/`L3` persona envelope, `kill-switch clear` board-pause notice).
+- **Phase 2 (`v2.2.0`):** `specs/EPIC_045_AP2` Stages `S2`–`S3` (Periodic Autopilot Status Reports, 4-Tier Escalation Matrix & Stall Detector, Remote Git CAS Lease + `/swarm` Bridge `ControlLoopAuthorityGateMatrix.lean`, `/cns-autopilot` 18th skill & Dashboard UX), `EPIC_040_ADP` (Light-vs-Full Adoption & Progressive Discovery), `EPIC_042_SWX` (Developer & Swarm Ergonomics), and `EPIC_039_PFL` (Two-Tier Preflight Gate).
 
 ## Completed Roadmap Epics
 

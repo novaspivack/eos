@@ -3,7 +3,7 @@
   "name": "ai.swarmcns/swarmcns",
   "title": "SwarmCNS",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "websiteUrl": "https://swarmcns.ai",
   "repository": {
     "url": "https://github.com/swarmcns/swarmcns",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "swarmcns",
-      "version": "2.0.1",
+      "version": "2.1.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -30,9 +30,10 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: readonly (33 tools), owner_readonly (33 tools), inbox_only (1 blind intake tool), cos (67 tools), or full (69 tools).",
+          "description": "Least-privilege MCP profile: core (19 tools, cns-mcp default), readonly (33 tools), owner_readonly (33 tools), inbox_only (1 blind intake tool), cos (67 tools), or full (69 tools).",
           "default": "cos",
           "choices": [
+            "core",
             "readonly",
             "owner_readonly",
             "inbox_only",
@@ -50,6 +51,10 @@
           "cos"
         ],
         "profiles": {
+          "core": {
+            "tools": 19,
+            "description": "Compact default cns-mcp profile (10 read, 1 intake, 6 CoS write, 2 claim/release)."
+          },
           "readonly": {
             "tools": 33,
             "description": "Read-only portfolio, epic, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection."

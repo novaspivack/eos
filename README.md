@@ -14,7 +14,7 @@
 
 Say *"card this in your CNS"* or *"add this to your CNS"* in any coding agent — **SwarmCNS** (`pip install swarmcns`, CLI: `cns` / `swarmcns`) is the 100% free, Git-native control plane that connects the coding agents you already pay for across chats, IDEs, and machines in plain Git files, turning isolated tools into a memory-persistent, collision-proof, formally verified engineering swarm with zero cloud server, zero database, and zero API keys.
 
-[Quick Start](QUICKSTART.md) · [Platform Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [CLI Cheat Sheet](#cli-cheat-sheet) · [FAQ (102 Q&A)](docs/FAQ.md) · [Handbooks (45 Guides)](docs/handbooks/README.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Releases](https://github.com/swarmcns/swarmcns/releases)
+[Quick Start](QUICKSTART.md) · [Platform Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [CLI Cheat Sheet](#cli-cheat-sheet) · [FAQ (106 Q&A)](docs/FAQ.md) · [Handbooks (45 Guides)](docs/handbooks/README.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Releases](https://github.com/swarmcns/swarmcns/releases)
 
 ![SwarmCNS (CNS) — The Central Nervous System for AI Coding Agents](docs/images/swarmcns-cover.png)
 
@@ -89,7 +89,7 @@ Want a 100% reversible trial on an isolated sibling copy first? Use the **[Dry R
    - [3. Metaswarms (Swarms of Swarms Across Chats, IDEs & Machines)](#3-metaswarms-swarms-of-swarms-across-chats-ides--machines)
    - [4. Optional Intelligent Constitutional Autopilot](#4-optional-intelligent-constitutional-autopilot)
    - [5. Domain Factories & Specialized Use Cases](#5-domain-factories--specialized-use-cases)
-2. [What's New in `v2.0.1`](#whats-new-in-v201)
+2. [What's New in `v2.1.0`](#whats-new-in-v210)
 3. [Full Setup, Official IDE Plugins & Safe Upgrades](#full-setup-official-ide-plugins--safe-upgrades)
 4. [Core Vocabulary & Operating Model](#core-vocabulary--operating-model)
 5. [Metaswarms, Multi-IDE & Multi-User Security](#metaswarms-multi-ide--multi-user-security)
@@ -147,25 +147,27 @@ Because SwarmCNS's core is plain Git-native cards, streams, and mechanical verif
 - **Lean 4 Proof Swarm:** Coordinate 5–100+ parallel agents proving Lean 4 theorems against frozen definitions and disjoint leaf proof files with automated `#print axioms` checks ([Lean 4 Proof Swarms Handbook](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
 - **CRM & Business Operations:** Manage partner/investor pipelines, outreach cadences, and watchlists in gitignored private streams with hard PII-commit guards — distinct from DevOps/SRE ([CRM & Business Operations Handbook](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
 - **AutoResearch / Eval Ratchet:** Run Karpathy-style mechanical-oracle optimization loops (`greedy` or top-$k$ `beam`) with locked evaluation scripts and append-only leaderboards ([Experiments & AutoResearch Handbook](docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
-- **Master Orchestrator / Chief of Staff & Autonomous Bot Fleet:** Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor, or Gemini CLI over least-privilege MCP (`69` tools, `5` profiles) to supervise multi-repo engineering and company bot fleets ([Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Autonomous Bot Fleet Handbook](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
+- **Master Orchestrator / Chief of Staff & Autonomous Bot Fleet:** Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor, or Gemini CLI over least-privilege MCP (`69` tools, `6` profiles defaulting to compact `core` with `19` tools; `--profile cos` `67` / `--profile full` `69`) to supervise multi-repo engineering and company bot fleets ([Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Autonomous Bot Fleet Handbook](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
 - **SRE & Incident Operations:** Run strictly read-only multi-plane health sweeps, quarantine anomalies into `INC-*`/`BUG-*` cards, and close blameless postmortem loops ([SRE & Incident Operations Handbook](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)).
-- **Demo Project & Collision Lab:** Explore the 16-epic bundled showcase or stress-test live multi-IDE coordination locally in 30 seconds ([Demo Project & Collision Lab Handbook](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)).
+- **Demo Project, Advanced Test Lab & Collision Lab:** Explore the 16-epic bundled showcase, run the `$0` 8-suite Advanced Test Lab & 20–50 agent chaos scale benchmark, or stress-test live multi-IDE coordination locally in 30 seconds ([Demo Project & Collision Lab Handbook](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) · [Advanced Test Lab](examples/advanced-test-lab/README.md)).
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## What's New in `v2.0.1`
+## What's New in `v2.1.0`
 
-**`v2.0.1`: Community Security, Honest FinOps Accounting, Watchdog Hardening & Neural Splat Brand Refresh** *([`CHANGELOG.md#201--2026-12-13`](CHANGELOG.md#201--2026-12-13) · [Installation Guide](docs/INSTALLATION.md) · [Security Model](SECURITY.md))*:
+**`v2.1.0`: Multi-Stream Intake Routing, Shipped-Card GC (`DOC-21`), Compact `core` MCP Profile, Core Extension SPI & 50-Agent Scale Test Lab** *([`CHANGELOG.md#210--2026-12-13`](CHANGELOG.md#210--2026-12-13) · [Installation Guide](docs/INSTALLATION.md) · [Verification](docs/VERIFICATION.md))*:
 
 > **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.**
 
-- **Strict Receipt Integrity & Test-Weakening Guard:** Unified receipt verification across `check-pr --strict`, `validate --strict`, `stale --strict`, and the orchestrator refuses same-PR mutated or forged receipts relative to `--base`, surfaces diff-level test weakening (deleted tests, added skips, dropped assertions, loosened thresholds) with opt-in `--fail-on-test-weakening`, and adds an opt-in local claim-scope hook (`cns guard install-claim-hook`).
-- **Honest FinOps Pricing & Watchdog Diagnostics:** Unmetered and unknown-model usage now reports `No telemetry` / `null` instead of `$0.000`, prefix pricing fallback stays strictly bounded to dated snapshots (never matching across version dots or tier suffixes) with `DOC-15` doctor warnings, alternating `A/B/A/B` retry loops and repeated Inbox re-acks are caught cleanly, and stale-epoch reclaims surface structured 4-signal liveness diagnostics across CLI, JSON, and all `14` Dashboard locales.
-- **Neural Splat Favicon & Refreshed Visual Tour:** Ships the coral-on-navy neural splat emblem across the Dashboard favicon/header and IDE plugins, dark-mode badge rim & `1265px` tab-strip polish, resilient release-discussion fallback in CI, and refreshed `@2x` screenshots across all `26` README views (including the Collision Lab Metaswarm board).
+- **Multi-Stream Intake Routing & Cloudflare Worker Generator:** Route inbound emails (`support@`, `inquiries@`, `ideas@`, `notes@`, `+cns-inbox-<stream>`) and MCP intake drops into specialized inboxes or non-code streams via `$0` Reflex rules, an opt-in local LLM Router, and `cns intake render-worker` ([`CHANGELOG.md#210--2026-12-13`](CHANGELOG.md#210--2026-12-13)), formally verified across `96` states (`IntakeRoutingGateMatrix.lean`).
+- **Non-Destructive Shipped-Card GC (`DOC-21`, `cns gc --shipped`) & `14`-Locale Settings UI:** Detect and cleanly close stale unclosed shipped epics, release-gate cards, and linked shipped cards with zero file deletions, paired with Routing & GC Dashboard controls across `2,461` UI keys × `14` locales ([`CHANGELOG.md#210--2026-12-13`](CHANGELOG.md#210--2026-12-13)).
+- **Upgrade Hardening, Compact `core` MCP (`19` Tools), Extension SPI & Test Lab:** `install.py --upgrade` and `cns doctor --fix` auto-prune obsolete legacy v1.x files, refresh managed rule blocks (`DOC-02`), and normalize FinOps pricing (`DOC-15`, including `codex-auto-review` and `gpt-6.3-astra`), while `cns-mcp` defaults to the compact `19`-tool `core` profile (`--profile cos` `67` / `--profile full` `69`), `cns_extensions.py` opens a zero-overhead extension SPI, and `examples/advanced-test-lab/` ships the `$0` 7+1 Test Lab and 20–50 agent chaos scale harness ([`CHANGELOG.md#210--2026-12-13`](CHANGELOG.md#210--2026-12-13)).
 
-### Recent Releases (`v1.9.3`–`v2.0.0`)
+### Recent Releases (`v1.9.3`–`v2.0.1`)
+
+- **`v2.0.1`:** Unified strict PR receipt integrity, diff-level test-weakening heuristic, opt-in local claim-scope hook, honest unmetered/unpriced FinOps CLI output, alternating `A/B/A/B` retry-loop detection, monotonic Owner Inbox `Acked At` anchor, structured `StaleClaimEpochError` & 4-signal liveness diagnostics, and the coral-on-navy neural splat brand refresh ([`CHANGELOG.md#201--2026-12-13`](CHANGELOG.md#201--2026-12-13)).
 
 - **`v2.0.0`:** Rebrand from EOS to **SwarmCNS™ (`CNS`)** (`swarmcns.ai`, `github.com/swarmcns/swarmcns`, PyPI `swarmcns`, `ai.swarmcns/swarmcns`), Fair Source (`FSL-1.1-Apache-2.0`) Core + `Apache-2.0` Edge licensing (`docs/LICENSING.md`), canonical `cns/` defaults + `DOC-20` (`cns doctor --fix-legacy-paths` / `cns migrate`), and zero-breakage dual-read compatibility for legacy `_eos/` repos ([`CHANGELOG.md#200--2026-12-12`](CHANGELOG.md#200--2026-12-12)).
 
@@ -515,14 +517,15 @@ Every MCP tool call passes through a Lean 4–verified profile gate ([Chief of S
 
 | Profile | Permitted Tool Tiers | Intended Role |
 | :--- | :--- | :--- |
+| **`core`** *(cns-mcp default)* | `read` (`10`) + `inbox_write` (`1`) + `cos_write` (`6`) + `execution_claim` (`2`) | Compact default MCP surface (`19` tools via `CORE_PROFILE_TOOLS`: status/ready/read/search/recall/board/validate/proof/verify/trust, `cns_intake_add`, card/bug/comment/inbox/board/checkpoint, and `cns_claim`/`cns_release`; pass `--profile cos` for `67` or `--profile full` for `69` tools) |
 | **`readonly`** | `read` (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`) plus `8` privacy-filtered `cns://` resources | Status dashboards, `O(N)` GraphRAG recall (`cns_recall_related`), backlog hygiene & bulk previews (`cns_backlog_hygiene`, `cns_bulk_preview`), personas/teams/workflows inspection (`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), model router inspection (`cns_models_status`), cross-repo status (`cns_cross_repo_status`), `L0..L4` policy checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills/catalog inspection, PR Proof Readiness, linked worktree inspection, FinOps leaderboard, dirty worktree diff inspection, webhook status, rule/sentinel/orchestrator watchdogs, and read-only audits (`33` tools) |
 | **`owner_readonly`** | `read` (same `33` read-tier tools) plus owner-authorized private-stream access & `8` `cns://` resources | Remote personal assistants over hardened loopback HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel (`33` tools; zero writes) |
 | **`inbox_only`** | `inbox_write` (`cns_intake_add` only; zero `cns://` resources) | Blind write-only external intake (Cloudflare Email Worker, `support@swarmcns.ai` back office, Google Workspace Gemini, webhook relays) — zero repo-read surface (`1` tool) |
-| **`cos`** *(default)* | `read` + `cos_write` + `inbox_write` (`34` orchestration & intake write tools) | Chief of Staff orchestration — carding work, blind intake, quarantined skill proposals, atomic backlog promotion, worktree GC, archive/rewind/trash, inbox directives, board messages, pause/resume, `<= 5s` kill-switch, policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, Owner Email-to-CoS, sentinels, conflict adjudication, and Skeptic QA (`67` tools) |
+| **`cos`** *(plugin preset)* | `read` + `cos_write` + `inbox_write` (`34` orchestration & intake write tools) | Chief of Staff orchestration — carding work, blind intake, quarantined skill proposals, atomic backlog promotion, worktree GC, archive/rewind/trash, inbox directives, board messages, pause/resume, `<= 5s` kill-switch, policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, Owner Email-to-CoS, sentinels, conflict adjudication, and Skeptic QA (`67` tools) |
 | **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | Execution agents inside an authorized workspace (`69` tools; MCP `2025-06-18` `ToolAnnotations` with `openWorldHint` + `structuredContent`, typed `effect_class` + `outcome_state`, and all safety, constitutional, and quota gates enforced) |
 
 - **User-registered & hardened loopback HTTP:** Always register SwarmCNS MCP in your personal client config pointing at `~/.cns/bin/cns` — never auto-run `.mcp.json` from an untrusted repository (`cns doctor` / `cns guard` warn when sibling `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas). For remote personal assistants, run `cns mcp serve --transport http` (strict loopback binding + `0o600` SHA-256 bearer tokens + `60 req/min` rate limits).
-- **Human-only constitutional & security escapes stay off-limits:** Destructive trash purges, policy activations, mandate steers, human decision resolutions/rollbacks, Skeptic overrides, external skill admissions, live outbound email/GitHub sends, sandbox opt-outs, quota overrides, dangerous-card approvals, and team kicks are omitted from `tools/list` and unconditionally denied across all `5` profiles (see [Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+- **Human-only constitutional & security escapes stay off-limits:** Destructive trash purges, policy activations, mandate steers, human decision resolutions/rollbacks, Skeptic overrides, external skill admissions, live outbound email/GitHub sends, sandbox opt-outs, quota overrides, dangerous-card approvals, and team kicks are omitted from `tools/list` and unconditionally denied across all `6` profiles (see [Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -642,12 +645,28 @@ Use SwarmCNS's built-in `$0` offline local mode, or configure optional per-task 
 **Installed consumer `cns/` copies stay strictly zero-dependency (Python 3.10+ stdlib + `PyYAML` only).** Inside the SwarmCNS source repo, critical locks, concurrency protocols, and security boundaries are machine-checked across four layers in CI ([Formal CI Workflow](.github/workflows/formal.yml) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Verification Record](docs/VERIFICATION.md#formal-proof--benchmark-inventory)):
 
 - **TLA+ Concurrency Models:** Ten exhaustive TLC models (`2,992,338` passing states) prove deadlock-free locking, atomic card claims, pause/resume causal dominance, invite revocation, cross-repo CSRF isolation, worktree rewind epochs, kill-switch and self-heal loops, stale-lock recovery, policy-epoch blocking, and remote CAS leases. Each passing spec pairs with an intentionally broken counterexample confirming the invariants catch real concurrency races.
-- **Lean 4 Decision-Matrix Proofs:** Live Python security, governance, and authorization tables auto-export into **63 Lean 4 modules with `550` public theorems** (`0 sorry`, `0 axiom`, zero Mathlib) and are checked for drift on every PR.
-- **Static AST & Security Ratchets:** Sub-second stdlib checks enforce zero-dependency purity, module isolation, safe serialization, HTTP host/CSRF/SSRF guards, privacy and secret-leak protection, constitutional immutability, CI supply-chain pinning, and 14-language UI and formal-model sync.
-- **Seeded Chaos Fuzzing, Eval Gates & Live Race E2E:** Deterministic trace and UI reducer fuzzers, quantitative evaluation regression gates, a live 6-process OS collision simulator (`623` concurrent operations with zero violations), a 12-agent worktree stress lab, and isolated-venv wheel Stranger E2E + 50-epic scale benchmarks verify real disk and browser behavior end to end.
+- **Lean 4 Decision-Matrix Proofs:** Live Python security, governance, and authorization tables auto-export into **64 Lean 4 modules with `559` public theorems** (`471` `decide`, `164` private, `723` total, `0 sorry`, `0 axiom`, zero Mathlib) and are checked for drift on every PR.
+- **Static AST & Security Ratchets:** Sub-second stdlib checks enforce zero-dependency purity, module isolation, safe serialization, HTTP host/CSRF/SSRF guards, privacy and secret-leak protection, constitutional immutability, CI supply-chain pinning, and 14-language UI (`2,461` keys × `14` locales) and formal-model sync.
+- **Seeded Chaos Fuzzing, Eval Gates & Live Race E2E:** Deterministic trace and UI reducer fuzzers, quantitative evaluation regression gates, a live 6-process OS collision simulator (`623` concurrent operations with zero violations), a 12-agent worktree stress lab, an 8-suite `$0` Advanced Test Lab, and 20–50 agent POSIX `flock` + `--chaos` scale benchmarks verify real disk and browser behavior end to end.
+
+### Test Lab & Swarm Scale Benchmarks
+
+Reproducible offline benchmarks in [examples/advanced-test-lab/README.md](examples/advanced-test-lab/README.md) (full telemetry in [docs/VERIFICATION.md](docs/VERIFICATION.md)):
+
+| Benchmark | Scale & Cost | Key Verified Result |
+| :--- | :--- | :--- |
+| **Advanced Test Lab (`--bench all`)** | `8/8` suites (`36/36` checks), `$0.00`, `~47–51s` | Autopilot `3A` self-heal, theoretical derivation, autonomy dials, 6 circuit breakers (`<= 5s` kill-switch), multi-user races, Hybrid Dialectical Panels, 13 Personas, 5 Teams, and 4 Composable Workflows |
+| **Swarm Scale & Chaos Sim (20 Agents)** | `20` concurrent OS processes (`~17–24s`, `24–26 claim ops/s`) | `0` double-claims, `0` corrupted cards, `0` lost `.cns-board/` messages |
+| **Swarm Scale & Chaos Sim (50 Agents)** | `50` concurrent OS processes (`~25–34s`, `27–34 claim ops/s`) | `720` board messages, `138` stale-epoch/overlap rejections, `0` double-claims, `0` corrupted cards, `0` lost messages, full chaos recovery (`validate --strict` PASS) |
+
+```sh
+# Reproduce the 8-suite $0 Advanced Test Lab and 50-agent chaos scale benchmark
+python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
+```
 
 <details>
-<summary><b>View Detailed Formal Proof &amp; Benchmark Inventory (TLA+ States, 63 Lean 4 Modules &amp; Chaos Suites)</b></summary>
+<summary><b>View Detailed Formal Proof &amp; Benchmark Inventory (TLA+ States, 64 Lean 4 Modules &amp; Chaos Suites)</b></summary>
 
 Full details live in [docs/VERIFICATION.md](docs/VERIFICATION.md#formal-proof--benchmark-inventory) and the [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md).
 
@@ -664,12 +683,12 @@ Full details live in [docs/VERIFICATION.md](docs/VERIFICATION.md#formal-proof--b
 
 #### Lean 4 Finite Decision Matrices ([`formal/lean/`](formal/lean/) · [`scripts/export_cns_tables_to_lean.py`](scripts/export_cns_tables_to_lean.py))
 
-Auto-exported from live Python tables (`0` drift) with `550` public theorems (`462` `decide`, `164` private, `714` total, `0 sorry`, `0 axiom`, zero Mathlib):
+Auto-exported from live Python tables (`0` drift) with `559` public theorems (`471` `decide`, `164` private, `723` total, `0 sorry`, `0 axiom`, zero Mathlib):
 
-- **Governance, Authority & Trust (`13`):** `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean`, `McpHttpAuthGateMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `CommunityMembershipMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean`, `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean`
+- **Governance, Authority & Trust (`13`):** `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean` (`30` states incl. `core` & `owner_readonly`), `McpHttpAuthGateMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `CommunityMembershipMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean`, `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean`
 - **Privacy, Export & Guardrails (`12`):** `PublicExportFilterMatrix.lean`, `PortfolioHttpGateMatrix.lean`, `CardPrivacyGateMatrix.lean`, `VisibilityExceptionGateMatrix.lean`, `ReplayExportFilterMatrix.lean`, `RecallPrivacyBridgeMatrix.lean`, `RecallEmbeddingSsrfMatrix.lean`, `WebhookSsrfMatrix.lean`, `DestructiveGuardGateMatrix.lean`, `DirtyDiffGateMatrix.lean`, `InitSafetyGateMatrix.lean`, `LeanProofAuditMatrix.lean`
 - **Card Lifecycle, Leases & Git/CI Gates (`18`):** `SkepticDoneGateMatrix.lean`, `ForkedSessionGateMatrix.lean`, `RetryLoopStallGateMatrix.lean`, `BacklogPromotionGateMatrix.lean`, `CrossModelAuditGateMatrix.lean`, `PrProofGateMatrix.lean`, `WorktreeReleaseGateMatrix.lean`, `RewindGateMatrix.lean`, `StaleLockRemediationGateMatrix.lean`, `ReleaseGateDriftMatrix.lean`, `CardArchiveTrashGateMatrix.lean`, `HumanWaitGateMatrix.lean`, `CrossRepoLinkGateMatrix.lean`, `KnowledgeCurationGateMatrix.lean`, `RemoteCasLeaseGateMatrix.lean`, `ForkContributorClaimGateMatrix.lean`, `PlanAndQaGateMatrix.lean`, `AutoPrGateMatrix.lean`
-- **Autopilot, Reflexes, Intake, Routing & Skills (`20`):** `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `ExternalSkillAdmissionGateMatrix.lean`, `ModelRoutingBudgetGateMatrix.lean`, `CapabilityPreflightGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `OutboundReplyGateMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `TrackerImportGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `OtlpReceiverGateMatrix.lean`
+- **Autopilot, Reflexes, Intake, Routing & Skills (`21`):** `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `ExternalSkillAdmissionGateMatrix.lean`, `ModelRoutingBudgetGateMatrix.lean`, `CapabilityPreflightGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `IntakeRoutingGateMatrix.lean` (`96` states), `OutboundReplyGateMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `TrackerImportGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `OtlpReceiverGateMatrix.lean`
 
 #### Static AST Ratchets & Seeded Chaos / Stress Suites
 
@@ -841,6 +860,8 @@ python3 cns/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message
 python3 cns/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
 python3 cns/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
 python3 cns/epic.py intake sync-email --dry-run --stdin
+python3 cns/epic.py intake routes --json
+python3 cns/epic.py intake render-worker --domain example.com
 python3 cns/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
 ```
 
@@ -881,10 +902,12 @@ python3 cns/epic.py sentinel check wave-1
 ### Health Checks, Validation, Rule Linting & Upgrades
 
 ```sh
-# Post-Upgrade Doctor (read-only by default; opt-in --fix-gitignore / --clean-junk / --fix-stale-locks / --ack)
+# Post-Upgrade Doctor (`DOC-01`..`DOC-21`, read-only by default; opt-in --fix / --fix-gitignore / --clean-junk / --fix-stale-locks / --ack) and non-destructive Shipped GC
 python3 cns/epic.py doctor
+python3 cns/epic.py doctor --fix
 python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
 python3 cns/epic.py doctor --ack
+python3 cns/epic.py gc --shipped --dry-run
 
 # Release Playbook automation (when modules/releases is installed)
 python3 cns/epic.py rel init-playbook --profile standard --json
@@ -1014,7 +1037,7 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 
 ## Documentation & Examples
 
-- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (`102` Q&A) covering setup, multi-IDE coordination, privacy postures, Autopilot governance, MCP profiles, model routing, troubleshooting, and Fair Source licensing.
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (`106` Q&A) covering setup, multi-IDE coordination, privacy postures, Autopilot governance, MCP profiles, model routing, troubleshooting, and Fair Source licensing.
 - **[docs/handbooks/README.md](docs/handbooks/README.md)** — **45 Step-by-Step Operational Handbooks:**
 
 | Area | Operational Handbooks |
@@ -1024,9 +1047,9 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 | **Engineering, Design, SRE & Quality** | [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [Rigorous Design Methodology (`/cns-design`)](docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [Hot-Path Profiling & Speedup](docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE & Incident Ops](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [Best Practices & Crucibles](docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Rules & Conflict Linter](docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [Demo Project & Collision Lab](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) |
 | **Templates, Modules & Domains** | [Templates, Blueprints & Decks](docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Custom Modules](docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [Releases & Postmortems](docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [Research & Theory](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [Experiments & AutoResearch](docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 Proof Swarms](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM & Business Operations](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Knowledge Base & Non-Code Repos](docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 
-- **Core Reference Docs:** [QUICKSTART.md](QUICKSTART.md) · [Platform Architecture Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [Agent Permissions & Grok Bot](docs/AGENT_PERMISSIONS.md) · [Dry Run Prompt](instructions/DRY_RUN_PROMPT.md) · [Get Started Prompt](instructions/GET_STARTED_PROMPT.md) · [Vocabulary](docs/VOCABULARY.md) · [Installation](docs/INSTALLATION.md) · [User Guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md) · [Plain-English Licensing Guide](docs/LICENSING.md) · [CLA](CLA.md) · [CHANGELOG.md](CHANGELOG.md) (`v0.1.0` → `v2.0.1`)
+- **Core Reference Docs:** [QUICKSTART.md](QUICKSTART.md) · [Platform Architecture Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [Agent Permissions & Grok Bot](docs/AGENT_PERMISSIONS.md) · [Dry Run Prompt](instructions/DRY_RUN_PROMPT.md) · [Get Started Prompt](instructions/GET_STARTED_PROMPT.md) · [Vocabulary](docs/VOCABULARY.md) · [Installation](docs/INSTALLATION.md) · [User Guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md) · [Plain-English Licensing Guide](docs/LICENSING.md) · [CLA](CLA.md) · [CHANGELOG.md](CHANGELOG.md) (`v0.1.0` → `v2.1.0`)
 - **Examples & Playgrounds:**
-  - *Playgrounds, Sandboxes & CI:* [Demo Project](examples/showcase-demo/README.md) · [Collision Lab](examples/collision-lab/README.md) · [Zero-Trust Sandbox](examples/zero-trust-sandbox/README.md) · [Worktrees](examples/worktrees/README.md) · [Modules](modules/README.md) · [GitHub Actions CI Templates](examples/ci/README.md) · [Formal CI Workflow](.github/workflows/formal.yml)
+  - *Playgrounds, Sandboxes & CI:* [Demo Project](examples/showcase-demo/README.md) · [Advanced Test Lab](examples/advanced-test-lab/README.md) · [Collision Lab](examples/collision-lab/README.md) · [Zero-Trust Sandbox](examples/zero-trust-sandbox/README.md) · [Worktrees](examples/worktrees/README.md) · [Modules](modules/README.md) · [GitHub Actions CI Templates](examples/ci/README.md) · [Formal CI Workflow](.github/workflows/formal.yml)
   - *IDE, Code-Graph & Automation Recipes:* [Cloudflare Turnstile Contact Form](examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × Verified by SwarmCNS](examples/integrations/superplane-verified-by-cns.md) · [Devin Integration Guide](examples/integrations/devin-cns-integration.md) · [OpenCode](examples/integrations/opencode-cns-integration.md) · [OpenHands](examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](examples/integrations/factory-and-jules.md) · [Repomix, DeepWiki & LangGraph](examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](examples/integrations/the-harness-and-acp.md) · [Sentry & CI Bug Intake](examples/integrations/sentry-ci-bug-intake.md) · [Code-Graph Bridges](examples/integrations/code-graph-cns-bridges.md) · [More Clients (Wave 2 Recipes)](examples/integrations/wave2-clients-cns-setup.md) · [Tracker Sync Recipes](examples/integrations/trello-linear-salesforce-sync.md) · [Integration Recipes](examples/integrations/mobile-approval-relay.md)
 
 [↑ Back to Top](#table-of-contents)
@@ -1059,7 +1082,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 SwarmCNS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using SwarmCNS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, SwarmCNS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.0.1`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
+1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.1.0`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

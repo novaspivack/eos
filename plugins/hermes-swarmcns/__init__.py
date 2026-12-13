@@ -10,9 +10,9 @@ from __future__ import annotations
 from typing import Any
 
 PLUGIN_NAME = "cns"
-PLUGIN_VERSION = "2.0.1"
+PLUGIN_VERSION = "2.1.0"
 DEFAULT_COMMAND = "~/.cns/bin/cns"
-VALID_PROFILES: tuple[str, ...] = ("readonly", "owner_readonly", "inbox_only", "cos", "full")
+VALID_PROFILES: tuple[str, ...] = ("core", "readonly", "owner_readonly", "inbox_only", "cos", "full")
 
 
 def get_mcp_server_config(profile: str = "cos", repo: str | None = None) -> dict[str, Any]:
