@@ -11,6 +11,7 @@ A clean-room, reproducible test lab for validating SwarmCNS Autopilot execution,
 - [3. The 7 Test Suites & Hard Stopping Conditions](#3-the-7-test-suites--hard-stopping-conditions)
 - [4. Running Bounded Live LLM Bake-Offs (`--mode live`)](#4-running-bounded-live-llm-bake-offs---mode-live)
 - [5. Live Multi-IDE & Dashboard Inspection](#5-live-multi-ide--dashboard-inspection)
+- [6. 20–50 Agent Swarm Scale Simulation & Chaos Harness](#6-2050-agent-swarm-scale-simulation--chaos-harness)
 
 ---
 
@@ -112,6 +113,25 @@ To inspect the generated lab epics, DAGs, panel cards, and live Autopilot state 
 cd /tmp/cns-advanced-test-lab
 python3 cns/epic.py validate --strict --all
 python3 cns/epic.py site serve --writable --port 8770
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 6. 20–50 Agent Swarm Scale Simulation & Chaos Harness
+
+Benchmark real POSIX `flock` CAS claim contention, monotonic `claim_epoch` fencing, `strict_path_locks`, high-throughput `.cns-board/` messaging, and chaos fault recovery across 20 to 50 concurrent OS processes at `$0`:
+
+```sh
+# 20-agent default scale benchmark
+python3 examples/advanced-test-lab/scale_sim.py --agents 20 --cards 40 --seed 42 --json
+
+# 50-agent stress + chaos fault-injection benchmark
+python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
+
+# Offline scale regression tests
+python3 -m pytest -q tests/test_swarm_scale_sim_v21.py
 ```
 
 [↑ Back to Top](#table-of-contents)

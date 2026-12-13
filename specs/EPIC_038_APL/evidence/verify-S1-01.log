@@ -1,0 +1,25 @@
+EOS Verification Receipt (v2.0.1)
+Card: S1-01
+Epic: EPIC_038_APL
+Agent: lab-builder
+Git HEAD: 20f75d5719436784ed80cc29c6bdb4f3dd21a617
+Owned Files SHA-256: sha256:ea4623603fa5630576033b0ba63674addf9a16f92d69db29030d7428e44fb133
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q -W ignore::UserWarning tests/test_advanced_test_lab.py -k 'create_lab or validate'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T15:32:03Z
+Finished (UTC): 2026-12-13T15:32:23Z
+Duration (s): 19.549
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "-W", "ignore::UserWarning", "tests/test_advanced_test_lab.py", "-k", "create_lab or validate"]
+Parsed Test Summary: 1 passed, 5 deselected
+Holdout Gate: NONE
+
+--- STDOUT ---
+.                                                                        [100%]
+1 passed, 5 deselected in 18.89s
+
+--- STDERR ---
+

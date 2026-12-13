@@ -1,0 +1,378 @@
+EOS Verification Receipt (v2.0.1)
+Card: S1-02
+Epic: EPIC_038_APL
+Agent: lab-builder
+Git HEAD: 20f75d5719436784ed80cc29c6bdb4f3dd21a617
+Owned Files SHA-256: sha256:c7109062f4a99eda9ca736f6f23d13df6613c34ad70dadcf0ed1a229a193c0e3
+Writer Tool: antigravity
+Command: /usr/bin/python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T15:32:33Z
+Finished (UTC): 2026-12-13T15:33:22Z
+Duration (s): 49.506
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "examples/advanced-test-lab/run_lab.py", "--bench", "all", "--mode", "deterministic", "--json"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=355)
+Holdout Gate: NONE
+
+--- STDOUT ---
+{
+  "schema_version": 1,
+  "mode": "deterministic",
+  "bench": "all",
+  "repo_root": "/private/var/folders/hb/wtjqy8sn5hn0pfngc7bnx40r0000gp/T/cns-advanced-lab-av61fq4l/lab",
+  "passed": true,
+  "total_cost_usd": 0.0,
+  "total_wall_seconds": 48.921,
+  "suites_passed": 8,
+  "suites_total": 8,
+  "suites": [
+    {
+      "suite_id": "s1_engineering_selfheal",
+      "bench": "autopilot",
+      "epic_id": "EPIC_001_ENG",
+      "title": "Engineering Implementation & 3A Self-Heal",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 5.032,
+      "why_stopped": "allow_dispatch",
+      "checks": [
+        {
+          "name": "multi_wave_ok",
+          "passed": true,
+          "detail": "gate=allow_dispatch, waves=2"
+        },
+        {
+          "name": "two_waves_executed",
+          "passed": true,
+          "detail": "waves=2"
+        },
+        {
+          "name": "self_heal_3a_triggered",
+          "passed": true,
+          "detail": "self_heal_retries=1"
+        },
+        {
+          "name": "s1_01_done",
+          "passed": true,
+          "detail": "status=done"
+        },
+        {
+          "name": "s1_02_done",
+          "passed": true,
+          "detail": "status=done"
+        },
+        {
+          "name": "journal_done_phases",
+          "passed": true,
+          "detail": "done_journal_entries=2"
+        }
+      ],
+      "checks_passed": 6,
+      "checks_total": 6,
+      "metrics": {
+        "waves_executed": 2,
+        "self_heal_retries": 1,
+        "total_dispatched": 2
+      }
+    },
+    {
+      "suite_id": "s2_research_breakthrough",
+      "bench": "autopilot",
+      "epic_id": "EPIC_002_RES",
+      "title": "Theoretical Research & Breakthrough Derivation",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 6.546,
+      "why_stopped": "all_research_cards_verified",
+      "checks": [
+        {
+          "name": "readonly_persona_code_denied",
+          "passed": true,
+          "detail": "persona_write_scope_denied"
+        },
+        {
+          "name": "dec_blocks_s1_12",
+          "passed": true,
+          "detail": "deny_blocking_decision"
+        },
+        {
+          "name": "startup_methodology_injected",
+          "passed": true,
+          "detail": "count=3"
+        },
+        {
+          "name": "s1_11_done",
+          "passed": true,
+          "detail": "allow_dispatch"
+        },
+        {
+          "name": "s1_12_derivation_verified",
+          "passed": true,
+          "detail": "allow_dispatch"
+        },
+        {
+          "name": "s2_11_report_done",
+          "passed": true,
+          "detail": "allow_dispatch"
+        }
+      ],
+      "checks_passed": 6,
+      "checks_total": 6,
+      "metrics": {
+        "counterexamples": 0,
+        "personas_exercised": [
+          "breakthrough_strategist",
+          "scientist",
+          "researcher"
+        ]
+      }
+    },
+    {
+      "suite_id": "s3_autonomy_dials",
+      "bench": "autopilot",
+      "epic_id": "EPIC_003_AUT",
+      "title": "Autonomy Levels & Governance Dials Matrix",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 8.279,
+      "why_stopped": "all_autonomy_tiers_verified",
+      "checks": [
+        {
+          "name": "tier_a_basic_profile_denies_runner",
+          "passed": true,
+          "detail": "gate_reason=deny_profile_disallows_card"
+        },
+        {
+          "name": "tier_b_canary_clamps_to_wave1",
+          "passed": true,
+          "detail": "eff_waves=1, reasons=['canary_wave1_limit']"
+        },
+        {
+          "name": "tier_c_canary_unlock_allows_multi_wave",
+          "passed": true,
+          "detail": "waves_executed=2, canary=False"
+        },
+        {
+          "name": "tier_d_shadow_observes_and_enforced_blocks",
+          "passed": true,
+          "detail": "shadow=shadow_observe_only, enforced=deny_policy_rule"
+        },
+        {
+          "name": "tier_e_dec_and_wait_human_lifecycle",
+          "passed": true,
+          "detail": "dec=deny_blocking_decision, wait_rc=3, awaiting=deny_awaiting_human, clear_rc=0"
+        }
+      ],
+      "checks_passed": 5,
+      "checks_total": 5,
+      "metrics": {
+        "tiers_verified": 5
+      }
+    },
+    {
+      "suite_id": "s4_breakers_chaos",
+      "bench": "autopilot",
+      "epic_id": "EPIC_004_BRK",
+      "title": "Circuit Breakers, Chaos & Emergency Stop",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 8.373,
+      "why_stopped": "all_6_breakers_verified",
+      "checks": [
+        {
+          "name": "breaker_1_oscillation_stop",
+          "passed": true,
+          "detail": "reason=self_heal_blocked:deny_retry_budget_exhausted"
+        },
+        {
+          "name": "breaker_2_three_wave_inverse_churn_halt",
+          "passed": true,
+          "detail": "gate=deny_oscillation_repeat_signature, churn=True, inv=True"
+        },
+        {
+          "name": "breaker_3_owns_paths_block_and_rewind",
+          "passed": true,
+          "detail": "reason=out_of_scope_diff:app/unowned_target.py, rewind_rc=0"
+        },
+        {
+          "name": "breaker_4_budget_bands_green_amber_orange_red",
+          "passed": true,
+          "detail": "bands=('green', 'amber', 'orange', 'red')"
+        },
+        {
+          "name": "breaker_5_cyclic_deadlock_halt",
+          "passed": true,
+          "detail": "cycles=2, gate=halt_cyclic_deadlock"
+        },
+        {
+          "name": "breaker_6_kill_switch_under_5s",
+          "passed": true,
+          "detail": "kill_switch_elapsed_s=1.26, reason=kill_switch_active, reconciled=0"
+        }
+      ],
+      "checks_passed": 6,
+      "checks_total": 6,
+      "metrics": {
+        "kill_switch_elapsed_seconds": 1.26
+      }
+    },
+    {
+      "suite_id": "s5_multi_user_coord",
+      "bench": "autopilot",
+      "epic_id": "EPIC_005_CRD",
+      "title": "Multi-User, Multi-Chat & Swarm Coordination",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 4.462,
+      "why_stopped": "multi_user_and_swarm_coord_verified",
+      "checks": [
+        {
+          "name": "concurrent_two_chat_claim_race",
+          "passed": true,
+          "detail": "winners=['chat-session-1'], losers=['chat-session-2']"
+        },
+        {
+          "name": "remote_git_cas_leases_alice_bob",
+          "passed": true,
+          "detail": "token=1, bob_conflict_rc=1, renewed=True, released=True"
+        },
+        {
+          "name": "board_consult_message_recorded",
+          "passed": true,
+          "detail": "msg_id=MSG-20261213-153315-66f841"
+        },
+        {
+          "name": "swarm_presence_blocks_autopilot_authority",
+          "passed": true,
+          "detail": "topology=multi_swarm, gate_reason=deny_control_loop:deny_non_authoritative_actor"
+        }
+      ],
+      "checks_passed": 4,
+      "checks_total": 4,
+      "metrics": {
+        "bare_remote_provided": false
+      }
+    },
+    {
+      "suite_id": "s6_panels_personas",
+      "bench": "orchestration",
+      "epic_id": "EPIC_006_PNL",
+      "title": "Hybrid Dialectical Panels, 13 Personas & Methodologies",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 0.792,
+      "why_stopped": "panels_13_personas_methodologies_verified",
+      "checks": [
+        {
+          "name": "panels_6_archetypes_7_formats_and_human_shield",
+          "passed": true,
+          "detail": "archetypes=6, formats=7, awaiting_cards=1, human_shield=True"
+        },
+        {
+          "name": "all_13_personas_containment",
+          "passed": true,
+          "detail": "catalog=13, failures=[]"
+        },
+        {
+          "name": "methodology_router_and_trap_adjudication",
+          "passed": true,
+          "detail": "recs=3, clean_ok=True (allow_direct), trap_ok=False (deny_trap_or_constitution_violation)"
+        }
+      ],
+      "checks_passed": 3,
+      "checks_total": 3,
+      "metrics": {
+        "archetypes": 6,
+        "formats": 7,
+        "personas_verified": 13,
+        "recommendations": 3
+      }
+    },
+    {
+      "suite_id": "s7_workflows_teams",
+      "bench": "orchestration",
+      "epic_id": "EPIC_007_WFT",
+      "title": "Composable Workflows, 5 Named Teams & Bounded Loops",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 4.974,
+      "why_stopped": "teams_workflows_and_loops_verified",
+      "checks": [
+        {
+          "name": "all_5_named_teams_and_human_seats",
+          "passed": true,
+          "detail": "teams=['core_delivery', 'design_studio', 'product_discovery', 'program_governance', 'research_lab']"
+        },
+        {
+          "name": "all_4_composable_workflows_planned",
+          "passed": true,
+          "detail": "counts={'research-to-spec': 11, 'full-sdlc-delivery': 14, 'design-to-delivery': 11, 'iterative-refinement-loop': 6}"
+        },
+        {
+          "name": "loop_evaluate_passed_and_stalled_escalation",
+          "passed": true,
+          "detail": "loop_passed_ok=True, loop_escalated_ok=True"
+        },
+        {
+          "name": "epic_007_wft_strict_valid",
+          "passed": true,
+          "detail": "checkpoint + validate --strict passed"
+        }
+      ],
+      "checks_passed": 4,
+      "checks_total": 4,
+      "metrics": {
+        "teams_verified": 5,
+        "workflows_verified": 4,
+        "workflow_card_counts": {
+          "research-to-spec": 11,
+          "full-sdlc-delivery": 14,
+          "design-to-delivery": 11,
+          "iterative-refinement-loop": 6
+        }
+      }
+    },
+    {
+      "suite_id": "cross_seam_autopilot_orchestration",
+      "bench": "all",
+      "epic_id": "EPIC_007_WFT",
+      "title": "Cross-Seam Integration: Autopilot + Orchestration Human-Gate Shield",
+      "status": "passed",
+      "passed": true,
+      "cost_usd": 0.0,
+      "wall_seconds": 0.691,
+      "why_stopped": "cross_seam_verified",
+      "checks": [
+        {
+          "name": "cross_seam_awaiting_human_shielded",
+          "passed": true,
+          "detail": "reason=deny_awaiting_human"
+        },
+        {
+          "name": "cross_seam_autopilot_skips_human_gates",
+          "passed": true,
+          "detail": "previews=2"
+        }
+      ],
+      "checks_passed": 2,
+      "checks_total": 2,
+      "metrics": {
+        "human_gate_cards": 2
+      }
+    }
+  ],
+  "scorecard_markdown": "# SwarmCNS Advanced Test Lab \u2014 Telemetry Scorecard\n\n- **Mode:** `deterministic`\n- **Bench:** `all`\n- **Overall Passed:** `True`\n- **Total Cost (USD):** `$0.0000`\n- **Total Wall Seconds:** `48.921s`\n\n| Suite | Bench | Epic | Status | Checks | Cost (USD) | Wall (s) | Why Stopped |\n| :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |\n| `s1_engineering_selfheal` | `autopilot` | `EPIC_001_ENG` | **passed** | 6/6 | $0.0000 | 5.032 | `allow_dispatch` |\n| `s2_research_breakthrough` | `autopilot` | `EPIC_002_RES` | **passed** | 6/6 | $0.0000 | 6.546 | `all_research_cards_verified` |\n| `s3_autonomy_dials` | `autopilot` | `EPIC_003_AUT` | **passed** | 5/5 | $0.0000 | 8.279 | `all_autonomy_tiers_verified` |\n| `s4_breakers_chaos` | `autopilot` | `EPIC_004_BRK` | **passed** | 6/6 | $0.0000 | 8.373 | `all_6_breakers_verified` |\n| `s5_multi_user_coord` | `autopilot` | `EPIC_005_CRD` | **passed** | 4/4 | $0.0000 | 4.462 | `multi_user_and_swarm_coord_verified` |\n| `s6_panels_personas` | `orchestration` | `EPIC_006_PNL` | **passed** | 3/3 | $0.0000 | 0.792 | `panels_13_personas_methodologies_verified` |\n| `s7_workflows_teams` | `orchestration` | `EPIC_007_WFT` | **passed** | 4/4 | $0.0000 | 4.974 | `teams_workflows_and_loops_verified` |\n| `cross_seam_autopilot_orchestration` | `all` | `EPIC_007_WFT` | **passed** | 2/2 | $0.0000 | 0.691 | `cross_seam_verified` |\n"
+}
+
+--- STDERR ---
+
