@@ -9,8 +9,8 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| S2 | 1 | 0 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **1** | **0** | **0** | **8** | **0** | **0** | **0** | **9** |
+| S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| **Total** | **0** | **0** | **0** | **9** | **0** | **0** | **0** | **9** |
 
 ## Spec coverage
 
@@ -35,4 +35,4 @@ _No card cites a spec yet._
 |---|---|---|---|---|---|---|---|
 | [S1-07](../work/S1-07.md) | Surface structured StaleClaimEpochError diagnostics and persist 4-signal reclaim liveness telemetry | done | — | — | — | — | — |
 | [S2-02](../work/S2-02.md) | Dashboard brand-mark/tab-strip CSS polish & release.yml Discussion PAT fallback | done | — | — | — | — | — |
-| [S2-03](../work/S2-03.md) | Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and close Issue #7 | todo | — | — | — | — | S1-01, S1-04 |
+| [S2-03](../work/S2-03.md) | Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and close Issue #7 | done | — | — | — | — | S1-01, S1-04 |

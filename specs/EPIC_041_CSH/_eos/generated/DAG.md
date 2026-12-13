@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S2-03](../work/S2-03.md) — Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and close Issue #7
+_None._
 
 ## In progress
 
@@ -24,17 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-1 cards: S2-03 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_03["S2-03 · Deliver v2.0.1 X reply draft for @SplazePine (Grokbot) and…"]:::todo
-  end
-```
+_No open cards._

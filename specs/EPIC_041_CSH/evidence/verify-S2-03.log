@@ -1,0 +1,24 @@
+EOS Verification Receipt (v2.0.1)
+Card: S2-03
+Epic: EPIC_041_CSH
+Agent: coordinator
+Git HEAD: 69af9ae722c013f28d7a7c4eed92c709775164cb
+Owned Files SHA-256: sha256:empty
+Writer Tool: antigravity
+Command: /Users/nova/.cns/bin/cns --version
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T12:18:44Z
+Finished (UTC): 2026-12-13T12:18:44Z
+Duration (s): 0.873
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/Users/nova/.cns/bin/cns", "--version"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=1)
+Holdout Gate: NONE
+
+--- STDOUT ---
+SwarmCNS 2.0.1
+
+--- STDERR ---
+
