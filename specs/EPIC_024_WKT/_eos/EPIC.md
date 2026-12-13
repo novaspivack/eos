@@ -1,7 +1,7 @@
 ---
 id: EPIC_024_WKT
 title: "First-Class Native Git Worktree Engine, IDE Worktree Interop & eos rewind Negative-Memory Time-Travel"
-status: active
+status: complete
 scope: "Replace legacy disabled worktree stubs with a pure-stdlib native Git Worktree Engine (framework/eos_worktree.py), automatic IDE worktree interop (Antigravity/Claude Code/Cursor/Devin via git worktree list --porcelain and --git-common-dir), squash-merge-safe release gating, non-destructive worktree gc, and eos rewind Negative-Memory time-travel (framework/eos_rewind.py), backed by Lean 4 decide matrices, bounded TLA+ model, AST/safety ratchets, chaos fuzzing, 14-language Dashboard UI, and 8-language docs sync (designed from deferred IDE-18 for a future post-EPIC_020_GRD release)."
 supersedes: []
 superseded_by: []

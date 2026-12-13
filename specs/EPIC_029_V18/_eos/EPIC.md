@@ -1,7 +1,7 @@
 ---
 id: EPIC_029_V18
 title: "EOS v1.8.0 — Quarantined Triage Inbox, Dual Email Bridge, Push+Watch Notify, DOC-18 Stale Locks, Release Playbook & Formal QA, Full-Lifecycle Packs, /eos-design, Google Workspace Gemini & Factory-as-Code"
-status: active
+status: complete
 scope: "Deliver EOS v1.8.0 (100% Free / AGPL-3.0, pure stdlib + PyYAML, zero new KNOWN_MODULES): First-class #1 Inbox triage stream + blind write-only inbox_only MCP profile (eos_intake_add) + Push-on-Intake fenced .eos-board/ notice + zero-token 60s --watch-inbox fallback + Dual Email-to-Inbox Bridge (Gmail + Cloudflare Email Worker), DOC-18 stale Git lockfile & workspace friction self-healing, customizable Consumer Release Playbook + HEAD-pinned Formal QA, /eos-design 13th slash command + 10 new YAML templates (10->20) + 8 loop blueprints (5->13) covering Hot-Path Speedup, Rigorous Design, Eval Regression Gate, Expand-Contract Migrations, SRE Ops/Postmortem, and Hygiene/Docs Sweep, Google Workspace Gemini recipe + standalone --client gemini-cli preset, zero-token ready --score, PR Proof 1-line Merge Confidence, opt-in eos_factory.yaml compiler, 5 new Lean 4 decide modules (36->41) + 20-state McpProfileMatrix, EOSStaleLockRace.tla (6->7), 4 new handbooks (33->37), and 14-language RTL Dashboard + 14-file docs/i18n/ sync."
 supersedes: []
 superseded_by: []

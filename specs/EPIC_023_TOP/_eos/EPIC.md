@@ -1,7 +1,7 @@
 ---
 id: EPIC_023_TOP
 title: "eos top Live Terminal Control Room (htop/k9s) & Empirical Multi-Agent FinOps Leaderboard"
-status: active
+status: complete
 scope: "Deliver a zero-dependency pure-stdlib Terminal Control Room (epic.py top / eos top) with stat()-gated reads and safe 1-keystroke controls (p/r/d/m/l/q), plus an Empirical Multi-Agent FinOps & Cost-Per-Verified-Card Leaderboard (epic.py usage leaderboard, durable finops_rollup.json, opt-in local session parsers, user-overridable pricing table, Dashboard UI with 14-language RTL-safe i18n, Lean 4 formal gates, AST/ANSI/privacy ratchets, and chaos fuzzing)."
 supersedes: []
 superseded_by: []

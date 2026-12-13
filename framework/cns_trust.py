@@ -104,6 +104,8 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "cns_hygiene.py",
     "cns_bulk.py",
     "cns_gc.py",
+    "cns_routing.py",
+    "cns_extensions.py",
     "_atomic.py",
 )
 

@@ -1708,7 +1708,7 @@ def resolve_intake_route(
         "llm_audit": llm_audit,
     }
 
-    return {
+    decision_out: dict[str, Any] = {
         "ok": True,
         "route_id": (matched_route or {}).get("id"),
         "matched_route": matched_route,
@@ -1727,6 +1727,30 @@ def resolve_intake_route(
         "llm_audit": llm_audit,
         "audit_record": audit_record,
     }
+    try:
+        import cns_extensions as _cns_ext  # noqa: PLC0415
+
+        if _cns_ext.has_installed_extensions():
+            ext_out = _cns_ext.run_intake_route_hooks(
+                {
+                    "source_channel": str(source_channel or "cli"),
+                    "sender": str(sender or ""),
+                    "title": str(title or ""),
+                    "route_id": decision_out["route_id"],
+                },
+                decision_out,
+                repo_root=root,
+            )
+            if isinstance(ext_out, Mapping):
+                decision_out["extension_hooks"] = ext_out.get("hooks", [])
+                # Extensions may add tags or force quarantine, never bypass executable_code quarantine.
+                if ext_out.get("force_quarantine") is True:
+                    decision_out["effective_stream"] = "inbox"
+                    decision_out["quarantined_to_inbox"] = True
+                    decision_out["gate_decision"] = "quarantine_extension_hook"
+    except Exception:
+        pass
+    return decision_out
 
 
 def record_routing_audit_event(

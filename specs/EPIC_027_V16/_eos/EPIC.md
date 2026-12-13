@@ -1,7 +1,7 @@
 ---
 id: EPIC_027_V16
 title: "EOS v1.6.0 — Hybrid Recall, Mechanical Wake Triggers, Role-Stack Bake-Offs, Portfolio/FinOps v2, Wave-2 Ecosystem & $0 Sim-Lab"
-status: active
+status: complete
 scope: "Deliver EOS v1.6.0 (100% Free / AGPL-3.0, zero new runtime dependencies): dual-table FTS5 Hybrid Anchor-and-Bridge Recall (framework/eos_recall.py), local mechanical wake_on conditional triggers (framework/eos_triggers.py), dual-mode role-stack eos bakeoff compare+run & 1200x630 SVG scorecard (framework/eos_bakeoff.py + forked_from lineage), multi-repo eos top --portfolio + dual opt-in Antigravity OTLP (JSONL + 127.0.0.1 otlp-listen) + OpenCode RO-SQLite + Devin --acus, Wave-2 native clients (zed/goose/amp) & eos_trust traps + CI 40-char SHA pinning & dev-only pytest-xdist, wheel-packaged $0 real-process Sim-Lab (framework/eos_sim.py) + Skeptic consumer-E2E receipt anti-spoofing, 5 new Lean 4 decide modules (31 total), 14-language RTL Dashboard UI, and canonical + 14-file docs/i18n/ release sync."
 supersedes: []
 superseded_by: []

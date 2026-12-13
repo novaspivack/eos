@@ -3769,9 +3769,17 @@ def _resolve_master_policy_for_clamp(
         check_dirs.append(Path.home() / ".cns")
         check_dirs.append(Path.home() / ".eos")
     for cand in check_dirs:
-        if os.path.islink(str(cand)) or cand.is_symlink():
+        try:
+            cand_sym = os.path.islink(str(cand)) or cand.is_symlink()
+        except PermissionError:
+            cand_sym = False
+        if cand_sym:
             raise SwarmCNSConfigError(f"Refusing symlinked Master Policy directory at {cand}")
-    if os.path.islink(str(raw_mp)) or raw_mp.is_symlink():
+    try:
+        raw_sym = os.path.islink(str(raw_mp)) or raw_mp.is_symlink()
+    except PermissionError:
+        raw_sym = False
+    if raw_sym:
         raise SwarmCNSConfigError(f"Refusing symlinked Master Policy at {raw_mp}")
     return load_master_policy(allow_env_override=allow_env_override)
 

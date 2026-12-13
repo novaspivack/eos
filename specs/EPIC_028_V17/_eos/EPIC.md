@@ -1,7 +1,7 @@
 ---
 id: EPIC_028_V17
 title: "EOS v1.7.0 — Autopilot Safety Kernel, Zero-Token Reflex Tree, Admitted Skills, Native ACP Adapter, modules/autopilot & <=5s Kill-Switch"
-status: active
+status: complete
 scope: "Deliver EOS v1.7.0 (100% Free / AGPL-3.0, zero LLM SDKs, zero network runtime deps in core): Layer-1 Autopilot Safety Kernel & budget pacing (framework/eos_autopilot_kernel.py), Zero-Token Local Reactive Reflex Tree (framework/eos_reflex.py), Admitted Skill & Rule Library (framework/eos_skills.py), Native EOS ACP Adapter (framework/eos_acp.py), opt-in modules/autopilot/ local dispatcher & <=5s Global Kill-Switch + Agent Registry, MCP/DOC-17/Sim-Lab Autopilot cycle, 14-language RTL Dashboard UI (incl. modules.autopilot), 5 new Lean 4 decide modules (31->36), EOSAutopilotKillSwitch.tla (6 TLA+ models / 12 configs), and canonical + 14-file docs/i18n/ release sync."
 supersedes: []
 superseded_by: []

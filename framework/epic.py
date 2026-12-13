@@ -18405,6 +18405,28 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_w.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     it_w.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    it_rt = it_sub.add_parser("routes", help="inspect or dry-run multi-address & multi-stream intake routing rules")
+    it_rt.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_rt.add_argument("--config", type=Path, default=None, help="optional path to cns_routing.yaml or inbox_bridge.yaml")
+    it_rt.add_argument("--test-address", dest="test_address", default=None, help="simulate routing an inbound recipient address")
+    it_rt.add_argument("--test-sender", dest="test_sender", default="", help="optional simulated sender email/handle")
+    it_rt.add_argument("--test-title", dest="test_title", default="", help="optional simulated subject/title for Reflex classification")
+    it_rt.add_argument("--test-body", dest="test_body", default="", help="optional simulated body for Reflex classification")
+    it_rt.add_argument("--test-route", dest="test_route", default=None, help="simulate routing an explicit MCP route ID")
+    it_rt.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_rw = it_sub.add_parser("render-worker", help="render a ready-to-deploy multi-address Cloudflare Email Worker and wrangler.toml")
+    it_rw.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_rw.add_argument("--config", type=Path, default=None, help="optional path to cns_routing.yaml or inbox_bridge.yaml")
+    it_rw.add_argument("--domain", default=None, help="override email routing domain")
+    it_rw.add_argument("--repo-slug", dest="repo_slug", default=None, help="override repo slug for scoped aliases")
+    it_rw.add_argument("--worker-name", dest="worker_name", default=None, help="override Cloudflare Worker name")
+    it_rw.add_argument("--delivery-mode", dest="delivery_mode", default=None, help="override delivery mode (gmail_forward|github_dispatch|both)")
+    it_rw.add_argument("--gmail-forward-to", dest="gmail_forward_to", default=None, help="override Gmail forwarding destination")
+    it_rw.add_argument("--github-private-repo", dest="github_private_repo", default=None, help="override private GitHub dispatch repo")
+    it_rw.add_argument("--out-dir", dest="out_dir", type=Path, default=None, help="optional directory to write worker.js and wrangler.toml")
+    it_rw.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
     bd_pres = bd_sub.add_parser("presence", help="list active cross-session agents, roles, tools, hosts, cards, and owns_paths")
@@ -18894,18 +18916,18 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     mcp_serve.add_argument("--allowed-hosts", dest="allowed_hosts", nargs="*", default=None, help="optional extra allowed Host header hostnames for tunnel forwarding")
     mcp_serve.add_argument(
         "--profile",
-        default="cos",
-        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "owner_readonly", "inbox_only", "cos", "full"))),
-        help="least-privilege MCP tool profile (default: cos)",
+        default="core",
+        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("core", "readonly", "owner_readonly", "inbox_only", "cos", "full"))),
+        help="least-privilege MCP tool profile (default: core)",
     )
     mcp_serve.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
     mcp_cfg = mcp_sub.add_parser("config", help="print ready-to-paste MCP client JSON configuration (never writes .mcp.json)")
     mcp_cfg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     mcp_cfg.add_argument(
         "--profile",
-        default="cos",
-        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "owner_readonly", "inbox_only", "cos", "full"))),
-        help="least-privilege MCP tool profile (default: cos)",
+        default="core",
+        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("core", "readonly", "owner_readonly", "inbox_only", "cos", "full"))),
+        help="least-privilege MCP tool profile (default: core)",
     )
 
     mcp_cfg.add_argument(
@@ -18953,6 +18975,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         help="read-only post-upgrade & repository hygiene audit (.gitignore, stale repo/global rules, cns/ OS junk, legacy paths, epics)",
     )
     doc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    doc.add_argument("--fix", action="store_true", help="opt-in: apply safe auto-fixes (prune legacy v1.x framework files, refresh managed rule blocks, reprice FinOps models, .gitignore, OS junk; never stale Git locks)")
     doc.add_argument("--fix-gitignore", dest="fix_gitignore", action="store_true", help="opt-in: append missing SwarmCNS entries to .gitignore (never overwrites)")
     doc.add_argument("--clean-junk", dest="clean_junk", action="store_true", help="opt-in: remove benign OS metadata files (.DS_Store, Thumbs.db, ._*) inside cns/ (or legacy eos/)")
     doc.add_argument("--fix-stale-locks", dest="fix_stale_locks", action="store_true", help="opt-in: TOCTOU-safe removal of stale (>=120s, zero live writer) allowlisted Git lockfiles (DOC-18; never enabled by --fix)")
@@ -20206,6 +20229,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lp_ev.add_argument("--force", action="store_true", help="human override allowing iteration in non-Green budget zone")
     lp_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    import cns_gc as _cns_gc_cli  # noqa: PLC0415
+
+    _cns_gc_cli.register_gc_subparser(sub)
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in cns_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -20213,6 +20240,18 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
             if callable(reg):
                 reg(sub, common)
     except cns_config.SwarmCNSConfigError:
+        pass
+    # Allow trusted Core-as-Dependency extensions (`cns_extensions` entry points) to register CLI subcommands.
+    try:
+        import cns_extensions as _cns_ext_cli  # noqa: PLC0415
+
+        if _cns_ext_cli.has_installed_extensions():
+            _cns_ext_cli.invoke_cli_hooks(
+                sub,
+                {"common": common, "repo_root": _pre_repo_root},
+                repo_root=_pre_repo_root,
+            )
+    except Exception:
         pass
     return p
 
@@ -20256,6 +20295,14 @@ def main(argv: list[str] | None = None) -> int:
         mod_handler = getattr(args, "_module_handler", None)
         if callable(mod_handler):
             return int(mod_handler(args, sys.modules[__name__]))
+        ext_handler = getattr(args, "_extension_handler", None) or getattr(args, "func", None)
+        if callable(ext_handler):
+            rc = ext_handler(args)
+            return int(rc) if isinstance(rc, int) else 0
+        if args.cmd == "gc":
+            import cns_gc as _cns_gc  # noqa: PLC0415
+
+            return int(_cns_gc.cmd_gc(args, epic_mod=sys.modules[__name__]))
         if args.cmd == "init-epic":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope, team=getattr(args, "team", None))
             root = Path(args.epic).expanduser().resolve()
@@ -20868,6 +20915,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if (
                 args.ack
+                and not getattr(args, "fix", False)
                 and not args.fix_gitignore
                 and not args.clean_junk
                 and not getattr(args, "fix_stale_locks", False)
@@ -20886,6 +20934,7 @@ def main(argv: list[str] | None = None) -> int:
                 repo_root,
                 include_global=not bool(args.no_global),
                 check_epics=not bool(args.no_epics),
+                fix=bool(getattr(args, "fix", False)),
                 fix_gitignore=bool(args.fix_gitignore),
                 clean_junk=bool(args.clean_junk),
                 fix_stale_locks=bool(getattr(args, "fix_stale_locks", False)),
@@ -25237,6 +25286,38 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "intake":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.intake_cmd == "routes":
+                import cns_routing as _cns_routing  # noqa: PLC0415
+
+                _cns_routing.cmd_intake_routes(
+                    repo_root,
+                    as_json=bool(args.as_json),
+                    test_address=getattr(args, "test_address", None),
+                    test_sender=str(getattr(args, "test_sender", "") or ""),
+                    test_title=str(getattr(args, "test_title", "") or ""),
+                    test_body=str(getattr(args, "test_body", "") or ""),
+                    test_route=getattr(args, "test_route", None),
+                    config_path=getattr(args, "config", None),
+                    print_output=True,
+                )
+                return 0
+            if args.intake_cmd == "render-worker":
+                import cns_routing as _cns_routing  # noqa: PLC0415
+
+                _cns_routing.cmd_intake_render_worker(
+                    repo_root,
+                    domain=getattr(args, "domain", None),
+                    repo_slug=getattr(args, "repo_slug", None),
+                    worker_name=getattr(args, "worker_name", None),
+                    delivery_mode=getattr(args, "delivery_mode", None),
+                    gmail_forward_to=getattr(args, "gmail_forward_to", None),
+                    github_private_repo=getattr(args, "github_private_repo", None),
+                    out_dir=getattr(args, "out_dir", None),
+                    as_json=bool(args.as_json),
+                    config_path=getattr(args, "config", None),
+                    print_output=True,
+                )
+                return 0
             if args.intake_cmd == "add":
                 res = cns_intake.create_intake_drop(
                     repo_root,
