@@ -38,10 +38,10 @@ SwarmCNS MCP gives your assistant safe, structured visibility and steering capab
 
 ### Key Mental Model & Core Terms
 
-Think of SwarmCNS MCP as **five role-based security badges over one trusted local dispatcher**:
+Think of SwarmCNS MCP as **six role-based security badges over one trusted local dispatcher**:
 
 - **Global Trusted CLI:** A read-only, out-of-repo installation of SwarmCNS (`~/.cns/bin/cns`) that executes verified code from your home directory rather than trusting scripts inside whatever repository you inspect.
-- **Least-Privilege Profiles:** Five access levels—ranging from read-only briefings and blind intake drop-boxes up to Chief of Staff steering and full workspace execution—so an assistant only receives the authority its role requires.
+- **Least-Privilege Profiles:** Six access levels—ranging from read-only briefings, blind intake drop-boxes, and the compact 19-tool default `core` profile up to full Chief of Staff orchestration (`cos`) and workspace execution (`full`)—so an assistant only receives the authority and context budget its role requires.
 - **MCP Resources & Prompts:** Built-in read-only data feeds and ready-made briefing workflows so assistants do not have to guess raw CLI flags.
 
 [↑ Back to Top](#table-of-contents)
@@ -96,15 +96,25 @@ Why user-level registration matters:
 
 ### Step 2: Generate Client Configuration in One Command
 
-`cns mcp config` prints ready-to-paste configuration JSON (or TOML for Codex) without writing any files into the target repository:
+`cns mcp config` prints ready-to-paste configuration JSON (or TOML for Codex) without writing any files into the target repository. When `--profile` is omitted, `cns-mcp` and `cns mcp serve` default to the compact **19-tool `core` profile** (`CORE_PROFILE_TOOLS`), while `--profile cos` (`67` tools) and `--profile full` (`69` tools) remain explicit opt-ins:
 
 ```sh
-# Generate standard MCP JSON for a repository using the cos profile
+# 1. Default compact 19-tool core profile (lowest LLM context footprint)
+cns-mcp --repo /path/to/your-repo
+
+# 2. Generate standard MCP JSON for a repository using the Chief of Staff (cos) profile
 ~/.cns/bin/cns mcp config \
   --repo /path/to/your-repo \
   --profile cos \
   --client generic \
   --agent cos-agent
+
+# 3. Generate full-execution MCP JSON (adds cns_claim and cns_release)
+~/.cns/bin/cns mcp config \
+  --repo /path/to/your-repo \
+  --profile full \
+  --client generic \
+  --agent exec-agent
 ```
 
 Choose the `--client` preset that matches your assistant or IDE:
@@ -131,7 +141,10 @@ Choose the `--client` preset that matches your assistant or IDE:
 To launch the server directly for manual testing or custom process supervisors:
 
 ```sh
-# Start the stdio MCP server directly (--repo works before or after mcp)
+# Start the stdio MCP server directly (--repo works before or after mcp; defaults to --profile core)
+~/.cns/bin/cns --repo /path/to/your-repo mcp serve --agent core-agent
+
+# Or pass an explicit profile such as cos (67 tools) or full (69 tools)
 ~/.cns/bin/cns --repo /path/to/your-repo mcp serve --profile cos --agent cos-agent
 ```
 
@@ -309,7 +322,7 @@ SwarmCNS pairs local browser desktop notifications with Chief of Staff mobile an
 
 - **Command & args:** `["~/.cns/bin/cns", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`
 - **Framing supported:** Both **line-delimited JSON-RPC 2.0** and **`Content-Length:` framed JSON-RPC** (`MAX_MCP_MESSAGE_BYTES = 4 MiB`).
-- **Protocol versions:** Negotiates `2025-06-18` (default), `2025-03-26`, and `2024-11-05` (with `Mcp-Session-Id` + SSE `GET /mcp` + JSON-RPC batch arrays over `--transport http`). On `protocolVersion >= "2025-06-18"`, `tools/list` emits complete `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint: false` on `59` offline tools / `true` on `4` outbound tools: `cns_skills_catalog_search`, `cns_skills_propose_external`, `cns_email_send_outbound`, `cns_email_process_owner`), and `tools/call` emits `structuredContent` alongside backward-compatible `content[0].text`.
+- **Protocol versions:** Negotiates `2025-06-18` (default), `2025-03-26`, and `2024-11-05` (with `Mcp-Session-Id` + SSE `GET /mcp` + JSON-RPC batch arrays over `--transport http`). On `protocolVersion >= "2025-06-18"`, `tools/list` emits complete `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint: false` on `65` offline tools / `true` on `4` outbound tools: `cns_skills_catalog_search`, `cns_skills_propose_external`, `cns_email_send_outbound`, `cns_email_process_owner`), and `tools/call` emits `structuredContent` alongside backward-compatible `content[0].text`.
 - **Stdout guarantee:** All internal stdout is captured and redirected to `stderr` (`[cns-mcp] ...`) so `stdout` emits strictly valid JSON-RPC 2.0 frames.
 
 ### 2. Built-In MCP Resources (`8` Privacy-Filtered URIs)
@@ -342,7 +355,7 @@ SwarmCNS MCP enforces non-overridable security invariants (`framework/cns_mcp.py
 
 | Security Guarantee | Enforcement Mechanism |
 | :--- | :--- |
-| **Human-only escapes never exposed (`deny_human_only`)** | `cns_trash_purge`, `cns_policy_activate`, `cns_mandate_steer`, `cns_decision_resolve_human`, `cns_decision_rollback`, `cns_override_skeptic`, `cns_skip_skeptic`, `cns_skeptic_override`, `cns_skeptic_skip`, `cns_skill_admit_external`, `cns_skill_trusted_catalog_edit`, `cns_skill_waiver_decide_human`, live outbound sends (`cns_intake_reply_send`, `cns_github_reply_send`, `cns_email_send`), `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell`/`run` are absent from `tools/list` and rejected across all 5 profiles (including `full`). |
+| **Human-only escapes never exposed (`deny_human_only`)** | `cns_trash_purge`, `cns_policy_activate`, `cns_mandate_steer`, `cns_decision_resolve_human`, `cns_decision_rollback`, `cns_override_skeptic`, `cns_skip_skeptic`, `cns_skeptic_override`, `cns_skeptic_skip`, `cns_skill_admit_external`, `cns_skill_trusted_catalog_edit`, `cns_skill_waiver_decide_human`, live outbound sends (`cns_intake_reply_send`, `cns_github_reply_send`, `cns_email_send`), `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell`/`run` are absent from `tools/list` and rejected across all 6 profiles (including `core` and `full`). |
 | **Zero-trust claim gates stay active in `full`** | `cns_claim` hardcodes `override_quota=False` and `accept_remote_card=False`, so `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` cannot be bypassed over MCP. |
 | **Unsafe card creation blocked** | `cns_new_card` and `cns_bug` invoke `check_peer_card_safety()` with `auto_approve_dangerous=False`, blocking protected paths and high-risk payloads even in the `cos` profile. |
 | **Prompt-injection fencing preserved** | `cns_board_snapshot`, `cns_card_read`, `cns_overview`, and `cns_search` retain `<untrusted_*>` delimiters and `peer_cannot_authorize_execution: true` on non-`local_self` content and recursively strip unfenced `raw_message` fields. |
@@ -352,21 +365,30 @@ SwarmCNS MCP enforces non-overridable security invariants (`framework/cns_mcp.py
 
 ### 6. Choosing a Profile: readonly vs. owner_readonly vs. inbox_only vs. cos vs. full
 
-SwarmCNS splits MCP access into five least-privilege profiles so monitoring agents cannot mutate state, external drop bots remain strictly blind write-only, and orchestration agents cannot steal work cards from coding swarms. Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/CnsFormal/McpProfileMatrix.lean`, 25 states, `0 sorry`, `0 axiom`):
+SwarmCNS splits MCP access into six least-privilege profiles (with the compact 19-tool **`core`** profile as the default when `--profile` is omitted) so monitoring agents cannot mutate state, external drop bots remain strictly blind write-only, everyday coding agents load minimal schema tokens (`core`), and orchestration agents (`cos`) cannot steal work cards from coding swarms. Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/CnsFormal/McpProfileMatrix.lean`, 30 states, `0 sorry`, `0 axiom`):
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `27` tools | Executive briefings, hybrid recall (`cns_recall_related`), model router inspection (`cns_models_status`), Autopilot/Reflex/Skills inspection (`cns_autopilot_status`, `cns_reflex_status`, `cns_skills_status`, `cns_skills_catalog_search`), cross-repo status (`cns_cross_repo_status`), `L0..L4` mandate check (`cns_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`owner_readonly`** | `read` (incl. owner private streams) | `27` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
+| **`readonly`** | `read` | `33` tools | Executive briefings, hybrid recall (`cns_recall_related`), model router inspection (`cns_models_status`), Autopilot/Reflex/Skills inspection (`cns_autopilot_status`, `cns_reflex_status`, `cns_skills_status`, `cns_skills_catalog_search`), cross-repo status (`cns_cross_repo_status`), `L0..L4` mandate check (`cns_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`owner_readonly`** | `read` (incl. owner private streams) | `33` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
 | **`inbox_only`** | `inbox_intake` | `1` tool | Blind write-only external intake (`cns_intake_add` only) — drops quarantined `INB-*` items into Stream #1 `Inbox` while denying all reads, `cos_write`, `execution_claim`, and `human_only_escape` |
-| **`cos`** *(default)* | `read` + `inbox_intake` + `cos_write` | `61` tools | Chief of Staff orchestration — carding work, quarantined intake drops, external skill proposal quarantine (`cns_skills_propose_external`), atomic card promotion, safe worktree GC & `cns rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`cns_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
-| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `63` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`core`** *(default)* | `CORE_PROFILE_TOOLS` (`read` + `inbox_intake` + `cos_write` + `execution_claim`) | `19` tools | Compact everyday coding and swarm surface (`cns-mcp` / `cns mcp serve` default): `10` read (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_board_snapshot`, `cns_validate`, `cns_check_pr_proof`, `cns_verify_repo`, `cns_trust_status`), `1` intake (`cns_intake_add`), `6` CoS write (`cns_new_card`, `cns_bug`, `cns_comment`, `cns_inbox_add`, `cns_board_post`, `cns_checkpoint`), and `2` claim/release (`cns_claim`, `cns_release`) |
+| **`cos`** | `read` + `inbox_intake` + `cos_write` | `67` tools | Full Chief of Staff orchestration — carding work, quarantined intake drops, external skill proposal quarantine (`cns_skills_propose_external`), atomic card promotion, safe worktree GC & `cns rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`cns_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
+| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `69` tools | Full operator surface adding `cns_claim` and `cns_release` alongside every `cos` tool |
+
+#### Extending MCP Tools Safely via `cns_extensions` SPI (`framework/cns_extensions.py`)
+
+External packages depending on `swarmcns` can register domain-specific MCP tools via the `EXTENSION_API_VERSION = "1.0"` Service Provider Interface (`importlib.metadata.entry_points(group="cns_extensions")`, hook `register_mcp_tools(server)`):
+
+- **Zero overhead when unused:** Discovery returns empty in `O(1)` when no extensions are installed.
+- **Zero-trust & `repo_posture` gate:** `evaluate_extension_trust()` rejects in-repo code, untrusted extensions, unsandboxed multi-user non-leader callers, and unallowlisted extensions under `public` posture.
+- **Non-bypassable escape walls:** Extension tools can never use any `HUMAN_ONLY_ESCAPE_TOOLS` name, declare tier `human_only_escape`, or shadow built-in SwarmCNS tools.
 
 #### Multi-MCP Composition Guardrail (`check_mcp_sibling_configs`)
 
-When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (or sibling IDE MCP config), never co-mount root-write `filesystem` or `git` MCP servers alongside `/freeze` or read-only personas (`can_edit_code: false`). Both `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` automatically: it stays silent when no repo `.mcp.json` exists and emits actionable warnings when an unrestricted sibling `filesystem`/`git` server could bypass SwarmCNS edit fences. Prefer scoped read-only mounts or SwarmCNS's own least-privilege MCP profiles (`readonly` / `cos`).
+When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (or sibling IDE MCP config), never co-mount root-write `filesystem` or `git` MCP servers alongside `/freeze` or read-only personas (`can_edit_code: false`). Both `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` automatically: it stays silent when no repo `.mcp.json` exists and emits actionable warnings when an unrestricted sibling `filesystem`/`git` server could bypass SwarmCNS edit fences. Prefer scoped read-only mounts or SwarmCNS's own least-privilege MCP profiles (`core` / `readonly` / `cos`).
 
-#### Complete Tool Matrix (`63` Tools)
+#### Complete Tool Matrix (`69` Tools)
 
 | Tool Name | Tier | `readonly` | `owner_readonly` | `inbox_only` | `cos` | `full` | Key Parameters / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -397,6 +419,12 @@ When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (o
 | `cns_skills_catalog_search` | `read` | Yes | Yes | No | Yes | Yes | `query`, `catalog_id`, `repo`, `limit`, `exclude_private` (`openWorldHint: true`; searches SHA-pinned `skills.trusted_catalogs` when enabled) |
 | `cns_cross_repo_status` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `exclude_private` (Cross-Repo Dependency Links health & cycle/privacy status) |
 | `cns_mandate_check_change` | `read` | Yes | Yes | No | Yes | Yes | `paths`, `tier`, `layer` (`L0..L4` Self-Improvement Envelope path check) |
+| `cns_backlog_hygiene` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `stale_days`, `check_gherkin`, `include_private` (`$0` backlog hygiene scan) |
+| `cns_bulk_preview` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `status`, `tag`, `add_tag` (dry-run bulk mutation preview) |
+| `cns_personas_catalog` | `read` | Yes | Yes | No | Yes | Yes | `persona` (opt-in specialist personas catalog) |
+| `cns_teams_list` | `read` | Yes | Yes | No | Yes | Yes | `team` (named agent teams & human seat catalog) |
+| `cns_workflows_list` | `read` | Yes | Yes | No | Yes | Yes | `{}` (composable starter workflows catalog) |
+| `cns_workflow_plan` | `read` | Yes | Yes | No | Yes | Yes | `workflow`, `epic` (dry-run expanded workflow DAG preview) |
 | `cns_intake_add` | `inbox_intake` | No | No | Yes | Yes | Yes | `title` *(required)*, `body`, `sender`, `source_ref`, `suggested_stream`, `target_epic_hint`, `tags`, `attachments` (blind write-only quarantined `INB-*` drop in Stream #1 `Inbox`) |
 | `cns_new_card` | `cos_write` | No | No | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `cns_bug` | `cos_write` | No | No | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |

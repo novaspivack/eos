@@ -31,6 +31,7 @@ import cns_llm_router  # noqa: E402
 import cns_mcp  # noqa: E402
 import cns_orchestrator  # noqa: E402
 import cns_privacy  # noqa: E402
+import cns_routing  # noqa: E402
 import cns_site  # noqa: E402
 import cns_skills  # noqa: E402
 import cns_trust  # noqa: E402
@@ -97,6 +98,7 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "ReleaseGateDriftMatrix",
         "FactoryApplyPolicyMatrix",
         "VisibilityExceptionGateMatrix",
+        "IntakeRoutingGateMatrix",
     )
     matrix_paths = [LEAN_DIR / "CnsFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -790,8 +792,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 63
-    assert len(exporter.generate_lean_files()) == 63
+    assert len(all_mods) == 64
+    assert len(exporter.generate_lean_files()) == 64
     assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "CnsFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
@@ -931,3 +933,57 @@ def test_external_skill_admission_gate_matrix_theorems_and_live_python_parity() 
                                     ak, sa, pv, ol, tc, mo, rc
                                 )
                                 assert parsed[(ak, sa, pv, ol, tc, mo, rc)] == expected
+
+
+def test_intake_routing_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.IntakeRoutingGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "CnsFormal" / "IntakeRoutingGateMatrix.lean").read_text(encoding="utf-8")
+    required_theorems = (
+        "untrusted_external_executable_unpromoted_quarantined",
+        "executable_without_human_promotion_always_quarantined",
+        "low_confidence_without_explicit_route_quarantined",
+        "low_confidence_no_explicit_route_never_allows",
+        "allow_executable_promoted_iff",
+        "triage_inbox_and_unknown_always_quarantined",
+        "allow_non_code_stream_iff",
+        "gate_exhaustive_coverage",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*TargetStreamKind\.(\w+),\s*TrustTier\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*IntakeRoutingDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(cns_routing.VALID_ROUTING_TARGET_STREAM_KINDS)
+        * len(cns_routing.VALID_INTAKE_TRUST_TIERS)
+        * 2
+        * 2
+        * 2
+    )
+    assert len(arms) == expected_count == 96
+
+    parsed = {
+        (sk, tt, promo == "true", conf == "true", expl == "true"): dec
+        for sk, tt, promo, conf, expl, dec in arms
+    }
+    for sk in cns_routing.VALID_ROUTING_TARGET_STREAM_KINDS:
+        for tt in cns_routing.VALID_INTAKE_TRUST_TIERS:
+            for promo in (False, True):
+                for conf in (False, True):
+                    for expl in (False, True):
+                        expected = cns_routing.evaluate_intake_routing_gate(sk, tt, promo, conf, expl)
+                        assert parsed[(sk, tt, promo, conf, expl)] == expected
+                        if sk == "executable_code" and not promo:
+                            assert expected == "quarantine_executable_unpromoted"
+                        if sk == "non_code_stream" and not conf and not expl:
+                            assert expected == "quarantine_low_confidence"
+                        if sk in ("triage_inbox", "unknown"):
+                            assert expected == "quarantine_triage_inbox"
+
+    assert cns_routing.evaluate_intake_routing_gate("bogus", "local_self", True, True, True) == "deny_invalid_input"
+    assert cns_routing.evaluate_intake_routing_gate("non_code_stream", "bogus", True, True, True) == "deny_invalid_input"
