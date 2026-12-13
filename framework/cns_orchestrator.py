@@ -2301,6 +2301,28 @@ def _audit_single_done_card(
                                     ),
                                 }
                             )
+    if parsed_receipts:
+        ri_orch = _eos_proof.check_receipt_integrity(
+            Path(repo_root),
+            ep,
+            card,
+            strict=True,
+            require_hashes=False,
+            require_head_match=False,
+            check_mirror=True,
+            check_live_owned_sha=True,
+            enforce_v2_fields=True,
+            epic_mod=epic_mod,
+        )
+        if ri_orch.get("receipt_or_hash_mutated_from_base"):
+            for mut_item in ri_orch.get("forged_or_mutated_receipts") or []:
+                defects.append(
+                    {
+                        "code": "spoofed_verification_receipt",
+                        "severity": "high",
+                        "message": str(mut_item.get("reason") or "Verification receipt was mutated relative to base."),
+                    }
+                )
     if missing_ev:
         defects.append(
             {

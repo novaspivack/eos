@@ -3540,6 +3540,8 @@ def validate_pr_proof_config(cfg: dict[str, Any] | None) -> list[str]:
         "require_signed_commits",
         "require_verified",
         "require_acceptance_unchanged",
+        "strict_test_weakening",
+        "fail_on_test_weakening",
     )
     int_keys = ("max_changed_files", "max_changed_lines")
     known_keys = set(bool_keys) | set(int_keys) | {"allowed_unowned_globs"}

@@ -4288,6 +4288,36 @@ def validate(
                     rep.warnings.append(msg)
                 else:
                     rep.errors.append(msg)
+
+    if strict:
+        import cns_proof as _eos_proof_val  # noqa: PLC0415
+
+        for c in cards.values():
+            if c.error or c.status != "done":
+                continue
+            ev_refs_val = [parse_evidence_ref(raw_e) for raw_e in c.lst("evidence")]
+            has_verify_log = any(
+                bool(ref) and Path(ref).name.startswith("verify-") and ref.endswith(".log")
+                for ref in ev_refs_val
+            )
+            if not has_verify_log:
+                continue
+            ri_res = _eos_proof_val.check_receipt_integrity(
+                priv_repo_root,
+                epic,
+                c,
+                strict=True,
+                require_hashes=False,
+                require_head_match=False,
+                check_mirror=True,
+                enforce_v2_fields=True,
+                is_private=False,
+                is_epic_private=epic_is_private,
+                epic_mod=sys.modules[__name__],
+            )
+            if not ri_res.get("ok"):
+                for rsn in ri_res.get("reasons") or []:
+                    rep.errors.append(f"{c.id}: verification receipt integrity failed: {rsn}")
             for p_err in cns_config.validate_personas_config(repo_cfg):
                 rep.errors.append(p_err)
         if strict and cns_config.require_signed_commits(repo_cfg):
@@ -19192,6 +19222,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     chk_pr.add_argument("--strict-scope", dest="strict_scope", action="store_true", help="fail on non-protected edits outside owns_paths")
     chk_pr.add_argument("--require-cross-model", dest="require_cross_model", action="store_true", help="require distinct writer vs auditor model/agent")
     chk_pr.add_argument("--require-signed-commits", dest="require_signed_commits", action="store_true", help="require verified GPG/SSH/X.509 commit signatures on checked revisions")
+    chk_pr.add_argument("--fail-on-test-weakening", dest="fail_on_test_weakening", action="store_true", help="fail check-pr if the diff deletes tests, adds skip/xfail markers, drops assertions, or loosens numeric thresholds")
     chk_pr.add_argument("--include-usage", dest="include_usage", action="store_true", help="include numeric-only rolling 24h usage aggregates")
     chk_pr.add_argument("--format", dest="output_format", choices=["md", "json", "check-run"], default="md", help="output format (md|json|check-run)")
     chk_pr.add_argument("--json-out", dest="json_out", type=Path, default=None, help="write full JSON proof packet to path")
@@ -19797,6 +19828,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     gd_st = gd_sub.add_parser("status", help="show current temporary edit-scope freeze status")
     gd_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     gd_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    gd_hk = gd_sub.add_parser("install-claim-hook", help="install opt-in Git pre-commit/pre-push hook rejecting out-of-owns_paths or stale-epoch edits")
+    gd_hk.add_argument("--hook", choices=("pre-commit", "pre-push", "both"), default="pre-commit", help="which Git hook(s) to install (default: pre-commit)")
+    gd_hk.add_argument("--force", action="store_true", help="replace an existing custom hook block if present")
+    gd_hk.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview planned hook installation without writing files")
+    gd_hk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    gd_hk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     mdl_p = sub.add_parser("models", help="inspect, test, or configure optional per-task LLM router (.eos-local/models.json)")
     mdl_sub = mdl_p.add_subparsers(dest="models_cmd", required=True)
@@ -21208,6 +21246,7 @@ def main(argv: list[str] | None = None) -> int:
                 strict_scope=True if getattr(args, "strict_scope", False) else None,
                 require_cross_model=True if getattr(args, "require_cross_model", False) else None,
                 require_signed_commits=True if getattr(args, "require_signed_commits", False) else None,
+                strict_test_weakening=True if getattr(args, "fail_on_test_weakening", False) else None,
                 include_usage=bool(getattr(args, "include_usage", False)),
             )
             if getattr(args, "json_out", None) is not None:
@@ -21266,6 +21305,7 @@ def main(argv: list[str] | None = None) -> int:
                 require_hashes=bool(getattr(args, "require_hashes", False)),
                 require_committed_receipts=bool(getattr(args, "require_committed_receipts", False)),
                 require_git_head_fresh=bool(getattr(args, "require_git_head_fresh", False)),
+                strict=bool(getattr(args, "strict", False)),
                 warnings_out=unhashed_warnings,
                 epic_mod=sys.modules[__name__],
             )
@@ -22330,16 +22370,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "usage":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.usage_cmd == "show":
+                import cns_finops as _eos_finops  # noqa: PLC0415
+
                 summary = cns_device.summarize_rolling_24h_usage(repo_root)
                 ledger = cns_device.load_usage_ledger(repo_root)
                 profile = cns_device.load_effective_device_profile(repo_root, allow_detect=False)
                 quotas = {k: profile.get(k) for k in cns_device.CONTRIBUTION_QUOTA_KEYS}
+                has_tel_24h = bool(summary.get("has_cost_telemetry_24h"))
+                cost_24h_json = (
+                    None
+                    if (summary["events_24h"] > 0 and not has_tel_24h)
+                    else summary["cost_usd_24h"]
+                )
                 payload: dict[str, Any] = {
                     "repo_root": str(repo_root),
                     "ledger_path": str(cns_device.usage_ledger_path(repo_root)),
                     "claims_24h": summary["claims_24h"],
                     "tokens_24h": summary["tokens_24h"],
-                    "cost_usd_24h": summary["cost_usd_24h"],
+                    "cost_usd_24h": cost_24h_json,
+                    "has_cost_telemetry_24h": has_tel_24h,
+                    "unpriced_events_24h": summary.get("unpriced_events_24h", 0),
+                    "unpriced_tokens_24h": summary.get("unpriced_tokens_24h", 0),
+                    "unpriced_models_24h": summary.get("unpriced_models_24h") or [],
                     "events_24h": summary["events_24h"],
                     "total_events": len(ledger.get("events") or []),
                     "quotas": quotas,
@@ -22357,25 +22409,16 @@ def main(argv: list[str] | None = None) -> int:
                 if args.as_json:
                     print(json.dumps(payload, indent=2))
                 else:
-                    print(f"EOS Rolling 24h Usage ({repo_root})")
-                    print(f"  claims_24h:   {summary['claims_24h']} (cap={quotas.get('max_cards_per_day') or 'unlimited'})")
-                    print(f"  tokens_24h:   {summary['tokens_24h']} (cap={quotas.get('max_daily_tokens') or 'unlimited'})")
-                    print(f"  cost_usd_24h: ${summary['cost_usd_24h']:g} (cap={quotas.get('max_daily_cost_usd') or 'unlimited'})")
-                    print(f"  events_24h:   {summary['events_24h']} (ledger={payload['ledger_path']})")
-                    if card_budget_eval is not None:
-                        cu = card_budget_eval["usage"]
-                        cl = card_budget_eval["limits"]
-                        cap_cost_str = (
-                            f"${cl['max_cost_usd']:g}" if cl.get("max_cost_usd") is not None else "unlimited"
-                        )
-                        cap_wall_str = (
-                            f"{cl['max_wall_minutes']:g}m" if cl.get("max_wall_minutes") is not None else "unlimited"
-                        )
-                        print(f"Card Budget ({card_budget_eval['card_uid']} — status={card_budget_eval['status']}):")
-                        print(f"  tokens:       {cu['tokens']} (cap={cl.get('max_tokens') or 'unlimited'})")
-                        print(f"  cost_usd:     ${cu['cost_usd']:g} (cap={cap_cost_str})")
-                        print(f"  wall_minutes: {cu['wall_minutes']:g}m (cap={cap_wall_str})")
-                        print(f"  on_exceed:    {card_budget_eval['effective_on_exceed']}")
+                    print(
+                        _eos_finops.format_usage_show_text(
+                            repo_root,
+                            summary,
+                            quotas,
+                            ledger_path=str(payload["ledger_path"]),
+                            card_budget_eval=card_budget_eval,
+                        ),
+                        end="",
+                    )
                 return 0
             if args.usage_cmd == "record":
                 import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
@@ -22489,9 +22532,16 @@ def main(argv: list[str] | None = None) -> int:
                 if args.as_json:
                     print(json.dumps(payload, indent=2))
                 else:
+                    import cns_finops as _eos_finops  # noqa: PLC0415
+
                     print(
-                        f"recorded usage: tokens={ev['tokens']} cost_usd=${ev['cost_usd']:g} "
-                        f"(24h totals: tokens={summary['tokens_24h']}, cost=${summary['cost_usd_24h']:g})"
+                        _eos_finops.format_usage_record_text(
+                            ev,
+                            summary,
+                            cost_source=str(rec_res.get("cost_source") or ""),
+                            pricing_warnings=list(rec_res.get("pricing_warnings") or []),
+                        ),
+                        end="",
                     )
                 return 0
             if args.usage_cmd == "reset":
@@ -22564,19 +22614,7 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.as_json:
                     print(json.dumps(lb, indent=2))
                 else:
-                    rows = lb.get("rows") or []
-                    print(f"EOS FinOps Leaderboard ({len(rows)} group(s))")
-                    for row in rows:
-                        fp_rate = row.get("first_pass_verify_rate")
-                        fp_str = f"{float(fp_rate):.1%}" if isinstance(fp_rate, (int, float)) else "n/a"
-                        print(
-                            f"  {row.get('model_family', '?')}/{row.get('tool', '?')} "
-                            f"verified_cards={row.get('verified_cards', 0)} "
-                            f"verified_cost=${float(row.get('verified_cost_usd') or 0.0):.4f} "
-                            f"rework_cost=${float(row.get('rework_cost_usd') or 0.0):.4f} "
-                            f"unattributed_cost=${float(row.get('unattributed_cost_usd') or 0.0):.4f} "
-                            f"tokens={row.get('total_tokens', 0)} first_pass={fp_str}"
-                        )
+                    print(_eos_finops.format_leaderboard_text(lb), end="")
                 return 0
             if args.usage_cmd == "otlp-listen":
                 import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
@@ -23370,6 +23408,28 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"guard freeze: ACTIVE scope={res['scope_path']} actor={res['actor']}")
                     else:
                         print("guard freeze: INACTIVE")
+                return 0
+            if args.guard_cmd == "install-claim-hook":
+                try:
+                    res = _eos_guard.install_claim_hook(
+                        repo_root,
+                        hook=str(getattr(args, "hook", "pre-commit") or "pre-commit"),
+                        force=bool(getattr(args, "force", False)),
+                        dry_run=bool(getattr(args, "dry_run", False)),
+                    )
+                except (ValueError, OSError) as exc:
+                    raise CnsError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    mode_tag = " (dry-run)" if res.get("dry_run") else ""
+                    installed = res.get("installed") or res.get("hooks") or []
+                    print(f"guard install-claim-hook{mode_tag}: {len(installed)} hook(s) configured")
+                    for h_item in installed:
+                        if isinstance(h_item, dict):
+                            print(f"  - {h_item.get('hook', '?')}: {h_item.get('status', 'ok')} -> {h_item.get('path', '')}")
+                        else:
+                            print(f"  - {h_item}")
                 return 0
             return 2
         if args.cmd == "models":
