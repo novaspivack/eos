@@ -1,7 +1,7 @@
 ---
 id: EPIC_043_CNS
 title: "SwarmCNS v2.0.0 Rebrand and Fair Source License Cutover"
-status: active
+status: complete
 scope: "Single-pass rebrand from EOS to SwarmCNS (swarmcns.ai, github.com/swarmcns/swarmcns) and Fair Source (FSL-1.1-Apache-2.0 Core + Apache-2.0 Edge) license cutover with dual-read compatibility and full Gates 0-5B verification."
 supersedes: []
 superseded_by: []
@@ -13,7 +13,7 @@ created: "2026-12-12"
 
 # SwarmCNS v2.0.0 Rebrand and Fair Source License Cutover — Charter
 
-<!-- Front matter above is the EOS front-matter contract: `epic.py validate` checks it. status: active | complete | superseded | investigation-record. Keep `tracked_by` pointing at `_eos/STATE.md` (or card ids) while the epic has open work, so the work-tracking map never reports it as a dropped ball. Execution progress lives in the cards, not in `open_items`. -->
+<!-- Front matter above is the EOS front-matter contract: `epic.py validate` checks it. status: complete | complete | superseded | investigation-record. Keep `tracked_by` pointing at `_eos/STATE.md` (or card ids) while the epic has open work, so the work-tracking map never reports it as a dropped ball. Execution progress lives in the cards, not in `open_items`. -->
 
 ## Goal and north star
 

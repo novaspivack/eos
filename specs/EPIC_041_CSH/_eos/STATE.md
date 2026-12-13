@@ -1,6 +1,6 @@
 # Community Security, Proof Integrity, FinOps Honesty & Watchdog Hardening: live state
 
-Last checkpoint: **2026-12-13 07:19 ET** (`_eos/` created, light). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed.
+Last checkpoint: **2026-12-13 08:21 ET** (`_eos/` created, light). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed.
 
 Read this file, then the cards for the work at hand (`work/<ID>.md`), then the decisions they cite (`DECISIONS.md`); `EPIC.md` for scope and standing rules.
 

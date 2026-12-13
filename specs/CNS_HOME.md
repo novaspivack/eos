@@ -4,13 +4,17 @@ Short project handoff for humans and AI agents working on the `swarmcns/swarmcns
 
 ## Active Roadmap
 
-_In progress: **`v2.0.0`** (`EPIC_043_CNS`) — Rebrand to SwarmCNS (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge) with zero-breakage dual-read compatibility._
+**Shipped Baseline (`SwarmCNS™ v2.0.1` — `github.com/swarmcns/swarmcns`, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; historical `<= v1.10.x` releases remain `AGPL-3.0-only`):**
 
-**Next authorized action:** Complete `EPIC_043_CNS` verification and release gates.
-
-**Shipped Baseline (`v1.10.4` — `EPIC_037_DDS`, prior `v1.10.3` `EPIC_036_P13`; transitioning to `v2.0.0` `EPIC_043_CNS`):** **SwarmCNS `v2.0.0`** (Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge, lightweight core by default; historical `<= v1.10.x` releases remain `AGPL-3.0-only`): builds on `v1.10.4` (Design Direction Sprint, `product_designer` persona, `design_studio` team) and `v1.10.3` (fast `install.py --upgrade`, repo-scoped FinOps, 1-click Dashboard **Import IDE Costs**, mandatory **Gate 5B** Live Local E2E & Real-Browser QA).
+_Next planned waves:_
+- **Phase 1 (`v2.1.0`):** `EPIC_038_APL` (Advanced Autopilot & Orchestration Test Lab), `EPIC_040_ADP` (Light-vs-Full Adoption & Progressive Discovery), and `EPIC_044_RGC` (Configurable Multi-Address & Multi-Stream MCP/Email Routing + Local AI/Reflex Router, Shipped-Card GC `DOC-21` & `cns gc --shipped`, and Core `cns_extensions` Hook Boundary).
+- **Phase 2 (`v2.2.0`):** `EPIC_042_SWX` (Developer & Swarm Ergonomics), `EPIC_039_PFL` (Two-Tier Preflight Gate), plus Agent Framework Interop & Verification-First Triage.
 
 ## Completed Roadmap Epics
+
+1. **`specs/EPIC_041_CSH`** ([EPIC.md](EPIC_041_CSH/_eos/EPIC.md), 9/9 done) — *SwarmCNS **`v2.0.1`** Community Security, FinOps Honesty, Watchdog Hardening & Visual Refresh: Unified strict PR receipt integrity (`check_receipt_integrity()`, Issue #7 bug #1), diff-level test-weakening heuristic, opt-in local claim-scope hook (`cns guard install-claim-hook`), honest unmetered/unpriced FinOps CLI & safe prefix boundaries + `gpt-5.3` rates (Issue #7 bugs #2–#4), alternating `A/B/A/B` retry-loop detection, monotonic Owner Inbox `first_acked_at` anchor, structured `StaleClaimEpochError` + 4-signal `reclaim_liveness`, `release.yml` Discussion fallback, neural splat favicon/brand-mark/plugin icons & 26 refreshed `@2x` screenshots, `5/5` green CI, Cold `@verifier` Round-2 `PASS (0 P0/0 P1/0 P2)`, published on GitHub/PyPI/MCP Registry, Issue #7 closed.*
+
+1. **`specs/EPIC_043_CNS`** ([EPIC.md](EPIC_043_CNS/_eos/EPIC.md), 6/6 done) — *SwarmCNS **`v2.0.0`** Rebrand & Fair Source License Cutover: Single-pass rebrand to **SwarmCNS™ (`CNS`, `github.com/swarmcns/swarmcns`, `swarmcns.ai`)**, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge (`docs/LICENSING.md`), canonical `cns/` defaults + dual-read legacy compatibility + `cns migrate` / `DOC-20` `--fix-legacy-paths`, `cns`/`scns`/`swarmcns` CLI aliases, Navy & Coral Dashboard visual refresh + 14-locale UI & 14 `docs/i18n/` sync, Cold `@verifier` Round-3 `PASS (0 P0/0 P1/0 P2)`, & live multi-channel launch.*
 
 1. **`specs/EPIC_036_P13`** ([EPIC.md](EPIC_036_P13/_eos/EPIC.md), 4/4 done) — *EOS **`v1.10.3`** Fast 1-Command Upgrade, Repo-Scoped FinOps & Mandatory Live QA Gate: `install.py --upgrade` `--no-epics` quick doctor + 7d repo-scoped FinOps auto-ingest (`7.29s` on 96-epic repo), repo-scoped Claude Code & Codex session ingestion (`--all-repos`, `>16 KiB` `session_meta`, nested subagents, absolute `cwd`) + `claude-haiku-5-5` pricing, CSRF-protected writable `POST /api/finops/ingest` + 14-locale **Import IDE Costs** Dashboard button (`2,393` keys/locale), RFC-compliant `_send_304` + in-flight guards, mandatory **Gate 5B** Live Local E2E & Real-Browser QA in `docs/RELEASE_PLAYBOOK.md`, `14`-file `docs/i18n/` SHA-256 sync, `2,793` Passed Pytest Suite, Gate 5B live browser QA PASS (`2.59s` load, `0` console/4xx/5xx errors, live button click `200 OK`), Cold Cross-Model `@verifier` Round-2 `PASS (0 P0/0 P1/0 P2)`, & Release Playbook Gates 0–6.*
 

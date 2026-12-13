@@ -11,8 +11,8 @@
 | S1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
-| S4 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **0** | **1** | **0** | **5** | **0** | **0** | **0** | **6** |
+| S4 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **6** | **0** | **0** | **0** | **6** |
 
 ## Spec coverage
 
@@ -44,4 +44,4 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-01](../work/S4-01.md) | Release Playbook Gates 1-5B, Live Chrome Visual QA, Zero-Mock Stranger Wheel E2E and Cold Verifier PASS | in_progress | — | — | — | — | S2-01, S2-02, S2-03, S3-01 |
+| [S4-01](../work/S4-01.md) | Release Playbook Gates 1-5B, Live Chrome Visual QA, Zero-Mock Stranger Wheel E2E and Cold Verifier PASS | done | — | — | — | — | S2-01, S2-02, S2-03, S3-01 |

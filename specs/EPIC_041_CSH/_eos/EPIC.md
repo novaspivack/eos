@@ -1,7 +1,7 @@
 ---
 id: EPIC_041_CSH
 title: "Community Security, Proof Integrity, FinOps Honesty & Watchdog Hardening"
-status: active
+status: complete
 scope: "Close verified security, receipt-integrity, retry-loop alternation, inbox re-ack watchdog, FinOps unpriced/prefix-pricing honesty, test-weakening detection, opt-in claim edit hooks, and operator reclaim/stale-epoch diagnostics raised by community review."
 supersedes: []
 superseded_by: []
