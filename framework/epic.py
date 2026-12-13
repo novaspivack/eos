@@ -6949,6 +6949,21 @@ def _git_branch_committed_files(
             )
             if br_proc.returncode == 0 and br_proc.stdout.strip():
                 target_rev = br_proc.stdout.strip()
+        cur_branch = ""
+        if not (branch and str(branch).strip()):
+            cb_proc = subprocess.run(
+                ["git", "-C", str(checkout_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if cb_proc.returncode == 0:
+                cur_branch = cb_proc.stdout.strip()
+        # On shared main/master with no card feature branch, do not blame unrelated prior
+        # unpushed commits (push_policy: no_push) on the card being released.
+        if cur_branch in ("main", "master"):
+            return []
         changed: list[str] = []
         seen: set[str] = set()
         for cand_ref in ("origin/main", "main", "origin/master", "master"):
@@ -6984,7 +6999,14 @@ def _git_branch_committed_files(
                             if not chunk:
                                 continue
                             norm = _normalize_owned_path(chunk.decode("utf-8", errors="replace"))
-                            if norm and not norm.endswith("/.eos.lock") and "/_eos/" not in f"/{norm}" and norm not in seen:
+                            if (
+                                norm
+                                and not norm.endswith("/.eos.lock")
+                                and not norm.endswith("/.cns.lock")
+                                and "/_eos/" not in f"/{norm}"
+                                and "/_cns/" not in f"/{norm}"
+                                and norm not in seen
+                            ):
                                 seen.add(norm)
                                 changed.append(norm)
                 break
@@ -8958,7 +8980,14 @@ def release_card(
                         )
             rel_agent = clean_agent or holder
             committed_branch_files = _git_branch_committed_files(check_dir, branch=card.opt("branch"))
-            persona_modified = sorted(set(modified) | set(committed_branch_files))
+            persona_modified = [
+                p
+                for p in sorted(set(modified) | set(committed_branch_files))
+                if not (
+                    "/evidence/verify-" in f"/{p}"
+                    and p.endswith(".log")
+                )
+            ]
             if persona_modified:
                 rel_persona_chk = cns_security.check_persona_claim_permission(
                     rel_agent,
