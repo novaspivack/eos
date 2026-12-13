@@ -159,15 +159,19 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 ## `v2.0.1` 新增功能
 
-**`v2.0.1`：设计方向冲刺（Mobbin 可选）、只读 `product_designer` 人格与 `design_studio` 团队、静默的仪表盘自动刷新与更精简的安全升级文档** *（[`CHANGELOG.md#201--2026-12-13`](../../CHANGELOG.md#201--2026-12-13) · [严谨设计方法论](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [工作流、团队、人格与小组](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)）*：
+**`v2.0.1`：社区安全、诚实 FinOps 核算、看门狗加固与 Neural Splat 品牌焕新** *（[`CHANGELOG.md#201--2026-12-13`](../../CHANGELOG.md#201--2026-12-13) · [安装指南](../../docs/INSTALLATION.md) · [安全模型](../../SECURITY.md)）*：
 
 > **默认采用轻量核心——所有专家人格、团队、可组合工作流、辩证小组、门控与模型路由均为 100% 按需启用（opt-in）。**
 
-- **设计方向冲刺（`design-direction-sprint` 蓝图 + `design-to-delivery` 工作流）：** 在构建任何内容之前先比较多种视觉方向——先做先例检索与基于代码的杂乱度审计，再生成一份离线交互式 HTML 方案集（当前方案对比 3–4 个方向，含浅色/深色/RTL），经独立视觉 QA 后由**人工选定方向**，最后落地为覆盖整个应用的模式主干。已安装 **Mobbin** 时优先使用其实时先例（未安装时仅给出友好且不阻塞的安装提示），否则平稳回退到你自己的参考文件（`--var refs_dir=...`）或明确标注的第一性原理判断，并会在已安装时顺带使用 `modern-web-guidance` 之类的工艺技能。适用于任何 IDE、任何模型。
-- **按需启用的 `product_designer` 人格与 `design_studio` 团队：** 一个只读的设计师人格（仅写入 `specs/` 与 `docs/`）和第五个具名团队——现共有 **13** 个可选专家人格、**5** 个具名智能体团队、**4** 个起始工作流、**19** 个蓝图和 **28** 个卡片模板。
-- **更安静的仪表盘自动刷新、FinOps 打磨与更简短的安全升级文档：** 自动刷新轮询改为返回精简的“未变化”响应，Chromium DevTools 不再记录 `net::ERR_ABORTED`；较大的 FinOps 美元金额在 1280px 宽度及从右到左布局下依然清晰易读；安全升级流程现在只有简短的四个步骤。
+- **严格回执完整性与测试弱化守卫：** 跨 `check-pr --strict`、`validate --strict`、`stale --strict` 及编排器的统一回执验证会拒绝相对于 `--base` 在同一 PR 内被篡改或伪造的回执，配合可选 `--fail-on-test-weakening` 暴露 diff 级别的测试弱化（删除测试、新增 skip、移除断言、放宽阈值），并新增可选的本地认领范围钩子（`cns guard install-claim-hook`）。
+- **诚实 FinOps 定价与看门狗诊断：** 未计量及未知模型用量现改为报告 `No telemetry` / `null` 而非 `$0.000`，前缀定价回退严格限定在带日期的快照内（绝不跨版本点号或层级后缀匹配）并附带 `DOC-15` doctor 警告，清晰捕获交替 `A/B/A/B` 重试死循环与重复 Inbox 再确认，且过期纪元回收会在 CLI、JSON 和全部 `14` 种仪表盘语言中输出结构化的 4 信号存活诊断。
+- **Neural Splat 网站图标与全新视觉导览：** 在仪表盘网站图标/页眉及 IDE 插件中启用深海蓝底珊瑚色神经溅射（Neural Splat）徽标，打磨深色模式徽章边框与 `1265px` 标签栏布局，增强 CI 发布讨论回退韧性，并更新全部 `26` 张 README 视图（含 Collision Lab Metaswarm 看板）的 `@2x` 截图。
 
-### 近期版本（`v1.9.3`–`v1.10.3`）
+### 近期版本（`v1.9.3`–`v2.0.0`）
+
+- **`v2.0.0`：** 由 EOS 更名为 **SwarmCNS™（`CNS`）**（`swarmcns.ai`、`github.com/swarmcns/swarmcns`、PyPI `swarmcns`、`ai.swarmcns/swarmcns`），采用 Fair Source（`FSL-1.1-Apache-2.0`）核心 + `Apache-2.0` 边缘许可（`docs/LICENSING.md`），规范化 `cns/` 默认路径 + `DOC-20`（`cns doctor --fix-legacy-paths` / `cns migrate`），并为遗留 `_eos/` 仓库提供零破坏双读兼容性（[`CHANGELOG.md#200--2026-12-12`](../../CHANGELOG.md#200--2026-12-12)）。
+
+- **`v1.10.4`：** 设计方向冲刺（`design-direction-sprint` 蓝图 + `design-to-delivery` 工作流，Mobbin 可选）、只读 `product_designer` 人格与 `design_studio` 团队（`13` 个人格、`5` 个团队、`4` 个起始工作流、`19` 个蓝图、`28` 个模板）、更安静的仪表盘自动刷新、FinOps 打磨与更简短的安全升级文档（[`CHANGELOG.md#1104--2026-12-12`](../../CHANGELOG.md#1104--2026-12-12)）。
 
 - **`v1.10.3`：** 单条命令 `< 5s` 极速 `install.py --upgrade`，含按仓库范围的 FinOps 自动摄取、按仓库范围的 Claude Code 与 Codex 会话日志、覆盖全部 14 种界面语言的仪表盘一键**导入 IDE 成本**按钮、符合 RFC 的 `304` 轮询，以及每次推送前强制进行的真实浏览器 QA（[`CHANGELOG.md#1103--2026-12-11`](../../CHANGELOG.md#1103--2026-12-11)）。
 - **`v1.10.2`：** `O(N)` 单锁批量 FinOps 用量账本摄取（`record_usage_events_batch()`、`load_archived_fingerprints()`、直接批量 `acus`）、有界 `_cap_warnings()`、不可读根目录 `os.stat`/`os.walk(onerror=)` 容错、`--since-hours` 别名，以及 `gpt-6` / `codex-auto` 起始定价（[`CHANGELOG.md#1102--2026-12-11`](../../CHANGELOG.md#1102--2026-12-11)）。

@@ -159,15 +159,19 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 
 ## `v2.0.1` 새로운 기능
 
-**`v2.0.1`: 디자인 방향 스프린트(Mobbin 선택 사항), 읽기 전용 `product_designer` 페르소나 및 `design_studio` 팀, 조용해진 대시보드 자동 새로고침 및 더 간결해진 안전 업그레이드 문서** *([`CHANGELOG.md#201--2026-12-13`](../../CHANGELOG.md#201--2026-12-13) · [엄격한 디자인 방법론](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [워크플로, 팀, 페르소나 및 패널](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md))*:
+**`v2.0.1`: 커뮤니티 보안, 정직한 FinOps 회계, 워치독 강화 및 Neural Splat 브랜드 리프레시** *([`CHANGELOG.md#201--2026-12-13`](../../CHANGELOG.md#201--2026-12-13) · [설치 가이드](../../docs/INSTALLATION.md) · [보안 모델](../../SECURITY.md))*:
 
 > **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.**
 
-- **디자인 방향 스프린트(`design-direction-sprint` 블루프린트 + `design-to-delivery` 워크플로):** 무언가를 만들기 전에 여러 시각적 방향을 비교합니다. 선례 조회와 코드 기반 복잡도 감사, 현재 안과 3–4개 방향을 담은 오프라인 인터랙티브 HTML 포트폴리오(Light/Dark/RTL), 독립적인 시각 QA, **사람의 방향 선택**, 그리고 앱 전체 패턴 스파인 순으로 진행합니다. 설치되어 있으면 실시간 **Mobbin** 선례를 우선 사용하고(없으면 방해하지 않는 정중한 설치 안내만 표시), 그렇지 않으면 자체 참조 파일(`--var refs_dir=...`)이나 명확히 표시된 제1원리 판단으로 깔끔하게 대체하며, 설치된 `modern-web-guidance` 같은 크래프트 스킬이 있으면 기회가 닿는 대로 활용합니다. 어떤 IDE, 어떤 모델에서든 동작합니다.
-- **옵트인 `product_designer` 페르소나 및 `design_studio` 팀:** 읽기 전용 디자이너 페르소나(`specs/`와 `docs/` 아래에만 기록)와 다섯 번째 명명된 팀이 추가되어, 이제 선택적 전문 페르소나 **13**개, 명명된 에이전트 팀 **5**개, 스타터 워크플로 **4**개, 블루프린트 **19**개, 카드 템플릿 **28**개를 제공합니다.
-- **더 조용한 대시보드 자동 새로고침, FinOps 다듬기 및 더 짧아진 안전 업그레이드 문서:** 자동 새로고침 폴링이 간결한 "변경 없음" 응답을 반환하므로 Chromium DevTools에 더 이상 `net::ERR_ABORTED`가 기록되지 않으며, 큰 FinOps 달러 금액도 1280px 너비와 오른쪽에서 왼쪽 레이아웃에서 읽기 쉽게 유지되고, 안전 업그레이드 안내는 이제 짧은 4단계로 구성됩니다.
+- **엄격한 영수증 무결성 및 테스트 약화 가드:** `check-pr --strict`, `validate --strict`, `stale --strict` 및 오케스트레이터 전반의 통합 영수증 검증이 `--base` 대비 동일 PR 내 변조·위조된 영수증을 거부하며, diff 수준의 테스트 약화(삭제된 테스트, 추가된 skip, 제거된 단언, 완화된 임계값)를 선택적 `--fail-on-test-weakening`으로 드러내고, 선택적 로컬 클레임 범위 훅(`cns guard install-claim-hook`)을 추가합니다.
+- **정직한 FinOps 가격 산정 및 워치독 진단:** 미계측 및 알 수 없는 모델 사용량은 이제 `$0.000` 대신 `No telemetry` / `null`을 보고하며, 접두사 가격 폴백은 날짜가 지정된 스냅샷으로 엄격히 제한되고(버전 점이나 티어 접미사를 넘어 일치하지 않음) `DOC-15` doctor 경고를 함께 제공합니다. 또한 교대 `A/B/A/B` 재시도 루프와 반복되는 Inbox 재확인을 깔끔하게 포착하고, 오래된 에포크 회수는 CLI, JSON 및 `14`개 대시보드 로케일 전체에 구조화된 4-신호 활성 진단을 표시합니다.
+- **Neural Splat 파비콘 및 새로워진 비주얼 투어:** 대시보드 파비콘/헤더와 IDE 플러그인에 네이비 바탕 코랄 색상의 Neural Splat 엠블럼을 탑재하고, 다크 모드 배지 테두리 및 `1265px` 탭 스트립 다듬기, CI의 탄력적 릴리스 토론 폴백, 그리고 Collision Lab Metaswarm 보드를 포함한 전체 `26`개 README 뷰의 최신 `@2x` 스크린샷을 제공합니다.
 
-### 최근 릴리스 (`v1.9.3`–`v1.10.3`)
+### 최근 릴리스 (`v1.9.3`–`v2.0.0`)
+
+- **`v2.0.0`:** EOS에서 **SwarmCNS™ (`CNS`)**로 리브랜딩(`swarmcns.ai`, `github.com/swarmcns/swarmcns`, PyPI `swarmcns`, `ai.swarmcns/swarmcns`), Fair Source(`FSL-1.1-Apache-2.0`) 코어 + `Apache-2.0` 엣지 라이선싱(`docs/LICENSING.md`), 정규 `cns/` 기본값 + `DOC-20`(`cns doctor --fix-legacy-paths` / `cns migrate`), 그리고 기존 `_eos/` 저장소에 대한 무중단 이중 읽기 호환성([`CHANGELOG.md#200--2026-12-12`](../../CHANGELOG.md#200--2026-12-12)).
+
+- **`v1.10.4`:** 디자인 방향 스프린트(`design-direction-sprint` 블루프린트 + `design-to-delivery` 워크플로, Mobbin 선택 사항), 읽기 전용 `product_designer` 페르소나 및 `design_studio` 팀(`13`개 페르소나, `5`개 팀, `4`개 스타터 워크플로, `19`개 블루프린트, `28`개 템플릿), 더 조용해진 대시보드 자동 새로고침, FinOps 다듬기 및 더 짧아진 안전 업그레이드 문서([`CHANGELOG.md#1104--2026-12-12`](../../CHANGELOG.md#1104--2026-12-12)).
 
 - **`v1.10.3`:** 저장소 범위 FinOps 자동 수집을 포함한 빠른 `< 5s` 단일 명령 `install.py --upgrade`, 저장소 범위 Claude Code 및 Codex 세션 로그, 14개 UI 로케일 전체의 대시보드 원클릭 **IDE 비용 가져오기** 버튼, RFC를 준수하는 `304` 폴링, 그리고 모든 푸시 전에 필수인 실제 브라우저 QA ([`CHANGELOG.md#1103--2026-12-11`](../../CHANGELOG.md#1103--2026-12-11)).
 - **`v1.10.2`:** `O(N)` 단일 락 배치 FinOps 사용량 원장 수집(`record_usage_events_batch()`, `load_archived_fingerprints()`, 배치 직접 `acus`), 상한이 있는 `_cap_warnings()`, 읽을 수 없는 루트에 대한 `os.stat`/`os.walk(onerror=)` 복원력, `--since-hours` 별칭, `gpt-6` / `codex-auto` 시작 가격 ([`CHANGELOG.md#1102--2026-12-11`](../../CHANGELOG.md#1102--2026-12-11)).
