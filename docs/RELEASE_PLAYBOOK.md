@@ -187,3 +187,5 @@ Unit tests and `--dry-run` checks are **NOT sufficient** to push or tag a releas
      python3 framework/epic.py doctor --strict
      ```
    - Remind the maintainer to restart any running local SwarmCNS Dashboard server so it serves the newly installed `vX.Y.Z` build.
+8. **Publish Release Announcement to `https://updates.swarmcns.ai` (Automated by Release Agent):**
+   - After `vX.Y.Z` is live on GitHub Releases and PyPI, the release agent publishes the release announcement via `POST https://updates.swarmcns.ai/admin/broadcast` using the local `0o600` admin token at `~/.cns/updates_admin_token.json` (never echoing the token in chat or committing it to Git), updating the Announcements Atom feed (`https://updates.swarmcns.ai/feed.atom`) and triggering Cloudflare Email Sending delivery to opted-in subscribers.
