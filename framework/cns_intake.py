@@ -934,6 +934,7 @@ def _render_intake_card_markdown(
     routing_confidence: float | None = None,
     attachments: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
+    caller_identity: str | None = None,
     now_date: str | None = None,
     now_hm: str | None = None,
 ) -> str:
@@ -1002,6 +1003,8 @@ def _render_intake_card_markdown(
         frontmatter["routing_confidence"] = round(float(routing_confidence), 4)
     if attachments:
         frontmatter["attachments"] = attachments
+    if caller_identity:
+        frontmatter["created_by_identity"] = caller_identity
 
     yaml_fm = yaml.safe_dump(
         frontmatter,
@@ -1090,6 +1093,7 @@ def create_intake_drop(
     enforce_rate_limit: bool = True,
     notify_board: bool = True,
     target_epic_hint: str | None = None,
+    caller_identity: str | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Create a quarantined ``INB-YYYYMMDD-NNN.md`` card atomically and emit metadata notice.
@@ -1127,6 +1131,11 @@ def create_intake_drop(
     clean_sender_email = " ".join(cns_security.sanitize_untrusted_text(sender_email).splitlines()).strip().lower()[:200]
     clean_reply_to = " ".join(cns_security.sanitize_untrusted_text(reply_to).splitlines()).strip()[:200]
     clean_ref = " ".join(cns_security.sanitize_untrusted_text(source_ref).splitlines()).strip()[:256]
+    clean_caller_id = (
+        " ".join(cns_security.sanitize_untrusted_text(str(caller_identity)).splitlines()).strip()[:128]
+        if caller_identity is not None and str(caller_identity).strip()
+        else None
+    )
 
     eff_src_vis: str | None = None
     if source_visibility is not None and str(source_visibility).strip():
@@ -1257,6 +1266,7 @@ def create_intake_drop(
                 routing_confidence=routing_res.get("confidence") if routing_res is not None else None,
                 attachments=norm_attachments,
                 tags=eff_tags,
+                caller_identity=clean_caller_id,
                 now_date=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d") if now_ts is not None else None,
                 now_hm=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M") if now_ts is not None else None,
             )
@@ -3090,6 +3100,206 @@ def drop_intake_card(
         "status": "dropped",
         "rationale": clean_rationale,
         "path": str(updated_path),
+    }
+
+
+VALID_INTAKE_RESOLUTIONS: tuple[str, ...] = ("replied", "resolved", "duplicate", "wontfix")
+_GENERIC_CALLER_LABELS: frozenset[str] = frozenset(
+    {
+        "",
+        "default",
+        "mcp",
+        "mcp-http",
+        "mcp-stdio",
+        "unknown",
+        "agent",
+        "owner",
+        "anonymous",
+        "user",
+        "bot",
+        "cos-agent",
+    }
+)
+_REPLY_URL_RE = re.compile(r"^https?://[^\s/<>\"'`]+(?:/[^\s<>\"'`]*)?$", re.IGNORECASE)
+
+
+def _validate_reply_url(raw_url: str | None) -> str:
+    """Validate an optional http(s) reply URL without importing network modules."""
+    if raw_url is None:
+        return ""
+    val = str(raw_url).strip()
+    if not val:
+        return ""
+    if len(val) > 2048 or any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+        raise IntakeValidationError("reply_url contains invalid characters or exceeds 2048 characters")
+    if not _REPLY_URL_RE.match(val):
+        raise IntakeValidationError("reply_url must be a valid http:// or https:// URL without spaces")
+    return val
+
+
+def _append_history_line(body: str, line: str) -> str:
+    """Append a bullet line to the ``## History`` section of a card body."""
+    lines = body.splitlines()
+    hist_idx: int | None = None
+    for idx, ln in enumerate(lines):
+        if ln.strip() == "## History":
+            hist_idx = idx
+            break
+    if hist_idx is None:
+        out = body.rstrip() + "\n\n## History\n\n" + line + "\n"
+        return out
+    insert_at = len(lines)
+    for idx in range(hist_idx + 1, len(lines)):
+        if lines[idx].startswith("## "):
+            insert_at = idx
+            break
+    # Insert just before trailing blank lines preceding next heading
+    pos = insert_at
+    while pos > hist_idx + 1 and lines[pos - 1].strip() == "":
+        pos -= 1
+    new_lines = lines[:pos] + [line] + lines[pos:]
+    return "\n".join(new_lines).rstrip() + "\n"
+
+
+def resolve_intake_card(
+    repo_root: Path | str,
+    *,
+    card_id: str,
+    resolution_note: str,
+    reply_url: str | None = None,
+    resolution_kind: str = "replied",
+    actor: str = "human_triage",
+    caller_identity: str | None = None,
+    caller_label: str | None = None,
+    require_creator_match: bool = False,
+) -> dict[str, Any]:
+    """Mark a quarantined ``INB-*`` intake card resolved/replied (`status: done`) with zero deletions.
+
+    Security invariants:
+      - Strictly confined to quarantined ``INB-*`` cards under ``.cns-local/streams/`` (never touches
+        tracked ``specs/`` epics or promotes into executable code).
+      - Preserves ``quarantine: true``, ``auto_dispatch: false``, ``trust_tier``, and ``0o600`` mode.
+      - When ``require_creator_match=True`` (always enforced for ``inbox_only`` MCP callers), fails
+        closed unless the card's recorded ``created_by_identity`` matches ``caller_identity`` in
+        constant time (or, for legacy pre-v2.1.0 MCP cards without ``created_by_identity``, the
+        authenticated non-generic ``caller_label`` matches ``sender``).
+    """
+    clean_note = " ".join(cns_security.sanitize_untrusted_text(resolution_note).splitlines()).strip()[:2000]
+    if not clean_note:
+        raise IntakeValidationError("Resolution note must not be empty")
+
+    clean_kind = str(resolution_kind or "replied").strip().lower()
+    if clean_kind not in VALID_INTAKE_RESOLUTIONS:
+        raise IntakeValidationError(
+            f"Invalid resolution {resolution_kind!r}; expected one of {', '.join(VALID_INTAKE_RESOLUTIONS)}"
+        )
+
+    clean_url = _validate_reply_url(reply_url)
+    clean_actor = " ".join(cns_security.sanitize_untrusted_text(str(actor or "human_triage")).splitlines()).strip()[:128] or "human_triage"
+
+    clean_id = str(card_id or "").strip()
+    if not clean_id or not clean_id.startswith("INB-") or any(ch in clean_id for ch in ("\x00", "/", "\\", "..")):
+        raise IntakeValidationError(f"Invalid intake card ID {card_id!r}; expected INB-* card")
+
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    epic_mod = _import_sibling("epic")
+    found = _find_intake_card_location(root, clean_id)
+    if found is None:
+        raise IntakeValidationError(f"Intake card {clean_id!r} not found in quarantined intake streams")
+    stream_dir, card_path = found
+    src_ep = epic_mod.Epic(stream_dir)
+
+    with epic_mod.epic_lock(src_ep):
+        if card_path.is_symlink():
+            raise IntakeValidationError(f"Refusing symlinked intake card: {card_path}")
+        fresh = epic_mod.parse_card(card_path)
+        if fresh.error:
+            raise IntakeValidationError(f"{card_path.name}: {fresh.error}")
+        if fresh.meta.get("quarantine") is not True or not str(fresh.id).startswith("INB-"):
+            raise PermissionError(f"Card {fresh.id} is not a quarantined intake card")
+        if epic_mod.is_card_claimed(fresh):
+            raise epic_mod.CardClaimedError(fresh.id, epic_mod.claimed_by(fresh) or "active worker")
+
+        if require_creator_match:
+            recorded_id = str(fresh.meta.get("created_by_identity") or "").strip()
+            clean_caller_id = str(caller_identity or "").strip()
+            authorized = False
+            if recorded_id:
+                authorized = bool(clean_caller_id) and hmac.compare_digest(recorded_id, clean_caller_id)
+            else:
+                src_ch = str(fresh.meta.get("source_channel") or "").strip().lower()
+                clean_lbl = str(caller_label or "").strip().lower()
+                card_sender = str(fresh.meta.get("sender") or "").strip().lower()
+                if (
+                    src_ch == "mcp"
+                    and clean_lbl
+                    and clean_lbl not in _GENERIC_CALLER_LABELS
+                    and card_sender
+                    and hmac.compare_digest(card_sender, clean_lbl)
+                ):
+                    authorized = True
+            if not authorized:
+                raise PermissionError(f"Caller is not authorized to resolve intake card {fresh.id}")
+
+        if fresh.status in ("done", "moved", "dropped"):
+            raise IntakeValidationError(f"Intake card {fresh.id} already has status {fresh.status!r}")
+
+        prev_status = fresh.status
+        raw_text = card_path.read_text(encoding="utf-8")
+        fm_txt, body_txt, _n = epic_mod.split_front_matter(raw_text)
+        fm_obj = yaml.safe_load(fm_txt or "") or {}
+        if not isinstance(fm_obj, dict):
+            raise IntakeValidationError(f"Malformed frontmatter in {card_path.name}")
+
+        now_utc = datetime.now(timezone.utc)
+        resolved_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        updated_hm = now_utc.strftime("%Y-%m-%d %H:%M")
+
+        fm_obj["status"] = "done"
+        fm_obj["resolution"] = clean_kind
+        fm_obj["resolution_note"] = clean_note
+        if clean_url:
+            fm_obj["reply_url"] = clean_url
+        fm_obj["resolved_by"] = clean_actor
+        fm_obj["resolved_at"] = resolved_at
+        fm_obj["updated"] = updated_hm
+        # Preserve mandatory quarantine & non-executable invariants unconditionally
+        fm_obj["quarantine"] = True
+        fm_obj["auto_dispatch"] = False
+
+        yaml_out = yaml.safe_dump(
+            fm_obj,
+            sort_keys=False,
+            allow_unicode=True,
+            default_flow_style=False,
+        ).strip()
+        hist_suffix = f" (reply: {clean_url})" if clean_url else ""
+        hist_line = (
+            f"- {updated_hm} UTC — status {prev_status} -> done; "
+            f"resolved ({clean_kind}) by {clean_actor}: {clean_note}{hist_suffix}"
+        )
+        new_body = _append_history_line(body_txt, hist_line)
+        rendered = f"---\n{yaml_out}\n---\n\n{new_body.lstrip()}"
+        atomic_write_text(card_path, rendered, encoding="utf-8", mode=0o600)
+        epic_mod.render_epic(src_ep)
+
+    return {
+        "ok": True,
+        "action": "resolve",
+        "card_id": fresh.id,
+        "status": "done",
+        "resolution": clean_kind,
+        "resolution_note": clean_note,
+        "reply_url": clean_url or None,
+        "resolved_by": clean_actor,
+        "resolved_at": resolved_at,
+        "target_stream": str(fresh.meta.get("target_stream") or "inbox"),
+        "path": str(card_path),
+        "outcome_state": "applied",
     }
 
 

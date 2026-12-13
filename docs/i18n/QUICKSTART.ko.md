@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 356a652d55055adab3cd3c352567515a5bab4c4128eb5d39cd8117eec43e7986 -->
+<!-- cns-i18n-source-sha256: 024759aa97414daf683c30249fd75e251a80cf46a8d62c362fbf456e3c7fd7b7 -->
 # SwarmCNS™ 빠른 시작 (2분 — `v2.1.0`)
 
 > [!TIP]
@@ -62,8 +62,8 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 | 스타터 설치 (`--with-starter`) | 전체 SwarmCNS 런타임 + 4개 카드 샘플 온보딩 에픽(`specs/EPIC_000_CNS`) 및 스타터 `specs/CNS_HOME.md` | 첫 탐색 또는 완전히 새로운 샌드박스 저장소 |
 | 도메인 모듈 (`--with-module <name>`) | 반복 지정 가능한 선택 모듈: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | 특화된 Autopilot 디스패치, 연구, GitHub Issues/PR 동기화, Jira/Linear/Trello/Notion/CRM/Sentry/CI 작업 세트, 증명, 릴리스 또는 운영 워크플로 |
 | 전역 신뢰 CLI (`scripts/install_global.py`) | 읽기 전용 `~/.cns/trusted/` + `~/.cns/bin/cns` 런처 | 멀티 저장소 포트폴리오 모드 및 외부 저장소 제로 트러스트 검증 |
-| PyPI CLI 패키지 (`pip install swarmcns`) | 제로 트러스트 임포트 격리를 갖춘 `PATH` 상의 독립형 `cns` 및 `cns-mcp` (컴팩트 `core` 19개 도구 프로필 기본값; `--profile cos` 또는 `full` 전달 가능) 명령 | 즉시 실행 가능한 CLI, MCP 서버(`uvx` / `cns-mcp`), `$0` `cns sim-lab` 및 Hermes / MCP Registry 클라이언트 |
-| IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/cns/`) 또는 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos` `67`개 도구 / `core` `19`개 도구), `16`개 네이티브 `/cns*` 슬래시 명령(`/cns-panel`, `/cns-flow`, `/cns-govern` 추가) + `17`개 스킬 및 경량 포인터 규칙 |
+| PyPI CLI 패키지 (`pip install swarmcns`) | 제로 트러스트 임포트 격리를 갖춘 `PATH` 상의 독립형 `cns` 및 `cns-mcp` (컴팩트 `core` 20개 도구 프로필 기본값; `--profile cos` 또는 `full` 전달 가능) 명령 | 즉시 실행 가능한 CLI, MCP 서버(`uvx` / `cns-mcp`), `$0` `cns sim-lab` 및 Hermes / MCP Registry 클라이언트 |
+| IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/cns/`) 또는 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos` `68`개 도구 / `core` `20`개 도구), `16`개 네이티브 `/cns*` 슬래시 명령(`/cns-panel`, `/cns-flow`, `/cns-govern` 추가) + `17`개 스킬 및 경량 포인터 규칙 |
 
 ```sh
 # uvx를 통한 10초 온보딩 (먼저 --dry-run으로 읽기 전용 X-Ray 미리보기)
@@ -294,12 +294,12 @@ python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 프로필 | 도구 수 | 역량 및 안전 경계 |
 | :--- | :--- | :--- |
-| **`core`** *(cns-mcp 기본값)* | `19`개 도구 | 컴팩트 기본 `cns-mcp` 프로필(읽기 `10` + 수신 `1` + CoS 쓰기 `6` + claim/release `2`); 전체 도구 세트를 사용하려면 `--profile cos` 또는 `--profile full`을 전달하세요. |
+| **`core`** *(cns-mcp 기본값)* | `20`개 도구 | 컴팩트 기본 `cns-mcp` 프로필(읽기 `10` + 수신 `2` [`cns_intake_add`, `cns_intake_resolve`] + CoS 쓰기 `6` + claim/release `2`); 전체 도구 세트를 사용하려면 `--profile cos` 또는 `--profile full`을 전달하세요. |
 | **`readonly`** | `33`개 도구 | 상태, 준비 대기열, 카드 읽기, `O(N)` GraphRAG 메모리 검색(`cns_recall_related`), 백로그 정리 및 일괄 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 및 스킬 카탈로그 상태(`cns_models_status`, `cns_skills_catalog_search`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬 상태, PR 증명 게이트(`cns_check_pr_proof`), 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `cns_ops_due` 및 프라이버시 필터링된 `8`개의 `cns://` 리소스. |
 | **`owner_readonly`** | `33`개 도구 | 동일한 `33`개 읽기 전용 도구에 더해 루프백 HTTP MCP(`cns mcp serve --transport http`)를 통한 원격 개인 비서용 소유자 승인 프라이빗 스트림 읽기 접근을 제공합니다. |
-| **`inbox_only`** | `1`개 도구 | 블라인드 쓰기 전용 수신(`cns_intake_add`, `inbox_intake` 계층) — 외부 이메일 브리지, `support@swarmcns.ai` 백오피스, Google Workspace Gemini, Slack/Discord 봇 전용이며 모든 `read`, `cos_write`, `execution_claim` 및 `resources/list` 접근을 거부합니다. |
-| **`cos`** *(플러그인 프리셋)* | `67`개 도구 | 격리 수신(`cns_intake_add`), 격리된 외부 스킬 제안(`cns_skills_propose_external`), 카드/버그/코멘트, 원자적 백로그 승격(`cns_promote_card`), 워크트리 GC(`cns_worktree_gc`), 초기화 전 보관 되감기(`cns_rewind_card`), 가역적 카드 보관함/휴지통(`cns_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` 전역 킬 스위치(`cns_kill_switch_trigger`), 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안 및 이메일 작업, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
-| **`full`** | `69`개 도구 | `cns_claim`과 `cns_release` 추가; 형식화된 `effect_class` 및 `outcome_state` 메타데이터와 함께 모든 안전·헌법·할당량 게이트를 적용하며, `HUMAN_ONLY_ESCAPE_TOOLS`는 `6`개 프로필 모두에서 거부됩니다. |
+| **`inbox_only`** | `2`개 도구 | 블라인드 수신(`cns_intake_add`) 및 작성자 한정 해결 종료(`cns_intake_resolve`, `inbox_intake` 계층) — 외부 이메일 브리지, `support@swarmcns.ai` 백오피스, Google Workspace Gemini, 소셜/Slack/Discord 봇 전용이며 모든 `read`, `cos_write`, `execution_claim` 및 `resources/list` 접근을 거부합니다. |
+| **`cos`** *(플러그인 프리셋)* | `68`개 도구 | 격리 수신 및 종료(`cns_intake_add`, `cns_intake_resolve`), 격리된 외부 스킬 제안(`cns_skills_propose_external`), 카드/버그/코멘트, 원자적 백로그 승격(`cns_promote_card`), 워크트리 GC(`cns_worktree_gc`), 초기화 전 보관 되감기(`cns_rewind_card`), 가역적 카드 보관함/휴지통(`cns_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` 전역 킬 스위치(`cns_kill_switch_trigger`), 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안 및 이메일 작업, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
+| **`full`** | `70`개 도구 | `cns_claim`과 `cns_release` 추가; 형식화된 `effect_class` 및 `outcome_state` 메타데이터와 함께 모든 안전·헌법·할당량 게이트를 적용하며, `HUMAN_ONLY_ESCAPE_TOOLS`는 `6`개 프로필 모두에서 거부됩니다. |
 
 - **엄격한 비-Autopilot 제로-택스(Zero-Tax) 기본값 + 선택적 거버넌스:** `/cns-govern` 또는 `cns/mandates.yaml`로 활성화하기 전까지 SwarmCNS는 거버넌스 부담이나 `DOC-19` 알림을 전혀 발생시키지 않습니다(활성화 시 에이전트 불변 `Layer 0.5` 기본 SwarmCNS AI 헌법, 9개 위임 템플릿, 8개 단조 다이얼 및 인과적 의사결정 롤백이 적용됨). [자율 프로젝트 수명 주기 핸드북](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)을 참조하세요.
 

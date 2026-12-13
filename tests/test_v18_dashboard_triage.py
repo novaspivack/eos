@@ -486,7 +486,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         "19 blueprints",
         "/cns-design",
         "/cns-govern",
-        "45 operational handbooks",
+        "46 operational handbooks",
         "inbox_only",
         "ready --score",
         "Merge Confidence",
@@ -495,7 +495,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         assert expected in reply, f"Missing {expected!r} in v1.9.1 chat reply"
 
     focused = [
-        ("How does eos intake and inbox_only work?", ["evaluate_inbox_quarantine_gate", "inbox_only", "33/33/1/19/67/69"]),
+        ("How does eos intake and inbox_only work?", ["evaluate_inbox_quarantine_gate", "inbox_only", "33/33/2/20/68/70"]),
         ("Explain ready --score bands", ["owns_paths", "## Acceptance", "depends_on", "protected_paths"]),
         ("What is Merge Confidence?", ["HIGH", "MEDIUM", "LOW"]),
         ("How does eos factory export work?", ["cns_factory.yaml", "evaluate_factory_apply_gate"]),

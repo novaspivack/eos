@@ -211,7 +211,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "45` step-by-step operational handbooks",
+        "46` step-by-step operational handbooks",
         "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
         "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
         "KNOWLEDGE_FACTORY_HANDBOOK.md",
@@ -275,7 +275,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`33` readonly / `33` owner_readonly / `1` inbox_only / `19` core / `67` cos / `69` full",
+        "`33` readonly / `33` owner_readonly / `2` inbox_only / `20` core / `68` cos / `70` full",
         "64 Lean 4",
         "559",
         "10 TLA+",
@@ -289,7 +289,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "45 operational handbooks",
+        "46 operational handbooks",
         "eos guard",
         "DestructiveGuardGateMatrix.lean",
         "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
@@ -533,5 +533,5 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "19", "33/33/1/19/67/69", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "33/33/2/20/68/70", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"

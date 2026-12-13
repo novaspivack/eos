@@ -673,9 +673,9 @@ def test_marketplace_manifests_across_ecosystems():
     assert pkg["transport"]["type"] == "stdio"
     assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 33
     assert pkg["metadata"]["profiles"]["owner_readonly"]["tools"] == 33
-    assert pkg["metadata"]["profiles"]["inbox_only"]["tools"] == 1
-    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 67
-    assert pkg["metadata"]["profiles"]["full"]["tools"] == 69
+    assert pkg["metadata"]["profiles"]["inbox_only"]["tools"] == 2
+    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 68
+    assert pkg["metadata"]["profiles"]["full"]["tools"] == 70
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert (

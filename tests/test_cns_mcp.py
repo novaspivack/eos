@@ -103,7 +103,7 @@ COS_WRITE_TOOLS = {
 }
 
 EXECUTION_CLAIM_TOOLS = {"cns_claim", "cns_release"}
-INBOX_INTAKE_TOOLS = {"cns_intake_add"}
+INBOX_INTAKE_TOOLS = {"cns_intake_add", "cns_intake_resolve"}
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -378,7 +378,7 @@ def test_stdio_subprocess_line_delimited_full_protocol_and_zero_stdout_pollution
     assert init_res["serverInfo"] == {"name": "cns-mcp", "version": CNS_VERSION}
 
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 67
+    assert len(by_id[3]["result"]["tools"]) == 68
 
     ov_payload = _parse_tool_payload(by_id[4]["result"])
     assert ov_payload["profile"] == "cos"
@@ -455,7 +455,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
     assert by_id[1]["result"]["protocolVersion"] == "2024-11-05"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 67
+    assert len(by_id[3]["result"]["tools"]) == 68
     ov_cl = _parse_tool_payload(by_id[4]["result"])
     assert ov_cl.get("repo_name", Path(ov_cl.get("repo_root", "stdio_cl")).name) == "stdio_cl"
     assert ov_cl["counts"]["cards"] == 3
@@ -560,6 +560,7 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
         ("cns_claim", {"card_id": "S1-01"}),
         ("cns_release", {"card_id": "S1-01"}),
         ("cns_intake_add", {"title": "Nope"}),
+        ("cns_intake_resolve", {"card_id": "INB-20261213-001", "note": "Nope"}),
     ]
     assert {name for name, _ in denied_calls} == (COS_WRITE_TOOLS | EXECUTION_CLAIM_TOOLS | INBOX_INTAKE_TOOLS)
     for idx, (tool_name, args) in enumerate(denied_calls, start=50):
@@ -576,7 +577,7 @@ def test_cos_profile_lists_25_tools_executes_all_cos_writes_and_blocks_claims(tm
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 67
+    assert len(tools) == 68
     assert names == (READ_TOOLS | COS_WRITE_TOOLS | INBOX_INTAKE_TOOLS)
 
     # 1. cns_new_card
@@ -664,7 +665,7 @@ def test_full_profile_solo_claim_release_and_multi_user_zero_trust_gates(
     solo_srv = cns_mcp.EosMcpServer(solo_repo, profile="full", agent="solo-worker")
 
     tools = solo_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 69
+    assert len(tools) == 70
     assert {t["name"] for t in tools} == (READ_TOOLS | COS_WRITE_TOOLS | EXECUTION_CLAIM_TOOLS | INBOX_INTAKE_TOOLS)
 
     is_err, claim_res = _call_tool(solo_srv, "cns_claim", {"card_id": "S1-01"})
@@ -1675,9 +1676,9 @@ def test_mcp_tool_effect_class_annotations_and_outcome_states(
     ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly", agent="bob-ro")
 
     # 1. Every one of the 63 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
-    assert len(cns_mcp.TOOL_REGISTRY) == 69
+    assert len(cns_mcp.TOOL_REGISTRY) == 70
     listed = full_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(listed) == 69
+    assert len(listed) == 70
     for item in listed:
         spec = cns_mcp.TOOL_REGISTRY[item["name"]]
         assert spec.effect_class in cns_mcp.VALID_MCP_EFFECT_CLASSES

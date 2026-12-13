@@ -904,6 +904,8 @@ def _build_mcp_server_for_profile(
     *,
     profile: str,
     agent: str = "mcp-http",
+    caller_identity: str | None = None,
+    caller_label: str | None = None,
 ) -> Any:
     """Instantiate ``cns_mcp.EosMcpServer`` directly for any validated MCP HTTP profile."""
     if profile not in VALID_MCP_HTTP_PROFILES:
@@ -912,7 +914,13 @@ def _build_mcp_server_for_profile(
         )
     if profile not in cns_mcp.VALID_MCP_PROFILES:
         raise ValueError(f"Unsupported MCP profile {profile!r}")
-    return cns_mcp.EosMcpServer(repo_root, profile=profile, agent=agent)
+    return cns_mcp.EosMcpServer(
+        repo_root,
+        profile=profile,
+        agent=agent,
+        caller_identity=caller_identity,
+        caller_label=caller_label,
+    )
 
 
 def _negotiate_initialize_protocol(
@@ -936,9 +944,17 @@ def dispatch_mcp_jsonrpc(
     profile: str = "readonly",
     agent: str = "mcp-http",
     protocol_version_hint: str | None = None,
+    caller_identity: str | None = None,
+    caller_label: str | None = None,
 ) -> dict[str, Any] | None:
     """Dispatch one parsed JSON-RPC 2.0 request to ``cns_mcp.EosMcpServer``."""
-    server = _build_mcp_server_for_profile(repo_root, profile=profile, agent=agent)
+    server = _build_mcp_server_for_profile(
+        repo_root,
+        profile=profile,
+        agent=agent,
+        caller_identity=caller_identity,
+        caller_label=caller_label,
+    )
     resp = server.handle_message(payload)
     if str(payload.get("method") or "") == "initialize":
         resp, _ver = _negotiate_initialize_protocol(
@@ -1055,6 +1071,8 @@ def _dispatch_single_rpc_item(
     handler_fn: Callable[..., Any] | None,
     protocol_version_header: str | None,
     raw_bearer: str,
+    caller_identity: str | None = None,
+    caller_label: str | None = None,
 ) -> tuple[int, dict[str, Any] | None, str, str, str]:
     """Validate and dispatch one JSON-RPC 2.0 dict item, returning ``(http_status, resp_obj, rpc_method, tool_name, decision)``."""
     if not isinstance(item, dict):
@@ -1110,6 +1128,8 @@ def _dispatch_single_rpc_item(
                 profile=profile,
                 agent=agent,
                 protocol_version_hint=protocol_version_header,
+                caller_identity=caller_identity,
+                caller_label=caller_label,
             )
         else:
             rpc_resp = _invoke_handler_fn(
@@ -1196,6 +1216,9 @@ def process_mcp_http_request(
     token_store_ok = bool(bearer_info.get("token_store_valid_0600"))
     bearer_matched = bool(bearer_info.get("matched"))
     fp = str(bearer_info.get("fingerprint") or "")
+    token_label = str(bearer_info.get("label") or "").strip()
+    caller_identity = f"mcp-token:{fp}" if fp else None
+    caller_label = token_label or None
     profile_ok = bool(bearer_info.get("profile_valid")) and (profile in VALID_MCP_HTTP_PROFILES)
 
     if not token_store_ok or not bearer_matched:
@@ -1486,6 +1509,8 @@ def process_mcp_http_request(
                 handler_fn=handler_fn,
                 protocol_version_header=eff_proto,
                 raw_bearer=raw_bearer,
+                caller_identity=caller_identity,
+                caller_label=caller_label,
             )
             if sub_method == "initialize" and sub_status == 200 and isinstance(sub_resp, dict):
                 neg_ver = str(((sub_resp.get("result") or {}).get("protocolVersion")) or eff_proto)
@@ -1594,6 +1619,8 @@ def process_mcp_http_request(
         handler_fn=handler_fn,
         protocol_version_header=eff_proto,
         raw_bearer=raw_bearer,
+        caller_identity=caller_identity,
+        caller_label=caller_label,
     )
     resp_headers = {}
     if rpc_method == "initialize" and status_code == 200 and isinstance(rpc_resp, dict):

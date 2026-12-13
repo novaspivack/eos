@@ -18460,6 +18460,20 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_rw.add_argument("--out-dir", dest="out_dir", type=Path, default=None, help="optional directory to write worker.js and wrangler.toml")
     it_rw.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    it_res = it_sub.add_parser("resolve", help="mark a quarantined INB-* intake card replied/resolved (status: done) with zero deletions")
+    it_res.add_argument("id", help="quarantined intake card ID (e.g. INB-20261213-001)")
+    it_res.add_argument("--note", required=True, help="resolution note (e.g. 'Replied on X')")
+    it_res.add_argument("--reply-url", dest="reply_url", default=None, help="optional http(s) reply link")
+    it_res.add_argument(
+        "--resolution",
+        default="replied",
+        choices=("replied", "resolved", "duplicate", "wontfix"),
+        help="closure kind (default: replied)",
+    )
+    it_res.add_argument("--actor", default="human_triage", help="resolver identity label (default: human_triage)")
+    it_res.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
     bd_pres = bd_sub.add_parser("presence", help="list active cross-session agents, roles, tools, hosts, cards, and owns_paths")
@@ -25410,6 +25424,21 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     for r_item in res.get("rejected") or []:
                         print(f"  rejected[{r_item.get('index')}]: {r_item.get('decision')} ({r_item.get('sender')})")
+                return 0
+            if args.intake_cmd == "resolve":
+                res = cns_intake.resolve_intake_card(
+                    repo_root,
+                    card_id=args.id,
+                    resolution_note=args.note,
+                    reply_url=args.reply_url,
+                    resolution_kind=args.resolution,
+                    actor=args.actor,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    suffix = f" ({res['reply_url']})" if res.get("reply_url") else ""
+                    print(f"resolved {res['card_id']} [{res['resolution']}]: {res['resolution_note']}{suffix}")
                 return 0
             if args.intake_cmd == "triage":
                 if args.action == "promote":

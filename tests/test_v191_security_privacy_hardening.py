@@ -411,7 +411,7 @@ def test_sec03_acp_clamp_mode_fail_closed_private_target_and_ready(tmp_path: Pat
     assert sess["mode"] == "inbox_only"
     assert sess["mode_clamped"] is False
     tools_listed = acp.handle_message({"jsonrpc": "2.0", "id": 2, "method": "eos/tools/list", "params": {"sessionId": "s-inbox"}})["result"]["tools"]
-    assert [t["name"] for t in tools_listed] == ["cns_intake_add"]
+    assert [t["name"] for t in tools_listed] == ["cns_intake_add", "cns_intake_resolve"]
 
     # 2. _is_private_target_for_tool fails closed on exception
     with patch.object(cns_mcp, "_resolve_epic_and_card", side_effect=RuntimeError("boom")):
@@ -773,7 +773,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
     assert init_res["protocolVersion"] == "2025-06-18"
 
     tools_cos = cos_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert len(tools_cos) == 67
+    assert len(tools_cos) == 68
     cos_names = {t["name"] for t in tools_cos}
     for expected_tool in (
         "cns_card_archive",

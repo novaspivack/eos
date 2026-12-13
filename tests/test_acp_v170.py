@@ -571,10 +571,10 @@ def test_modes_tools_and_resources_delegate_through_eos_mcp_gates(
             assert resp["error"]["code"] == -32003
             assert resp["error"]["data"]["gate_decision"] == "deny_human_only"
 
-    # cos: 67 tools, allows cos_write, denies execution_claim
+    # cos: 68 tools, allows cos_write, denies execution_claim
     cos = cns_acp.AcpServer(repo, mode="cos")
     cos_tools = _rpc(cos, "eos/tools/list", req_id=4)["result"]["tools"]
-    assert len(cos_tools) == 67
+    assert len(cos_tools) == 68
     assert any(t["name"] == "cns_board_post" and t["effect_class"] == "send" for t in cos_tools)
     assert any(t["name"] == "cns_usage_record" and t["effect_class"] == "spend" for t in cos_tools)
     assert any(t["name"] == "cns_worktree_gc" and t["effect_class"] == "irreversible" for t in cos_tools)
@@ -589,10 +589,10 @@ def test_modes_tools_and_resources_delegate_through_eos_mcp_gates(
     assert cos_deny_claim["error"]["code"] == -32003
     assert cos_deny_claim["error"]["data"]["gate_decision"] == "deny_profile"
 
-    # full: 69 tools, allows cns_claim and cns_release
+    # full: 70 tools, allows cns_claim and cns_release
     full = cns_acp.AcpServer(repo, mode="full")
     full_tools = _rpc(full, "eos/tools/list", req_id=6)["result"]["tools"]
-    assert len(full_tools) == 69
+    assert len(full_tools) == 70
 
     claim_ok = _rpc(
         full,
@@ -882,7 +882,7 @@ def test_stdio_newline_delimited_full_roundtrip_and_zero_stdout_pollution(
     assert by_id[1]["result"]["serverInfo"]["name"] == "eos-acp"
     assert by_id[2]["result"]["mode"] == "cos"
     assert by_id[3]["result"]["stopReason"] == "end_turn"
-    assert len(by_id[4]["result"]["tools"]) == 67
+    assert len(by_id[4]["result"]["tools"]) == 68
     assert by_id[5]["result"]["exclude_private"] is True
     assert by_id[6]["result"]["outcome_state"] == "cancelled"
     assert by_id[7]["result"]["stopReason"] == "cancelled"

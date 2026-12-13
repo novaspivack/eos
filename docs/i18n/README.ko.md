@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 88a22652b808a81551c57c8600b3232e20fa7282e1a37ee658eec4415fb66211 -->
+<!-- cns-i18n-source-sha256: 2e878f074d57ebdc3d250deb50065e05d094ed485d55daaeba646dbafe9a8684 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™: Fair Source, Git 네이티브 멀티 에이전트 OS
 
@@ -16,7 +16,7 @@
 
 SwarmCNS는 채팅, IDE, 머신을 넘나들며 이미 비용을 지불하고 있는 코딩 에이전트들을 순수 Git 파일로 연결하는 100% 무료 Git 네이티브 제어 평면입니다 — 클라우드 서버, 데이터베이스, API 키 없이 고립된 도구들을 영속 메모리와 충돌 방지, 정형 검증을 갖춘 엔지니어링 스웜으로 전환합니다.
 
-[빠른 시작](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [CLI 치트 시트](#cli-치트-시트) · [FAQ (106문 106답)](../../docs/FAQ.md) · [핸드북 (45개 가이드)](../../docs/handbooks/README.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [릴리스](https://github.com/swarmcns/swarmcns/releases)
+[빠른 시작](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [CLI 치트 시트](#cli-치트-시트) · [FAQ (106문 106답)](../../docs/FAQ.md) · [핸드북 (46개 가이드)](../../docs/handbooks/README.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [릴리스](https://github.com/swarmcns/swarmcns/releases)
 
 ![SwarmCNS — The Agentic Nervous System for AI Coding Agents](../../docs/images/swarmcns-cover.png)
 
@@ -149,7 +149,7 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 - **Lean 4 증명 스웜:** 잠긴 정의 및 서로소 리프 증명 파일에 대해 자동 `#print axioms` 검사를 수행하며 5~100개 이상의 병렬 에이전트가 Lean 4 정리를 증명하도록 조율합니다([Lean 4 증명 스웜 핸드북](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
 - **CRM 및 비즈니스 운영 (CRM & Business Operations):** 강력한 PII 커밋 방지 가드와 함께 gitignore 처리된 비공개 스트림에서 파트너/투자자 파이프라인, 아웃리치 주기 및 관심 목록을 관리합니다 — DevOps/SRE와 명확히 구분됩니다([CRM 및 비즈니스 운영 핸드북](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
 - **AutoResearch / 평가 래칫:** 잠긴 평가 스크립트와 추가 전용 리더보드를 사용해 Karpathy 스타일 기계적 오라클 최적화 루프(`greedy` 또는 상위-$k$ `beam`)를 실행합니다([실험 및 AutoResearch 핸드북](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
-- **마스터 오케스트레이터 / Chief of Staff 및 자율 봇 플릿:** 최소 권한 MCP(`69`개 도구, `6`개 프로필, 기본값은 `19`개 도구로 구성된 경량 `core` 프로필; `--profile cos` `67` / `--profile full` `69`)를 통해 OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor 또는 Gemini CLI를 연결하여 다중 저장소 엔지니어링과 기업 봇 플릿을 감독합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [자율 봇 플릿 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
+- **마스터 오케스트레이터 / Chief of Staff 및 외부 봇 플릿:** 최소 권한 MCP(`70`개 도구, `6`개 프로필, 기본값은 `20`개 도구로 구성된 경량 `core` 프로필; `inbox_only` `2`개 도구 [`cns_intake_add`, 작성자 한정 `cns_intake_resolve`]; `--profile cos` `68` / `--profile full` `70`)를 통해 OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor, Gemini CLI 또는 외부 소셜/북마크/이메일 봇을 연결하여 다중 저장소 엔지니어링, 커뮤니티/영업/지원 스트림 및 개인 지식 저장소를 감독합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [외부 봇 및 자동화 스트림 핸드북](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) · [자율 봇 플릿 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
 - **SRE 및 인시던트 운영:** 엄격히 읽기 전용인 다중 평면 건전성 점검을 실행하고, 이상 징후를 `INC-*`/`BUG-*` 카드로 격리하며, 비난 없는 포스트모템 루프를 완료합니다([SRE 및 인시던트 운영 핸드북](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)).
 - **데모 프로젝트, 고급 테스트 랩 및 충돌 실험실:** 번들로 제공되는 16-에픽 쇼케이스를 둘러보거나 `$0` 8-스위트 고급 테스트 랩 및 20–50 에이전트 카오스 규모 벤치마크를 실행하거나, 30초 만에 로컬에서 실시간 멀티 IDE 조율을 스트레스 테스트하세요([데모 프로젝트 및 충돌 실험실 핸드북](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) · [고급 테스트 랩](../../examples/advanced-test-lab/README.md)).
 
@@ -165,7 +165,7 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 
 - **다중 스트림 인테이크 라우팅 및 Cloudflare Worker 생성기:** `$0` Reflex 규칙, 선택적 로컬 LLM 라우터, 그리고 `cns intake render-worker`를 통해 수신 이메일(`support@`, `inquiries@`, `ideas@`, `notes@`, `+cns-inbox-<stream>`)과 MCP 인입 항목을 전용 수신함이나 비코드 스트림으로 라우팅하며([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)), `96`개 상태에 걸쳐 정형 검증되었습니다(`IntakeRoutingGateMatrix.lean`).
 - **비파괴적 출하 완료 카드 GC(`DOC-21`, `cns gc --shipped`) 및 `14`개 로케일 설정 UI:** 파일 삭제 없이 오래된 미종료 출하 완료 에픽, 릴리스 게이트 카드 및 연결된 출하 완료 카드를 탐지해 깔끔하게 종료하며, `2,461`개 UI 키 × `14`개 로케일 전반의 라우팅 및 GC 대시보드 제어를 제공합니다([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
-- **업그레이드 강화, 경량 `core` MCP(`19`개 도구), 확장 SPI 및 테스트 랩:** `install.py --upgrade`와 `cns doctor --fix`가 구형 v1.x 레거시 파일을 자동 정리하고 관리형 규칙 블록을 새로 고치며(`DOC-02`), FinOps 가격표를 정규화합니다(`DOC-15`, `codex-auto-review` 및 `gpt-6.3-astra` 포함). 또한 `cns-mcp`는 기본값으로 `19`개 도구의 경량 `core` 프로필을 사용하고(`--profile cos` `67` / `--profile full` `69`), `cns_extensions.py`가 제로 오버헤드 확장 SPI를 열며, `examples/advanced-test-lab/`가 `$0` 7+1 테스트 랩과 20–50 에이전트 카오스 규모 하네스를 제공합니다([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
+- **업그레이드 강화, 경량 `core` MCP(`20`개 도구), `cns_intake_resolve`, 확장 SPI 및 테스트 랩:** `install.py --upgrade`와 `cns doctor --fix`가 구형 v1.x 레거시 파일을 자동 정리하고 관리형 규칙 블록을 새로 고치며(`DOC-02`), FinOps 가격표를 정규화합니다(`DOC-15`, `codex-auto-review` 및 `gpt-6.3-astra` 포함). 또한 `cns-mcp`는 기본값으로 `20`개 도구의 경량 `core` 프로필을 사용하고(`--profile cos` `68` / `--profile full` `70`), `cns_intake_resolve`와 `cns intake resolve`로 인증된 `inbox_only` 봇이 자신이 만든 회신 완료 항목을 안전하게 종료할 수 있으며, `cns_extensions.py`가 제로 오버헤드 확장 SPI를 열고, `examples/advanced-test-lab/`가 `$0` 7+1 테스트 랩과 20–50 에이전트 카오스 규모 하네스를 제공합니다([`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)).
 
 ### 최근 릴리스 (`v1.9.3`–`v2.0.1`)
 
@@ -335,7 +335,7 @@ python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 
 ### 워크플로 선택하기 (7가지 빠른 시작 런북)
 
-바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[45개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
+바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[46개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
 
 1. **단독 코딩 (Solo Coding):** 영속적인 스펙, 원자적 카드, 해시 결합 근거, 실시간 로컬 대시보드와 함께 단일 코딩 에이전트를 실행합니다([사용자 가이드](../../docs/USER_GUIDE.md)).
 2. **로컬 멀티 IDE 스웜 (Local Multi-IDE Swarm):** Antigravity `/swarm`, Claude Code, Codex, Cursor를 파일 충돌 없이 동일한 저장소에서 동시에 실행합니다([로컬 메타스웜 핸드북](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
@@ -519,12 +519,12 @@ SwarmCNS는 선택적 **메타스웜 마스터 오케스트레이터(Metaswarm M
 
 | 프로필 | 허용된 도구 계층 | 의도된 역할 |
 | :--- | :--- | :--- |
-| **`core`** *(cns-mcp 기본값)* | `read` (`10`) + `inbox_write` (`1`) + `cos_write` (`6`) + `execution_claim` (`2`) | 경량 기본 MCP 표면 (`CORE_PROFILE_TOOLS`를 통해 `19`개 도구 제공: status/ready/read/search/recall/board/validate/proof/verify/trust, `cns_intake_add`, card/bug/comment/inbox/board/checkpoint 및 `cns_claim`/`cns_release`; `67`개 도구는 `--profile cos`, `69`개 도구는 `--profile full` 전달) |
+| **`core`** *(cns-mcp 기본값)* | `read` (`10`) + `inbox_write` (`2`) + `cos_write` (`6`) + `execution_claim` (`2`) | 경량 기본 MCP 표면 (`CORE_PROFILE_TOOLS`를 통해 `20`개 도구 제공: status/ready/read/search/recall/board/validate/proof/verify/trust, `cns_intake_add`/`cns_intake_resolve`, card/bug/comment/inbox/board/checkpoint 및 `cns_claim`/`cns_release`; `68`개 도구는 `--profile cos`, `70`개 도구는 `--profile full` 전달) |
 | **`readonly`** | `read` (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`) 및 프라이버시 필터링된 `8`개의 `cns://` 리소스 | 상태 대시보드, `O(N)` GraphRAG 검색(`cns_recall_related`), 백로그 정리 및 일괄 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 점검(`cns_models_status`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 정책 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬/카탈로그 조회, PR 증명 준비 상태, 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff 검사, 웹훅 상태, 규칙/센티널/오케스트레이터 워치독 및 읽기 전용 감사 (`33`개 도구) |
 | **`owner_readonly`** | `read` (동일한 `33`개 읽기 전용 도구) 및 소유자 승인 프라이빗 스트림 읽기 접근 + `8`개 `cns://` 리소스 | 강화 루프백 HTTP MCP(`cns mcp serve --transport http`) + 제로 오픈 포트 Cloudflare Tunnel 기반 원격 개인 비서용 (`33`개 도구; 쓰기 0) |
-| **`inbox_only`** | `inbox_write` (`cns_intake_add`만 노출, `cns://` 리소스 0개) | Cloudflare Email Worker, `support@swarmcns.ai` 백오피스, Google Workspace Gemini, 웹훅 릴레이용 블라인드 쓰기 전용 수신 — 저장소 읽기 표면 0개 (`1`개 도구) |
-| **`cos`** *(플러그인 프리셋)* | `read` + `cos_write` + `inbox_write` (`34`개 오케스트레이션 및 수신 쓰기 도구) | Chief of Staff 오케스트레이션 — 작업 카드화, 블라인드 수신, 격리된 외부 스킬 제안, 원자적 백로그 승격, 워크트리 GC, 보관/되감기/휴지통, 수신함 지시, 보드 메시지, 일시정지/재개, `<= 5s` 킬 스위치, 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안, Owner Email-to-CoS, 센티널, 충돌 조정 및 회의론자 QA (`67`개 도구) |
-| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | 인가된 워크스페이스 내 실행 에이전트 (`69`개 도구; `openWorldHint` + `structuredContent`를 포함한 MCP `2025-06-18` `ToolAnnotations`, 형식화된 `effect_class` + `outcome_state`와 모든 안전·헌법·할당량 게이트 강제) |
+| **`inbox_only`** | `inbox_write` (`cns_intake_add`, 작성자 한정 `cns_intake_resolve`, `cns://` 리소스 0개) | Cloudflare Email Worker, `support@swarmcns.ai` 백오피스, 소셜/커뮤니티 봇, Google Workspace Gemini, 웹훅 릴레이용 블라인드 수신 및 작성자 한정 회신 종료 — 저장소 읽기 표면 0개 (`2`개 도구) |
+| **`cos`** *(플러그인 프리셋)* | `read` + `cos_write` + `inbox_write` (`35`개 오케스트레이션 및 수신 쓰기 도구) | Chief of Staff 오케스트레이션 — 작업 카드화, 블라인드 수신 및 종료, 격리된 외부 스킬 제안, 원자적 백로그 승격, 워크트리 GC, 보관/되감기/휴지통, 수신함 지시, 보드 메시지, 일시정지/재개, `<= 5s` 킬 스위치, 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안, Owner Email-to-CoS, 센티널, 충돌 조정 및 회의론자 QA (`68`개 도구) |
+| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | 인가된 워크스페이스 내 실행 에이전트 (`70`개 도구; `openWorldHint` + `structuredContent`를 포함한 MCP `2025-06-18` `ToolAnnotations`, 형식화된 `effect_class` + `outcome_state`와 모든 안전·헌법·할당량 게이트 강제) |
 
 - **사용자 직접 등록 & 강화 루프백 HTTP:** 항상 `~/.cns/bin/cns`를 가리키도록 개인 클라이언트 설정에 SwarmCNS MCP를 등록하고 신뢰할 수 없는 `.mcp.json`을 자동 실행하지 마세요(형제 `.mcp.json`이 `/freeze` 또는 읽기 전용 페르소나 옆에 루트 쓰기 권한 `filesystem`/`git` 서버를 함께 마운트하면 `cns doctor` / `cns guard`가 경고합니다). 원격 개인 비서에는 `cns mcp serve --transport http`(엄격 루프백 바인딩 + `0o600` SHA-256 Bearer 토큰 + `60 req/min` 속도 제한)를 사용하세요.
 - **사람 전용 헌법·보안 예외는 계속 차단됨:** 파괴적 휴지통 완전 삭제, 정책 활성화, 위임 조정, 사람 결정 해결/롤백, 회의론자 재정의, 외부 스킬 승인, 실시간 외부 이메일/GitHub 발신, 샌드박스 옵트아웃, 할당량 재정의, 위험 카드 승인 및 팀 추방은 `tools/list`에서 제외되고 `6`개 프로필 모두에서 무조건 거부됩니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) 참고).
@@ -1040,7 +1040,7 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 ## 문서 및 예제
 
 - **[docs/FAQ.md](../../docs/FAQ.md)** — 설정, 멀티 IDE 조율, 프라이버시 포스처, Autopilot 거버넌스, MCP 프로필, 모델 라우팅, 문제 해결 및 Fair Source 라이선스를 다루는 자주 묻는 질문 (`106`문).
-- **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **45개의 단계별 운영 핸드북:**
+- **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **46개의 단계별 운영 핸드북:**
 
 | 영역 | 운영 핸드북 |
 | :--- | :--- |

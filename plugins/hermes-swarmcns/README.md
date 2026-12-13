@@ -15,11 +15,12 @@ python3 /path/to/cns/scripts/install_global.py
 
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
+| **`core`** *(cns-mcp default)* | 20 | Compact default coding & swarm surface (`10` read, `2` intake, `6` CoS write, `2` claim/release) |
 | **`readonly`** | 33 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
 | **`owner_readonly`** | 33 | Owner read-only surface (same 33 read-only inspection tools without mutations) |
-| **`inbox_only`** | 1 | Blind write-only intake drop profile (`cns_intake_add` only; zero read or execution access) |
-| **`cos`** *(default)* | 67 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification |
-| **`full`** | 69 | Full local operator surface (human-only constitutional security escapes remain excluded) |
+| **`inbox_only`** | 2 | Blind intake drop & creator-scoped reply closure (`cns_intake_add`, `cns_intake_resolve`; zero read or execution access) |
+| **`cos`** *(default)* | 68 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification |
+| **`full`** | 70 | Full local operator surface (human-only constitutional security escapes remain excluded) |
 
 ## Python Entrypoint
 

@@ -4,7 +4,7 @@ Official Google Antigravity plugin for **[SwarmCNS](https://github.com/swarmcns/
 
 ## What This Plugin Bundles
 
-- **MCP Server (`mcp_config.json`):** Connects Antigravity to the local stdio SwarmCNS MCP server (`~/.cns/bin/cns mcp serve --profile cos` — 67 Chief of Staff tools; `readonly` 33 tools, `owner_readonly` 33 tools, `inbox_only` 1 blind intake tool, and `full` 69 tools are also supported).
+- **MCP Server (`mcp_config.json`):** Connects Antigravity to the local stdio SwarmCNS MCP server (`~/.cns/bin/cns mcp serve --profile cos` — 68 Chief of Staff tools; `core` 20 tools, `readonly` 33 tools, `owner_readonly` 33 tools, `inbox_only` 2 intake tools, and `full` 70 tools are also supported).
 - **On-Demand Workflow Skill (`skills/cns-workflow/SKILL.md`):** Teaches agents the complete SwarmCNS lifecycle (state rehydration, atomic card claims, `cns verify` receipts, conversation forking safety, live board directives, and strict pre-push gates) without bloating always-on context.
 - **16-Command `/cns` Slash Command Pack (`17` skills via `skills/cns*/SKILL.md`):** Exposes `/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-ship`, `/cns-rewind`, `/cns-top`, `/cns-plan`, `/cns-crucible`, `/cns-panel`, `/cns-flow`, `/cns-design`, `/cns-audit`, `/cns-harden`, and `/cns-govern` directly in Antigravity's `/` slash menu (plus `cns-workflow`).
 - **Lean Always-On Pointer Rule (`rules/AGENTS.md`):** Lightweight repository pointer for SwarmCNS-managed repos (`specs/CNS_HOME.md`, `_cns/` or `_eos/`, or `cns/epic.py`).

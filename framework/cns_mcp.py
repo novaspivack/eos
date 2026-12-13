@@ -195,8 +195,9 @@ CORE_PROFILE_TOOLS: frozenset[str] = frozenset(
         "cns_check_pr_proof",
         "cns_verify_repo",
         "cns_trust_status",
-        # Inbox intake (1)
+        # Inbox intake (2)
         "cns_intake_add",
+        "cns_intake_resolve",
         # CoS write (6)
         "cns_new_card",
         "cns_bug",
@@ -3536,7 +3537,8 @@ def _tool_intake_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
     if not inb_cfg.get("enabled", True):
         raise PermissionError("Quarantined inbox intake is disabled by repository or master policy")
 
-    sender = str(args.get("sender") or "").strip() or server.agent
+    sender = str(args.get("sender") or "").strip() or server.caller_label or server.agent
+    caller_id = server.caller_identity or (f"mcp-agent:{server.agent}" if server.agent else None)
     tags = args.get("tags")
     clean_tags = [str(t).strip() for t in tags if isinstance(t, str) and t.strip()] if isinstance(tags, list) else None
     attachments = args.get("attachments") if isinstance(args.get("attachments"), list) else None
@@ -3557,6 +3559,7 @@ def _tool_intake_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
         route=args.get("route"),
         target_stream=args.get("target_stream"),
         classify=bool(args.get("classify", False)),
+        caller_identity=caller_id,
     )
     return {
         "ok": True,
@@ -3570,6 +3573,49 @@ def _tool_intake_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
         "hold": True,
         "auto_dispatch": False,
         "truncated": bool(res.get("truncated", False)),
+        "outcome_state": "applied",
+    }
+
+
+def _tool_intake_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    eff_cfg = epic_mod._effective_repo_config(server.repo_root)
+    inb_cfg = cns_config.load_inbox_config(eff_cfg)
+    if not inb_cfg.get("enabled", True):
+        raise PermissionError("Quarantined inbox intake is disabled by repository or master policy")
+
+    card_id = str(args.get("card_id") or "").strip()
+    note = str(args.get("note") or args.get("resolution_note") or "").strip()
+    reply_url = args.get("reply_url")
+    resolution = str(args.get("resolution") or "replied").strip().lower()
+    is_inbox_only = server.profile == "inbox_only"
+    caller_id = server.caller_identity or (f"mcp-agent:{server.agent}" if server.agent else None)
+    caller_lbl = server.caller_label or server.agent
+    actor = caller_lbl if is_inbox_only else (str(args.get("actor") or "").strip() or caller_lbl or "human_triage")
+
+    res = cns_intake.resolve_intake_card(
+        server.repo_root,
+        card_id=card_id,
+        resolution_note=note,
+        reply_url=str(reply_url).strip() if reply_url is not None and str(reply_url).strip() else None,
+        resolution_kind=resolution,
+        actor=actor,
+        caller_identity=caller_id,
+        caller_label=caller_lbl,
+        require_creator_match=is_inbox_only,
+    )
+    return {
+        "ok": True,
+        "action": "resolve",
+        "card_id": res["card_id"],
+        "status": res["status"],
+        "resolution": res["resolution"],
+        "resolution_note": res["resolution_note"],
+        "reply_url": res.get("reply_url"),
+        "resolved_by": res["resolved_by"],
+        "resolved_at": res["resolved_at"],
+        "target_stream": res["target_stream"],
+        "quarantine": True,
+        "auto_dispatch": False,
         "outcome_state": "applied",
     }
 
@@ -8195,7 +8241,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_bulk_preview,
         ),
-        # ---- Tier: inbox_intake (1 blind write-only tool) ----
+        # ---- Tier: inbox_intake (2 blind / creator-scoped intake tools) ----
         McpToolSpec(
             name="cns_intake_add",
             tier="inbox_intake",
@@ -8221,6 +8267,30 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["title"],
             ),
             handler=_tool_intake_add,
+        ),
+        McpToolSpec(
+            name="cns_intake_resolve",
+            tier="inbox_intake",
+            effect_class="change",
+            description=(
+                "Mark a quarantined INB-* intake item replied/resolved (status: done) with a resolution note "
+                "and optional http(s) reply_url. Under inbox_only, strictly fail-closed to items created by the same caller."
+            ),
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Quarantined intake card ID (e.g. INB-20261213-001)."},
+                    "note": {"type": "string", "description": "Resolution note (e.g. 'Replied on X with docs link')."},
+                    "reply_url": {"type": "string", "description": "Optional http(s) link to the reply or thread."},
+                    "resolution": {
+                        "type": "string",
+                        "enum": list(cns_intake.VALID_INTAKE_RESOLUTIONS),
+                        "description": "Closure kind: replied (default), resolved, duplicate, or wontfix.",
+                    },
+                    "actor": {"type": "string", "description": "Optional resolver label (ignored for authorization under inbox_only)."},
+                },
+                required=["card_id", "note"],
+            ),
+            handler=_tool_intake_resolve,
         ),
         # ---- Tier: cos_write (24 tools) ----
         McpToolSpec(
@@ -9034,6 +9104,8 @@ class EosMcpServer:
         profile: str = DEFAULT_MCP_PROFILE,
         agent: str = "cos-agent",
         stderr: Any | None = None,
+        caller_identity: str | None = None,
+        caller_label: str | None = None,
     ) -> None:
         if profile not in VALID_MCP_PROFILES:
             raise ValueError(
@@ -9043,6 +9115,8 @@ class EosMcpServer:
         self.repo_root = Path(repo_root).expanduser().resolve()
         self.profile = profile
         self.agent = clean_agent
+        self.caller_identity = str(caller_identity or "").strip() or None
+        self.caller_label = str(caller_label or "").strip() or None
         self.stderr = stderr if stderr is not None else sys.stderr
         self.initialized = False
         self.protocol_version = DEFAULT_PROTOCOL_VERSION

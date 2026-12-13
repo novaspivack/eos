@@ -21,7 +21,7 @@ cns --version
 
 - **Workflow Skill (`skills/cns-workflow/SKILL.md`):** On-demand guide for SwarmCNS state rehydration, atomic work-card claims, `cns verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
 - **16 Native Slash Commands (`commands/cns*.md`, plus `cns-workflow.md`):** `/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-ship`, `/cns-rewind`, `/cns-top`, `/cns-plan`, `/cns-crucible`, `/cns-panel`, `/cns-flow`, `/cns-design`, `/cns-audit`, `/cns-harden`, and `/cns-govern` with `$ARGUMENTS` support.
-- **Optional Local Stdio MCP Server:** Claude Code users who want the 67 Chief of Staff MCP tools (`readonly` 33, `owner_readonly` 33, `inbox_only` 1, `cos` 67, `full` 69) can register the local stdio server in one command (or install via `/plugin marketplace add swarmcns/swarmcns`):
+- **Optional Local Stdio MCP Server:** Claude Code users who want the 68 Chief of Staff MCP tools (`core` 20, `readonly` 33, `owner_readonly` 33, `inbox_only` 2, `cos` 68, `full` 70) can register the local stdio server in one command (or install via `/plugin marketplace add swarmcns/swarmcns`):
 
 ```bash
 claude mcp add cns -- cns mcp serve --profile cos

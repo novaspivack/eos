@@ -7,7 +7,7 @@ Step-by-step, copy-pasteable operational playbooks for **SwarmCNS** — **the ag
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 45 Handbooks by Domain](#all-45-handbooks-by-domain)
+2. [All 46 Handbooks by Domain](#all-46-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -153,7 +153,7 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-## All 45 Handbooks by Domain
+## All 46 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -162,7 +162,7 @@ python3 framework/epic.py sim-lab --json
 3. **[Terminal Control Room (`cns top`) & Empirical FinOps Handbook](TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)** — Supervise live fleets in the pure-stdlib `cns top` TUI (`--once --json`, `--status-line`, `[p]`/`[r]`/`[d]`/`[m]`/`[l]`, `--portfolio`), ingest Claude Code / Codex / OpenCode / OTLP telemetry (`cns usage ingest`, `otlp-listen`), record Devin `--acus`, override pricing, audit `DOC-15`, and compare models on cost per verified card.
 4. **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end recipes combining 10-second `cns init`, parallel worktrees & Antigravity 2.39 `/fork`, `cns rewind` Negative Memory, 5-line `Verified by SwarmCNS` GitHub PR gates, `cns top` + FinOps Leaderboard, and zero-CDN `cns replay` build movies.
 5. **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Sync your own second device via hidden Git sibling refs, administer teams (invites, joins, kicks), moderate peer traffic, enforce Pause/Resume, and recover stalled claims.
-6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), Gemini CLI (`--client gemini-cli`), Codex (`--client codex`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`16` `--client` presets), VS Code/Copilot, Cursor, or custom MCP agents to one or many SwarmCNS repos using least-privilege profiles (`33`/`33`/`1`/`67`/`69` tools across `readonly`/`owner_readonly`/`inbox_only`/`cos`/`full`, MCP `2025-06-18` `ToolAnnotations` + `structuredContent`, multi-MCP `filesystem`/`git` guardrails), loopback Streamable-HTTP MCP (`cns mcp serve --transport http`), and `8` privacy-filtered `cns://` resources.
+6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), Gemini CLI (`--client gemini-cli`), Codex (`--client codex`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`16` `--client` presets), VS Code/Copilot, Cursor, or custom MCP agents to one or many SwarmCNS repos using least-privilege profiles (`33`/`33`/`2`/`20`/`68`/`70` tools across `readonly`/`owner_readonly`/`inbox_only`/`core`/`cos`/`full`, MCP `2025-06-18` `ToolAnnotations` + `structuredContent`, multi-MCP `filesystem`/`git` guardrails), loopback Streamable-HTTP MCP (`cns mcp serve --transport http`), and `8` privacy-filtered `cns://` resources.
 7. **[Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)** — Run Cognition Devin (`devin-cloud`), OpenHands (`openhands-cloud`), Cursor Cloud, Codex Cloud, GitHub Codespaces, and elastic Docker/GPU worker nodes inside hardened OCI sandboxes with kernel CFS throttling and SETI@home quotas.
 8. **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Configure the tool-agnostic outer-loop control plane, monotonic policy ceilings, recursive escalation trees terminating at the Root Human, worktree conflict adjudication, and Skeptic QA (including opt-in Cross-Model `Writer != Auditor` verification).
 9. **[Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)** — Run an optional interactive `--role program-lead` supervisory session across `>= 2` concurrent or Sentinel-chained swarms (defaulting to keeping the planning chat on as strictly read-only `--role program-lead` when delivering 2+ Sentinel-chained `/swarm` prompts) with strict non-collision, `--to-epic` steering, zero-token `board watch --wake-on-message`, and bidirectional Chat <-> Dashboard mirroring.
@@ -223,6 +223,7 @@ python3 framework/epic.py sim-lab --json
 
 44. **[Composable Workflows, Named Teams, Specialist Personas & Hybrid Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt into four progressive orchestration layers without adding overhead to SwarmCNS's lightweight core: `13` read-only/doc-scoped specialist personas (`is_safe_non_code_path()` containment, `product-onramp`, bounded `docs/REPO_MAP.md`), `5` named agent teams with first-class `human` / `human:<handle>` seats (`awaiting: human` Autopilot shield), Hybrid Dialectical Panels (`6` archetypes, `8` `panel_format` modes, `3` seat sources including live human Moderator/Member turns, `/cns-panel`), and pure-YAML composable workflows (`include_workflow:`, `max_depth <= 6`, `<= 40` cards, `research-to-spec` / `full-sdlc-delivery` / `iterative-refinement-loop` / `design-to-delivery`, `epic.py loop evaluate`, `epic.py methodology recommend`, `/cns-flow`).
 45. **[Quality Gates, Remote Leases, Fork Mode & Hygiene Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Opt into symmetric `plan_gate` & `qa_gate` (globally OFF by default, monotonic per-spec/surface/card escalation, SHA-256-bound QA playbooks, pluggable methodologies, Gherkin AC, human-only `human_review`, exit codes `3/4/5`), read-only network-denied `epic.py sandbox reviewer`, `approved_base_commit` monotonic PR proofs + SLSA provenance, cross-machine Remote Git CAS Leases (`epic.py lease`), turnkey `epic.py gh work-issue` + `cns-fork-coordinator.yml`, `PreToolUse` Card Guard + stream enrichment/`--auto-link`, `$0` `backlog hygiene`, dry-run `bulk`, `$0` `digest`, and `related_repos` + offline-first `deps check`.
+46. **[External Bots & Automated Streams Handbook](EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)** — Connect external AI assistants and bots (Grok, Dot, Duet, OpenClaw, Slack/Discord bots, custom scripts) to SwarmCNS via `inbox_only` / `owner_readonly` / `core` MCP and multi-stream routing (`cns_routing.yaml`) to monitor X/social posts, bookmarks, email, support, sales/CRM inbounds, and industry intel—and close their own replied items cleanly with `cns_intake_resolve` / `cns intake resolve`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -277,6 +278,7 @@ python3 framework/epic.py sim-lab --json
 | Break hard roadblocks, stalled rewinds, or invent genuinely new designs (`breakthrough-discovery`, `breakthrough-spike`) | [BREAKTHROUGH_DISCOVERY_HANDBOOK.md](BREAKTHROUGH_DISCOVERY_HANDBOOK.md) |
 | Opt into `13` specialist personas, `5` named teams with human seats, Hybrid Dialectical Panels (`/cns-panel`), or composable workflows (`/cns-flow`) | [WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) |
 | Opt into `plan_gate`/`qa_gate`, `sandbox reviewer`, Remote CAS Leases, Fork Mode (`gh work-issue`), `$0` `backlog hygiene`/`digest`, `bulk`, or `deps check` | [QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) |
+| Connect external bots (Grok, Dot, Duet, OpenClaw, social/bookmark/email watchers) to automated coding & non-coding streams (`cns_intake_add`/`cns_intake_resolve`) | [EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md](EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) |
 
 ---
 

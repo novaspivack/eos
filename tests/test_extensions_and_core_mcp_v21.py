@@ -489,9 +489,9 @@ def test_core_profile_default_exposure_gate_and_legacy_parity(tmp_path: Path) ->
     assert legacy_counts == {
         "readonly": 33,
         "owner_readonly": 33,
-        "inbox_only": 1,
-        "cos": 67,
-        "full": 69,
+        "inbox_only": 2,
+        "cos": 68,
+        "full": 70,
     }
 
 
@@ -604,7 +604,7 @@ def test_mcp_http_supports_core_profile_with_fail_closed_boundaries(tmp_path: Pa
     assert list_resp is not None
     listed_names = {t["name"] for t in list_resp["result"]["tools"]}
     assert listed_names == cns_mcp.CORE_PROFILE_TOOLS
-    assert len(listed_names) == 19
+    assert len(listed_names) == 20
 
     # Non-core tool rejected under HTTP core profile
     denied_resp = cns_mcp_http.dispatch_mcp_jsonrpc(
@@ -639,3 +639,146 @@ def test_mcp_http_supports_core_profile_with_fail_closed_boundaries(tmp_path: Pa
     esc_payload = json.loads(esc_resp["result"]["content"][0]["text"])
     assert esc_payload["error_type"] == "HumanOnlyEscapeDenied"
     assert esc_payload["gate_decision"] == "deny_human_only"
+
+
+def test_cns_intake_resolve_creator_isolation_http_tokens_and_cli(tmp_path: Path) -> None:
+    import cns_intake  # noqa: PLC0415
+
+    repo, _ = _create_repo(tmp_path, name="intake_resolve_repo")
+
+    # Issue two distinct inbox_only HTTP bearer tokens for two independent bots
+    tok_a = cns_mcp_http.ensure_mcp_http_token(repo, profile="inbox_only", label="bot-alpha")["token"]
+    tok_b = cns_mcp_http.ensure_mcp_http_token(repo, profile="inbox_only", label="bot-beta")["token"]
+
+    def _http_call(tok: str, tool: str, arguments: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            }
+        ).encode("utf-8")
+        res = cns_mcp_http.process_mcp_http_request(
+            repo,
+            host="127.0.0.1",
+            host_header="127.0.0.1:8766",
+            auth_header=f"Bearer {tok}",
+            body_bytes=body,
+            profile="inbox_only",
+            audit=False,
+        )
+        return res["status_code"], res["body"]
+
+    # Bot A drops an intake item via inbox_only HTTP MCP
+    st, add_body = _http_call(tok_a, "cns_intake_add", {"title": "Community X reply needed", "body": "User asked about setup"})
+    assert st == 200
+    assert add_body["result"]["isError"] is False
+    add_payload = json.loads(add_body["result"]["content"][0]["text"])
+    card_a = add_payload["card_id"]
+    assert card_a.startswith("INB-")
+
+    # Bot B CANNOT resolve Bot A's item (fail-closed creator isolation, even if spoofing actor="bot-alpha")
+    st, deny_body = _http_call(
+        tok_b,
+        "cns_intake_resolve",
+        {
+            "card_id": card_a,
+            "note": "Attempting cross-bot hijack",
+            "actor": "bot-alpha",
+        },
+    )
+    assert st == 200
+    assert deny_body["result"]["isError"] is True
+    deny_payload = json.loads(deny_body["result"]["content"][0]["text"])
+    assert "not authorized" in str(deny_payload.get("message") or deny_payload.get("error") or "").lower()
+
+    # Bot A rejects javascript: / file: reply URLs
+    for bad_url in ("javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi"):
+        st, bad_body = _http_call(
+            tok_a,
+            "cns_intake_resolve",
+            {"card_id": card_a, "note": "Replied", "reply_url": bad_url},
+        )
+        assert st == 200 and bad_body["result"]["isError"] is True
+
+    # Bot A CANNOT touch tracked executable epic cards (S1-01)
+    st, exec_body = _http_call(
+        tok_a,
+        "cns_intake_resolve",
+        {"card_id": "S1-01", "note": "Trying to close epic card"},
+    )
+    assert st == 200 and exec_body["result"]["isError"] is True
+
+    # Bot A cleanly resolves its own intake item with note + https reply_url
+    st, ok_body = _http_call(
+        tok_a,
+        "cns_intake_resolve",
+        {
+            "card_id": card_a,
+            "note": "Replied on X with Quickstart link",
+            "reply_url": "https://x.com/swarmcns/status/1234567890",
+            "resolution": "replied",
+        },
+    )
+    assert st == 200
+    assert ok_body["result"]["isError"] is False
+    ok_payload = json.loads(ok_body["result"]["content"][0]["text"])
+    assert ok_payload["status"] == "done"
+    assert ok_payload["resolution"] == "replied"
+    assert ok_payload["reply_url"] == "https://x.com/swarmcns/status/1234567890"
+    assert ok_payload["quarantine"] is True
+    assert ok_payload["auto_dispatch"] is False
+
+    # Re-resolving an already closed card fails cleanly
+    st, dup_body = _http_call(tok_a, "cns_intake_resolve", {"card_id": card_a, "note": "Again"})
+    assert st == 200 and dup_body["result"]["isError"] is True
+
+    # Legacy pre-v2.1.0 card without created_by_identity: matching non-generic token label can close,
+    # while a generic 'default' token label is denied fail-closed
+    legacy_drop = cns_intake.create_intake_drop(
+        repo,
+        title="Legacy MCP item",
+        body="Created before v2.1.0",
+        source_channel="mcp",
+        sender="bot-alpha",
+        caller_identity=None,
+        notify_board=False,
+    )
+    legacy_id = legacy_drop["card_id"]
+    tok_default = cns_mcp_http.ensure_mcp_http_token(repo, profile="inbox_only", label="default")["token"]
+    st, def_body = _http_call(tok_default, "cns_intake_resolve", {"card_id": legacy_id, "note": "Generic hijack"})
+    assert st == 200 and def_body["result"]["isError"] is True
+
+    st, leg_ok = _http_call(tok_a, "cns_intake_resolve", {"card_id": legacy_id, "note": "Replied to legacy item"})
+    assert st == 200 and leg_ok["result"]["isError"] is False
+
+    # Local CLI `cns intake resolve` and `core` profile can resolve any intake item
+    cli_drop = cns_intake.create_intake_drop(
+        repo,
+        title="CLI resolve item",
+        body="Resolve from local terminal",
+        source_channel="cli",
+        sender="human",
+        notify_board=False,
+    )
+    rc = epic_mod.main(
+        [
+            "intake",
+            "resolve",
+            cli_drop["card_id"],
+            "--note",
+            "Handled via CLI",
+            "--reply-url",
+            "https://example.com/thread/42",
+            "--repo",
+            str(repo),
+        ]
+    )
+    assert rc == 0
+    parsed = epic_mod.parse_card(Path(cli_drop["path"]))
+    assert parsed.status == "done"
+    assert parsed.meta["resolution"] == "replied"
+    assert parsed.meta["reply_url"] == "https://example.com/thread/42"
+    assert parsed.meta["quarantine"] is True
+    assert parsed.meta["auto_dispatch"] is False
