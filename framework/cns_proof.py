@@ -1712,6 +1712,17 @@ def _is_git_untracked_or_ignored_path(repo_root: Path, rel_paths: Sequence[str])
     return True
 
 
+def _is_git_ignored_path(repo_root: Path, rel_paths: Sequence[str]) -> bool:
+    for rel in rel_paths:
+        clean = str(rel or "").strip()
+        if not clean or clean.startswith("-"):
+            continue
+        ig_proc = _run_git(repo_root, ["check-ignore", "-q", "--", clean], timeout=5.0)
+        if ig_proc.returncode == 0:
+            return True
+    return False
+
+
 def check_receipt_integrity(
     repo_root: Path | str,
     epic_obj: Any,
@@ -1732,6 +1743,8 @@ def check_receipt_integrity(
     trusted_receipt_shas: Sequence[str] | Mapping[str, Any] | None = None,
     is_private: bool = False,
     is_epic_private: bool = False,
+    tracked_only: bool = False,
+    ignored_paths: set[str] | frozenset[str] | None = None,
     epic_mod: Any = None,
 ) -> dict[str, Any]:
     """Unified verification-receipt integrity checker shared by ``check-pr``, ``validate``, ``stale``, and orchestrator.
@@ -1823,6 +1836,21 @@ def check_receipt_integrity(
 
         if resolved_ev is None:
             looks_like_receipt = _is_verify_receipt_ref(str(norm_ref))
+            if tracked_only and not looks_like_receipt:
+                ev_cands: list[str] = [str(norm_ref)]
+                if epic_obj is not None:
+                    try:
+                        ep_root = Path(getattr(epic_obj, "root", ""))
+                        cand_p = (ep_root / str(norm_ref)).resolve()
+                        if cand_p.is_relative_to(root):
+                            ev_cands.append(cand_p.relative_to(root).as_posix())
+                    except OSError:
+                        pass
+                if (
+                    (ignored_paths and any(c in ignored_paths for c in ev_cands))
+                    or (has_git and _is_git_ignored_path(root, ev_cands))
+                ):
+                    continue
             if parsed_ref is not None or looks_like_receipt:
                 missing_evidence_refs.append(str(norm_ref))
             continue

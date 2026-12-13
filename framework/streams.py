@@ -4853,6 +4853,7 @@ def scan_repo_stale_evidence(
                                 missing_rel_candidates.append(repo_rel)
                     ordered_entries.append(("card", (stream_id, ep, card)))
 
+    ignored: set[str] = set()
     if tracked_only:
         ignored = _batch_gitignored(root, missing_rel_candidates) if missing_rel_candidates else set()
         for kind_tag, payload in ordered_entries:
@@ -4929,6 +4930,8 @@ def scan_repo_stale_evidence(
                 require_committed_receipts=require_committed_receipts,
                 require_head_match=bool(require_git_head_fresh),
                 check_mirror=check_mirror,
+                tracked_only=tracked_only,
+                ignored_paths=ignored,
                 epic_mod=epic_mod,
             )
             # In tracked_only mode without require_hashes/require_committed_receipts, gitignored

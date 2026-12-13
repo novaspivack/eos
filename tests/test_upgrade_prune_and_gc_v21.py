@@ -559,3 +559,105 @@ def test_s1_03_rules_playbook_and_cns_ship_enforce_gc_closeout() -> None:
     ):
         txt = (ROOT / rel_skill).read_text(encoding="utf-8")
         assert "gc --shipped" in txt
+
+
+def test_tracked_only_require_hashes_ignores_gitignored_non_receipt_evidence(tmp_path: Path) -> None:
+    """Gitignored non-receipt evidence (e.g. internal/screenshots/*) must not fail stale --tracked-only --require-hashes on fresh CI clones, while missing tracked evidence and missing verify receipts still fail closed."""
+    import hashlib
+    import streams as streams_mod
+
+    repo = _init_git_repo(tmp_path / "ci_clone")
+    (repo / ".gitignore").write_text("internal/screenshots/\n.cns-local/\n", encoding="utf-8")
+    ep = repo / "specs" / "EPIC_018_SIM"
+    epic_mod.init_epic(ep, "EPIC_018_SIM", "Visual QA", False, "Visual QA scope")
+    ev_dir = ep / "evidence"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    receipt = ev_dir / "verify-S18-06.log"
+    receipt.write_text(
+        "EOS Verification Receipt (v2.1.0)\n"
+        "Card: S18-06\n"
+        "Epic: EPIC_018_SIM\n"
+        "Agent: worker-1\n"
+        "Command: pytest -q\n"
+        "Status: PASS\n"
+        "Exit Code: 0\n"
+        "Duration (s): 1.2\n"
+        "Receipt Schema: v2\n"
+        "Owned Files SHA-256: sha256:empty\n",
+        encoding="utf-8",
+    )
+    r_sha = hashlib.sha256(receipt.read_bytes()).hexdigest()
+
+    # Card 1: valid hashed receipt + gitignored screenshot missing on fresh CI runner -> MUST PASS
+    card_ok = ep / "_cns" / "work" / "S18-06.md"
+    card_ok.write_text(
+        "---\n"
+        "id: S18-06\n"
+        'title: "Visual QA"\n'
+        "stage: S1\n"
+        "status: done\n"
+        "depends_on: []\n"
+        "decisions: []\n"
+        "spec: []\n"
+        'evidence: ["evidence/verify-S18-06.log", "internal/screenshots/demo.png"]\n'
+        "evidence_hashes:\n"
+        f'  "evidence/verify-S18-06.log": "sha256:{r_sha}"\n'
+        'created: "2026-12-13"\n'
+        'updated: "2026-12-13"\n'
+        "---\n\n# S18-06\n\n## Scope\n\nx\n\n## Acceptance\n\nx\n\n## Key facts\n\nx\n\n## History\n\n- done\n\n## Remaining\n\nnone\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "specs"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "seed"], check=True, capture_output=True)
+
+    stale_ok = streams_mod.scan_repo_stale_evidence(
+        repo, epic_mod=epic_mod, tracked_only=True, require_hashes=True
+    )
+    assert stale_ok == []
+
+    # Card 2: missing non-gitignored tracked doc -> MUST STILL FAIL
+    card_bad_doc = ep / "_cns" / "work" / "S18-07.md"
+    card_bad_doc.write_text(
+        "---\n"
+        "id: S18-07\n"
+        'title: "Missing tracked doc"\n'
+        "stage: S1\n"
+        "status: done\n"
+        "depends_on: []\n"
+        "decisions: []\n"
+        "spec: []\n"
+        'evidence: ["evidence/verify-S18-06.log", "docs/not_committed.md"]\n'
+        "evidence_hashes:\n"
+        f'  "evidence/verify-S18-06.log": "sha256:{r_sha}"\n'
+        'created: "2026-12-13"\n'
+        'updated: "2026-12-13"\n'
+        "---\n\n# S18-07\n\n## Scope\n\nx\n\n## Acceptance\n\nx\n\n## Key facts\n\nx\n\n## History\n\n- done\n\n## Remaining\n\nnone\n",
+        encoding="utf-8",
+    )
+    stale_bad = streams_mod.scan_repo_stale_evidence(
+        repo, epic_mod=epic_mod, tracked_only=True, require_hashes=True
+    )
+    assert any(item["uid"] == "EPIC_018_SIM/S18-07" for item in stale_bad)
+    assert not any(item["uid"] == "EPIC_018_SIM/S18-06" for item in stale_bad)
+
+    # Card 3: missing verify receipt even if under gitignored path -> MUST STILL FAIL
+    card_bad_rec = ep / "_cns" / "work" / "S18-08.md"
+    card_bad_rec.write_text(
+        "---\n"
+        "id: S18-08\n"
+        'title: "Missing gitignored receipt"\n'
+        "stage: S1\n"
+        "status: done\n"
+        "depends_on: []\n"
+        "decisions: []\n"
+        "spec: []\n"
+        'evidence: ["internal/screenshots/verify-S18-08.log"]\n'
+        'created: "2026-12-13"\n'
+        'updated: "2026-12-13"\n'
+        "---\n\n# S18-08\n\n## Scope\n\nx\n\n## Acceptance\n\nx\n\n## Key facts\n\nx\n\n## History\n\n- done\n\n## Remaining\n\nnone\n",
+        encoding="utf-8",
+    )
+    stale_rec = streams_mod.scan_repo_stale_evidence(
+        repo, epic_mod=epic_mod, tracked_only=True, require_hashes=True
+    )
+    assert any(item["uid"] == "EPIC_018_SIM/S18-08" for item in stale_rec)
