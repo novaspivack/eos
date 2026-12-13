@@ -233,7 +233,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     )
 
     # Wire standard shipped AGENTS.eos.example.md -> AGENTS.md + CLAUDE.md
-    example_agents = (dest / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+    example_agents = (dest / "AGENTS.cns.example.md").read_text(encoding="utf-8")
     header = (
         "# Repository Configuration\n\n"
         f"- **Python:** `{python_bin}`\n"
