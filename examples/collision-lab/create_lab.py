@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Create a disposable Git repository for stress-testing EOS multi-agent coordination.
+"""Create a disposable Git repository for stress-testing SwarmCNS multi-agent coordination.
 
-Installs EOS from this repository via ``scripts/install.py``, seeds a small Python
+Installs SwarmCNS from this repository via ``scripts/install.py``, seeds a small Python
 package with pytest tests, initializes ``specs/EPIC_001_LAB`` with cards covering
 same-card races, ``owns_paths`` file-scope overlap guards, isolated worktrees, and
 DAG serialization, and bundles an automated 4-process race harness.
@@ -29,7 +29,7 @@ __pycache__/
 .DS_Store
 """
 
-SCORING_PY = '''"""Scoring utilities for the EOS multi-agent collision lab."""
+SCORING_PY = '''"""Scoring utilities for the SwarmCNS multi-agent collision lab."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def format_report(title: str, values: list[float], weight: float = 1.0) -> str:
     return f"{title}: score={score:.2f}, peak_norm={top:.2f}"
 '''
 
-TEST_SCORING_PY = '''"""Unit tests for the EOS multi-agent collision lab."""
+TEST_SCORING_PY = '''"""Unit tests for the SwarmCNS multi-agent collision lab."""
 
 from __future__ import annotations
 
@@ -189,12 +189,12 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
 
     _run(["git", "init", "-b", "main"], cwd=dest)
     _run(["git", "config", "user.email", "lab@example.com"], cwd=dest)
-    _run(["git", "config", "user.name", "EOS Collision Lab"], cwd=dest)
+    _run(["git", "config", "user.name", "SwarmCNS Collision Lab"], cwd=dest)
 
     _run([python_bin, str(CNS_ROOT / "scripts" / "install.py"), "--destination", str(dest)], cwd=dest)
 
     (dest / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
-    (dest / "app" / "__init__.py").write_text('"""EOS collision lab package."""\n', encoding="utf-8")
+    (dest / "app" / "__init__.py").write_text('"""SwarmCNS collision lab package."""\n', encoding="utf-8")
     (dest / "app" / "scoring.py").write_text(SCORING_PY, encoding="utf-8")
     (dest / "app" / "formatter.py").write_text(FORMATTER_PY, encoding="utf-8")
     (dest / "tests" / "test_scoring.py").write_text(TEST_SCORING_PY, encoding="utf-8")
@@ -203,7 +203,7 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     # Configure repo config with push_policy: no_push and streams
     (dest / "cns" / "cns_repo_config.yaml").write_text(
         "\n".join([
-            "repo_id: eos-collision-lab",
+            "repo_id: cns-collision-lab",
             "approval_authority: Lab Owner",
             "epic_id:",
             "  pattern: ^EPIC_(?P<num>\\d+)_(?P<suffix>[A-Z0-9]{3})$",
@@ -265,16 +265,16 @@ def create_lab(destination: Path, *, python_bin: str = sys.executable) -> Path:
     _run([python_bin, epic_py, "checkpoint", "--epic", epic_dir], cwd=dest)
 
     _run(["git", "add", "."], cwd=dest)
-    _run(["git", "commit", "-m", "chore: initialize disposable EOS multi-agent collision lab"], cwd=dest)
+    _run(["git", "commit", "-m", "chore: initialize disposable SwarmCNS multi-agent collision lab"], cwd=dest)
     return dest
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Create a disposable EOS multi-agent collision stress-test lab.")
+    parser = argparse.ArgumentParser(description="Create a disposable SwarmCNS multi-agent collision stress-test lab.")
     parser.add_argument("--output", required=True, type=Path, help="Target directory for the new disposable Git repository")
     args = parser.parse_args(argv)
     created = create_lab(args.output)
-    print(f"Created EOS collision lab at {created}")
+    print(f"Created SwarmCNS collision lab at {created}")
     print(f"Run automated race test:  {sys.executable} {created / 'scripts' / 'stress_race.py'}")
     print(f"Launch live dashboard:    {sys.executable} {created / 'cns' / 'epic.py'} site serve --repo {created} --writable --port 8769")
     return 0

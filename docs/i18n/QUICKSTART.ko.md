@@ -1,6 +1,6 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: d2ce1ba364f1eab2297a64431638581f74ad7848c4899c0f8b96c210409b2fed -->
-# SwarmCNS™ 빠른 시작 (2분 — `v2.0.0`)
+<!-- cns-i18n-source-sha256: 5b8573e3b5d8ba89b25414223c940653740913dd504df3aa65de36a8c3726979 -->
+# SwarmCNS™ 빠른 시작 (2분 — `v2.0.1`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **SwarmCNS는 에이전틱 신경계(Agentic Nervous System)입니다.**
 > **AI 에이전트와 스웜을 위한 획기적인 크로스 플랫폼 협업 레이어입니다.**
 
-**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **SwarmCNS(SwarmCNS)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 SwarmCNS의 7가지 워크플로 중 하나를 설정하려는 엔지니어 모두를 위한 문서입니다(`v2.0.0` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#200--2026-12-12) 참고).
+**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **SwarmCNS(CNS)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 SwarmCNS의 7가지 워크플로 중 하나를 설정하려는 엔지니어 모두를 위한 문서입니다(`v2.0.1` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#201--2026-12-13) 참고).
 
 > **사전 요구 사항:** 프로젝트가 macOS 또는 Linux 환경에서 **Python 3.10+** 및 `PyYAML`을 실행하는 **Git 저장소**(`git init`)여야 합니다.
 

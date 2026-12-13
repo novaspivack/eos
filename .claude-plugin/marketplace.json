@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Official SwarmCNS marketplace for Claude Code.",
-    "version": "2.0.0"
+    "version": "2.0.1"
   },
   "plugins": [
     {
       "name": "cns",
       "source": "./",
       "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": {
         "name": "Nova Spivack",
         "url": "https://github.com/novaspivack"

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.1 — 2026-12-13
+
+**SwarmCNS™ (CNS) `v2.0.1` — Community Security, FinOps Honesty, Watchdog Hardening & Visual Refresh.**
+
+Ships **SwarmCNS v2.0.1** (zero-breaking-change hardening patch resolving [GitHub Issue #7](https://github.com/swarmcns/swarmcns/issues/7), tightening verification-receipt integrity and watchdog diagnostics, updating the Dashboard and plugin icon to the new neural splat emblem, and refreshing all `26` README screenshots):
+
+### Security & Integrity
+- **Unified Strict Receipt Integrity (`check_receipt_integrity()`):** `check-pr --strict`, `validate --strict`, `stale --strict`, and `cns_orchestrator.py` now share a single receipt-integrity engine that rejects same-PR mutated or forged verification receipts and card SHA-256 hash edits relative to `--base` (`exit 1` / `fail_stale_or_invalid_evidence` / `LOW` confidence) while preserving legitimate 1-commit PR verification flows (resolves Issue #7 bug #1).
+- **Diff-Level Test-Weakening Heuristic (`check-pr`):** Added `analyze_test_weakening_diff()` to surface deleted test files, added skip/xfail/ignore markers, net-dropped assertions, and loosened numeric thresholds in `check-pr` JSON, Markdown Proof Packets, and Check Run annotations (warning by default; opt-in `--fail-on-test-weakening` or `pr_proof.strict_test_weakening: true` fails closed).
+- **Opt-In Local Claim-Scope Hook (`cns guard install-claim-hook`) & Boundary Clarity:** Clarified Git-native coordination locks vs. OS edit/network sandboxing (`cns sandbox`) in `docs/ARCHITECTURE.md` and `SECURITY.md`, verified `check-pr --strict --strict-scope` fails on out-of-`owns_paths` edits, and added pure-Python `cns guard install-claim-hook` (`pre-commit` / `pre-push` / `both`) to reject out-of-scope edits and stale `claim_epoch` commits locally.
+
+### Fixed
+- **Honest FinOps CLI & Unpriced Model Accounting (Issue #7 bugs #2, #3, #4):**
+  - Unmetered verified cards now emit `null` in JSON (`cost_per_verified_card_usd`, `verified_cost_usd`, `rework_cost_usd`, `unattributed_cost_usd`) and render `No telemetry` / `—` across `cns usage leaderboard`, `--share-card`, `usage show`, and `usage record` instead of `$0.000` / `$0`.
+  - Unknown/unpriced models (e.g., `claude-sonnet-4-7`) record `cost_usd: null`, `unpriced: true`, `has_cost_telemetry: false`, and explicit `pricing_warnings` without masquerading as `$0` priced telemetry, while tracking `unpriced_events` and `unpriced_tokens`.
+  - Added `gpt-5.3`, `gpt-5.3-codex`, and `gpt-5.2-codex` starter fallback rates and restricted `_match_pricing_model()` prefix fallback strictly to dated snapshots / `-latest` / `@tag` / `:tag` (never crossing version dots like `gpt-5.3 -> gpt-5` or tier suffixes like `gpt-6-mini -> gpt-6`), tagging prefix matches as `cost_source: prefix_fallback` and surfacing them via `DOC-15` (`cns doctor`). Fixed sibling tier inference in `framework/cns_llm_router.py`.
+- **Alternating Retry-Loop Detection (`detect_transcript_retry_loop()`):** Added a bounded `2N` failure sliding window (resetting cleanly on any succeeding tool result) so alternating `A/B/A/B` failure loops trigger stall detection alongside consecutive streaks.
+- **Monotonic Owner Inbox `Acked At` Watchdog Anchor:** `ack_owner_inbox()` now preserves `first_acked_at` across re-acks while tracking `Last Acked At` and `Re-Ack Count` (warning at `>= 3`), preventing repeated re-acks from indefinitely resetting the `raised_budget_unclaimed` watchdog.
+- **Structured `StaleClaimEpochError` & 4-Signal Reclaim Liveness:** `claim`, `release`, and `update` now emit structured `StaleClaimEpochError` CLI/JSON diagnostics (`expected_epoch`, `actual_epoch`, `current_holder`), post a best-effort board notice to the displaced agent, and persist 4-signal `reclaim_liveness` (`sleeping|dead|active|unknown`) in card History and the Dashboard Card Inspector across all `14` UI locales.
+- **Release Workflow Discussion Fallback:** `.github/workflows/release.yml` now falls back to `GH_TOKEN` (and warns non-fatally) if a legacy personal discussion PAT hits `FORBIDDEN`, ensuring release creation never blocks downstream PyPI or MCP Registry publishing.
+
+### Visual & Brand Polish
+- **Neural Splat Emblem & Dashboard Polish:** Updated the Dashboard favicon (`index.html`, `embed.html`, `replay.html`), topbar `.brand-mark`, `docs/images/brand/swarmcns-favicon-splat.svg` / `favicon.ico`, and plugin icons (`plugins/antigravity-swarmcns/assets/logo.svg`, `plugins/claude-swarmcns/.claude-plugin/icon.png`) to the new coral-on-navy neural splat mark; added `1px` dark-mode rim polish on `.brand-mark` and responsive `1265px` tab-strip spacing; and refreshed all `25` Dashboard screenshots plus the Collision Lab Metaswarm negotiation screenshot (`docs/images/metaswarm-live-negotiation.jpg`).
+
 ## 2.0.0 — 2026-12-12
 
 **SwarmCNS™ (CNS) is the Central Nervous System for AI agent swarms — like a CMS, for agents.**

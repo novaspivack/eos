@@ -128,7 +128,7 @@ def test_v200_pyproject_version_scripts_and_server_json() -> None:
     project_meta, scripts = _parse_pyproject_scripts(pyproject_text)
 
     assert project_meta.get("name") == "swarmcns"
-    assert project_meta.get("version") == "2.0.0"
+    assert project_meta.get("version") == cns_version.CNS_VERSION
     assert project_meta.get("license") == "FSL-1.1-ALv2"
     assert "LICENSE-APACHE" in pyproject_text
 
@@ -142,20 +142,20 @@ def test_v200_pyproject_version_scripts_and_server_json() -> None:
     assert scripts.get("eos-mcp") == "swarmcns_pkg:main_legacy_eos_mcp"
     assert "mg" not in scripts, "Short alias 'mg' must NEVER be registered"
 
-    assert cns_version.CNS_VERSION == "2.0.0"
-    assert getattr(cns_version, "EOS_VERSION", None) == "2.0.0"
+    assert cns_version.CNS_VERSION.startswith("2.")
+    assert getattr(cns_version, "EOS_VERSION", None) == cns_version.CNS_VERSION
 
     import swarmcns_pkg  # noqa: PLC0415
 
-    assert swarmcns_pkg.__version__ == "2.0.0"
+    assert swarmcns_pkg.__version__ == cns_version.CNS_VERSION
 
     srv = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
     assert srv["name"] == "ai.swarmcns/swarmcns"
-    assert srv["version"] == "2.0.0"
+    assert srv["version"] == cns_version.CNS_VERSION
     assert srv["websiteUrl"] == "https://swarmcns.ai"
     assert srv["repository"]["url"] == "https://github.com/swarmcns/swarmcns"
     assert srv["packages"][0]["identifier"] == "swarmcns"
-    assert srv["packages"][0]["version"] == "2.0.0"
+    assert srv["packages"][0]["version"] == cns_version.CNS_VERSION
 
     cns_action = (ROOT / "actions" / "cns-proof-check" / "action.yml").read_text(encoding="utf-8")
     assert 'pkg_spec = f"swarmcns=={cns_ver}" if cns_ver else "swarmcns"' in cns_action
@@ -707,6 +707,8 @@ def test_v200_conveniences_and_official_logo_kit(tmp_path: Path) -> None:
         "docs/images/brand/swarmcns-wordmark-color.svg",
         "docs/images/brand/swarmcns-wordmark-reversed.svg",
         "docs/images/brand/swarmcns-favicon-cns.svg",
+        "docs/images/brand/swarmcns-favicon-splat.svg",
+        "docs/images/brand/favicon.ico",
         "plugins/antigravity-swarmcns/assets/logo.svg",
         "plugins/claude-swarmcns/.claude-plugin/icon.png",
     ):

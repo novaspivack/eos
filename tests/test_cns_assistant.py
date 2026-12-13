@@ -25,13 +25,17 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.0.0 capabilities."""
-    assert CNS_VERSION == "2.0.0"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.0.1 capabilities."""
+    assert CNS_VERSION == "2.0.1"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
         "Fair Source (`FSL-1.1-Apache-2.0`)",
         "AGPL-3.0-only",
+        "check_receipt_integrity()",
+        "install-claim-hook",
+        "prefix_fallback",
+        "reclaim_liveness",
         "cns",
         "plugins/agent-plugin/",
         "modules/trackers/",
