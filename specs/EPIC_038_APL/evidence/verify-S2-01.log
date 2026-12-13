@@ -1,0 +1,24 @@
+EOS Verification Receipt (v2.0.1)
+Card: S2-01
+Epic: EPIC_038_APL
+Agent: trial-runner
+Git HEAD: d246e2c23668035c3c21476b60064380f9d9af08
+Owned Files SHA-256: sha256:d27a0ba27f6294ac9ad8a4346ca348f4d9ef2171549848558f2d3d764e078b70
+Writer Tool: antigravity
+Command: /usr/bin/python3 -c 'from pathlib import Path; t=Path('"'"'specs/EPIC_038_APL/evidence/EMPIRICAL_TRIAL_REPORT.md'"'"').read_text(); assert len(t)>2000 and '"'"'/Users/'"'"' not in t'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T15:44:36Z
+Finished (UTC): 2026-12-13T15:44:36Z
+Duration (s): 0.031
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-c", "from pathlib import Path; t=Path('specs/EPIC_038_APL/evidence/EMPIRICAL_TRIAL_REPORT.md').read_text(); assert len(t)>2000 and '/Users/' not in t"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=0)
+Holdout Gate: NONE
+
+--- STDOUT ---
+
+
+--- STDERR ---
+

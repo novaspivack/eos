@@ -1,0 +1,24 @@
+EOS Verification Receipt (v2.0.1)
+Card: S2-04
+Epic: EPIC_038_APL
+Agent: audit-ux
+Git HEAD: 073874685e96f5a05c209d6c88e9ec615af116bc
+Owned Files SHA-256: sha256:a8a38d96cc6da3c407f3e9c75c84a26c3ea758bf6dea13232a27eb68d05664e8
+Writer Tool: antigravity
+Command: /usr/bin/python3 -c 'from pathlib import Path; t=Path('"'"'specs/EPIC_038_APL/evidence/DISCOVERABILITY_AND_UX_AUDIT.md'"'"').read_text(); assert len(t)>2000 and '"'"'/Users/'"'"' not in t'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T15:48:30Z
+Finished (UTC): 2026-12-13T15:48:30Z
+Duration (s): 0.033
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-c", "from pathlib import Path; t=Path('specs/EPIC_038_APL/evidence/DISCOVERABILITY_AND_UX_AUDIT.md').read_text(); assert len(t)>2000 and '/Users/' not in t"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=0)
+Holdout Gate: NONE
+
+--- STDOUT ---
+
+
+--- STDERR ---
+

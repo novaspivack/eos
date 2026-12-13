@@ -1,0 +1,24 @@
+EOS Verification Receipt (v2.0.1)
+Card: S2-02
+Epic: EPIC_038_APL
+Agent: audit-breakers
+Git HEAD: 073874685e96f5a05c209d6c88e9ec615af116bc
+Owned Files SHA-256: sha256:5abd8d60220498428b5c1dccc6141027311959b079c7d4ae6ee3e6acf9be9817
+Writer Tool: antigravity
+Command: /usr/bin/python3 -c 'from pathlib import Path; t=Path('"'"'specs/EPIC_038_APL/evidence/BREAKERS_AND_REPORTING_AUDIT.md'"'"').read_text(); assert len(t)>2000 and '"'"'/Users/'"'"' not in t'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-13T15:48:12Z
+Finished (UTC): 2026-12-13T15:48:12Z
+Duration (s): 0.029
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-c", "from pathlib import Path; t=Path('specs/EPIC_038_APL/evidence/BREAKERS_AND_REPORTING_AUDIT.md').read_text(); assert len(t)>2000 and '/Users/' not in t"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=0)
+Holdout Gate: NONE
+
+--- STDOUT ---
+
+
+--- STDERR ---
+
