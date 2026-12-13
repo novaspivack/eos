@@ -228,17 +228,17 @@ Run SwarmCNS's read-only board and queue commands via the Global Trusted CLI aga
 
 #### (b) Built-In SwarmCNS MCP Server Over `stdio` (`--profile readonly` vs. Default `core`)
 
-Start SwarmCNS's zero-dependency `stdio` MCP server locally on your machine with `--profile readonly` (`33` read-only tools, zero writes) while keeping mutations and card claims approval-gated — or use the compact **`core`** profile (`20` tools, the default for `cns-mcp` / `cns mcp serve` when `--profile` is omitted) alongside `owner_readonly` (`33`), `inbox_only` (`2`), `cos` (`68`), and `full` (`70`):
+Start SwarmCNS's zero-dependency `stdio` MCP server locally on your machine with `--profile readonly` (`34` read-only tools, zero writes) while keeping mutations and card claims approval-gated — or use the compact **`core`** profile (`20` tools, the default for `cns-mcp` / `cns mcp serve` when `--profile` is omitted) alongside `owner_readonly` (`34`), `inbox_only` (`2`), `cos` (`69`), and `full` (`71`):
 
 ```sh
-# Start the local read-only MCP stdio server on your workstation (33 read-only tools)
+# Start the local read-only MCP stdio server on your workstation (34 read-only tools)
 ~/.cns/bin/cns --repo <path-to-repo> mcp serve --profile readonly
 
 # Or start the compact default core MCP profile (20 tools: 10 read, 2 intake, 6 CoS write, 2 claim/release)
 ~/.cns/bin/cns --repo <path-to-repo> mcp serve --profile core
 ```
 
-The `--profile readonly` server exposes all 33 read-only SwarmCNS tools (zero writes), whereas `--profile core` narrows the tool surface to `20` core tools (`10` read, `2` intake [`cns_intake_add`, `cns_intake_resolve`], `6` CoS write, and `2` execution claim/release tools; `HUMAN_ONLY_ESCAPE_TOOLS` stay blocked across every profile):
+The `--profile readonly` server exposes all 34 read-only SwarmCNS tools (zero writes), whereas `--profile core` narrows the tool surface to `20` core tools (`10` read, `2` intake [`cns_intake_add`, `cns_intake_resolve`], `6` CoS write, and `2` execution claim/release tools; `HUMAN_ONLY_ESCAPE_TOOLS` stay blocked across every profile):
 
 | Tool Category | Exposed Read-Only Tools (`readonly` Profile) |
 | :--- | :--- |

@@ -297,6 +297,6 @@ SwarmCNS enforces fail-closed boundaries so sensitive private cards and dirty wo
 gh attestation verify dist/*.whl --repo swarmcns/swarmcns
 ```
 
-- **Related Reading:** See [Architecture & Operating Limits](docs/ARCHITECTURE.md) for concurrency boundaries and [Verification Report](docs/VERIFICATION.md) for all 63 Lean 4 modules (`550` public theorems, `462` `decide`, `714` total, `0 sorry`, `0 axiom`) and 10 TLA+ models (`20` configs).
+- **Related Reading:** See [Architecture & Operating Limits](docs/ARCHITECTURE.md) for concurrency boundaries and [Verification Report](docs/VERIFICATION.md) for all 64 Lean 4 modules (`561` public theorems, `472` `decide`, `725` total, `0 sorry`, `0 axiom`) and 11 TLA+ models (`22` configs).
 
 [↑ Back to Top](#table-of-contents)

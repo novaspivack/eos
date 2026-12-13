@@ -1,7 +1,7 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: c7341726d61fe6bdc83a06d9394b8366b2682178f028ed783a155fb740d45453 -->
+<!-- cns-i18n-source-sha256: e579521d8a1fabd3e8f07deefa02259ed4cf7110124b7a9025661a05b8c1b30d -->
 
-# Início rápido do SwarmCNS™ (2 minutos — `v2.1.0`)
+# Início rápido do SwarmCNS™ (2 minutos — `v2.2.0`)
 
 > [!TIP]
 > **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **O SwarmCNS é o sistema nervoso agêntico.**
 > **Uma camada inovadora de coordenação multiplataforma para agentes de IA e enxames.**
 
-**Potencialize em menos de dois minutos os agentes de programação com IA pelos quais você já paga — com zero servidor na nuvem, zero banco de dados e zero chaves de API obrigatórias.** Seus modelos de código e IDEs são os **cérebros**; o **SwarmCNS (CNS)** os conecta em arquivos Git simples dentro do seu repositório, oferecendo a agentes isolados entre chats, IDEs e máquinas memória compartilhada, reflexos locais de `$0`, coordenação à prova de colisões e homeostase de segurança. **Núcleo enxuto por padrão — todas as personas, equipes, fluxos de trabalho componíveis, painéis, portões e roteamento de modelos são 100% opt-in.** Este guia atende tanto avaliadores de primeira viagem experimentando a vitrine incluída quanto engenheiros configurando qualquer um dos sete fluxos de trabalho do SwarmCNS (veja [CHANGELOG.md](../../CHANGELOG.md#210--2026-12-13) para notas da versão `v2.1.0`).
+**Potencialize em menos de dois minutos os agentes de programação com IA pelos quais você já paga — com zero servidor na nuvem, zero banco de dados e zero chaves de API obrigatórias.** Seus modelos de código e IDEs são os **cérebros**; o **SwarmCNS (CNS)** os conecta em arquivos Git simples dentro do seu repositório, oferecendo a agentes isolados entre chats, IDEs e máquinas memória compartilhada, reflexos locais de `$0`, coordenação à prova de colisões e homeostase de segurança. **Núcleo enxuto por padrão — todas as personas, equipes, fluxos de trabalho componíveis, painéis, portões e roteamento de modelos são 100% opt-in.** Este guia atende tanto avaliadores de primeira viagem experimentando a vitrine incluída quanto engenheiros configurando qualquer um dos sete fluxos de trabalho do SwarmCNS (veja [CHANGELOG.md](../../CHANGELOG.md#220--2026-12-13) para notas da versão `v2.2.0`).
 
 > [!NOTE]
 > A versão em [inglês (`QUICKSTART.md`)](../../QUICKSTART.md) é a fonte canônica de referência; contribuições via PR de falantes nativos são bem-vindas.
@@ -576,6 +576,7 @@ python3 cns/epic.py orchestrator skeptic --solo --json
 # Módulos opcionais (quando ativados via --with-module), Autopilot/Reflex/Skills/ACP, webhooks assinados, plugins de IDE e decks de destaque da UI
 python3 cns/epic.py autopilot status --json
 python3 cns/epic.py autopilot report --since 24h --history 10 --json
+python3 cns/epic.py autopilot unquarantine --all --json
 python3 cns/epic.py autopilot budget --json
 python3 cns/epic.py reflex eval --dry-run --json
 python3 cns/epic.py skills list --json

@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.1.0 capabilities."""
-    assert CNS_VERSION == "2.1.0"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.2.0 capabilities."""
+    assert CNS_VERSION == "2.2.0"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,7 +46,12 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "64 Lean 4 modules with `559` public theorems",
+        "64 Lean 4 modules with `561` public theorems",
+        "CnsSwarmAutopilotBridge.tla",
+        "cns autopilot unquarantine",
+        "antigravity-swarm",
+        "--llm-proxy",
+        "--allow-shared-epic",
         "IntakeRoutingGateMatrix.lean",
         "framework/cns_routing.py",
         "framework/cns_gc.py",
@@ -277,8 +282,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "DOC-01`..`DOC-21",
         "`34` readonly / `34` owner_readonly / `2` inbox_only / `20` core / `69` cos / `71` full",
         "64 Lean 4",
-        "559",
-        "10 TLA+",
+        "561",
+        "11 TLA+",
+        "cns autopilot unquarantine",
+        "antigravity-swarm",
         "16` `--client` presets",
         "8` `cns://` resources",
         "cns_recall_related",

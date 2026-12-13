@@ -3,7 +3,7 @@
   "name": "ai.swarmcns/swarmcns",
   "title": "SwarmCNS",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "websiteUrl": "https://swarmcns.ai",
   "repository": {
     "url": "https://github.com/swarmcns/swarmcns",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "swarmcns",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -30,7 +30,7 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: core (20 tools, cns-mcp default), readonly (33 tools), owner_readonly (33 tools), inbox_only (2 intake tools), cos (68 tools), or full (70 tools).",
+          "description": "Least-privilege MCP profile: core (20 tools, cns-mcp default), readonly (34 tools), owner_readonly (34 tools), inbox_only (2 intake tools), cos (69 tools), or full (71 tools).",
           "default": "core",
           "choices": [
             "core",
@@ -56,23 +56,23 @@
             "description": "Compact default cns-mcp profile (10 read, 2 intake, 6 CoS write, 2 claim/release)."
           },
           "readonly": {
-            "tools": 33,
+            "tools": 34,
             "description": "Read-only portfolio, epic, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection."
           },
           "owner_readonly": {
-            "tools": 33,
-            "description": "Owner read-only surface (same 33 read-only inspection tools without mutations)."
+            "tools": 34,
+            "description": "Owner read-only surface (same 34 read-only inspection tools without mutations)."
           },
           "inbox_only": {
             "tools": 2,
             "description": "Blind intake drop & creator-scoped resolve profile (cns_intake_add, cns_intake_resolve; zero read or execution access)."
           },
           "cos": {
-            "tools": 68,
+            "tools": 69,
             "description": "Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification."
           },
           "full": {
-            "tools": 70,
+            "tools": 71,
             "description": "Full local operator surface; human-only constitutional security escapes remain excluded."
           }
         }

@@ -96,7 +96,7 @@ Why user-level registration matters:
 
 ### Step 2: Generate Client Configuration in One Command
 
-`cns mcp config` prints ready-to-paste configuration JSON (or TOML for Codex) without writing any files into the target repository. When `--profile` is omitted, `cns-mcp` and `cns mcp serve` default to the compact **20-tool `core` profile** (`CORE_PROFILE_TOOLS`), while `--profile cos` (`68` tools) and `--profile full` (`70` tools) remain explicit opt-ins:
+`cns mcp config` prints ready-to-paste configuration JSON (or TOML for Codex) without writing any files into the target repository. When `--profile` is omitted, `cns-mcp` and `cns mcp serve` default to the compact **20-tool `core` profile** (`CORE_PROFILE_TOOLS`), while `--profile cos` (`69` tools) and `--profile full` (`71` tools) remain explicit opt-ins:
 
 ```sh
 # 1. Default compact 20-tool core profile (lowest LLM context footprint)
@@ -144,7 +144,7 @@ To launch the server directly for manual testing or custom process supervisors:
 # Start the stdio MCP server directly (--repo works before or after mcp; defaults to --profile core)
 ~/.cns/bin/cns --repo /path/to/your-repo mcp serve --agent core-agent
 
-# Or pass an explicit profile such as cos (68 tools) or full (70 tools)
+# Or pass an explicit profile such as cos (69 tools) or full (71 tools)
 ~/.cns/bin/cns --repo /path/to/your-repo mcp serve --profile cos --agent cos-agent
 ```
 
@@ -369,12 +369,12 @@ SwarmCNS splits MCP access into six least-privilege profiles (with the compact 2
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `33` tools | Executive briefings, hybrid recall (`cns_recall_related`), model router inspection (`cns_models_status`), Autopilot/Reflex/Skills inspection (`cns_autopilot_status`, `cns_reflex_status`, `cns_skills_status`, `cns_skills_catalog_search`), cross-repo status (`cns_cross_repo_status`), `L0..L4` mandate check (`cns_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`owner_readonly`** | `read` (incl. owner private streams) | `33` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
+| **`readonly`** | `read` | `34` tools | Executive briefings, one-call Autopilot status digests (`cns_autopilot_report`), hybrid recall (`cns_recall_related`), model router inspection (`cns_models_status`), Autopilot/Reflex/Skills inspection (`cns_autopilot_status`, `cns_reflex_status`, `cns_skills_status`, `cns_skills_catalog_search`), cross-repo status (`cns_cross_repo_status`), `L0..L4` mandate check (`cns_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`owner_readonly`** | `read` (incl. owner private streams) | `34` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
 | **`inbox_only`** | `inbox_intake` | `2` tools | Blind external intake & creator-scoped closeout (`cns_intake_add`, `cns_intake_resolve`) — drops quarantined `INB-*` items into Stream #1 `Inbox` and lets the same authenticated bot/token close its own replied items with a note & `http(s)` `reply_url`, while denying all reads, `cos_write`, `execution_claim`, and `human_only_escape` |
 | **`core`** *(default)* | `CORE_PROFILE_TOOLS` (`read` + `inbox_intake` + `cos_write` + `execution_claim`) | `20` tools | Compact everyday coding and swarm surface (`cns-mcp` / `cns mcp serve` default): `10` read (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_board_snapshot`, `cns_validate`, `cns_check_pr_proof`, `cns_verify_repo`, `cns_trust_status`), `2` intake (`cns_intake_add`, `cns_intake_resolve`), `6` CoS write (`cns_new_card`, `cns_bug`, `cns_comment`, `cns_inbox_add`, `cns_board_post`, `cns_checkpoint`), and `2` claim/release (`cns_claim`, `cns_release`) |
-| **`cos`** | `read` + `inbox_intake` + `cos_write` | `68` tools | Full Chief of Staff orchestration — carding work, quarantined intake drops & resolution, external skill proposal quarantine (`cns_skills_propose_external`), atomic card promotion, safe worktree GC & `cns rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`cns_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
-| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `70` tools | Full operator surface adding `cns_claim` and `cns_release` alongside every `cos` tool |
+| **`cos`** | `read` + `inbox_intake` + `cos_write` | `69` tools | Full Chief of Staff orchestration — carding work, quarantined intake drops & resolution, external skill proposal quarantine (`cns_skills_propose_external`), atomic card promotion, safe worktree GC & `cns rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`cns_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
+| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `71` tools | Full operator surface adding `cns_claim` and `cns_release` alongside every `cos` tool |
 
 #### Extending MCP Tools Safely via `cns_extensions` SPI (`framework/cns_extensions.py`)
 
@@ -388,7 +388,7 @@ External packages depending on `swarmcns` can register domain-specific MCP tools
 
 When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (or sibling IDE MCP config), never co-mount root-write `filesystem` or `git` MCP servers alongside `/freeze` or read-only personas (`can_edit_code: false`). Both `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` automatically: it stays silent when no repo `.mcp.json` exists and emits actionable warnings when an unrestricted sibling `filesystem`/`git` server could bypass SwarmCNS edit fences. Prefer scoped read-only mounts or SwarmCNS's own least-privilege MCP profiles (`core` / `readonly` / `cos`).
 
-#### Complete Tool Matrix (`70` Tools)
+#### Complete Tool Matrix (`71` Tools)
 
 | Tool Name | Tier | `readonly` | `owner_readonly` | `inbox_only` | `cos` | `full` | Key Parameters / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -413,6 +413,7 @@ When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (o
 | `cns_finops_leaderboard` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
 | `cns_recall_related` | `read` | Yes | Yes | No | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
 | `cns_autopilot_status` | `read` | Yes | Yes | No | Yes | Yes | `profile`, `exclude_private`, `limit`, `include_inactive` (clamped profile, Green/Amber/Orange/Red budget band, kill-switch, agents, `ResultsLedger`) |
+| `cns_autopilot_report` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `since`, `history`, `exclude_private` (one-call `$0` status digest, 4-tier escalation state, and 4-part Stop-and-Ask summary) |
 | `cns_reflex_status` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `exclude_private`, `include_events` (`$0` reflex rules, bounded state, dry-run wakeup recommendations) |
 | `cns_models_status` | `read` | Yes | Yes | No | Yes | Yes | `surface`, `exclude_private` (effective per-task LLM router profiles, fallbacks, USD caps, and circuit breakers; never echoes raw keys) |
 | `cns_skills_status` | `read` | Yes | Yes | No | Yes | Yes | `exclude_private`, `limit` (`<untrusted_skill_observation>`-fenced observations + SHA-256-verified admitted skills) |

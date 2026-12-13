@@ -1,6 +1,6 @@
 # SwarmCNS™ Rigorous Design Methodology (`/cns-design`) Handbook
 
-Design clean, accessible user interfaces, developer workflows, APIs, and schema simplifications without ceremony bloat using SwarmCNS's **`/cns-design` native slash command** (one of **16 `/cns*` slash commands** and **17 skills** including `cns-workflow`) alongside its companion YAML templates and blueprints.
+Design clean, accessible user interfaces, developer workflows, APIs, and schema simplifications without ceremony bloat using SwarmCNS's **`/cns-design` native slash command** (one of **17 `/cns*` slash commands** and **18 skills** including `cns-workflow` and `/cns-autopilot`) alongside its companion YAML templates and blueprints.
 
 ## Table of Contents
 
@@ -280,7 +280,7 @@ python3 cns/epic.py teams enable design_studio
 ## Related Documentation
 
 - **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `28` templates, `19` blueprints (including `design-direction-sprint`), and `9` mandates.
-- **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `16` native `/cns*` slash commands (`17` skills) across IDEs.
+- **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `17` native `/cns*` slash commands (`18` skills) across IDEs.
 - **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye/Align audits, and phased handoffs.
 - **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `product_designer`, the `design_studio` team, and the `design-to-delivery` workflow.
 

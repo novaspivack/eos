@@ -1,6 +1,6 @@
 # SwarmCNS™ Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **SwarmCNS `v2.1.0`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **SwarmCNS `v2.2.0`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how SwarmCNS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -226,12 +226,12 @@ Cards support **13 opt-in Specialist Personas** (`framework/cns_templates/person
 
 SwarmCNS's core security and concurrency invariants are verified across four stacked layers:
 
-| Layer | Technology | Current Verified Coverage (`v1.10.4`) |
+| Layer | Technology | Current Verified Coverage (`v2.2.0`) |
 | :--- | :--- | :--- |
 | **1. Static CI Ratchets** | `scripts/check_cns_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, zero GC deletions, extension escape-wall, constitution & anchor ratchets |
-| **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + `2,593` tests | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, and deterministic Eval Regression Gates |
-| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, `v4.14.0`, zero `sorry` / zero `axiom`) | **64 modules / 559 public theorems** (`471` public `decide`, `164` private, `723` total) exported directly from live Python |
-| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **10 models / 20 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,992,338` Fixed / `2,994,940` total states) |
+| **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + `2,900+` tests | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, `$0` Advanced Test Lab, 20–50 agent chaos scale sims, and deterministic Eval Regression Gates |
+| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, `v4.14.0`, zero `sorry` / zero `axiom`) | **64 modules / 561 public theorems** (`472` public `decide`, `164` private, `725` total) exported directly from live Python |
+| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **11 models / 22 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,992,474` Fixed states) |
 
 - **Learn more:** [Formal Verification Handbook](handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Verification Record](VERIFICATION.md)
 
@@ -290,7 +290,7 @@ SwarmCNS enforces a strict **Non-Autopilot Zero-Tax default** (`is_governance_co
 
 ### 6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal, Periodic Status Digests & `<= 5s` Global Kill-Switch
 
-`framework/cns_autopilot_kernel.py` and optional `modules/autopilot/` enforce Layer-1 `allow:`/`deny:` lattices (`basic`/`engineer` clamped by `master_policy.yaml`), Green/Amber/Orange/Red budget pacing + `$0.50` per-slot budget reservations, the **4-Phase Journal** (exit `0` cannot mark `done` directly without diff-size checks, fresh `HEAD` receipt, and Cross-Model audit), `3A` self-heal oscillation/monotonic/churn breakers, `3B–3C` Canary/Cooloff/watchdog, `3D` guarded Draft Auto-PR via `cns_remote_transport.py`, persona/model routing (`resolve_headless_worker_model_route()` + `CNS_MODEL_*` env wiring), `autopilot.cognitive_methodologies` (`recommend_only` default, `Green`-budget-gated non-recursive `auto_spawn`), fail-closed `awaiting:` human-gate shielding, bounded `--kind consult` (`consult_before_reject`), durable `$0` periodic status digests (`cns autopilot report`, `cns_autopilot_report`, `autopilot_status_digest` webhook, and Dashboard **Modules → Autopilot** Status Digest + 4-part Stop-and-Ask banner + `$0` Dry-Run Preview), **Autonomy Levels 0–5** (`examples/advanced-test-lab/` safe `$0` lab), and the `<= 5s` `os.killpg` global kill-switch (`CnsAutopilotKillSwitch.tla`, `CnsAutopilotSelfHealLoop.tla`).
+`framework/cns_autopilot_kernel.py` and optional `modules/autopilot/` enforce Layer-1 `allow:`/`deny:` lattices (`basic`/`engineer` clamped by `master_policy.yaml`), Green/Amber/Orange/Red budget pacing + atomic `budget_reservations.json` slots, the **4-Phase Journal** (exit `0` cannot mark `done` directly without diff-size checks, fresh `HEAD` receipt, and Cross-Model audit), `3A` self-heal oscillation/monotonic/churn breakers, `3B–3C` Canary/Cooloff/watchdog (`idle_stdout_stall` / `repetitive_output_loop` cross-checked against worktree mtime), persistent poison-card quarantine (`card_quarantine.json` + `cns autopilot unquarantine`) + consecutive epic failure fuse (`max_consecutive_failures=3`), session-scoped `--max-cost-usd`/`--max-cards`/`--max-wall-minutes` caps + real runner cost parsing, Option-1 epic-scoped multi-Autopilot (`autopilot_<epic_slug>.lock` + `--allow-shared-epic`), multi-user Remote Git CAS Leases + wave-boundary `sync_board()`, opt-in parent-process loopback `--llm-proxy` (`127.0.0.1` + `CNS_RUN_TOKEN`), `3D` guarded Draft Auto-PR via `cns_remote_transport.py`, persona/model routing (`resolve_headless_worker_model_route()` + `CNS_MODEL_*` env wiring), `autopilot.cognitive_methodologies`, fail-closed `awaiting:` human-gate shielding, bounded `--kind consult`, durable `$0` periodic status digests (`cns autopilot report`, `cns_autopilot_report`, `autopilot_status_digest` webhook, 4-tier escalation matrix, and Dashboard **Modules → Autopilot** Status Digest + 4-part Stop-and-Ask banner + `$0` Dry-Run Preview), opt-in **Antigravity `/swarm` Wave Supervisor Bridge** (`antigravity-swarm`, `1,600`-state `ControlLoopAuthorityGateMatrix.lean`, `CnsSwarmAutopilotBridge.tla`), **Autonomy Levels 0–5** (`examples/advanced-test-lab/` safe `$0` lab), and the `<= 5s` `os.killpg` global kill-switch (`CnsAutopilotKillSwitch.tla`, `CnsAutopilotSelfHealLoop.tla`).
 
 - **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
 
@@ -478,6 +478,6 @@ SwarmCNS enforces **4 repository postures** (`public`, `private_may_publish`, `p
 
 ---
 
-*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 45 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (106 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
+*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 46 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (106 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
 
 [↑ Back to Top](#table-of-contents)

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 2998a1418f2343e973ebce86647ef33267791216ddf0ce51209cfd7348c9086e -->
+<!-- cns-i18n-source-sha256: 59daa169eb99a9605daf0a81cf9125c4ec14e16515dc0d1df9667f9dc2499a12 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source・Git ネイティブなマルチエージェント OS
 
@@ -95,7 +95,7 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
    - [3. Metaswarm（チャット・IDE・マシンを横断するスウォームのスウォーム）](#3-metaswarmチャットideマシンを横断するスウォームのスウォーム)
    - [4. オプションのインテリジェント憲法自律実行（Autopilot）](#4-オプションのインテリジェント憲法自律実行autopilot)
    - [5. ドメインファクトリーと特化型ユースケース](#5-ドメインファクトリーと特化型ユースケース)
-2. [`v2.1.0` の新機能](#v210-の新機能)
+2. [`v2.2.0` の新機能](#v220-の新機能)
 3. [フルセットアップ・公式 IDE プラグイン・安全なアップグレード](#フルセットアップ公式-ide-プラグイン安全なアップグレード)
 4. [コア語彙と運用モデル](#コア語彙と運用モデル)
 5. [Metaswarm・マルチ IDE・マルチユーザーセキュリティ](#metaswarmマルチ-ideマルチユーザーセキュリティ)
@@ -183,17 +183,19 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 
 ---
 
-## `v2.1.0` の新機能
+## `v2.2.0` の新機能
 
-**`v2.1.0`：マルチストリーム取り込みルーティング、出荷済みカード GC（`DOC-21`）、コンパクト `core` MCP プロファイル、コア拡張 SPI & 50 エージェント規模 Test Lab** *（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13) · [インストールガイド](../../docs/INSTALLATION.md) · [検証レポート](../../docs/VERIFICATION.md)）*：
+**`v2.2.0`：Autopilot v2.2 無人実行の信頼性向上、マルチユーザーリモートリース、エピック単位の並列制御、Antigravity `/swarm` ウェーブブリッジ、`/cns-autopilot` & Zero-Tax オーケストレーション UI** *（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13) · [インストールガイド](../../docs/INSTALLATION.md) · [検証レポート](../../docs/VERIFICATION.md)）*：
 
 > **デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。**
 
-- **マルチストリーム取り込みルーティング & Cloudflare Worker ジェネレーター：** `$0` Reflex ルール、オプトインのローカル LLM ルーター、および `cns intake render-worker` により、受信メール（`support@`、`inquiries@`、`ideas@`、`notes@`、`+cns-inbox-<stream>`）と MCP 取り込みを専用受信箱や非コードストリームへ振り分けます（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。`96` 状態で形式検証済みです（`IntakeRoutingGateMatrix.lean`）。
-- **非破壊的な出荷済みカード GC（`DOC-21`、`cns gc --shipped`） & `14` ロケール設定 UI：** ファイル削除ゼロのまま、未クローズの古い出荷済みエピック・リリースゲートカード・関連出荷済みカードを検出してクリーンに閉じ、全 `2,472` UI キー × `14` ロケール対応のルーティング & GC ダッシュボード設定を提供します（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
-- **アップグレード堅牢化、コンパクト `core` MCP（`20` ツール）、`cns_intake_resolve`、拡張 SPI & Test Lab：** `install.py --upgrade` と `cns doctor --fix` が不要な旧 v1.x ファイルを自動削除し、管理対象ルールブロックを更新し（`DOC-02`）、FinOps 価格表を正規化します（`DOC-15`、`codex-auto-review` と `gpt-6.3-astra` を含む）。さらに `cns-mcp` は `20` ツールのコンパクトな `core` プロファイルをデフォルトとし（`--profile cos` `69` / `--profile full` `71`）、`cns_intake_resolve` と `cns intake resolve` により認証済み `inbox_only` ボットが自身が作成した返信済みカードを安全にクローズでき、`cns_extensions.py` がオーバーヘッドゼロの拡張 SPI を開放し、`examples/advanced-test-lab/` に `$0` 7+1 Test Lab と 20〜50 エージェントのカオス規模ハーネスを同梱しました（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
+- **定期的な `$0` ステータス報告、4 段階エスカレーション & 強化サーキットブレーカー：** `cns autopilot report`、`cns_autopilot_report` MCP（`6` プロファイルで `34/34/2/20/69/71` ツール）、および `autopilot_status_digest` Webhook 経由で `0o600` `.cns-local/autopilot_status_log.jsonl` と `AUTOPILOT_STATUS.md` に要約を記録；ターン中ストール検知、毒丸カード隔離（`cns autopilot unquarantine`）、連続失敗ヒューズ、およびセッション上限（`--max-cost-usd`、`--max-cards`、`--max-wall-minutes`）を備え、4 部構成の Stop-and-Ask ハンドオフと実コスト解析を提供します（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
+- **マルチユーザーリモート Git CAS リース、エピック単位の並列 Autopilot、ループバック LLM プロキシ & Antigravity `/swarm` ブリッジ：** リモート Git CAS リースとウェーブ境界ボード同期により複数クローンの Autopilot を安全に協調させ（`multi_user` デフォルト、ソロは 100% ローカル優先）、独立エピックを並列実行（共有時は `--allow-shared-epic`）、オプションの `--llm-proxy`（`127.0.0.1` + `CNS_RUN_TOKEN`）でキーを分離し、強化版 **`1,600` 状態** `ControlLoopAuthorityGateMatrix.lean`（`64` Lean 4 モジュール / `561` 公開 / `725` 総定理、`0 sorry`）と `CnsSwarmAutopilotBridge.tla`（`11` TLA+ モデル / `22/22` TLC 設定）に裏付けられた `antigravity-swarm` を提供します（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
+- **`/cns-autopilot`（第 `18` スキル / 第 `17` スラッシュコマンド）、自律レベル 0–5 & 14 ロケール UI：** 事前確認付き `/cns-autopilot` を 10 IDE に提供し、**自律レベル 0–5** と **ランブック 8**（`examples/advanced-test-lab/`）、強化版 **Modules → Autopilot** UI、全 `14` ロケール対応の Zero-Tax 読み取り専用 **Personas / Teams / Panels / Workflows** ビュー、および 6 件のコア信頼性修正を含みます（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
 
-### 最近のリリース（`v1.9.3`–`v2.0.1`）
+### 最近のリリース（`v1.9.3`–`v2.1.0`）
+
+- **`v2.1.0`：** マルチストリーム MCP／メール取り込みルーティング（`cns_routing.py`、`IntakeRoutingGateMatrix.lean` `96` 状態）とマルチアドレス Cloudflare Email Worker 生成器、非破壊的な出荷済みカード GC（`DOC-21`、`cns gc --shipped`）、コンパクト `20` ツールデフォルト `core` MCP プロファイルと作成者限定 `cns_intake_resolve`、コア拡張 SPI（`cns_extensions.py`）、オプトインのゼロテレメトリ登録ポータル（`https://updates.swarmcns.ai`）、`install.py --upgrade` & `cns doctor --fix` 強化、および同梱可能な 7+1 `$0` Advanced Test Lab と 20–50 エージェント規模カオスベンチマーク（[`CHANGELOG.md#210--2026-12-13`](../../CHANGELOG.md#210--2026-12-13)）。
 
 - **`v2.0.1`：** 統一された厳格 PR レシート整合性、diff レベルのテスト弱体化ヒューリスティック、オプトインのローカルクレーム範囲フック、未計測／未設定モデルに対する誠実な FinOps CLI 出力、交互 `A/B/A/B` リトライループ検出、単調増加の Owner Inbox `Acked At` アンカー、構造化 `StaleClaimEpochError` & 4 シグナル生存診断、およびコーラル×ネイビーの Neural Splat ブランド刷新（[`CHANGELOG.md#201--2026-12-13`](../../CHANGELOG.md#201--2026-12-13)）。
 
@@ -673,8 +675,8 @@ SwarmCNS 組み込みの `$0` オフラインローカルモードを使うか�
 
 **インストールされた利用者側 `cns/` コピーは、厳格に依存関係ゼロ（Python 3.10+ 標準ライブラリ + `PyYAML` のみ）を維持します。** 一方 SwarmCNS ソースリポジトリ内部では、重要なロック、並行処理プロトコル、セキュリティ境界が CI 上の 4 つの層で機械的に検査されています（[形式 CI ワークフロー](../../.github/workflows/formal.yml) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [検証記録](../../docs/VERIFICATION.md#formal-proof--benchmark-inventory)）：
 
-- **TLA+ 並行処理モデル：** 10 個の網羅的 TLC モデル（`2,992,338` 通過状態）により、デッドロックフリーのロッキング、アトミックなカードクレーム、一時停止／再開の因果的優位性、招待取り消し、クロスリポジトリ CSRF 分離、worktree リワインドエポック、キルスイッチと自己修復ループ、古いロック回復、ポリシーエポックブロック、およびリモート CAS リースが証明されています。各通過スペックは、不変条件が実際の並行レースを捕捉することを確認する意図的に壊された反例と対になっています。
-- **Lean 4 決定マトリクス証明：** 稼働中の Python セキュリティ・ガバナンス・認可テーブルが **64 個の Lean 4 モジュール（`559` の公開定理**、`471` `decide`、`164` 非公開、`723` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）へ自動エクスポートされ、PR ごとに乖離を検査します。
+- **TLA+ 並行処理モデル：** 11 個の網羅的 TLC モデル（`2,992,474` 通過状態、`22/22` Fixed+Buggy 設定）により、デッドロックフリーのロッキング、アトミックなカードクレーム、一時停止／再開の因果的優位性、招待取り消し、クロスリポジトリ CSRF 分離、worktree リワインドエポック、キルスイッチと自己修復ループ、古いロック回復、ポリシーエポックブロック、リモート CAS リース、および Autopilot `/swarm` 監視所有権が証明されています。各通過スペックは、不変条件が実際の並行レースを捕捉することを確認する意図的に壊された反例と対になっています。
+- **Lean 4 決定マトリクス証明：** 稼働中の Python セキュリティ・ガバナンス・認可テーブルが **64 個の Lean 4 モジュール（`561` の公開定理**、`472` `decide`、`164` 非公開、`725` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）へ自動エクスポートされ、PR ごとに乖離を検査します。
 - **静的 AST & セキュリティラチェット：** サブ秒の標準ライブラリ検査により、依存関係ゼロ純粋性、モジュール分離、安全なシリアライズ、HTTP Host/CSRF/SSRF ガード、プライバシーとシークレット漏洩保護、憲法不変性、CI サプライチェーン固定、および 14 言語 UI（`2,472` キー × `14` ロケール）と形式モデルの同期を強制します。
 - **シード済みカオスファジング、Eval ゲート & ライブ競合 E2E：** 決定論的トレース＆UI レデューサファザー、定量的評価回帰ゲート、ライブ 6 プロセス OS 衝突シミュレーター（`623` 並列操作・違反ゼロ）、12 エージェント worktree 負荷ラボ、8 スイート `$0` Advanced Test Lab、および 20〜50 エージェント POSIX `flock` + `--chaos` 規模ベンチマークが実ディスクとブラウザ挙動をエンドツーエンドで検証します。
 
@@ -701,20 +703,21 @@ python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
 
 #### TLA+ / TLC 並行処理モデル（[`formal/tla/`](../../formal/tla/) · [`scripts/run_tlc.py`](../../scripts/run_tlc.py)）
 
-| モデル | 検証結果（`10` モデル / `20` 設定、`2,992,338` Fixed 状態） |
+| モデル | 検証結果（`11` モデル / `22` 設定、`2,992,474` Fixed 状態） |
 | :--- | :--- |
 | `CnsClaimReorder.tla` | `11,448` 状態 **PASS**（`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`）；`_Buggy` は `22` 状態で `NoNestedLockDeadlock` を捕捉 |
 | `CnsControlSync.tla` | `2,922,408` 状態 **PASS**（`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`）；`_Buggy` は `1,824` 状態で `PauseBeatsConcurrentResume` を捕捉 |
 | `CnsCommunityApplicationFlow.tla` | `401` 状態 **PASS**；`_Buggy` は `192` 状態で `RevokedNeverReplaysInvite` を捕捉 |
 | `CnsPortfolioCsrfIsolation.tla` | `270` 状態 **PASS**；`_Buggy` は `39` 状態で `NoCrossRepoCsrfMutation` を捕捉 |
 | `CnsRemoteCasLease.tla` | `4,568` 状態 **PASS**；`_Buggy` は `24` 状態で `InvSingleActiveFencedWriter` 違反を捕捉 |
+| `CnsSwarmAutopilotBridge.tla` | `136` 状態 **PASS**；`_Buggy` は 1-swarm 衝突で `InvSingleActiveOwnerPerEpic` 違反を捕捉 |
 | `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla` | 全 `5` 件の Fixed 設定が **PASS**（失敗する `_Buggy` 反例付き） |
 
 #### Lean 4 有限決定マトリクス（[`formal/lean/`](../../formal/lean/) · [`scripts/export_cns_tables_to_lean.py`](../../scripts/export_cns_tables_to_lean.py)）
 
-稼働中 Python テーブルから自動エクスポート（`0` 乖離）、`559` の公開定理（`471` `decide`、`164` 非公開、`723` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）：
+稼働中 Python テーブルから自動エクスポート（`0` 乖離）、`561` の公開定理（`472` `decide`、`164` 非公開、`725` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）：
 
-- **ガバナンス・権限・トラスト（`13`）：** `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean`（`core` & `owner_readonly` 含む `30` 状態）, `McpHttpAuthGateMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `CommunityMembershipMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean`, `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean`
+- **ガバナンス・権限・トラスト（`13`）：** `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean`（`core` & `owner_readonly` 含む `30` 状態）, `McpHttpAuthGateMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `CommunityMembershipMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean`（`1,600` 状態）, `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean`
 - **プライバシー・エクスポート・ガードレール（`12`）：** `PublicExportFilterMatrix.lean`, `PortfolioHttpGateMatrix.lean`, `CardPrivacyGateMatrix.lean`, `VisibilityExceptionGateMatrix.lean`, `ReplayExportFilterMatrix.lean`, `RecallPrivacyBridgeMatrix.lean`, `RecallEmbeddingSsrfMatrix.lean`, `WebhookSsrfMatrix.lean`, `DestructiveGuardGateMatrix.lean`, `DirtyDiffGateMatrix.lean`, `InitSafetyGateMatrix.lean`, `LeanProofAuditMatrix.lean`
 - **カードライフサイクル・リース・Git/CI ゲート（`18`）：** `SkepticDoneGateMatrix.lean`, `ForkedSessionGateMatrix.lean`, `RetryLoopStallGateMatrix.lean`, `BacklogPromotionGateMatrix.lean`, `CrossModelAuditGateMatrix.lean`, `PrProofGateMatrix.lean`, `WorktreeReleaseGateMatrix.lean`, `RewindGateMatrix.lean`, `StaleLockRemediationGateMatrix.lean`, `ReleaseGateDriftMatrix.lean`, `CardArchiveTrashGateMatrix.lean`, `HumanWaitGateMatrix.lean`, `CrossRepoLinkGateMatrix.lean`, `KnowledgeCurationGateMatrix.lean`, `RemoteCasLeaseGateMatrix.lean`, `ForkContributorClaimGateMatrix.lean`, `PlanAndQaGateMatrix.lean`, `AutoPrGateMatrix.lean`
 - **Autopilot・反応ツリー・取り込み・ルーティング・スキル（`21`）：** `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `ExternalSkillAdmissionGateMatrix.lean`, `ModelRoutingBudgetGateMatrix.lean`, `CapabilityPreflightGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `IntakeRoutingGateMatrix.lean`（`96` 状態）, `OutboundReplyGateMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `TrackerImportGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `OtlpReceiverGateMatrix.lean`
@@ -1036,6 +1039,7 @@ python3 cns/epic.py orchestrator skeptic --solo --json
 # オプションモジュール（--with-module で有効化時）、Autopilot/Reflex/Skills/ACP、署名付き Webhook、IDE プラグイン & UI ハイライトデッキ
 python3 cns/epic.py autopilot status --json
 python3 cns/epic.py autopilot report --since 24h --history 10 --json
+python3 cns/epic.py autopilot unquarantine --all --json
 python3 cns/epic.py autopilot budget --json
 python3 cns/epic.py reflex eval --dry-run --json
 python3 cns/epic.py skills list --json
@@ -1077,7 +1081,7 @@ python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 | **エンジニアリング・設計・SRE と品質** | [PR 証明パケット & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [クロスモデル検証 & スケプティック](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [厳密設計手法（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [ベストプラクティス & Crucible](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [形式化検証](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [インシデント & リカバリ](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [既存リポジトリの導入](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [ルール & 競合リンター](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [デモプロジェクト & 衝突ラボ](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) |
 | **テンプレート・モジュール & ドメイン** | [テンプレート、ブループリント & デッキ](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [カスタムモジュール](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [リリース & ポストモーテム](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究 & 理論](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [実験 & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 証明スウォーム](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM と業務運用](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [ナレッジベース & 非コードリポジトリ](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 
-- **核心リファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [平易なライセンスガイド](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.1.0`）
+- **核心リファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [平易なライセンスガイド](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.2.0`）
 - **サンプル & プレイグラウンド：**
   - *プレイグラウンド、サンドボックス & CI：* [Demo Project](../../examples/showcase-demo/README.md) · [Advanced Test Lab](../../examples/advanced-test-lab/README.md) · [衝突ラボ](../../examples/collision-lab/README.md) · [ゼロトラストサンドボックス](../../examples/zero-trust-sandbox/README.md) · [Worktree](../../examples/worktrees/README.md) · [モジュール](../../modules/README.md) · [GitHub Actions CI テンプレート](../../examples/ci/README.md) · [形式的検証 CI ワークフロー](../../.github/workflows/formal.yml)
   - *IDE、コードグラフ & 自動化レシピ：* [Cloudflare Turnstile コンタクトフォーム](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by SwarmCNS`](../../examples/integrations/superplane-verified-by-cns.md) · [Devin 統合ガイド](../../examples/integrations/devin-cns-integration.md) · [OpenCode](../../examples/integrations/opencode-cns-integration.md) · [OpenHands](../../examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](../../examples/integrations/factory-and-jules.md) · [Repomix、DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](../../examples/integrations/the-harness-and-acp.md) · [Sentry & CI バグ取り込み](../../examples/integrations/sentry-ci-bug-intake.md) · [コードグラフ連携ブリッジ](../../examples/integrations/code-graph-cns-bridges.md) · [その他クライアント（Wave 2 レシピ）](../../examples/integrations/wave2-clients-cns-setup.md) · [トラッカー同期レシピ](../../examples/integrations/trello-linear-salesforce-sync.md) · [連携レシピ](../../examples/integrations/mobile-approval-relay.md)
@@ -1112,7 +1116,7 @@ SwarmCNS はホワイトボードの上で机上設計されたものではあ�
 
 SwarmCNS は **Nova Spivack** によって開発・維持されており、マルチエージェントおよびクロス IDE ワークフロー全体で SwarmCNS 自身を用いた**ドッグフーディング**を積極的に行っています。Nova Spivack による人間のアーキテクチャ設計・デザイン・レビューとともに、SwarmCNS は複数の AI コーディングエージェントおよび IDE にまたがる協働で構築されてきました：
 
-1. **Antigravity** — SwarmCNS `v0.1` から `v2.1.0` までの主要ビルダーおよびマルチエージェント Metaswarm オーケストレーターとして、コアの Git ネイティブ CLI、MCP サーバー、ローカルダッシュボード、オプションモジュール、形式検証スイートを推進。
+1. **Antigravity** — SwarmCNS `v0.1` から `v2.2.0` までの主要ビルダーおよびマルチエージェント Metaswarm オーケストレーターとして、コアの Git ネイティブ CLI、MCP サーバー、ローカルダッシュボード、オプションモジュール、形式検証スイートを推進。
 2. **Claude Code** — クロス IDE 共同開発、オプションの Theory & Reasoning モジュールへの貢献、マルチセッションテスト。
 3. **Codex** — クロス IDE 協調テスト、CLI の洗練、コードレビュー。
 4. **Grok Build (formerly Cursor)** — クロス IDE 協調テスト、ワークスペース統合、UI 反復改善。

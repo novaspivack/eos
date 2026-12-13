@@ -314,14 +314,19 @@ Alongside MCP (`cns mcp serve`), SwarmCNS ships a pure-stdlib JSON-RPC 2.0 **Age
 | `--dry-run` | `false` | Evaluate `evaluate_autopilot_dispatch_gate()`, profile, and budget band without mutating state |
 | `--once` | `true` | Execute a single bounded dispatch pass |
 | `--profile` | `basic` | Capability profile (`basic`, `engineer`, or local custom profile) |
-| `--runner` | `dry-run` | Runner (`dry-run`, `mock`, `claude-code`, `codex`, `antigravity`, `opencode`, `custom-local`) |
+| `--runner` | `dry-run` | Runner (`dry-run`, `mock`, `claude-code`, `codex`, `antigravity`, `antigravity-swarm`, `opencode`, `cursor-agent`, `ollama`, `custom-local`) |
+| `--allow-shared-epic` | `false` | Opt in to concurrent Autopilot dispatchers sharing the same epic (disjoint epics run in parallel automatically via `autopilot_<epic_slug>.lock`) |
+| `--llm-proxy` | `false` | Opt-in parent-process loopback token-isolated LLM proxy (`127.0.0.1` + `CNS_RUN_TOKEN`, keeping raw keys stripped from child env) |
 | `--max-workers` | Profile cap | Requested parallel workers (clamped by policy and Amber downshift) |
 | `--budget-cap-usd` | Device/config cap | Daily USD ceiling (monotonically clamped by `master_policy.yaml`) |
+| `--max-cost-usd` | `none` | Session-scoped USD ceiling across dispatched waves |
+| `--max-cards` | `none` | Session-scoped maximum card count for this dispatch run |
+| `--max-wall-minutes` | `none` | Session-scoped wall-clock duration cap in minutes |
 | `--timeout` | Configured default | Per-worker wall-clock timeout in seconds |
 | `--grace-seconds` | `5.0` | `SIGTERM -> SIGKILL` grace window for watchdog termination |
 | `--exclude-private` | `false` | Exclude private-stream cards and private ledger entries |
 
-*(Safety reminder: `validate_runner_argv` inspects every executable basename — including full paths such as `/usr/bin/git` or `/bin/rm` — and blocks `git push`, `git branch -D`, `git reset --hard`, `--no-verify`, `rm -rf`, and human-only flags while stripping `FORBIDDEN_CREDENTIAL_ENVS` from child environments.)*
+*(Safety reminder: `validate_runner_argv` inspects every executable basename — including full paths such as `/usr/bin/git` or `/bin/rm` — and blocks `git push`, `git branch -D`, `git reset --hard`, `--no-verify`, `--dangerously-bypass-approvals-and-sandbox`, `rm -rf`, and human-only flags while stripping `FORBIDDEN_CREDENTIAL_ENVS` from child environments. Mid-turn `idle_stdout_stall` and `repetitive_output_loop` breakers cross-check worktree file mtimes so silent active builds are not false-killed; failed poison cards quarantine across ticks in `0o600` `.cns-local/card_quarantine.json` and 3 consecutive epic failures trip the consecutive failure fuse. Multi-user mode defaults to `require_remote_lease: true` with wave-boundary `board sync`, while solo mode remains 100% local-first; `antigravity-swarm` supervises Antigravity `/swarm` waves with automatic `ThreadPoolExecutor` fallback.)*
 
 ### Periodic Status Reports, 4-Tier Escalation Matrix & `/cns-autopilot`
 
@@ -331,12 +336,16 @@ SwarmCNS records durable `$0` status digests into `.cns-local/autopilot_status_l
 | :--- | :--- | :--- |
 | **Tier 0** | Healthy wave / task completion (`green` band) | Appends `$0` status log entry + updates `AUTOPILOT_STATUS.md` |
 | **Tier 1** | Budget `amber` downshift (`60–80%`) or `3A` self-heal retry | Downshifts concurrency to `1`, records retry signature & progress |
-| **Tier 2** | Breaker trip (`orange`/`red` budget, consecutive failure fuse, `3A` churn) | Halts dispatch, emits 4-part Stop-and-Ask summary (`why_stopped`, `what_succeeded`, `question_for_human`, `resume_command`) |
+| **Tier 2** | Breaker trip (`orange`/`red` budget, consecutive failure fuse, `3A` churn) | Quarantines failing card (`card_quarantine.json`), isolates healthy siblings, or halts dispatch with 4-part Stop-and-Ask summary (`why_stopped`, `what_succeeded`, `question_for_human`, `resume_command`) |
 | **Tier 3** | Kill-switch active, `DEC-*` block, `wait-human`, or governance freeze | Pauses / freezes execution immediately until explicit human resume |
 
 ```sh
 # Query durable status digest & 4-part Stop-and-Ask summary ($0, read-only)
 python3 cns/epic.py autopilot report --since 24h --history 10 --json
+
+# Clear poison-card quarantine and reset the consecutive failure fuse after fixing
+python3 cns/epic.py autopilot unquarantine S1-01 --epic specs/EPIC_001_APP --reason "Root cause fixed"
+python3 cns/epic.py autopilot unquarantine --all --json
 
 # Or use the /cns-autopilot slash command in Antigravity, Claude Code, Cursor, or OpenCode
 # Sub-actions: status | report | dry-run <epic> | start <epic> (Pre-Flight Confirm) | stop (<=5s)
@@ -347,7 +356,7 @@ python3 cns/epic.py autopilot report --since 24h --history 10 --json
 - **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the SwarmCNS Dashboard (`GET /api/autopilot/status`, `GET /api/autopilot/report`, `GET /api/autopilot/dry-run`, `POST /api/autopilot/reporting-cadence`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the Status Digest panel, 4-part Stop-and-Ask handoff banner, unified `frozen`/`canary`/`cooloff` badges, Reporting Cadence selector, `$0` Dry-Run Preview, Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
 - **MCP Tools (`71` total across `6` profiles `34/34/2/20/69/71`):** `cns_autopilot_status`, `cns_autopilot_report`, `cns_reflex_status`, `cns_models_status`, `cns_skills_status`, `cns_skills_catalog_search` (`read` tier), `cns_skills_propose_external`, and `cns_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
 - **Doctor (`DOC-17`):** Audits `.cns-local/` permissions (`0o600`, symlink-free), active kill-switch status, `verify_admitted_skills` SHA-256 integrity, reflex hop/state health, and orphaned `managed_by_autopilot` PIDs in `presence.json`.
-- **Formal Verification & `$0` Sim-Lab:** All 5 security decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency and kill-switch termination are modeled in `formal/tla/CnsAutopilotKillSwitch.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
+- **Formal Verification & `$0` Sim-Lab:** Security and authority decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, and `1,600`-state `ControlLoopAuthorityGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency, kill-switch termination, and Autopilot `/swarm` single-owner supervision are modeled in `formal/tla/CnsAutopilotKillSwitch.tla` and `formal/tla/CnsSwarmAutopilotBridge.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
 
 [↑ Back to Top](#table-of-contents)
 
