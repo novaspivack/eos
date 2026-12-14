@@ -578,8 +578,8 @@ def test_mcp_v223_tools_profiles_and_walls(tmp_path: Path, monkeypatch: pytest.M
         "owner_readonly": 37,
         "inbox_only": 2,
         "core": 20,
-        "cos": 75,
-        "full": 77,
+        "cos": 76,
+        "full": 78,
     }
     listed_names: dict[str, set[str]] = {}
     for prof, exp in expected_counts.items():

@@ -202,7 +202,7 @@ def test_devin_mcp_client_preset_across_all_profiles_and_never_writes_mcp_json(
             client="devin",
             agent=f"devin-{profile}",
         )
-        entry = cfg["mcpServers"]["eos"]
+        entry = cfg["mcpServers"]["swarmcns"]
         assert entry["type"] == "stdio"
         assert entry["command"] == "python3"
         assert Path(entry["args"][0]).resolve() == (FRAMEWORK / "epic.py").resolve()
@@ -252,8 +252,8 @@ def test_devin_mcp_client_preset_across_all_profiles_and_never_writes_mcp_json(
     ])
     assert rc_global == 0
     cfg_global = json.loads(capsys.readouterr().out)
-    assert Path(cfg_global["mcpServers"]["eos"]["command"]).resolve() == global_bin.resolve()
-    assert cfg_global["mcpServers"]["eos"]["type"] == "stdio"
+    assert Path(cfg_global["mcpServers"]["swarmcns"]["command"]).resolve() == global_bin.resolve()
+    assert cfg_global["mcpServers"]["swarmcns"]["type"] == "stdio"
     assert not (repo / ".mcp.json").exists()
 
 

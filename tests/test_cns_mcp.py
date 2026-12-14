@@ -96,6 +96,7 @@ COS_WRITE_TOOLS = {
     "cns_reflex_tick",
     "cns_knowledge_flag",
     "cns_request_human_permission",
+    "cns_card_status",
     "cns_card_archive",
     "cns_card_unarchive",
     "cns_card_trash",
@@ -385,7 +386,7 @@ def test_stdio_subprocess_line_delimited_full_protocol_and_zero_stdout_pollution
     assert init_res["serverInfo"] == {"name": "cns-mcp", "version": CNS_VERSION}
 
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 75
+    assert len(by_id[3]["result"]["tools"]) == 76
 
     ov_payload = _parse_tool_payload(by_id[4]["result"])
     assert ov_payload["profile"] == "cos"
@@ -462,7 +463,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
     assert by_id[1]["result"]["protocolVersion"] == "2024-11-05"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 75
+    assert len(by_id[3]["result"]["tools"]) == 76
     ov_cl = _parse_tool_payload(by_id[4]["result"])
     assert ov_cl.get("repo_name", Path(ov_cl.get("repo_root", "stdio_cl")).name) == "stdio_cl"
     assert ov_cl["counts"]["cards"] == 3
@@ -476,7 +477,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. Least-Privilege Profiles (readonly=37, owner_readonly=37, inbox_only=2, cos=75, full=77)
+# 2. Least-Privilege Profiles (readonly=37, owner_readonly=37, inbox_only=2, cos=76, full=78)
 # ---------------------------------------------------------------------------
 
 
@@ -560,6 +561,7 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
         ("cns_reflex_tick", {"dry_run": True}),
         ("cns_knowledge_flag", {"title": "Nope", "reason": "Nope"}),
         ("cns_request_human_permission", {"card_id": "S1-01", "awaiting_kind": "permission", "reason": "Nope"}),
+        ("cns_card_status", {"card_id": "S1-01", "status": "blocked", "note": "Nope"}),
         ("cns_card_archive", {"card_id": "S1-01"}),
         ("cns_card_unarchive", {"card_id": "S1-01"}),
         ("cns_card_trash", {"card_id": "S1-01"}),
@@ -591,7 +593,7 @@ def test_cos_profile_lists_25_tools_executes_all_cos_writes_and_blocks_claims(tm
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 75
+    assert len(tools) == 76
     assert names == (READ_TOOLS | COS_WRITE_TOOLS | INBOX_INTAKE_TOOLS)
 
     # 1. cns_new_card
@@ -679,7 +681,7 @@ def test_full_profile_solo_claim_release_and_multi_user_zero_trust_gates(
     solo_srv = cns_mcp.EosMcpServer(solo_repo, profile="full", agent="solo-worker")
 
     tools = solo_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 77
+    assert len(tools) == 78
     assert {t["name"] for t in tools} == (READ_TOOLS | COS_WRITE_TOOLS | EXECUTION_CLAIM_TOOLS | INBOX_INTAKE_TOOLS)
 
     is_err, claim_res = _call_tool(solo_srv, "cns_claim", {"card_id": "S1-01"})
@@ -1026,7 +1028,7 @@ def test_mcp_config_cli_emits_valid_json_and_never_writes_repo_mcp_json(
         assert rc == 0
         out = capsys.readouterr().out
         cfg = json.loads(out)
-        cns_entry = cfg["mcpServers"]["eos"]
+        cns_entry = cfg["mcpServers"]["swarmcns"]
         assert cns_entry["command"] == "python3"
         assert Path(cns_entry["args"][0]).resolve() == (FRAMEWORK / "epic.py").resolve()
         assert cns_entry["args"][1:] == [
@@ -1048,7 +1050,7 @@ def test_mcp_config_cli_emits_valid_json_and_never_writes_repo_mcp_json(
     )
     assert rc_oc == 0
     cfg_oc = json.loads(capsys.readouterr().out)
-    oc_entry = cfg_oc["mcp"]["servers"]["eos"]
+    oc_entry = cfg_oc["mcp"]["servers"]["swarmcns"]
     assert oc_entry["transport"] == "stdio"
     assert oc_entry["disabled"] is False
     assert oc_entry["command"] == "python3"
@@ -1061,7 +1063,7 @@ def test_mcp_config_cli_emits_valid_json_and_never_writes_repo_mcp_json(
     )
     assert rc_vs == 0
     cfg_vs = json.loads(capsys.readouterr().out)
-    vs_entry = cfg_vs["servers"]["eos"]
+    vs_entry = cfg_vs["servers"]["swarmcns"]
     assert vs_entry["type"] == "stdio"
     assert vs_entry["command"] == "python3"
     assert vs_entry["args"][1:] == [
@@ -1087,7 +1089,7 @@ def test_mcp_config_cli_emits_valid_json_and_never_writes_repo_mcp_json(
     )
     assert rc == 0
     cfg_global = json.loads(capsys.readouterr().out)
-    cns_entry_global = cfg_global["mcpServers"]["eos"]
+    cns_entry_global = cfg_global["mcpServers"]["swarmcns"]
     assert Path(cns_entry_global["command"]).resolve() == global_bin.resolve()
     assert cns_entry_global["args"] == [
         "--repo",
@@ -1644,32 +1646,32 @@ def test_wave2_mcp_client_specs_zed_goose_amp(
 
     expected_serve_tail = ["--repo", resolved_repo, "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
 
-    # Zed: settings.json context_servers.eos with command: {path, args}
+    # Zed: settings.json context_servers.swarmcns with command: {path, args}
     zed_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="zed")
     assert list(zed_cfg.keys()) == ["context_servers"]
-    zed_entry = zed_cfg["context_servers"]["eos"]
+    zed_entry = zed_cfg["context_servers"]["swarmcns"]
     assert isinstance(zed_entry["command"], dict)
     assert zed_entry["command"]["path"] == "python3"
     assert Path(zed_entry["command"]["args"][0]).name == "epic.py"
     assert zed_entry["command"]["args"][1:] == expected_serve_tail
 
-    # Goose: config.yaml extensions.eos with cmd, args, type="stdio", enabled=True
+    # Goose: config.yaml extensions.swarmcns with cmd, args, type="stdio", enabled=True
     goose_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="goose")
     assert list(goose_cfg.keys()) == ["extensions"]
-    goose_entry = goose_cfg["extensions"]["eos"]
+    goose_entry = goose_cfg["extensions"]["swarmcns"]
     assert goose_entry["type"] == "stdio"
     assert goose_entry["enabled"] is True
-    assert goose_entry["name"] == "eos"
+    assert goose_entry["name"] == "swarmcns"
     assert goose_entry["cmd"] == "python3"
     assert Path(goose_entry["args"][0]).name == "epic.py"
     assert goose_entry["args"][1:] == expected_serve_tail
     goose_yaml = yaml.safe_dump(goose_cfg, sort_keys=False)
     assert yaml.safe_load(goose_yaml) == goose_cfg
 
-    # Amp: settings.json amp.mcpServers.eos with command, args
+    # Amp: settings.json amp.mcpServers.swarmcns with command, args
     amp_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="amp")
     assert list(amp_cfg.keys()) == ["amp.mcpServers"]
-    amp_entry = amp_cfg["amp.mcpServers"]["eos"]
+    amp_entry = amp_cfg["amp.mcpServers"]["swarmcns"]
     assert amp_entry["command"] == "python3"
     assert Path(amp_entry["args"][0]).name == "epic.py"
     assert amp_entry["args"][1:] == expected_serve_tail
@@ -1689,10 +1691,10 @@ def test_mcp_tool_effect_class_annotations_and_outcome_states(
     full_srv = cns_mcp.EosMcpServer(repo, profile="full", agent="bob-full")
     ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly", agent="bob-ro")
 
-    # 1. Every one of the 77 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
-    assert len(cns_mcp.TOOL_REGISTRY) == 77
+    # 1. Every one of the 78 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
+    assert len(cns_mcp.TOOL_REGISTRY) == 78
     listed = full_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(listed) == 77
+    assert len(listed) == 78
     for item in listed:
         spec = cns_mcp.TOOL_REGISTRY[item["name"]]
         assert spec.effect_class in cns_mcp.VALID_MCP_EFFECT_CLASSES

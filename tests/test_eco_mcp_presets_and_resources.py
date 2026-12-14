@@ -521,35 +521,35 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
 
     expected_serve_tail = ["--repo", resolved_repo, "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
 
-    # Standard mcpServers.eos clients (5 legacy + cline + roo)
+    # Standard mcpServers.swarmcns clients (5 legacy + cline + roo)
     for client in ("claude", "antigravity", "cursor", "windsurf", "generic", "cline", "roo"):
         cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client=client)
         assert list(cfg.keys()) == ["mcpServers"]
-        entry = cfg["mcpServers"]["eos"]
+        entry = cfg["mcpServers"]["swarmcns"]
         assert entry["command"] == "python3"
         assert Path(entry["args"][0]).name == "epic.py"
         assert entry["args"][1:] == expected_serve_tail
 
     # Devin
     devin_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="devin")
-    assert devin_cfg["mcpServers"]["eos"]["type"] == "stdio"
-    assert devin_cfg["mcpServers"]["eos"]["args"][1:] == expected_serve_tail
+    assert devin_cfg["mcpServers"]["swarmcns"]["type"] == "stdio"
+    assert devin_cfg["mcpServers"]["swarmcns"]["args"][1:] == expected_serve_tail
 
     # OpenClaw
     oc_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="openclaw")
-    assert oc_cfg["mcp"]["servers"]["eos"]["transport"] == "stdio"
-    assert oc_cfg["mcp"]["servers"]["eos"]["disabled"] is False
-    assert oc_cfg["mcp"]["servers"]["eos"]["args"][1:] == expected_serve_tail
+    assert oc_cfg["mcp"]["servers"]["swarmcns"]["transport"] == "stdio"
+    assert oc_cfg["mcp"]["servers"]["swarmcns"]["disabled"] is False
+    assert oc_cfg["mcp"]["servers"]["swarmcns"]["args"][1:] == expected_serve_tail
 
     # VS Code
     vs_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="vscode")
-    assert vs_cfg["servers"]["eos"]["type"] == "stdio"
-    assert vs_cfg["servers"]["eos"]["args"][1:] == expected_serve_tail
+    assert vs_cfg["servers"]["swarmcns"]["type"] == "stdio"
+    assert vs_cfg["servers"]["swarmcns"]["args"][1:] == expected_serve_tail
 
-    # Wave 1: OpenCode -> mcp.eos with type="local" and command=[cmd, *args]
+    # Wave 1: OpenCode -> mcp.swarmcns with type="local" and command=[cmd, *args]
     opencode_cfg = cns_mcp.build_mcp_client_config(repo, profile="readonly", client="opencode", agent="oc-1")
     assert list(opencode_cfg.keys()) == ["mcp"]
-    oc_entry = opencode_cfg["mcp"]["eos"]
+    oc_entry = opencode_cfg["mcp"]["swarmcns"]
     assert oc_entry["type"] == "local"
     assert oc_entry["enabled"] is True
     assert isinstance(oc_entry["command"], list)
@@ -581,7 +581,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
         "cos",
         "--agent",
         "cos-agent",
-    ] == opencode_global["mcp"]["eos"]["command"]
+    ] == opencode_global["mcp"]["swarmcns"]["command"]
     assert not (repo / ".mcp.json").exists()
 
 
