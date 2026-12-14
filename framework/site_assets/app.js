@@ -12437,7 +12437,7 @@
                         <input type="text" class="ambient-answer-input" data-ambient-answer-input="${esc(cid)}" value="${esc(draftVal)}" placeholder="${esc(t("board.ambient_answer_placeholder"))}" aria-label="${esc(t("board.ambient_answer_aria", { id: cid }))}" ${isBusy ? "disabled" : ""} required>
                         <button type="submit" class="btn btn-primary btn-sm" ${isBusy ? "disabled" : ""}>${esc(isBusy ? t("board.ambient_resolving_btn") : t("board.ambient_answer_btn"))}</button>
                       </form>`
-                    : `<div style="font-size:11.5px;color:var(--text-muted)">${esc(t("board.ambient_readonly_hint"))} <code>cns ambient resolve ${esc(cid)} --answer "..."</code></div>`
+                    : `<div style="font-size:11.5px;color:var(--text-muted)">${esc(t("board.ambient_readonly_hint"))} <code>cns ambient answer ${esc(cid)} --answer "..."</code></div>`
                 }
               </div>`;
             })

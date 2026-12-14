@@ -155,11 +155,11 @@ Coordinate overlapping concurrent chats without manual setup (`cns ambient`) and
 | `cns ambient negotiate` | Propose a non-overlapping path split or edit sequence for an active `CONFLICT-*` |
 | `cns ambient escalate` | Escalate an unresolvable overlap and deterministically elect exactly one human spokesperson |
 | `cns ambient answer` | Resolve an escalated conflict from any chat or Dashboard, unblocking all holding peers simultaneously |
-| `cns openapi add` | Register a local OpenAPI 3.x / Swagger 2.0 spec in `cns/cns_openapi.yaml` (`--allowed-hosts`, `--auth-env`) |
+| `cns openapi add` | Register a local OpenAPI 3.x / Swagger 2.0 spec in `cns_openapi.yaml` (`--allowed-hosts`, `--auth-env`) |
 | `cns openapi list` | List registered OpenAPI specifications |
 | `cns openapi inspect` | Inspect a registered spec and its normalized operations |
 | `cns openapi operations` | Search or filter operations in a registered spec (`--query`, `--method`) |
-| `cns openapi remove` | Unregister a spec from `cns/cns_openapi.yaml` without deleting files |
+| `cns openapi remove` | Unregister a spec from `cns_openapi.yaml` without deleting files |
 | `cns openapi call` | Dry-run preview by default; pass `--execute` (and `--human-approved` for mutations/deletes) to send |
 
 ```sh

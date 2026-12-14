@@ -1940,8 +1940,13 @@ def call_openapi_operation(
     raw_auth_env = entry.get("auth_env")
     auth_header = str(entry.get("auth_header") or "Authorization").strip()
     auth_prefix = "" if entry.get("auth_prefix") is None else str(entry.get("auth_prefix"))
-    auth_secret_from_env_only = _is_valid_auth_env_name(raw_auth_env) and (
-        auth_scheme == "none" or bool(raw_auth_env)
+    auth_prefix_clean = not (
+        cns_secret_patterns is not None and bool(cns_secret_patterns.has_raw_credential(auth_prefix))
+    )
+    auth_secret_from_env_only = (
+        _is_valid_auth_env_name(raw_auth_env)
+        and auth_prefix_clean
+        and (auth_scheme == "none" or bool(raw_auth_env))
     )
 
     request_url, caller_headers = _build_request_components(

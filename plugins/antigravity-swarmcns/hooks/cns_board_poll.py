@@ -501,7 +501,7 @@ def _ambient_heartbeat_and_inspect(
             "intent": str(existing.get("intent") or ""),
             "paths": list(existing.get("paths") or []),
             "branch": str(existing.get("branch") or ""),
-            "host": str(existing.get("host") or os.uname().nodename.split(".", 1)[0]),
+            "host": str(existing.get("host") or (os.uname().nodename.split(".", 1)[0] if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", "local"))),
             "created_at": created_at,
             "created_ts": created_ts,
             "last_seen": now_iso,

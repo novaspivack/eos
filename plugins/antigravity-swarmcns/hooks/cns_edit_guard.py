@@ -512,7 +512,7 @@ def evaluate_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
             "intent": str(existing_sess.get("intent") or ""),
             "paths": list(existing_sess.get("paths") or []),
             "branch": str(existing_sess.get("branch") or ""),
-            "host": str(existing_sess.get("host") or os.uname().nodename.split(".", 1)[0]),
+            "host": str(existing_sess.get("host") or (os.uname().nodename.split(".", 1)[0] if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", "local"))),
             "created_at": str(existing_sess.get("created_at") or _utc_iso(created_ts)),
             "created_ts": created_ts,
             "last_seen": now_iso,
