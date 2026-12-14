@@ -155,6 +155,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_email_cos
 
 try:
+    import cns_housekeep
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_housekeep
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -764,6 +769,7 @@ _IDEMPOTENT_WRITE_TOOLS: frozenset[str] = frozenset({
     "cns_mandate_decide",
     "cns_decision_resolve",
     "cns_skills_propose_external",
+    "cns_housekeep_run",
 })
 _OPEN_WORLD_TOOLS: frozenset[str] = frozenset({
     "cns_skills_catalog_search",
@@ -7864,6 +7870,56 @@ def _tool_backlog_hygiene(server: "EosMcpServer", args: dict[str, Any]) -> dict[
     return out
 
 
+def _tool_housekeep_plan(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    plan = cns_housekeep.run_housekeep(
+        server.repo_root,
+        apply=False,
+        mode=str(args["mode"]) if args.get("mode") else None,
+        trigger=str(args.get("trigger") or "manual"),
+        respect_cooldown=bool(args.get("respect_cooldown", False)),
+        exclude_private=exclude_private,
+    )
+    hk_status = cns_housekeep.get_housekeep_status(server.repo_root)
+    payload: dict[str, Any] = {
+        **plan,
+        "housekeep_status": hk_status,
+        "read_only": True,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_housekeep_run(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    apply = bool(args.get("apply", False))
+    res = cns_housekeep.run_housekeep(
+        server.repo_root,
+        apply=apply,
+        mode=str(args["mode"]) if args.get("mode") else None,
+        trigger=str(args.get("trigger") or "manual"),
+        respect_cooldown=bool(args.get("respect_cooldown", False)),
+        exclude_private=exclude_private,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "applied" if apply and not res.get("skipped") else "done",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
 def _tool_bulk_preview(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     import cns_bulk as _eos_bulk  # noqa: PLC0415
 
@@ -8476,6 +8532,38 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_bulk_preview,
+        ),
+        McpToolSpec(
+            name="cns_housekeep_plan",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Dry-run self-housekeeping plan and status across Tier 1 auto-do, Tier 2 deduped auto-card, "
+                "and Tier 3 owner-only escalations (strictly read-only; never mutates or deletes)."
+            ),
+            input_schema=_schema(
+                {
+                    "mode": {
+                        "type": "string",
+                        "enum": list(cns_housekeep.HOUSEKEEP_MODES),
+                        "description": "Optional mode preview override ('report', 'auto_do', or 'auto_do_and_card').",
+                    },
+                    "trigger": {
+                        "type": "string",
+                        "enum": list(cns_housekeep.HOUSEKEEP_TRIGGERS),
+                        "description": "Trigger label (default: manual).",
+                    },
+                    "respect_cooldown": {
+                        "type": "boolean",
+                        "description": "Check cooldown even on manual runs (default: false).",
+                    },
+                    "exclude_private": {
+                        "type": "boolean",
+                        "description": "Exclude private streams/cards (enforced true in readonly and multi_user modes).",
+                    },
+                }
+            ),
+            handler=_tool_housekeep_plan,
         ),
         # ---- Tier: inbox_intake (2 blind / creator-scoped intake tools) ----
         McpToolSpec(
@@ -9235,6 +9323,42 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["skill_path"],
             ),
             handler=_tool_skills_propose_external,
+        ),
+        McpToolSpec(
+            name="cns_housekeep_run",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Controlled opt-in $0 self-housekeeping execution (defaults to apply=false dry-run; "
+                "enforces 576-state action gate, cooldown, deduplication, and zero deletions)."
+            ),
+            input_schema=_schema(
+                {
+                    "apply": {
+                        "type": "boolean",
+                        "description": "Apply permitted Tier 1 / Tier 2 housekeeping actions (default: false).",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": list(cns_housekeep.HOUSEKEEP_MODES),
+                        "description": "Optional housekeeping mode override (clamped by master_policy).",
+                    },
+                    "trigger": {
+                        "type": "string",
+                        "enum": list(cns_housekeep.HOUSEKEEP_TRIGGERS),
+                        "description": "Trigger label (default: manual).",
+                    },
+                    "respect_cooldown": {
+                        "type": "boolean",
+                        "description": "Enforce cooldown on manual runs (default: false).",
+                    },
+                    "exclude_private": {
+                        "type": "boolean",
+                        "description": "Exclude private streams/cards (PRIV-06).",
+                    },
+                }
+            ),
+            handler=_tool_housekeep_run,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(

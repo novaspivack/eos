@@ -3815,9 +3815,21 @@ def dispatch_epic(
             )
             if post_sync is not None:
                 res["board_post_sync"] = post_sync
-        return res
     finally:
         cns_autopilot_kernel.release_epic_autopilot_lock(epic_lock_handle)
+    if not dry_run and not _from_multi_wave:
+        try:
+            import cns_housekeep as _cns_hk  # noqa: PLC0415
+
+            _cns_hk.maybe_run_trigger(
+                primary_root,
+                trigger="post_wave",
+                apply=True,
+                exclude_private=exclude_private,
+            )
+        except Exception as _hk_exc:  # noqa: BLE001
+            res["housekeep_warning"] = str(_hk_exc)
+    return res
 
 
 def _dispatch_epic_impl(
@@ -5758,7 +5770,7 @@ def dispatch_multi_wave(
                 "waves": [],
             }
     try:
-        return _dispatch_multi_wave_impl(
+        mw_res = _dispatch_multi_wave_impl(
             primary_root=primary_root,
             epics_mw=epics_mw,
             epic_path=epic_path,
@@ -5772,6 +5784,19 @@ def dispatch_multi_wave(
         )
     finally:
         cns_autopilot_kernel.release_epic_autopilot_lock(mw_lock_handle)
+    if not dry_run_mw:
+        try:
+            import cns_housekeep as _cns_hk  # noqa: PLC0415
+
+            _cns_hk.maybe_run_trigger(
+                primary_root,
+                trigger="post_wave",
+                apply=True,
+                exclude_private=bool(dispatch_kwargs.get("exclude_private", False)),
+            )
+        except Exception as _hk_exc:  # noqa: BLE001
+            mw_res["housekeep_warning"] = str(_hk_exc)
+    return mw_res
 
 
 def _dispatch_multi_wave_impl(

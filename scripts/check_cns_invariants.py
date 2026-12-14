@@ -508,6 +508,7 @@ def check_lock_ordering(
         "_guard_lock": "guard_lock",
         "_skill_waivers_lock": "skill_waivers_lock",
         "_local_file_lock": "local_file_lock",
+        "housekeep_lock": "housekeep_lock",
     }
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
@@ -2898,6 +2899,7 @@ def check_v170_autopilot_safety_ratchets(
         "autopilot_status_lock": "autopilot_status_lock",
         "autopilot_quarantine_lock": "autopilot_quarantine_lock",
         "autopilot_fuse_lock": "autopilot_fuse_lock",
+        "housekeep_lock": "housekeep_lock",
     }
 
     lock_scan_files: list[pathlib.Path] = []

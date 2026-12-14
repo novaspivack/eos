@@ -347,6 +347,7 @@ V19_CARD_SCHEMA: dict[str, str] = {
     "loop_contract": "dict",
     "methodology": "str",
     "team": "str",
+    "housekeep_fingerprint": "str",
 }
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
 
@@ -6808,4 +6809,239 @@ def validate_personas_config(cfg: dict[str, Any] | None) -> list[str]:
         if "composable_capability" in pspec and pspec["composable_capability"] is not None:
             if not isinstance(pspec["composable_capability"], bool):
                 errors.append(f"personas.{slug}.composable_capability must be a boolean")
+    return errors
+
+
+VALID_HOUSEKEEPING_MODES: tuple[str, ...] = ("report", "auto_do", "auto_do_and_card")
+_HOUSEKEEPING_MODE_RANK: dict[str, int] = {
+    "report": 0,
+    "auto_do": 1,
+    "auto_do_and_card": 2,
+}
+DEFAULT_HOUSEKEEPING_COOLDOWN_SECONDS: int = 900
+MIN_HOUSEKEEPING_COOLDOWN_SECONDS: int = 60
+MAX_HOUSEKEEPING_COOLDOWN_SECONDS: int = 86400
+DEFAULT_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS: int = 24
+MIN_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS: int = 1
+MAX_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS: int = 168
+DEFAULT_HOUSEKEEPING_MAX_AUTO_CARDS: int = 5
+MIN_HOUSEKEEPING_MAX_AUTO_CARDS: int = 1
+MAX_HOUSEKEEPING_MAX_AUTO_CARDS: int = 20
+
+DEFAULT_HOUSEKEEPING_TRIGGERS: dict[str, bool] = {
+    "post_checkpoint": False,
+    "post_gc": False,
+    "post_wave": True,
+    "periodic": True,
+}
+DEFAULT_HOUSEKEEPING_TIER1: dict[str, bool] = {
+    "close_shipped": True,
+    "prune_stale_board": True,
+    "warm_indexes": True,
+}
+DEFAULT_HOUSEKEEPING_TIER2: dict[str, bool] = {
+    "stale_receipts": True,
+    "forgotten_cards": True,
+    "dirty_worktrees": True,
+    "invalid_epics": True,
+}
+
+
+def load_housekeeping_config(
+    repo_root: Path | str | Mapping[str, Any] | None = None,
+    cfg: Mapping[str, Any] | None = None,
+    *,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load opt-in ``housekeeping:`` settings with monotonic ``master_policy.yaml`` clamping."""
+    if cfg is not None:
+        raw_cfg: Mapping[str, Any] = cfg
+    elif isinstance(repo_root, Mapping):
+        raw_cfg = repo_root
+    elif repo_root is not None:
+        raw_cfg = load_repo_config(repo_root=Path(repo_root).expanduser())
+    else:
+        raw_cfg = {}
+
+    raw_hk = raw_cfg.get("housekeeping") if isinstance(raw_cfg, Mapping) else None
+    hk = dict(raw_hk) if isinstance(raw_hk, Mapping) else {}
+
+    mp_in = dict(master_policy) if isinstance(master_policy, Mapping) else master_policy
+    mp = _resolve_master_policy_for_clamp(mp_in)
+    mp_hk_raw = mp.get("housekeeping")
+    mp_hk = dict(mp_hk_raw) if isinstance(mp_hk_raw, Mapping) else {}
+
+    enabled = False
+    if "enabled" in hk and hk["enabled"] is not None:
+        coerced_en = _coerce_opt_bool(hk["enabled"])
+        if coerced_en is not None:
+            enabled = coerced_en
+    for mp_src in (mp_hk,):
+        if "enabled" in mp_src and mp_src["enabled"] is not None:
+            if _coerce_opt_bool(mp_src["enabled"]) is False:
+                enabled = False
+    if _coerce_opt_bool(mp.get("housekeeping_enabled")) is False:
+        enabled = False
+
+    raw_mode = hk.get("mode")
+    mode = "report"
+    if isinstance(raw_mode, str):
+        cand_mode = raw_mode.strip().lower()
+        if cand_mode in _HOUSEKEEPING_MODE_RANK:
+            mode = cand_mode
+
+    for mp_mode_raw in (mp_hk.get("mode"), mp.get("housekeeping_mode")):
+        if mp_mode_raw is not None:
+            if isinstance(mp_mode_raw, str) and mp_mode_raw.strip().lower() in _HOUSEKEEPING_MODE_RANK:
+                mp_mode = mp_mode_raw.strip().lower()
+                if _HOUSEKEEPING_MODE_RANK[mp_mode] < _HOUSEKEEPING_MODE_RANK[mode]:
+                    mode = mp_mode
+            else:
+                mode = "report"
+
+    cooldown_seconds = _clamp_int_bound(
+        hk.get("cooldown_seconds"),
+        default=DEFAULT_HOUSEKEEPING_COOLDOWN_SECONDS,
+        minimum=MIN_HOUSEKEEPING_COOLDOWN_SECONDS,
+        maximum=MAX_HOUSEKEEPING_COOLDOWN_SECONDS,
+    )
+    for mp_key in ("cooldown_seconds", "min_cooldown_seconds"):
+        if mp_key in mp_hk and mp_hk[mp_key] is not None:
+            mp_cd = _clamp_int_bound(
+                mp_hk[mp_key],
+                default=cooldown_seconds,
+                minimum=MIN_HOUSEKEEPING_COOLDOWN_SECONDS,
+                maximum=MAX_HOUSEKEEPING_COOLDOWN_SECONDS,
+            )
+            cooldown_seconds = max(cooldown_seconds, mp_cd)
+
+    periodic_interval_hours = _clamp_int_bound(
+        hk.get("periodic_interval_hours"),
+        default=DEFAULT_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS,
+        minimum=MIN_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS,
+        maximum=MAX_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS,
+    )
+    for mp_key in ("periodic_interval_hours", "min_periodic_interval_hours"):
+        if mp_key in mp_hk and mp_hk[mp_key] is not None:
+            mp_pi = _clamp_int_bound(
+                mp_hk[mp_key],
+                default=periodic_interval_hours,
+                minimum=MIN_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS,
+                maximum=MAX_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS,
+            )
+            periodic_interval_hours = max(periodic_interval_hours, mp_pi)
+
+    max_auto_cards_per_run = _clamp_int_bound(
+        hk.get("max_auto_cards_per_run"),
+        default=DEFAULT_HOUSEKEEPING_MAX_AUTO_CARDS,
+        minimum=MIN_HOUSEKEEPING_MAX_AUTO_CARDS,
+        maximum=MAX_HOUSEKEEPING_MAX_AUTO_CARDS,
+    )
+    if "max_auto_cards_per_run" in mp_hk and mp_hk["max_auto_cards_per_run"] is not None:
+        mp_max = _clamp_int_bound(
+            mp_hk["max_auto_cards_per_run"],
+            default=max_auto_cards_per_run,
+            minimum=MIN_HOUSEKEEPING_MAX_AUTO_CARDS,
+            maximum=MAX_HOUSEKEEPING_MAX_AUTO_CARDS,
+        )
+        max_auto_cards_per_run = min(max_auto_cards_per_run, mp_max)
+
+    def _merge_bool_block(
+        defaults: Mapping[str, bool],
+        section_name: str,
+    ) -> dict[str, bool]:
+        repo_sec = hk.get(section_name)
+        repo_map = dict(repo_sec) if isinstance(repo_sec, Mapping) else {}
+        mp_sec = mp_hk.get(section_name)
+        mp_map = dict(mp_sec) if isinstance(mp_sec, Mapping) else {}
+        out: dict[str, bool] = {}
+        for k, dval in defaults.items():
+            eff = bool(dval)
+            if k in repo_map and repo_map[k] is not None:
+                cval = _coerce_opt_bool(repo_map[k])
+                if cval is not None:
+                    eff = cval
+            if k in mp_map and mp_map[k] is not None:
+                if _coerce_opt_bool(mp_map[k]) is False:
+                    eff = False
+            out[k] = eff
+        return out
+
+    triggers = _merge_bool_block(DEFAULT_HOUSEKEEPING_TRIGGERS, "triggers")
+    tier1_auto_do = _merge_bool_block(DEFAULT_HOUSEKEEPING_TIER1, "tier1_auto_do")
+    tier2_auto_card = _merge_bool_block(DEFAULT_HOUSEKEEPING_TIER2, "tier2_auto_card")
+
+    return {
+        "enabled": enabled,
+        "mode": mode,
+        "cooldown_seconds": cooldown_seconds,
+        "periodic_interval_hours": periodic_interval_hours,
+        "max_auto_cards_per_run": max_auto_cards_per_run,
+        "triggers": triggers,
+        "tier1_auto_do": tier1_auto_do,
+        "tier2_auto_card": tier2_auto_card,
+    }
+
+
+def validate_housekeeping_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``housekeeping:`` block in ``cns_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("housekeeping")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["housekeeping must be a mapping"]
+
+    errors: list[str] = []
+    known = {
+        "enabled",
+        "mode",
+        "cooldown_seconds",
+        "periodic_interval_hours",
+        "max_auto_cards_per_run",
+        "triggers",
+        "tier1_auto_do",
+        "tier2_auto_card",
+    }
+    unknown = sorted(str(k) for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"housekeeping has unknown key(s): {', '.join(unknown)}")
+    if "enabled" in raw and raw["enabled"] is not None and not isinstance(raw["enabled"], bool):
+        errors.append("housekeeping.enabled must be a boolean")
+    if "mode" in raw and raw["mode"] is not None:
+        m = raw["mode"]
+        if not isinstance(m, str) or m.strip().lower() not in VALID_HOUSEKEEPING_MODES:
+            errors.append(
+                f"housekeeping.mode must be one of {', '.join(VALID_HOUSEKEEPING_MODES)}"
+            )
+    int_bounds = (
+        ("cooldown_seconds", MIN_HOUSEKEEPING_COOLDOWN_SECONDS, MAX_HOUSEKEEPING_COOLDOWN_SECONDS),
+        ("periodic_interval_hours", MIN_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS, MAX_HOUSEKEEPING_PERIODIC_INTERVAL_HOURS),
+        ("max_auto_cards_per_run", MIN_HOUSEKEEPING_MAX_AUTO_CARDS, MAX_HOUSEKEEPING_MAX_AUTO_CARDS),
+    )
+    for key, lo, hi in int_bounds:
+        if key in raw and raw[key] is not None:
+            val = raw[key]
+            if isinstance(val, bool) or not isinstance(val, int) or val < lo or val > hi:
+                errors.append(f"housekeeping.{key} must be an integer between {lo} and {hi}")
+
+    for sec_name, defaults in (
+        ("triggers", DEFAULT_HOUSEKEEPING_TRIGGERS),
+        ("tier1_auto_do", DEFAULT_HOUSEKEEPING_TIER1),
+        ("tier2_auto_card", DEFAULT_HOUSEKEEPING_TIER2),
+    ):
+        if sec_name in raw and raw[sec_name] is not None:
+            sec = raw[sec_name]
+            if not isinstance(sec, dict):
+                errors.append(f"housekeeping.{sec_name} must be a mapping")
+                continue
+            bad_k = sorted(str(k) for k in sec if str(k) not in defaults)
+            if bad_k:
+                errors.append(f"housekeeping.{sec_name} has unknown key(s): {', '.join(bad_k)}")
+            for bk in defaults:
+                if bk in sec and sec[bk] is not None and not isinstance(sec[bk], bool):
+                    errors.append(f"housekeeping.{sec_name}.{bk} must be a boolean")
     return errors

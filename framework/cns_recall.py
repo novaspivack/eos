@@ -1910,7 +1910,7 @@ def _compute_corpus_stat_signature(repo_root: Path) -> str:
                 for de in it:
                     name_low = de.name.lower()
                     if (
-                        name_low.startswith(("recall_index", "usage_ledger", "finops_", "otlp", "verify_receipts"))
+                        name_low.startswith(("recall_index", "usage_ledger", "finops_", "otlp", "verify_receipts", "housekeep_state"))
                         or name_low.endswith((".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".lock"))
                     ):
                         continue
@@ -1992,6 +1992,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                             "private_chunks": private_chunks,
                             "edge_count": edge_count,
                         }
+                except sqlite3.OperationalError:
+                    # DB may contain only card_index tables prior to recall schema creation.
+                    pass
                 finally:
                     conn.close()
                     for sc in (

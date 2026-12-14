@@ -179,7 +179,7 @@ NULLABLE_STR_KEYS = (
     "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "source_repo",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
-    "model_profile", "team",
+    "model_profile", "team", "housekeep_fingerprint",
 )
 VALID_CROSS_MODEL_ATTESTATIONS = ("dispatcher_observed", "transcript_corroborated", "self_reported")
 BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
@@ -4270,6 +4270,8 @@ def validate(
             rep.errors.extend(cns_config.validate_plan_gate_config(repo_cfg))
         if "qa_gate" in repo_cfg and repo_cfg.get("qa_gate") is not None:
             rep.errors.extend(cns_config.validate_qa_gate_config(repo_cfg))
+        if "housekeeping" in repo_cfg and repo_cfg.get("housekeeping") is not None:
+            rep.errors.extend(cns_config.validate_housekeeping_config(repo_cfg))
         if strict:
             import cns_cross_repo as _eos_cross_repo  # noqa: PLC0415
 
@@ -20318,8 +20320,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lp_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     import cns_gc as _cns_gc_cli  # noqa: PLC0415
+    import cns_housekeep as _cns_hk_cli  # noqa: PLC0415
 
     _cns_gc_cli.register_gc_subparser(sub)
+    _cns_hk_cli.register_housekeep_subparser(sub)
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -20422,6 +20426,10 @@ def main(argv: list[str] | None = None) -> int:
             import cns_gc as _cns_gc  # noqa: PLC0415
 
             return int(_cns_gc.cmd_gc(args, epic_mod=sys.modules[__name__]))
+        if args.cmd == "housekeep":
+            import cns_housekeep as _cns_hk  # noqa: PLC0415
+
+            return int(_cns_hk.cmd_housekeep(args, epic_mod=sys.modules[__name__]))
         if args.cmd == "init-epic":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope, team=getattr(args, "team", None))
             root = Path(args.epic).expanduser().resolve()
@@ -26074,6 +26082,13 @@ def main(argv: list[str] | None = None) -> int:
             code, report_lines = run_checkpoint(shared_epic)
             for line in report_lines:
                 print(line)
+            try:
+                import cns_housekeep as _cns_hk  # noqa: PLC0415
+
+                _hk_root = shared_epic.repo_root or find_repo_root(shared_epic.root) or shared_epic.root
+                _cns_hk.maybe_run_trigger(_hk_root, trigger="post_checkpoint", apply=True)
+            except Exception as _hk_exc:  # noqa: BLE001
+                print(f"WARN: post_checkpoint housekeeping skipped ({_hk_exc})", file=sys.stderr)
             return code
         if args.cmd == "state":
             for banner in _format_active_banners(shared_epic):

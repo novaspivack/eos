@@ -935,6 +935,8 @@ def _render_intake_card_markdown(
     attachments: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     caller_identity: str | None = None,
+    fast_filed: bool = False,
+    housekeep_fingerprint: str | None = None,
     now_date: str | None = None,
     now_hm: str | None = None,
 ) -> str:
@@ -1005,6 +1007,10 @@ def _render_intake_card_markdown(
         frontmatter["attachments"] = attachments
     if caller_identity:
         frontmatter["created_by_identity"] = caller_identity
+    if fast_filed:
+        frontmatter["fast_filed"] = True
+    if housekeep_fingerprint:
+        frontmatter["housekeep_fingerprint"] = housekeep_fingerprint
 
     yaml_fm = yaml.safe_dump(
         frontmatter,
@@ -1094,6 +1100,8 @@ def create_intake_drop(
     notify_board: bool = True,
     target_epic_hint: str | None = None,
     caller_identity: str | None = None,
+    fast_filed: bool = False,
+    housekeep_fingerprint: str | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Create a quarantined ``INB-YYYYMMDD-NNN.md`` card atomically and emit metadata notice.
@@ -1134,6 +1142,11 @@ def create_intake_drop(
     clean_caller_id = (
         " ".join(cns_security.sanitize_untrusted_text(str(caller_identity)).splitlines()).strip()[:128]
         if caller_identity is not None and str(caller_identity).strip()
+        else None
+    )
+    clean_hk_fp = (
+        " ".join(cns_security.sanitize_untrusted_text(str(housekeep_fingerprint)).splitlines()).strip()[:160]
+        if housekeep_fingerprint is not None and str(housekeep_fingerprint).strip()
         else None
     )
 
@@ -1267,6 +1280,8 @@ def create_intake_drop(
                 attachments=norm_attachments,
                 tags=eff_tags,
                 caller_identity=clean_caller_id,
+                fast_filed=bool(fast_filed),
+                housekeep_fingerprint=clean_hk_fp,
                 now_date=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d") if now_ts is not None else None,
                 now_hm=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M") if now_ts is not None else None,
             )
@@ -1348,12 +1363,48 @@ def create_intake_drop(
         "routing_confidence": routing_res.get("confidence") if routing_res is not None else 0.0,
         "quarantined_to_inbox": bool(routing_res.get("quarantined_to_inbox", True)) if routing_res is not None else True,
         "suggested_stream": clean_suggested,
+        "fast_filed": bool(fast_filed),
+        "housekeep_fingerprint": clean_hk_fp,
         "truncated": truncated,
         "attachments": norm_attachments,
         "board_notice": notice_text,
         "board_notified": bool(board_info.get("board_notified", False)),
         "board_info": board_info,
     }
+
+
+def add_intake_item(
+    repo_root: Path | str,
+    *,
+    title: str,
+    body: str = "",
+    source_channel: str = "cli",
+    sender: str = "cns-housekeep",
+    source_ref: str = "",
+    tags: Sequence[str] | None = None,
+    fast_filed: bool = True,
+    housekeep_fingerprint: str | None = None,
+    enforce_rate_limit: bool = False,
+    notify_board: bool = False,
+    caller_identity: str | None = "cns-housekeep",
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Fast-file a quarantined ``INB-*`` item into the repo's ``triage_inbox`` stream."""
+    return create_intake_drop(
+        repo_root,
+        title=title,
+        body=body,
+        source_channel=source_channel,
+        sender=sender,
+        source_ref=source_ref or (housekeep_fingerprint or ""),
+        tags=tags,
+        fast_filed=fast_filed,
+        housekeep_fingerprint=housekeep_fingerprint,
+        enforce_rate_limit=enforce_rate_limit,
+        notify_board=notify_board,
+        caller_identity=caller_identity,
+        now_ts=now_ts,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -3899,6 +3950,7 @@ __all__ = [
     "VALID_INTAKE_CHANNELS",
     "VALID_INTAKE_TRUST_TIERS",
     "VALID_SUPPORT_MODES",
+    "add_intake_item",
     "create_intake_drop",
     "draft_intake_reply",
     "drop_intake_card",

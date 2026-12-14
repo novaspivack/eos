@@ -5978,6 +5978,31 @@ def list_reservations(
     return out
 
 
+def prune_expired_reservations(repo_root: Path | str) -> list[dict[str, Any]]:
+    """Atomically remove expired reservations from ``.cns-board/reservations.json`` without touching active locks."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    if not _reservations_path(bdir).is_file():
+        return []
+    now = _utc_now()
+    with board_lock(root) as locked_bdir:
+        reservations = _load_reservations_unlocked(locked_bdir)
+        if not reservations:
+            return []
+        kept: dict[str, dict[str, Any]] = {}
+        pruned: list[dict[str, Any]] = []
+        for k, rec in reservations.items():
+            if _is_reservation_active(rec, now):
+                kept[k] = rec
+            else:
+                item = dict(rec)
+                item.setdefault("key", k)
+                pruned.append(item)
+        if pruned:
+            _save_reservations_unlocked(locked_bdir, kept)
+        return pruned
+
+
 def find_conflicting_path_reservations(
     repo_root: Path | str,
     paths: list[str],

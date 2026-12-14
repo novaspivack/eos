@@ -841,6 +841,20 @@ def cmd_gc(args: Any, *, epic_mod: Any | None = None) -> int:
         include_private=include_private,
         epic_mod=em,
     )
+    if apply:
+        try:
+            import cns_housekeep as _cns_hk  # noqa: PLC0415
+        except ImportError:  # pragma: no cover - package-relative fallback
+            from . import cns_housekeep as _cns_hk  # noqa: PLC0415
+        try:
+            _cns_hk.maybe_run_trigger(
+                repo_root,
+                trigger="post_gc",
+                apply=True,
+                exclude_private=not include_private,
+            )
+        except Exception as exc:  # noqa: BLE001
+            report["housekeep_warning"] = str(exc)
     if bool(getattr(args, "as_json", False)):
         print(json.dumps(report, indent=2))
     else:
