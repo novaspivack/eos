@@ -9419,7 +9419,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "reopen": {
                         "type": "boolean",
-                        "description": "Reopen a moved card back to this epic (default: false).",
+                        "description": "Reopen a done/deferred/dropped/moved card back to an active status (default: false).",
                     },
                     "clear_agent": {
                         "type": "boolean",

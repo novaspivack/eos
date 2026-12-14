@@ -17892,6 +17892,7 @@ def _handle_cli_bug_command(args: argparse.Namespace) -> int:
             epic_root=epic.root,
             card_id=item_id or "BUG-00",
             visibility=item_vis,
+            stream_id=item_stream,
             tags=probe_tags,
         )
         target_stream: str | None = item_stream
@@ -25981,7 +25982,7 @@ def main(argv: list[str] | None = None) -> int:
             import cns_v19_gates as _eos_v19_gates  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
-            target_epics = [resolve_shared_epic(load_epic(args.epic))] if args.epic else _iter_repo_epics_for_board(repo_root)
+            target_epics = [resolve_shared_epic(load_epic(args.epic, repo_root=repo_root))] if args.epic else _iter_repo_epics_for_board(repo_root)
             all_cards_map: dict[str, Card] = {}
             card_epic_map: dict[str, Epic] = {}
             for ep in target_epics:

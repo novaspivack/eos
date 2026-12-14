@@ -468,3 +468,30 @@ def test_reopen_done_deferred_dropped_cards_and_auto_clear_on_todo(tmp_path: Pat
     assert r_bad_dst.returncode != 0
 
     assert epic_mod.validate(epic_mod.load_epic(ep_dir)).ok
+
+
+def test_find_stream_incremental_refresh_after_epic_md_stream_change(tmp_path: Path) -> None:
+    """Editing EPIC.md stream: front-matter triggers incremental card re-indexing without --rebuild."""
+    repo = _make_repo(tmp_path, "stream_inc_repo")
+    ep_dir = repo / "specs" / "EPIC_007_STM"
+    epic_mod.init_epic(ep_dir, "EPIC_007_STM", "Stream Change Epic", light=True)
+    ep = epic_mod.load_epic(ep_dir)
+    epic_md = ep.work.parent / "EPIC.md"
+    orig = epic_md.read_text(encoding="utf-8")
+    epic_md.write_text(orig.replace("status: active\n", "status: active\nstream: alpha\n", 1), encoding="utf-8")
+    epic_mod.new_card(ep, "S1-01", "Tracked card", "S1", scope="s", acceptance="a")
+
+    r1 = cns_recall.search_cards_index(repo, stream="alpha")
+    assert [m["card_id"] for m in r1["matches"]] == ["S1-01"]
+
+    # Update EPIC.md stream: alpha -> beta_stream without touching the card file or repo config
+    updated = epic_md.read_text(encoding="utf-8").replace("stream: alpha\n", "stream: beta_stream\n", 1)
+    epic_md.write_text(updated, encoding="utf-8")
+    st = epic_md.stat()
+    os.utime(epic_md, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+
+    r_beta = cns_recall.search_cards_index(repo, stream="beta_stream")
+    assert [m["card_id"] for m in r_beta["matches"]] == ["S1-01"]
+    r_alpha = cns_recall.search_cards_index(repo, stream="alpha")
+    assert r_alpha["matches"] == []
+

@@ -4467,6 +4467,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             )
             stream_kind = str((owning_stream or {}).get("kind") or "").strip()
             title, ep_status = _epic_index_descriptor(ep_root, epic_id)
+            new_aliases_json = json.dumps(ep_stream_aliases, ensure_ascii=False)
             upsert_epics.append(
                 {
                     "epic_dir": ep_rel,
@@ -4476,12 +4477,13 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
                     "is_private": 1 if ep_is_private else 0,
                     "stream_kind": stream_kind,
                     "stream_id": stream_id,
-                    "stream_aliases_json": json.dumps(ep_stream_aliases, ensure_ascii=False),
+                    "stream_aliases_json": new_aliases_json,
                     "mtime": md_mtime,
                     "size": md_size,
                 }
             )
             privacy_changed = prev_epic is None or bool(prev_epic[2]) != ep_is_private
+            stream_changed = prev_epic is None or prev_epic[3] != stream_id or prev_epic[5] != new_aliases_json
             if prev_epic is None:
                 touched_epics.add(ep_rel)
         else:
@@ -4494,6 +4496,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             except ValueError:
                 ep_stream_aliases = []
             privacy_changed = False
+            stream_changed = False
 
         meta_dir_name = cns_config.resolve_epic_meta_dir(ep_root).name
         for name, mtime_ns, size in _scan_epic_card_files(ep_root):
@@ -4502,7 +4505,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             if _is_forbidden_recall_rel(rel_path, allow_private_stream_md=True):
                 continue
             sig = (mtime_ns, size)
-            if not (force or cfg_changed or privacy_changed):
+            if not (force or cfg_changed or privacy_changed or stream_changed):
                 if old_cards.get(rel_path) == sig:
                     kept_cards.add(rel_path)
                     continue

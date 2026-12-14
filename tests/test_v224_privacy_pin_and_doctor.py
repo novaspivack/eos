@@ -415,3 +415,72 @@ def test_modern_cns_branding_in_privacy_and_doctor_hints(tmp_path: Path) -> None
     assert leg_priv07
     assert leg_priv07[0]["path"] == "eos/cns_repo_config.yaml"
     assert "cns privacy posture --set" in leg_priv07[0]["remediation"]
+
+
+@pytest.mark.parametrize(
+    "case_name,initial_privacy,initial_stream,mutated_stream",
+    [
+        (
+            "triage_inbox_downgrade",
+            {"repo_posture": "public"},
+            {"id": "inbox", "kind": "triage_inbox", "path": ".cns-local/inbox"},
+            {"id": "inbox", "kind": "epic", "path": ".cns-local/inbox"},
+        ),
+        (
+            "repo_private_visibility_downgrade",
+            {"repo_posture": "private_may_publish"},
+            {"id": "internal_eng", "visibility": "repo_private", "path": "specs/internal"},
+            {"id": "internal_eng", "visibility": "public", "path": "specs/internal"},
+        ),
+        (
+            "local_private_only_category_downgrade",
+            {"repo_posture": "public"},
+            {"id": "founder_notes", "category": "founder-only", "path": ".cns-local/founder"},
+            {"id": "founder_notes", "category": "engineering", "path": ".cns-local/founder"},
+        ),
+        (
+            "scoped_private_department_downgrade",
+            {"repo_posture": "public"},
+            {"id": "support_desk", "category": "support", "path": ".cns-local/support"},
+            {"id": "support_desk", "category": "engineering", "path": ".cns-local/support"},
+        ),
+        (
+            "wildcard_force_private_category_downgrade",
+            {"repo_posture": "public", "force_private_categories": ["fin*"]},
+            {"id": "fin_ops", "category": "finance", "path": ".cns-local/finance"},
+            {"id": "fin_ops", "category": "engineering", "path": ".cns-local/finance"},
+        ),
+    ],
+)
+def test_privacy_pin_detects_all_privacy_governing_stream_weakenings(
+    tmp_path: Path,
+    case_name: str,
+    initial_privacy: dict[str, Any],
+    initial_stream: dict[str, Any],
+    mutated_stream: dict[str, Any],
+) -> None:
+    """Mutating triage_inbox, repo_private, founder-only, scoped departments, or wildcard categories must fail pin."""
+    repo = _init_git_repo(tmp_path, f"pin_weaken_{case_name}")
+    cfg_dir = repo / "cns"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    cfg_path = cfg_dir / "cns_repo_config.yaml"
+    cfg_path.write_text(
+        yaml.safe_dump({"privacy": initial_privacy, "streams": [initial_stream]}, sort_keys=False),
+        encoding="utf-8",
+    )
+    cns_privacy.pin_repo_privacy_posture(
+        repo,
+        initial_privacy["repo_posture"],
+        by="human",
+        update_config=False,
+    )
+    assert cns_privacy.verify_repo_privacy_pin(repo)["valid"] is True
+
+    cfg_path.write_text(
+        yaml.safe_dump({"privacy": initial_privacy, "streams": [mutated_stream]}, sort_keys=False),
+        encoding="utf-8",
+    )
+    after = cns_privacy.verify_repo_privacy_pin(repo)
+    assert after["valid"] is False, f"{case_name} unexpectedly passed pin verification: {after}"
+    assert after["reason"] == "deny_policy_pin_tampered"
+

@@ -2045,13 +2045,25 @@ def _stream_entry_is_private_for_pin(
         return True
     if raw_vis is not None and str(raw_vis).strip():
         try:
-            if normalize_visibility(raw_vis) == "local_private":
+            if normalize_visibility(raw_vis) in ("local_private", "repo_private"):
                 return True
         except ValueError:
             return True
+    cat_patterns = [p.lower() for p in (force_private_categories or ()) if p]
     cat = str(entry.get("category") or "").strip().lower()
-    if cat and force_private_categories and cat in force_private_categories:
-        return True
+    if cat and cat_patterns:
+        for pat in cat_patterns:
+            if fnmatch.fnmatchcase(cat, pat):
+                return True
+    for type_key in ("stream_type", "type", "kind"):
+        raw_t = str(entry.get(type_key) or "").strip().lower()
+        if not raw_t:
+            continue
+        if raw_t == "triage_inbox":
+            return True
+        for pat in cat_patterns:
+            if fnmatch.fnmatchcase(raw_t, pat):
+                return True
     sid = str(entry.get("id") or "").strip()
     if sid and force_private_streams:
         for pat in force_private_streams:
@@ -2116,14 +2128,20 @@ def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
     shared_path = _find_shared_repo_config_path(root)
     shared_doc = _load_yaml_mapping(shared_path, label="cns_repo_config.yaml") if shared_path else {}
     privacy_block = shared_doc.get("privacy") if isinstance(shared_doc.get("privacy"), dict) else {}
-    force_priv_cats: set[str] = {c.lower() for c in DEFAULT_FORCE_PRIVATE_CATEGORIES}
-    raw_fpc = privacy_block.get("force_private_categories")
-    if isinstance(raw_fpc, (list, tuple)):
-        force_priv_cats.update(str(c).strip().lower() for c in raw_fpc if str(c).strip())
+    force_priv_cats: set[str] = (
+        {c.lower() for c in DEFAULT_FORCE_PRIVATE_CATEGORIES}
+        | {c.lower() for c in SCOPED_PRIVATE_DEPARTMENTS}
+        | {c.lower() for c in _LOCAL_PRIVATE_ONLY_CATEGORIES}
+    )
+    for cat_key in ("force_private_categories", "hard_floor_categories", "hard_floor_departments", "private_departments"):
+        raw_vals = privacy_block.get(cat_key)
+        if isinstance(raw_vals, (list, tuple)):
+            force_priv_cats.update(str(c).strip().lower() for c in raw_vals if str(c).strip())
     force_priv_streams: list[str] = []
-    raw_fps = privacy_block.get("force_private_streams")
-    if isinstance(raw_fps, (list, tuple)):
-        force_priv_streams = [str(p).strip() for p in raw_fps if str(p).strip()]
+    for stream_key in ("force_private_streams", "hard_floor_streams"):
+        raw_s = privacy_block.get(stream_key)
+        if isinstance(raw_s, (list, tuple)):
+            force_priv_streams.extend(str(p).strip() for p in raw_s if str(p).strip())
     streams_raw = shared_doc.get("streams") if isinstance(shared_doc.get("streams"), list) else []
     norm_streams: list[dict[str, Any]] = []
     for entry in streams_raw:
@@ -2141,6 +2159,9 @@ def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
                 "path": entry.get("path"),
                 "paths": entry.get("paths"),
                 "category": entry.get("category"),
+                "stream_type": entry.get("stream_type"),
+                "type": entry.get("type"),
+                "kind": entry.get("kind"),
             }
         )
     payload: dict[str, Any] = {"privacy": privacy_block, "streams": norm_streams}
