@@ -424,12 +424,13 @@ def test_mcp_2025_06_18_annotations_and_structured_content(tmp_path: Path) -> No
     assert init_res["result"]["protocolVersion"] == "2025-06-18"
 
     tools_res = srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert len(tools_res) == 73
+    assert len(tools_res) == 77
     outbound_expected = {
         "cns_skills_catalog_search",
         "cns_skills_propose_external",
         "cns_email_send_outbound",
         "cns_email_process_owner",
+        "cns_openapi_call",
     }
     for t in tools_res:
         assert "outputSchema" not in t  # no tools/list bloat

@@ -402,6 +402,7 @@ def test_concurrent_spokesperson_election_exact_one_and_answer_anywhere(tmp_path
             question="Should sess-1 or sess-2 rewrite login.py?",
             options=["sess-1 first", "sess-2 first"],
             reason="Incompatible edits on login.py",
+            now_ts=t0 + 5.0,
         )
 
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -432,7 +433,7 @@ def test_concurrent_spokesperson_election_exact_one_and_answer_anywhere(tmp_path
 
     # While escalated, acquiring a lease fails with ask_user / hold_wait_user.
     hold_res = cns_ambient.acquire_ambient_lease(
-        repo, session_id="sess-2", agent="claude-2", paths=["src/auth/login.py"]
+        repo, session_id="sess-2", agent="claude-2", paths=["src/auth/login.py"], now_ts=t0 + 10.0
     )
     assert hold_res["ok"] is False
     assert hold_res["action"] == "hold_wait_user"
@@ -445,6 +446,7 @@ def test_concurrent_spokesperson_election_exact_one_and_answer_anywhere(tmp_path
         answered_by="owner",
         answered_in_session="sess-3",
         create_decision=True,
+        now_ts=t0 + 15.0,
     )
     assert resolved["ok"] is True
     assert resolved["status"] == "resolved"
@@ -461,7 +463,7 @@ def test_concurrent_spokesperson_election_exact_one_and_answer_anywhere(tmp_path
 
     # All peers unblock with resume_with_decision.
     unblocked = cns_ambient.acquire_ambient_lease(
-        repo, session_id="sess-2", agent="claude-2", paths=["src/auth/login.py"]
+        repo, session_id="sess-2", agent="claude-2", paths=["src/auth/login.py"], now_ts=t0 + 20.0
     )
     assert unblocked["ok"] is True
     assert unblocked["action"] == "resume_with_decision"
