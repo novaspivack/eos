@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Any
 
 
+_BEARER_PROSE_PHRASE_RE = re.compile(r"^[a-z]{1,18}(?:[./-][a-z]{1,18})+\.?$")
+_BEARER_PREFIX_RE = re.compile(r"^bearer\s+(.+)$", re.IGNORECASE)
+
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "OpenRouter API key",
@@ -66,7 +69,10 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "Bearer token",
-        re.compile(r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*", re.IGNORECASE),
+        re.compile(
+            r"\bBearer\s+(?!(?-i:[a-z]{1,18}(?:[./-][a-z]{1,18})+\.?)(?![A-Za-z0-9._~+/=-]))[A-Za-z0-9._~+/-]{20,}=*",
+            re.IGNORECASE,
+        ),
     ),
     (
         "Private key PEM header",
@@ -160,6 +166,22 @@ _PII_KIND_BY_LABEL: dict[str, str] = {
 }
 
 
+def _is_plausible_bearer_token(candidate: str) -> bool:
+    """Return True when ``candidate`` looks like a real Bearer token rather than lowercase prose."""
+    raw = str(candidate or "").strip()
+    if not raw:
+        return False
+    prefix_match = _BEARER_PREFIX_RE.match(raw)
+    token = prefix_match.group(1).strip() if prefix_match else raw
+    if not token:
+        return False
+    # Real tokens contain digits, uppercase letters, underscores, base64 '=', '+', or '~',
+    # or form a single contiguous >= 20-char opaque string without prose word separators.
+    if any(ch.isdigit() or ch.isupper() or ch in ("_", "=", "+", "~") for ch in token):
+        return True
+    return _BEARER_PROSE_PHRASE_RE.fullmatch(token) is None
+
+
 def _luhn_valid(digits: str) -> bool:
     if len(digits) < 13 or len(digits) > 19 or not digits.isdigit():
         return False
@@ -206,6 +228,8 @@ def scan_secrets(text: str) -> list[dict[str, Any]]:
     for label, pat in SECRET_PATTERNS:
         kind = _SECRET_KIND_BY_LABEL.get(label, "secret")
         for match in pat.finditer(text):
+            if kind == "bearer_token" and not _is_plausible_bearer_token(match.group(0)):
+                continue
             span_key = (match.start(), match.end(), kind)
             if span_key in seen_spans:
                 continue
@@ -287,8 +311,14 @@ def redact_secrets(text: str) -> str:
     if not text:
         return ""
     cleaned = text
-    for _label, pat in SECRET_PATTERNS:
-        cleaned = pat.sub("[REDACTED]", cleaned)
+    for label, pat in SECRET_PATTERNS:
+        if label == "Bearer token":
+            cleaned = pat.sub(
+                lambda m: "[REDACTED]" if _is_plausible_bearer_token(m.group(0)) else m.group(0),
+                cleaned,
+            )
+        else:
+            cleaned = pat.sub("[REDACTED]", cleaned)
     cleaned = LOCAL_HOME_PATH_PATTERN.sub("[REDACTED]", cleaned)
     for label, pat in HARD_NEVER_COMMIT_PII_PATTERNS:
         kind = _PII_KIND_BY_LABEL.get(label, "pii")

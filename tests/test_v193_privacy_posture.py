@@ -94,6 +94,53 @@ def test_secret_patterns_detect_all_families_and_never_return_raw_secret() -> No
         assert "[REDACTED]" in redacted
 
 
+def test_bearer_token_and_db_credential_url_prose_vs_secret_boundaries() -> None:
+    # Valid-pass prose phrases and bracketed placeholders MUST NOT trigger false positives or redaction.
+    valid_pass_samples = [
+        "bearer token/rate-limit/audit",
+        "Bearer auth/rotation/revocation-policy",
+        "uses bearer header-based-authentication-flow",
+        "Review bearer token/rate-limit/audit. Next step follows.",
+        "postgres://<user>:<pass>@<host>/<db>",
+    ]
+    for prose in valid_pass_samples:
+        assert cns_secret_patterns.scan_secrets(prose) == [], f"False-positive secret scan on {prose!r}"
+        assert cns_secret_patterns.has_raw_credential(prose) is False, f"False-positive credential on {prose!r}"
+        assert cns_secret_patterns.redact_secrets(prose) == prose, f"Prose corrupted by redact_secrets: {prose!r}"
+
+    # Positive real/synthetic tokens and credential URLs MUST still match and redact cleanly.
+    positive_samples = [
+        ("bearer_token", "Bearer " + "AbCdEfGhIjKlMnOpQrStUvWxYz123456"),
+        ("bearer_token", "bearer secret_bearer_token_999"),
+        ("bearer_token", "Bearer a1b2c3d4e5f6a7b8c9d0e1f2"),
+        ("bearer_token", "Bearer dG9rZW4vcmF0ZS1saW1pdC9hdWRpdA=="),
+        ("bearer_token", "Bearer abcdefghijklmnopqrstuvwx"),
+        ("bearer_token", "Authorization: bearer AbCdEfGh/IjKl+MnOpQrStUvWx"),
+        ("db_credential_url", "postgres://app:s3cr3t@db.internal:5432/prod"),
+    ]
+    for expected_kind, sample in positive_samples:
+        hits = cns_secret_patterns.scan_secrets(sample)
+        assert hits, f"Expected secret match for {expected_kind}: {sample!r}"
+        assert any(h["kind"] == expected_kind for h in hits), f"Missing {expected_kind} in {hits}"
+        assert cns_secret_patterns.has_raw_credential(sample) is True
+        redacted = cns_secret_patterns.redact_secrets(sample)
+        assert "[REDACTED]" in redacted
+        if expected_kind == "bearer_token":
+            token_part = sample.split()[-1]
+            assert token_part not in redacted
+        else:
+            assert "s3cr3t" not in redacted
+
+    # Direct unit assertions on _is_plausible_bearer_token helper
+    assert cns_secret_patterns._is_plausible_bearer_token("token/rate-limit/audit") is False
+    assert cns_secret_patterns._is_plausible_bearer_token("auth/rotation/revocation") is False
+    assert cns_secret_patterns._is_plausible_bearer_token("header-based-authentication-flow") is False
+    assert cns_secret_patterns._is_plausible_bearer_token("abcdefghijklmnopqrstuvwx") is True
+    assert cns_secret_patterns._is_plausible_bearer_token("secret_bearer_token_999") is True
+    assert cns_secret_patterns._is_plausible_bearer_token("a1b2c3d4e5f6a7b8c9d0e1f2") is True
+    assert cns_secret_patterns._is_plausible_bearer_token("dG9rZW4vcmF0ZS1saW1pdC9hdWRpdA==") is True
+
+
 def test_pii_patterns_luhn_and_allowed_emails() -> None:
     ssn = "123-" + "45-" + "6789"
     valid_pan = "4532 " + "0151 " + "1283 " + "0366"  # Luhn-valid test number
