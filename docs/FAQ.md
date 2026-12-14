@@ -317,7 +317,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_cns_invariants.py
 
-# 3. Lean 4 formal proof sync & build (561 public zero-sorry, zero-axiom theorems across 64 modules)
+# 3. Lean 4 formal proof sync & build (569 public zero-sorry, zero-axiom theorems across 65 modules)
 python3 scripts/export_cns_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -387,12 +387,12 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `34` tools | Status, one-call Autopilot digests (`cns_autopilot_report`), ready queue, card/brief reads, PR Proof Gate (`cns_check_pr_proof`), bounded dirty diffs (`cns_get_card_dirty_diff`), hybrid recall (`cns_recall_related`), cross-repo links (`cns_cross_repo_status`), policy envelope checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills/Models/Personas/Teams/Workflows read status, board snapshot, `verify-repo`, trust/usage/FinOps status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `cns_notify_status`, PII-redacted `cns_ops_due`, and `8` privacy-filtered `cns://` resources (excluding private streams). Zero writes. |
-| **`owner_readonly`** | `34` tools | Same `34` read-only tools plus owner-authorized read access to private streams and `cns://` resources for remote personal assistants over loopback HTTP MCP (`cns mcp serve --transport http`). Zero writes. |
+| **`readonly`** | `35` tools | Status, one-call Autopilot digests (`cns_autopilot_report`), ready queue, card/brief reads, PR Proof Gate (`cns_check_pr_proof`), bounded dirty diffs (`cns_get_card_dirty_diff`), hybrid recall (`cns_recall_related`), cross-repo links (`cns_cross_repo_status`), policy envelope checks (`cns_mandate_check_change`), self-housekeeping dry-run plan (`cns_housekeep_plan`), Autopilot/Reflex/Skills/Models/Personas/Teams/Workflows read status, board snapshot, `verify-repo`, trust/usage/FinOps status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `cns_notify_status`, PII-redacted `cns_ops_due`, and `8` privacy-filtered `cns://` resources (excluding private streams). Zero writes. |
+| **`owner_readonly`** | `35` tools | Same `35` read-only tools plus owner-authorized read access to private streams and `cns://` resources for remote personal assistants over loopback HTTP MCP (`cns mcp serve --transport http`). Zero writes. |
 | **`inbox_only`** | `2` tools | Blind write-only `cns_intake_add` + creator-scoped `cns_intake_resolve` (`inbox_intake` tier) for external email bridges, Workspace Gemini flows, and intake bots; zero `read` or `resources/list` exposure. |
 | **`core`** *(default)* | `20` tools | Compact high-signal coding/swarm surface (`CORE_PROFILE_TOOLS`: `10` read + `2` `inbox_intake` + `6` `cos_write` + `2` `execution_claim`) for low-context-overhead day-to-day agent workflows. |
-| **`cos`** | `69` tools | Adds quarantined intake (`cns_intake_add`, `cns_intake_resolve`), creating cards/bugs/comments, atomic card promotion (`cns_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, `skeptic_audit`, `cns_mandate_propose_amendment`, `cns_decision_resolve`, `cns_request_human_permission`, `cns_intake_reply_draft`, `cns_rewind_card`, `cns_worktree_gc`, and `cns_kill_switch_trigger`. Cannot claim or execute code cards. |
-| **`full`** | `71` tools | Adds `cns_claim` and `cns_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
+| **`cos`** | `71` tools | Adds quarantined intake (`cns_intake_add`, `cns_intake_resolve`), creating cards/bugs/comments, atomic card promotion (`cns_promote_card`), opt-in `$0` self-housekeeping (`cns_housekeep_run`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, `skeptic_audit`, `cns_mandate_propose_amendment`, `cns_decision_resolve`, `cns_request_human_permission`, `cns_intake_reply_draft`, `cns_rewind_card`, `cns_worktree_gc`, and `cns_kill_switch_trigger`. Cannot claim or execute code cards. |
+| **`full`** | `73` tools | Adds `cns_claim` and `cns_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
 
 **Human-only security escapes are never exposed over MCP:** `cns_trash_purge`, `cns_policy_activate`, `cns_mandate_steer`, `cns_decision_resolve_human`, `cns_decision_rollback`, live outbound sends (`cns_intake_reply_send`, `cns_github_reply_send`, `cns_email_send`), `trust approve --allow-protected-paths/--allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick/leave`, `accept/decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
 
@@ -1373,7 +1373,7 @@ python3 cns/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 ### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
 
 - **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `cns purge` remains strictly human-only.
-- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `71` typed tools (`34` `readonly` / `34` `owner_readonly` / `2` `inbox_only` / `20` `core` / `69` `cos` / `71` `full` — `34/34/2/20/69/71`) with complete `ToolAnnotations` (`openWorldHint: false` on `67` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `73` typed tools (`35` `readonly` / `35` `owner_readonly` / `2` `inbox_only` / `20` `core` / `71` `cos` / `73` `full` — `35/35/2/20/71/73`) with complete `ToolAnnotations` (`openWorldHint: false` on `69` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1568,7 +1568,7 @@ cns doctor --fix
 To minimize LLM context-window overhead while keeping full Chief of Staff capabilities available on demand, SwarmCNS now exposes **6 MCP profiles** (`core`, `readonly`, `owner_readonly`, `inbox_only`, `cos`, `full`):
 
 - **Compact `core` Default (20 Tools):** Running the MCP server without `--profile` loads the 20 highest-signal tools (`CORE_PROFILE_TOOLS` in `framework/cns_mcp.py`: `10` read, `2` intake [`cns_intake_add`, `cns_intake_resolve`], `6` CoS write, `2` claim/release), cutting schema token footprint dramatically for everyday agent sessions.
-- **Full Profile Selection:** Switch to the Chief of Staff surface (`69` tools), unrestricted `full` (`71` tools), blind/creator-scoped `inbox_only` (`2` tools), or read-only modes (`34` tools) when needed:
+- **Full Profile Selection:** Switch to the Chief of Staff surface (`71` tools), unrestricted `full` (`73` tools), blind/creator-scoped `inbox_only` (`2` tools), or read-only modes (`35` tools) when needed:
 
 ```bash
 cns-mcp
@@ -1582,7 +1582,7 @@ cns-mcp --profile cos
 cns-mcp --profile full
 ```
 
-See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 71-tool matrix.
+See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 73-tool matrix.
 
 [↑ Back to Top](#table-of-contents)
 

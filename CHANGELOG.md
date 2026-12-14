@@ -2,9 +2,17 @@
 
 ## 2.2.1 — 2026-12-13
 
-**SwarmCNS™ (CNS) `v2.2.1` — Lock-Order AST Ratchet Parity, First-Class Supervised Presence Fields, SPDX License `DOC-02`/`DOC-03` Fix, Discussion `#8` Release Routing & Localized Cadence Pill.**
+**SwarmCNS™ (CNS) `v2.2.1` — Opt-In `$0` Self-Housekeeping (`cns housekeep`), Lock-Order AST Ratchet Parity, First-Class Supervised Presence Fields, SPDX License `DOC-02`/`DOC-03` Fix, Discussion `#8` Release Routing & Localized Cadence Pill.**
 
-Ships **SwarmCNS v2.2.1** (surgical reliability & polish dot release):
+Ships **SwarmCNS v2.2.1** (surgical reliability, opt-in `$0` self-housekeeping, and polish dot release):
+
+### Added
+- **Opt-In `$0` Self-Housekeeping Engine (`framework/cns_housekeep.py`, `cns housekeep`, `cns_housekeep_plan`, `cns_housekeep_run`, `HousekeepActionGateMatrix.lean` `#65`):**
+  - Off by default (`housekeeping.enabled: false`, `mode: report|auto_do|auto_do_and_card`, monotonically clamped by `~/.cns/master_policy.yaml`), enforcing a **`576`-state** Lean 4–verified 3-Tier action gate (`HousekeepActionGateMatrix.lean`, `8` public `decide` theorems, `0 sorry`, bringing Lean 4 totals to **`65` modules / `569` public / `480` public `decide` / `165` private / `734` total theorems**) with **strictly zero deletions** (`deleted_files: []`).
+  - **Tier 1 (`auto_do`):** Safely closes unclosed shipped epics/cards (`cns_gc.run_shipped_gc`), prunes expired `.cns-board/` reservations, and warms stale GraphRAG (`cns recall`) and `cns find` SQLite indexes.
+  - **Tier 2 (`auto_card`):** Files deduplicated `fast_filed: true` intake cards via `cns_intake.add_intake_item()` keyed by `housekeep_fingerprint` (`hk:...`) for forgotten open cards (`DOC-06`), dirty/unmerged worktrees (`DOC-08`), invalid epics (`DOC-05`), and stale evidence/receipts (`STALE-RECEIPT`).
+  - **Tier 3 (`escalate`):** Surfaces owner-only findings (`DOC-02`, `DOC-03`, `DOC-11`, `DOC-15`, `DOC-17`, `DOC-19`, `RL-*`, and `severity == "error"`) strictly for human review without auto-mutating or auto-carding.
+  - **Zero-Thrash & Boundary Triggers:** Uses `.cns-local/housekeep.lock` (`O_NOFOLLOW`), `0o600` `.cns-local/housekeep_state.json`, cooldown floor clamping, `cns_recall._compute_corpus_stat_signature()` unchanged-repo skipping, `PRIV-06` private stream/card exclusion, opt-in boundary hooks (`post_checkpoint`, `post_gc`, `post_wave`) + periodic `$0` backstop, and read/write MCP tools `cns_housekeep_plan` (`read` tier) and `cns_housekeep_run` (`cos_write` tier), bumping MCP profiles to **`35/35/2/20/71/73`** across `readonly`/`owner_readonly`/`inbox_only`/`core`/`cos`/`full` (with compact `core` staying at `20` tools).
 
 ### Fixed & Improved
 - **First-Class Supervised Swarm Presence Fields (`framework/cns_board.py`, `modules/autopilot/swarm_bridge.py`):** Added `autopilot` to `VALID_PRESENCE_ROLES` and promoted `supervisor_run_id`, `supervised_by_autopilot`, `wave_card_ids`, and `max_workers` to first-class validated kwargs on `_upsert_presence_unlocked()` and `record_presence()` (preserving values cleanly across subsequent heartbeats when omitted), replacing the secondary `board_lock` enrichment pass in `register_supervised_swarm_presence()` with a single atomic write.

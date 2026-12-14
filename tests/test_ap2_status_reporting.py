@@ -657,7 +657,7 @@ def test_mcp_cns_autopilot_report_profiles_contract_privacy_and_fencing(
     ro_srv = cns_mcp.EosMcpServer(repo, profile="readonly")
     ro_names = {t["name"] for t in ro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
     assert "cns_autopilot_report" in ro_names
-    assert len(ro_names) == 34
+    assert len(ro_names) == 35
 
     # readonly enforces exclude_private=True and filters private records + sanitizes local paths
     is_err, ro_out = _call_mcp_tool(ro_srv, "cns_autopilot_report", {"exclude_private": False})

@@ -46,7 +46,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "64 Lean 4 modules with `561` public theorems",
+        "65 Lean 4 modules with `569` public theorems",
+        "HousekeepActionGateMatrix.lean",
+        "framework/cns_housekeep.py",
+        "cns housekeep --dry-run",
+        "cns_housekeep_plan",
+        "cns_housekeep_run",
+        "35/35/2/20/71/73",
         "CnsSwarmAutopilotBridge.tla",
         "cns autopilot unquarantine",
         "antigravity-swarm",
@@ -280,9 +286,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`34` readonly / `34` owner_readonly / `2` inbox_only / `20` core / `69` cos / `71` full",
-        "64 Lean 4",
-        "561",
+        "`35` readonly / `35` owner_readonly / `2` inbox_only / `20` core / `71` cos / `73` full",
+        "65 Lean 4",
+        "569",
         "11 TLA+",
         "cns autopilot unquarantine",
         "antigravity-swarm",
@@ -540,5 +546,21 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "34/34/2/20/69/71", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "35/35/2/20/71/73", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
+
+    res_housekeep = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How does cns housekeep self-housekeeping work?",
+        writable=False,
+    )
+    for tok in (
+        "cns_housekeep.py",
+        "HousekeepActionGateMatrix.lean",
+        "576",
+        "cns_housekeep_plan",
+        "cns_housekeep_run",
+        "35/35/2/20/71/73",
+    ):
+        assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"

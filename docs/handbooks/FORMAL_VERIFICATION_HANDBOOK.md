@@ -246,9 +246,9 @@ Never transcribe a policy table into Lean by hand. Instead, follow a four-step p
 3. **Prove invariants with `decide`:** Finite `inductive` enums (`deriving DecidableEq, Repr, BEq`) let Lean's kernel check every case exhaustively with zero hand-written proof scripts.
 4. **Gate CI on `--check` + `lake build`:** Any edit to a Python policy gate without regenerating and recompiling Lean fails `--check` immediately.
 
-#### Current Verification Scale (`64` Lean 4 Modules / `561` Public Theorems)
+#### Current Verification Scale (`65` Lean 4 Modules / `569` Public Theorems)
 
-SwarmCNS currently verifies **`561` public machine-checked theorems** (`472` `decide` uses, `164` private, `725` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`64` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 64-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The nine foundational modules below illustrate the auto-export pattern:
+SwarmCNS currently verifies **`569` public machine-checked theorems** (`480` `decide` uses, `165` private, `734` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`65` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 65-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The nine foundational modules below illustrate the auto-export pattern:
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |

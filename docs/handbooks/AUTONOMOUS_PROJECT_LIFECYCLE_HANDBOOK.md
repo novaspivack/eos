@@ -308,6 +308,6 @@ SwarmCNS `v1.9.0` replaces risky manual file deletions with a **reversible 2-ste
 - **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Two-Tier GitHub + `support@swarmcns.ai` back office, Owner Email-to-CoS, `launchd`, and loopback HTTP MCP.
 - **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `O(N)` GraphRAG `cns recall`, and cross-repo dependencies.
 - **[Security Model](../../SECURITY.md)** — Threat model, `Layer 0.5` Constitution, and `HUMAN_ONLY_ESCAPE_TOOLS`.
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 64 Lean 4 modules (`561` public theorems) and 11 TLA+ models (`22` configs).
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 65 Lean 4 modules (`569` public theorems) and 11 TLA+ models (`22` configs).
 
 [↑ Back to Top](#table-of-contents)

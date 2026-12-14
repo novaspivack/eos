@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 50a1cabb0a6f902d144b98750e4b0707a7b973625e373201ef282ca8d247cb97 -->
+<!-- cns-i18n-source-sha256: 64bb0bede24960eb88fe07af040528cfbe1d86cbb8c537374b64e32cfbb8c2b0 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™: Fair Source, Git 네이티브 멀티 에이전트 OS
 
@@ -175,7 +175,7 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 - **Lean 4 증명 스웜:** 잠긴 정의 및 서로소 리프 증명 파일에 대해 자동 `#print axioms` 검사를 수행하며 5~100개 이상의 병렬 에이전트가 Lean 4 정리를 증명하도록 조율합니다([Lean 4 증명 스웜 핸드북](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
 - **CRM 및 비즈니스 운영 (CRM & Business Operations):** 강력한 PII 커밋 방지 가드와 함께 gitignore 처리된 비공개 스트림에서 파트너/투자자 파이프라인, 아웃리치 주기 및 관심 목록을 관리합니다 — DevOps/SRE와 명확히 구분됩니다([CRM 및 비즈니스 운영 핸드북](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
 - **AutoResearch / 평가 래칫:** 잠긴 평가 스크립트와 추가 전용 리더보드를 사용해 Karpathy 스타일 기계적 오라클 최적화 루프(`greedy` 또는 상위-$k$ `beam`)를 실행합니다([실험 및 AutoResearch 핸드북](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
-- **마스터 오케스트레이터 / Chief of Staff 및 외부 봇 플릿:** 최소 권한 MCP(`71`개 도구, `6`개 프로필, 기본값은 `20`개 도구로 구성된 경량 `core` 프로필; `inbox_only` `2`개 도구 [`cns_intake_add`, 작성자 한정 `cns_intake_resolve`]; `--profile cos` `69` / `--profile full` `71`)를 통해 OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor, Gemini CLI 또는 외부 소셜/북마크/이메일 봇을 연결하여 다중 저장소 엔지니어링, 커뮤니티/영업/지원 스트림 및 개인 지식 저장소를 감독합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [외부 봇 및 자동화 스트림 핸드북](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) · [자율 봇 플릿 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
+- **마스터 오케스트레이터 / Chief of Staff 및 외부 봇 플릿:** 최소 권한 MCP(`73`개 도구, `6`개 프로필, 기본값은 `20`개 도구로 구성된 경량 `core` 프로필; `inbox_only` `2`개 도구 [`cns_intake_add`, 작성자 한정 `cns_intake_resolve`]; `--profile cos` `71` / `--profile full` `73`)를 통해 OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor, Gemini CLI 또는 외부 소셜/북마크/이메일 봇을 연결하여 다중 저장소 엔지니어링, 커뮤니티/영업/지원 스트림 및 개인 지식 저장소를 감독합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [외부 봇 및 자동화 스트림 핸드북](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) · [자율 봇 플릿 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
 - **SRE 및 인시던트 운영:** 엄격히 읽기 전용인 다중 평면 건전성 점검을 실행하고, 이상 징후를 `INC-*`/`BUG-*` 카드로 격리하며, 비난 없는 포스트모템 루프를 완료합니다([SRE 및 인시던트 운영 핸드북](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)).
 - **데모 프로젝트, 고급 테스트 랩 및 충돌 실험실:** 번들로 제공되는 16-에픽 쇼케이스를 둘러보거나 `$0` 8-스위트 고급 테스트 랩 및 20–50 에이전트 카오스 규모 벤치마크를 실행하거나, 30초 만에 로컬에서 실시간 멀티 IDE 조율을 스트레스 테스트하세요([데모 프로젝트 및 충돌 실험실 핸드북](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) · [고급 테스트 랩](../../examples/advanced-test-lab/README.md)).
 
@@ -185,9 +185,11 @@ SwarmCNS의 코어는 순수 Git 네이티브 카드, 스트림, 기계적 검�
 
 ## `v2.2.1` 새로운 기능
 
-**`v2.2.1`: 일급 감독 프레즌스 필드, SPDX 라이선스 `DOC-02`/`DOC-03` 수정, 락 순서 AST 래칫 정합성, 다국어 보고 주기 배지 및 Discussion `#8` 릴리스 라우팅** *([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13) · [설치 가이드](../../docs/INSTALLATION.md) · [검증 보고서](../../docs/VERIFICATION.md))*:
+**`v2.2.1`: 선택형 `$0` 셀프 하우스키핑 (`cns housekeep`), 일급 감독 프레즌스 필드, SPDX 라이선스 `DOC-02`/`DOC-03` 수정, 락 순서 AST 래칫 정합성, 다국어 보고 주기 배지 및 Discussion `#8` 릴리스 라우팅** *([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13) · [설치 가이드](../../docs/INSTALLATION.md) · [검증 보고서](../../docs/VERIFICATION.md))*:
 
-> **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.**
+> **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트, 셀프 하우스키핑 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.**
+
+- **선택형 `$0` 셀프 하우스키핑 (`cns housekeep --dry-run`):** 활성화 시(`housekeeping.enabled: true`) 안전한 경계(`post_checkpoint`, `post_gc`, `post_wave`) 또는 주기적으로 파일/카드 삭제 및 과도한 재실행 없이 정리 패스를 실행해 출하 완료된 에픽을 자동 마감하고 만료된 보드 예약을 정리하며 오래된 Recall/검색 인덱스를 예열하고 중복 제거된 인테이크 카드를 생성(`Tier 2`)하며 정책/닥터 문제를 소유자에게 에스컬레이션(`Tier 3`)합니다. 이는 **`576`상태 Lean 4 액션 게이트**(`HousekeepActionGateMatrix.lean`, 정형 검증 총 `65` Lean 4 모듈 / `569` 공개 정리) 및 두 MCP 도구(`cns_housekeep_plan`, `cns_housekeep_run`, MCP 프로필 `35/35/2/20/71/73`)로 보호됩니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 
 - **일급 감독 프레즌스 필드 및 락 순서 AST 래칫:** `VALID_PRESENCE_ROLES`에 `autopilot`을 추가하고 `cns_board.record_presence()`에서 `supervisor_run_id`, `supervised_by_autopilot`, `wave_card_ids`, `max_workers`를 기본 필드로 보존하여 Antigravity `/swarm` 웨이브 브리지를 단일 원자적 기록으로 단순화했으며, 정적 락 순서 래칫에 `autopilot_quarantine_lock`과 `autopilot_fuse_lock`을 등록했습니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 - **SPDX 라이선스 `DOC-02`/`DOC-03` 수정, 현지화된 보고 주기 배지 및 Discussion `#8` 라우팅:** Fair Source 및 SPDX 라이선스 토큰(`FSL-1.1-Apache-2.0`, `Apache-2.0`, `GPL-2.0` 등)이 `cns doctor`에서 구버전 오탐 경고를 유발하지 않도록 수정하고, 대시보드 보고 주기 배지를 14개 전체 로케일로 현지화했으며, 릴리스 공지 대상을 고정된 Discussion `#8`로 업데이트했습니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
@@ -345,7 +347,7 @@ SwarmCNS는 서로 겹치지 않는 3개의 분리된 계층을 사용하므로,
 | :--- | :--- | :--- | :--- |
 | **1. 저장소별 런타임** | `<repo>/cns/` | 저장소 로컬 CLI, 규칙(`cns/CNS_AGENT_RULES.md`), 템플릿, 블루프린트 및 로컬 대시보드 | `scripts/install.py --destination <repo> --upgrade` |
 | **2. 전역 신뢰 CLI** | `~/.cns/trusted/` 및 `~/.cns/bin/cns` | 멀티 저장소 포트폴리오 대시보드, 외부 저장소 제로 트러스트 검증 및 실시간 MCP 서버 바이너리 | `scripts/install_global.py --upgrade` |
-| **3. 공식 IDE 플러그인** *(선택 사항, 권장)* | `~/.gemini/config/plugins/cns/` (또는 `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | 모든 워크스페이스에 SwarmCNS의 69-도구(`cos`) **Chief of Staff MCP** 서버를 자동 등록하고, **17개 네이티브 `/cns*` 슬래시 명령**(`/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-design` 및 `/cns-govern` 포함) + **`18`개 스킬**(상시 컨텍스트 비대화 없음) 및 8줄 포인터 규칙을 추가 | `scripts/install_plugin.py --target all --upgrade` *(또는 `install_global.py`에 `--upgrade-plugins` 추가)* |
+| **3. 공식 IDE 플러그인** *(선택 사항, 권장)* | `~/.gemini/config/plugins/cns/` (또는 `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | 모든 워크스페이스에 SwarmCNS의 71-도구(`cos`) **Chief of Staff MCP** 서버를 자동 등록하고, **17개 네이티브 `/cns*` 슬래시 명령**(`/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-design` 및 `/cns-govern` 포함) + **`18`개 스킬**(상시 컨텍스트 비대화 없음) 및 8줄 포인터 규칙을 추가 | `scripts/install_plugin.py --target all --upgrade` *(또는 `install_global.py`에 `--upgrade-plugins` 추가)* |
 
 - **저장소마다 SwarmCNS를 이미 설치했는데 왜 플러그인을 설치하나요?** 저장소 설치는 해당 프로젝트 내부에 로컬 `cns/` 파일을 제공합니다. 반면 플러그인은 *모든* 저장소에서 `~/.cns/bin/cns mcp serve --profile cos`를 **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp 또는 Hermes**에 자동으로 연결하고, 매 턴 전에 읽지 않은 Antigravity 보드 지시를 자동으로 푸시하며, 상시 적용 전역 규칙 예산을 소모하는 대신 필요할 때만(on-demand) 상세 SwarmCNS 체크리스트를 로드합니다.
 - **6개 생태계 마켓플레이스 및 레지스트리 지원:** 로컬 설치기(`scripts/install_plugin.py`)와 함께 SwarmCNS는 **Antigravity**, **Claude Code**(`/plugin marketplace add swarmcns/swarmcns`), **Cursor / Grok Build**([.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`**(`npx skills add swarmcns/swarmcns`), **Nous Research Hermes**([plugins/hermes-swarmcns/README.md](../../plugins/hermes-swarmcns/README.md)), 및 **Official MCP Registry**([server.json](../../server.json))용 네이티브 매니페스트를 기본 제공합니다.
@@ -549,12 +551,12 @@ SwarmCNS는 선택적 **메타스웜 마스터 오케스트레이터(Metaswarm M
 
 | 프로필 | 허용된 도구 계층 | 의도된 역할 |
 | :--- | :--- | :--- |
-| **`core`** *(cns-mcp 기본값)* | `read` (`10`) + `inbox_write` (`2`) + `cos_write` (`6`) + `execution_claim` (`2`) | 경량 기본 MCP 표면 (`CORE_PROFILE_TOOLS`를 통해 `20`개 도구 제공: status/ready/read/search/recall/board/validate/proof/verify/trust, `cns_intake_add`/`cns_intake_resolve`, card/bug/comment/inbox/board/checkpoint 및 `cns_claim`/`cns_release`; `69`개 도구는 `--profile cos`, `71`개 도구는 `--profile full` 전달) |
-| **`readonly`** | `read` (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_autopilot_report`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`) 및 프라이버시 필터링된 `8`개의 `cns://` 리소스 | 상태 대시보드, `O(N)` GraphRAG 검색(`cns_recall_related`), 백로그 정리 및 일괄 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 점검(`cns_models_status`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 정책 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬/카탈로그 조회, PR 증명 준비 상태, 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff 검사, 웹훅 상태, 규칙/센티널/오케스트레이터 워치독 및 읽기 전용 감사 (`34`개 도구) |
-| **`owner_readonly`** | `read` (동일한 `33`개 읽기 전용 도구) 및 소유자 승인 프라이빗 스트림 읽기 접근 + `8`개 `cns://` 리소스 | 강화 루프백 HTTP MCP(`cns mcp serve --transport http`) + 제로 오픈 포트 Cloudflare Tunnel 기반 원격 개인 비서용 (`34`개 도구; 쓰기 0) |
+| **`core`** *(cns-mcp 기본값)* | `read` (`10`) + `inbox_write` (`2`) + `cos_write` (`6`) + `execution_claim` (`2`) | 경량 기본 MCP 표면 (`CORE_PROFILE_TOOLS`를 통해 `20`개 도구 제공: status/ready/read/search/recall/board/validate/proof/verify/trust, `cns_intake_add`/`cns_intake_resolve`, card/bug/comment/inbox/board/checkpoint 및 `cns_claim`/`cns_release`; `71`개 도구는 `--profile cos`, `73`개 도구는 `--profile full` 전달) |
+| **`readonly`** | `read` (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_autopilot_report`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_housekeep_plan`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`) 및 프라이버시 필터링된 `8`개의 `cns://` 리소스 | 상태 대시보드, `O(N)` GraphRAG 검색(`cns_recall_related`), 백로그 정리 및 일괄/셀프 하우스키핑 미리보기(`cns_backlog_hygiene`, `cns_bulk_preview`, `cns_housekeep_plan`), 페르소나/팀/워크플로 점검(`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), 모델 라우터 점검(`cns_models_status`), 교차 저장소 상태(`cns_cross_repo_status`), `L0..L4` 정책 점검(`cns_mandate_check_change`), Autopilot/반응 트리/스킬/카탈로그 조회, PR 증명 준비 상태, 연결된 워크트리 점검, FinOps 리더보드, 더티 워크트리 Diff 검사, 웹훅 상태, 규칙/센티널/오케스트레이터 워치독 및 읽기 전용 감사 (`35`개 도구) |
+| **`owner_readonly`** | `read` (동일한 `35`개 읽기 전용 도구) 및 소유자 승인 프라이빗 스트림 읽기 접근 + `8`개 `cns://` 리소스 | 강화 루프백 HTTP MCP(`cns mcp serve --transport http`) + 제로 오픈 포트 Cloudflare Tunnel 기반 원격 개인 비서용 (`35`개 도구; 쓰기 0) |
 | **`inbox_only`** | `inbox_write` (`cns_intake_add`, 작성자 한정 `cns_intake_resolve`, `cns://` 리소스 0개) | Cloudflare Email Worker, `support@swarmcns.ai` 백오피스, 소셜/커뮤니티 봇, Google Workspace Gemini, 웹훅 릴레이용 블라인드 수신 및 작성자 한정 회신 종료 — 저장소 읽기 표면 0개 (`2`개 도구) |
-| **`cos`** *(플러그인 프리셋)* | `read` + `cos_write` + `inbox_write` (`35`개 오케스트레이션 및 수신 쓰기 도구) | Chief of Staff 오케스트레이션 — 작업 카드화, 블라인드 수신 및 종료, 격리된 외부 스킬 제안, 원자적 백로그 승격, 워크트리 GC, 보관/되감기/휴지통, 수신함 지시, 보드 메시지, 일시정지/재개, `<= 5s` 킬 스위치, 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안, Owner Email-to-CoS, 센티널, 충돌 조정 및 회의론자 QA (`69`개 도구) |
-| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | 인가된 워크스페이스 내 실행 에이전트 (`71`개 도구; `openWorldHint` + `structuredContent`를 포함한 MCP `2025-06-18` `ToolAnnotations`, 형식화된 `effect_class` + `outcome_state`와 모든 안전·헌법·할당량 게이트 강제) |
+| **`cos`** *(플러그인 프리셋)* | `read` + `cos_write` + `inbox_write` (`36`개 오케스트레이션 및 수신 쓰기 도구) | Chief of Staff 오케스트레이션 — 작업 카드화, 블라인드 수신 및 종료, 격리된 외부 스킬 제안, 원자적 백로그 승격, 선택형 `$0` 셀프 하우스키핑(`cns_housekeep_run`), 워크트리 GC, 보관/되감기/휴지통, 수신함 지시, 보드 메시지, 일시정지/재개, `<= 5s` 킬 스위치, 정책 제안, `DEC-*` 해결, `wait-human`, `$0` 회신 초안, Owner Email-to-CoS, 센티널, 충돌 조정 및 회의론자 QA (`71`개 도구) |
+| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | 인가된 워크스페이스 내 실행 에이전트 (`73`개 도구; `openWorldHint` + `structuredContent`를 포함한 MCP `2025-06-18` `ToolAnnotations`, 형식화된 `effect_class` + `outcome_state`와 모든 안전·헌법·할당량 게이트 강제) |
 
 - **사용자 직접 등록 & 강화 루프백 HTTP:** 항상 `~/.cns/bin/cns`를 가리키도록 개인 클라이언트 설정에 SwarmCNS MCP를 등록하고 신뢰할 수 없는 `.mcp.json`을 자동 실행하지 마세요(형제 `.mcp.json`이 `/freeze` 또는 읽기 전용 페르소나 옆에 루트 쓰기 권한 `filesystem`/`git` 서버를 함께 마운트하면 `cns doctor` / `cns guard`가 경고합니다). 원격 개인 비서에는 `cns mcp serve --transport http`(엄격 루프백 바인딩 + `0o600` SHA-256 Bearer 토큰 + `60 req/min` 속도 제한)를 사용하세요.
 - **사람 전용 헌법·보안 예외는 계속 차단됨:** 파괴적 휴지통 완전 삭제, 정책 활성화, 위임 조정, 사람 결정 해결/롤백, 회의론자 재정의, 외부 스킬 승인, 실시간 외부 이메일/GitHub 발신, 샌드박스 옵트아웃, 할당량 재정의, 위험 카드 승인 및 팀 추방은 `tools/list`에서 제외되고 `6`개 프로필 모두에서 무조건 거부됩니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) 참고).
@@ -677,7 +679,7 @@ SwarmCNS의 내장 `$0` 오프라인 로컬 모드를 사용하거나, 원시 AP
 **소비자 저장소에 설치된 `cns/` 사본은 엄격하게 무의존성(Python 3.10+ 표준 라이브러리 + `PyYAML`만 사용)을 유지합니다.** SwarmCNS 소스 저장소 내부에서는 핵심 잠금, 동시성 프로토콜 및 보안 경계가 CI의 4개 계층에서 기계적으로 검증됩니다([정형 CI 워크플로](../../.github/workflows/formal.yml) · [정형 검증 핸드북](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [검증 기록](../../docs/VERIFICATION.md#formal-proof--benchmark-inventory)):
 
 - **TLA+ 동시성 모델:** 11개의 철저한 TLC 모델(`2,992,474`개 통과 상태, `22/22` Fixed+Buggy 구성)이 교착 상태 없는 잠금, 원자적 카드 할당, 일시정지/재개 인과적 지배성, 초대 철회, 교차 저장소 CSRF 격리, 워크트리 되감기 에포크, 킬 스위치 및 자가 치유 루프, 오래된 잠금 복구, 정책 에포크 차단, 원격 CAS 리스 및 Autopilot `/swarm` 소유권을 증명합니다. 각 통과 스펙은 불변식이 실제 동시성 경합을 잡아냄을 확인하는 의도적으로 손상된 반례와 쌍을 이룹니다.
-- **Lean 4 결정 행렬 증명:** 라이브 Python 보안·거버넌스·권한 부여 테이블이 **64개 Lean 4 모듈 / `561`개 공개 정리**(`472` `decide`, `164`개 비공개, `725`개 전체 정리, `0 sorry`, `0 axiom`, Mathlib 없음)로 자동 내보내기되어 매 PR마다 불일치 여부를 검사합니다.
+- **Lean 4 결정 행렬 증명:** 라이브 Python 보안·거버넌스·권한 부여 테이블이 **65개 Lean 4 모듈 / `569`개 공개 정리**(`480` `decide`, `165`개 비공개, `734`개 전체 정리, `0 sorry`, `0 axiom`, Mathlib 없음)로 자동 내보내기되어 매 PR마다 불일치 여부를 검사합니다.
 - **정적 AST 및 보안 래칫:** 1초 미만의 표준 라이브러리 검사가 무의존성 순수성, 모듈 격리, 안전한 직렬화, HTTP Host/CSRF/SSRF 가드, 프라이버시 및 시크릿 유출 보호, 헌법 불변성, CI 공급망 고정, 그리고 14개 언어 UI(`2,472`개 키 × `14`개 로케일) 및 정형 모델 동기화를 강제합니다.
 - **시드 카오스 퍼징, Eval 게이트 및 실시간 경합 E2E:** 결정론적 트레이스 및 UI 리듀서 퍼저, 정량적 평가 회귀 게이트, 실시간 6-프로세스 OS 충돌 시뮬레이터(`623`회 동시 연산, 위반 `0`건), 12-에이전트 워크트리 스트레스 랩, 8-스위트 `$0` 고급 테스트 랩, 그리고 20–50 에이전트 POSIX `flock` + `--chaos` 규모 벤치마크가 실제 디스크와 브라우저 동작을 종단 간 검증합니다.
 
@@ -698,7 +700,7 @@ python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
 ```
 
 <details>
-<summary><b>상세 정형 증명 및 벤치마크 목록 보기 (TLA+ 상태 수, 64개 Lean 4 모듈 및 카오스 스위트)</b></summary>
+<summary><b>상세 정형 증명 및 벤치마크 목록 보기 (TLA+ 상태 수, 65개 Lean 4 모듈 및 카오스 스위트)</b></summary>
 
 자세한 내용은 [docs/VERIFICATION.md](../../docs/VERIFICATION.md#formal-proof--benchmark-inventory) 및 [정형 검증 핸드북](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)을 참고하세요.
 
@@ -716,12 +718,12 @@ python3 examples/advanced-test-lab/scale_sim.py --agents 50 --chaos --json
 
 #### Lean 4 유한 결정 행렬 ([`formal/lean/`](../../formal/lean/) · [`scripts/export_cns_tables_to_lean.py`](../../scripts/export_cns_tables_to_lean.py))
 
-라이브 Python 테이블에서 자동 내보내기(`0` 불일치)된 `561`개 공개 정리 (`472` `decide`, `164`개 비공개, `725`개 전체 정리, `0 sorry`, `0 axiom`, Mathlib 없음):
+라이브 Python 테이블에서 자동 내보내기(`0` 불일치)된 `569`개 공개 정리 (`480` `decide`, `165`개 비공개, `734`개 전체 정리, `0 sorry`, `0 axiom`, Mathlib 없음):
 
 - **거버넌스, 권한 및 신뢰 (`13`):** `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean` (`core` 및 `owner_readonly` 포함 `30`개 상태), `McpHttpAuthGateMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `CommunityMembershipMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean` (`1,600`개 상태), `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean`
 - **프라이버시, 내보내기 및 가드레일 (`12`):** `PublicExportFilterMatrix.lean`, `PortfolioHttpGateMatrix.lean`, `CardPrivacyGateMatrix.lean`, `VisibilityExceptionGateMatrix.lean`, `ReplayExportFilterMatrix.lean`, `RecallPrivacyBridgeMatrix.lean`, `RecallEmbeddingSsrfMatrix.lean`, `WebhookSsrfMatrix.lean`, `DestructiveGuardGateMatrix.lean`, `DirtyDiffGateMatrix.lean`, `InitSafetyGateMatrix.lean`, `LeanProofAuditMatrix.lean`
 - **카드 수명 주기, 리스 및 Git/CI 게이트 (`18`):** `SkepticDoneGateMatrix.lean`, `ForkedSessionGateMatrix.lean`, `RetryLoopStallGateMatrix.lean`, `BacklogPromotionGateMatrix.lean`, `CrossModelAuditGateMatrix.lean`, `PrProofGateMatrix.lean`, `WorktreeReleaseGateMatrix.lean`, `RewindGateMatrix.lean`, `StaleLockRemediationGateMatrix.lean`, `ReleaseGateDriftMatrix.lean`, `CardArchiveTrashGateMatrix.lean`, `HumanWaitGateMatrix.lean`, `CrossRepoLinkGateMatrix.lean`, `KnowledgeCurationGateMatrix.lean`, `RemoteCasLeaseGateMatrix.lean`, `ForkContributorClaimGateMatrix.lean`, `PlanAndQaGateMatrix.lean`, `AutoPrGateMatrix.lean`
-- **Autopilot, 반응 트리, 인테이크, 라우팅 및 스킬 (`21`):** `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `ExternalSkillAdmissionGateMatrix.lean`, `ModelRoutingBudgetGateMatrix.lean`, `CapabilityPreflightGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `IntakeRoutingGateMatrix.lean` (`96`개 상태), `OutboundReplyGateMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `TrackerImportGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `OtlpReceiverGateMatrix.lean`
+- **Autopilot, 반응 트리, 인테이크, 라우팅, 하우스키핑 및 스킬 (`22`):** `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `ExternalSkillAdmissionGateMatrix.lean`, `ModelRoutingBudgetGateMatrix.lean`, `CapabilityPreflightGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `IntakeRoutingGateMatrix.lean` (`96`개 상태), `HousekeepActionGateMatrix.lean` (`576`개 상태), `OutboundReplyGateMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `TrackerImportGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `OtlpReceiverGateMatrix.lean`
 
 #### 정적 AST 래칫 및 시드 카오스 / 스트레스 스위트
 
@@ -935,12 +937,13 @@ python3 cns/epic.py sentinel check wave-1
 ### 건전성 검사, 검증, 규칙 린팅 및 업그레이드
 
 ```sh
-# 업그레이드 후 닥터 (`DOC-01`..`DOC-21`, 기본값 읽기 전용; --fix / --fix-gitignore / --clean-junk / --fix-stale-locks / --ack 선택 적용) 및 비파괴 출하 완료 카드 GC
+# 업그레이드 후 닥터 (`DOC-01`..`DOC-21`, 기본값 읽기 전용; --fix / --fix-gitignore / --clean-junk / --fix-stale-locks / --ack 선택 적용), 비파괴 출하 완료 카드 GC 및 선택형 셀프 하우스키핑
 python3 cns/epic.py doctor
 python3 cns/epic.py doctor --fix
 python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
 python3 cns/epic.py doctor --ack
 python3 cns/epic.py gc --shipped --dry-run
+python3 cns/epic.py housekeep --dry-run
 
 # 릴리스 플레이북 자동화 (modules/releases 설치 시)
 python3 cns/epic.py rel init-playbook --profile standard --json

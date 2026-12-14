@@ -3,7 +3,7 @@
 Configuration-only **Agent Plugins v1.0.0** package for **[SwarmCNS](https://github.com/swarmcns/swarmcns)** — compatible with **Nous Research Hermes Agent** and any Agent Plugins v1.0.0 harness.
 
 Provides:
-- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `cns` CLI (`cns mcp serve --profile cos` — 69 Chief of Staff tools; `core` 20 tools, `readonly` 34 tools, `owner_readonly` 34 tools, `inbox_only` 2 intake tools, and `full` 71 tools are also supported).
+- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `cns` CLI (`cns mcp serve --profile cos` — 71 Chief of Staff tools; `core` 20 tools, `readonly` 35 tools, `owner_readonly` 35 tools, `inbox_only` 2 intake tools, and `full` 73 tools are also supported).
 - **Workflow Skill (`skills/cns-workflow/SKILL.md`):** On-demand execution protocol for SwarmCNS state rehydration, atomic work-card claims, `cns verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
 - **17-Command `/cns` Skill Pack (`18` skills via `skills/cns*/SKILL.md`):** Portable skills for `/cns`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-ship`, `/cns-rewind`, `/cns-top`, `/cns-plan`, `/cns-crucible`, `/cns-panel`, `/cns-flow`, `/cns-design`, `/cns-audit`, `/cns-harden`, `/cns-govern`, and `/cns-autopilot` (plus `cns-workflow`).
 
@@ -27,11 +27,11 @@ cns --version
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
 | **`core`** *(cns-mcp default)* | 20 | Compact default coding & swarm surface (`10` read, `2` intake, `6` CoS write, `2` claim/release) |
-| **`readonly`** | 34 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
-| **`owner_readonly`** | 34 | Owner read-only surface (same 34 read-only inspection tools without mutations) |
+| **`readonly`** | 35 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, housekeep plan, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
+| **`owner_readonly`** | 35 | Owner read-only surface (same 35 read-only inspection tools without mutations) |
 | **`inbox_only`** | 2 | Blind intake drop & creator-scoped reply closure (`cns_intake_add`, `cns_intake_resolve`; zero read or execution access) |
-| **`cos`** *(default)* | 69 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, archive/trash, email CoS, and verification |
-| **`full`** | 71 | Full local operator surface (human-only constitutional security escapes remain excluded) |
+| **`cos`** *(default)* | 71 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, opt-in self-housekeeping, kill-switch, mandates, decisions, archive/trash, email CoS, and verification |
+| **`full`** | 73 | Full local operator surface (human-only constitutional security escapes remain excluded) |
 
 ## Disclosure (Hermes Catalog Rule 13)
 

@@ -99,6 +99,7 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "FactoryApplyPolicyMatrix",
         "VisibilityExceptionGateMatrix",
         "IntakeRoutingGateMatrix",
+        "HousekeepActionGateMatrix",
     )
     matrix_paths = [LEAN_DIR / "CnsFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -792,8 +793,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 64
-    assert len(exporter.generate_lean_files()) == 64
+    assert len(all_mods) == 65
+    assert len(exporter.generate_lean_files()) == 65
     assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "CnsFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
