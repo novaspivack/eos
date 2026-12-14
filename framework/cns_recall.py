@@ -121,7 +121,7 @@ BRIEF_FOOTER_MAX_ANCHORS = 3
 BRIEF_FOOTER_MAX_BRIDGES = 1
 BRIEF_FOOTER_MAX_CHARS = 600
 BRIEF_FOOTER_MAX_LINES = 8
-BRIEF_FOOTER_HEADER = "## Related Memory (Top 3 · via eos recall)"
+BRIEF_FOOTER_HEADER = "## Related Memory (Top 3 · via cns recall)"
 
 CARD_RELATION_FIELDS: tuple[str, ...] = (
     "supersedes",
@@ -3751,7 +3751,7 @@ def format_brief_recall_footer(
     min_score: float = 0.05,
     graph_weight: float = DEFAULT_GRAPH_WEIGHT,
 ) -> str:
-    """Render a compact ``## Related Memory (Top 3 · via eos recall)`` footer for ``eos brief``.
+    """Render a compact ``## Related Memory (Top 3 · via cns recall)`` footer for ``cns brief``.
 
     Enforces ``<= 3`` anchors, ``<= 1`` bridge line, ``<= 600`` chars, and ``<= 8`` lines,
     excluding self and direct ``depends_on`` cards, and fencing non-``local_self`` hits
@@ -3892,7 +3892,7 @@ def format_brief_recall_footer(
 # recomputed whenever the privacy/stream configuration signature or an epic's EPIC.md changes.
 # ---------------------------------------------------------------------------
 
-CARD_INDEX_SCHEMA_VERSION = "2"
+CARD_INDEX_SCHEMA_VERSION = "3"
 CARD_INDEX_DEFAULT_LIMIT = 30
 CARD_INDEX_MAX_BODY_CHARS = 200_000
 CARD_STATUS_VALUES: tuple[str, ...] = (
@@ -3941,6 +3941,7 @@ CREATE TABLE IF NOT EXISTS card_index (
     kind TEXT NOT NULL,
     severity TEXT NOT NULL,
     stream TEXT NOT NULL,
+    stream_aliases_json TEXT NOT NULL DEFAULT '[]',
     owner TEXT NOT NULL,
     agent TEXT NOT NULL,
     visibility TEXT NOT NULL,
@@ -3975,6 +3976,7 @@ CREATE TABLE IF NOT EXISTS epic_index (
     is_private INTEGER NOT NULL,
     stream_kind TEXT NOT NULL,
     stream_id TEXT NOT NULL,
+    stream_aliases_json TEXT NOT NULL DEFAULT '[]',
     todo_count INTEGER NOT NULL DEFAULT 0,
     in_progress_count INTEGER NOT NULL DEFAULT 0,
     blocked_count INTEGER NOT NULL DEFAULT 0,
@@ -4190,6 +4192,95 @@ def _truthy_flag(value: Any) -> bool:
     return str(value or "").strip().lower() in ("true", "yes", "1")
 
 
+def _add_stream_alias_tokens(aliases: list[str], seen: set[str], raw: Any) -> None:
+    clean = str(raw or "").strip().lower()
+    if not clean:
+        return
+    for cand in (clean, clean.replace("-", "_"), clean.replace("_", "-")):
+        if cand and cand not in seen:
+            seen.add(cand)
+            aliases.append(cand)
+
+
+def _derive_epic_stream_info(
+    root: Path,
+    ep_root: Path,
+    epic_id: str,
+    *,
+    owning_stream: dict[str, Any] | None,
+    discovered_streams: list[dict[str, Any]],
+) -> tuple[str, list[str]]:
+    """Derive ``(effective_stream_id, normalized_stream_aliases)`` for an epic."""
+    resolved_root = root.resolve()
+    resolved_ep = ep_root.resolve()
+    ep_fm = cns_config._read_epic_front_matter(ep_root)
+    ep_fm_stream = str(ep_fm.get("stream") or "").strip()
+
+    matched_streams: list[dict[str, Any]] = []
+    if isinstance(owning_stream, dict) and owning_stream:
+        matched_streams.append(owning_stream)
+    for st in discovered_streams:
+        if not isinstance(st, dict) or st is owning_stream:
+            continue
+        for rel_p in cns_privacy._stream_paths(st, resolved_root):
+            target = (resolved_root / rel_p).resolve()
+            if resolved_ep == target or resolved_ep.is_relative_to(target):
+                matched_streams.append(st)
+                break
+
+    specific_stream: dict[str, Any] | None = None
+    for st in matched_streams:
+        sid = str(st.get("id") or st.get("slug") or "").strip()
+        if sid and sid.lower() != "epics":
+            specific_stream = st
+            break
+
+    trailing_slug = ""
+    if epic_id and ep_root.name.upper().startswith(epic_id.upper() + "_"):
+        trailing_slug = ep_root.name[len(epic_id) + 1 :].strip("_")
+    else:
+        m_trail = re.match(r"^EPIC_\d+_[A-Z0-9]{3}_(.+)$", ep_root.name, re.IGNORECASE)
+        if m_trail:
+            trailing_slug = m_trail.group(1).strip("_")
+
+    if specific_stream is not None:
+        ep_stream_id = str(specific_stream.get("id") or specific_stream.get("slug") or "").strip()
+    elif ep_fm_stream:
+        ep_stream_id = ep_fm_stream
+    elif trailing_slug:
+        ep_stream_id = trailing_slug.lower()
+    else:
+        ep_stream_id = epic_id.lower()
+
+    aliases: list[str] = []
+    seen: set[str] = set()
+    _add_stream_alias_tokens(aliases, seen, ep_stream_id)
+    _add_stream_alias_tokens(aliases, seen, ep_fm_stream)
+    _add_stream_alias_tokens(aliases, seen, ep_fm.get("epic_id"))
+    _add_stream_alias_tokens(aliases, seen, ep_fm.get("id"))
+    _add_stream_alias_tokens(aliases, seen, epic_id)
+    _add_stream_alias_tokens(aliases, seen, ep_root.name)
+    _add_stream_alias_tokens(aliases, seen, trailing_slug)
+
+    try:
+        rel_parts = resolved_ep.relative_to(resolved_root).parts
+        for idx, part in enumerate(rel_parts):
+            if part.lower() == "streams" and idx + 1 < len(rel_parts) and not _EPIC_DIR_NAME_RE.match(rel_parts[idx + 1]):
+                _add_stream_alias_tokens(aliases, seen, rel_parts[idx + 1])
+    except ValueError:
+        pass
+
+    for st in matched_streams:
+        for k in ("id", "slug", "title", "label"):
+            val = str(st.get(k) or "").strip()
+            # Avoid polluting every epic with generic catch-all "Epics" title while still matching id="epics".
+            if k in ("title", "label") and str(st.get("id") or "").strip().lower() == "epics":
+                continue
+            _add_stream_alias_tokens(aliases, seen, val)
+
+    return ep_stream_id, aliases
+
+
 def _build_card_index_record(
     card: Any,
     *,
@@ -4201,6 +4292,7 @@ def _build_card_index_record(
     size: int,
     ep_is_private: bool,
     ep_stream_id: str,
+    ep_stream_aliases: list[str],
     policy: dict[str, Any],
     priv_rels: list[str],
 ) -> tuple[dict[str, Any], tuple[str, str, str]]:
@@ -4216,7 +4308,13 @@ def _build_card_index_record(
     deps = _extract_rel_list(card.meta, "depends_on")
     owner = (card.opt("owner") or "").strip()
     agent = (card.opt("agent") or "").strip()
-    stream = (card.opt("stream") or ep_stream_id or "").strip()
+    explicit_stream = (card.opt("stream") or "").strip()
+    stream = explicit_stream or ep_stream_id
+    card_aliases: list[str] = []
+    seen_aliases: set[str] = set()
+    _add_stream_alias_tokens(card_aliases, seen_aliases, explicit_stream)
+    for alias in ep_stream_aliases:
+        _add_stream_alias_tokens(card_aliases, seen_aliases, alias)
     title = " ".join((card.title or card.id).split())
     record = {
         "path": rel_path,
@@ -4230,6 +4328,7 @@ def _build_card_index_record(
         "kind": kind,
         "severity": severity,
         "stream": stream,
+        "stream_aliases_json": json.dumps(card_aliases, ensure_ascii=False),
         "owner": owner,
         "agent": agent,
         "visibility": vis_raw or "public",
@@ -4287,6 +4386,8 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
     priv_dir_strs = [str(x) for x in (scope.get("priv_dirs") or [])]
     priv_dirs = {Path(x) for x in priv_dir_strs}
 
+    discovered_streams: list[dict[str, Any]] | None = None
+
     def _policy_ctx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         nonlocal policy, all_streams
         if policy is None or all_streams is None:
@@ -4294,12 +4395,31 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             all_streams = list(cns_privacy._load_all_configured_streams(root))
         return policy, all_streams
 
+    def _discovered_streams_ctx() -> list[dict[str, Any]]:
+        nonlocal discovered_streams
+        if discovered_streams is None:
+            try:
+                _cfg_s, merged_s = streams_mod._resolve_configured_streams(root)
+                discovered_streams = list(merged_s or [])
+            except Exception:
+                discovered_streams = list(_policy_ctx()[1])
+        return discovered_streams
+
     real_root = Path(os.path.realpath(str(root)))
     stream_rels = [str(x) for x in (scope.get("stream_rels") or [])]
     epic_roots = _discover_card_index_epic_roots(root, extra_rels=[*priv_rels, *stream_rels], extra_dirs=priv_dir_strs)
     old_epics = {
-        str(r["epic_dir"]): (int(r["mtime"]), int(r["size"]), int(r["is_private"]), str(r["stream_id"]), str(r["epic_id"]))
-        for r in conn.execute("SELECT epic_dir, mtime, size, is_private, stream_id, epic_id FROM epic_index").fetchall()
+        str(r["epic_dir"]): (
+            int(r["mtime"]),
+            int(r["size"]),
+            int(r["is_private"]),
+            str(r["stream_id"]),
+            str(r["epic_id"]),
+            str(r["stream_aliases_json"]),
+        )
+        for r in conn.execute(
+            "SELECT epic_dir, mtime, size, is_private, stream_id, epic_id, stream_aliases_json FROM epic_index"
+        ).fetchall()
     }
     old_cards: dict[str, tuple[int, int]] = {}
     old_card_epic: dict[str, str] = {}
@@ -4338,7 +4458,13 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             ep_is_private, owning_stream = _epic_private_flag(
                 root, ep_root, epic_id, policy=pol, all_streams=streams, priv_names=priv_names, priv_dirs=priv_dirs
             )
-            stream_id = str((owning_stream or {}).get("id") or "").strip()
+            stream_id, ep_stream_aliases = _derive_epic_stream_info(
+                root,
+                ep_root,
+                epic_id,
+                owning_stream=owning_stream,
+                discovered_streams=_discovered_streams_ctx(),
+            )
             stream_kind = str((owning_stream or {}).get("kind") or "").strip()
             title, ep_status = _epic_index_descriptor(ep_root, epic_id)
             upsert_epics.append(
@@ -4350,6 +4476,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
                     "is_private": 1 if ep_is_private else 0,
                     "stream_kind": stream_kind,
                     "stream_id": stream_id,
+                    "stream_aliases_json": json.dumps(ep_stream_aliases, ensure_ascii=False),
                     "mtime": md_mtime,
                     "size": md_size,
                 }
@@ -4361,6 +4488,11 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             assert prev_epic is not None
             ep_is_private = bool(prev_epic[2])
             stream_id = prev_epic[3]
+            try:
+                loaded_aliases = json.loads(prev_epic[5] or "[]")
+                ep_stream_aliases = [str(a) for a in loaded_aliases] if isinstance(loaded_aliases, list) else []
+            except ValueError:
+                ep_stream_aliases = []
             privacy_changed = False
 
         meta_dir_name = cns_config.resolve_epic_meta_dir(ep_root).name
@@ -4398,6 +4530,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
                 size=size,
                 ep_is_private=ep_is_private,
                 ep_stream_id=stream_id,
+                ep_stream_aliases=ep_stream_aliases,
                 policy=pol,
                 priv_rels=priv_rels,
             )
@@ -4447,7 +4580,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
 def _apply_card_index_plan(conn: sqlite3.Connection, root: Path, plan: dict[str, Any]) -> None:
     card_columns = (
         "path", "uid", "epic_id", "card_id", "epic_dir", "title", "status", "stage", "kind", "severity",
-        "stream", "owner", "agent", "visibility", "is_private", "fast_filed", "source_repo", "tags_json",
+        "stream", "stream_aliases_json", "owner", "agent", "visibility", "is_private", "fast_filed", "source_repo", "tags_json",
         "owns_paths_json", "depends_on_json", "priority", "updated", "mtime", "size",
     )
     insert_card_sql = (
@@ -4480,12 +4613,12 @@ def _apply_card_index_plan(conn: sqlite3.Connection, root: Path, plan: dict[str,
             conn.execute(
                 """
                 INSERT OR REPLACE INTO epic_index (
-                    epic_dir, epic_id, title, status, is_private, stream_kind, stream_id, mtime, size
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    epic_dir, epic_id, title, status, is_private, stream_kind, stream_id, stream_aliases_json, mtime, size
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ep["epic_dir"], ep["epic_id"], ep["title"], ep["status"], ep["is_private"],
-                    ep["stream_kind"], ep["stream_id"], ep["mtime"], ep["size"],
+                    ep["stream_kind"], ep["stream_id"], ep["stream_aliases_json"], ep["mtime"], ep["size"],
                 ),
             )
         for path, is_priv, mtime_ns, size in plan["upsert_skipped"]:
@@ -4652,8 +4785,19 @@ def _card_filter_sql(
         )
         params.extend([base, ep, "%/" + esc, esc + "\\_%"])
     if stream:
-        clauses.append("lower(c.stream) = lower(?)")
-        params.append(stream.strip())
+        st_clean = stream.strip().lower()
+        st_under = st_clean.replace("-", "_")
+        st_dash = st_clean.replace("_", "-")
+        st_terms = list(dict.fromkeys([st_clean, st_under, st_dash]))
+        or_parts = [
+            "lower(c.stream) = ?",
+            "lower(c.epic_id) = ?",
+        ]
+        params.extend([st_clean, st_clean])
+        for term in st_terms:
+            or_parts.append("c.stream_aliases_json LIKE ? ESCAPE '\\'")
+            params.append("%" + _like_escape(json.dumps(term, ensure_ascii=False)) + "%")
+        clauses.append("(" + " OR ".join(or_parts) + ")")
     if statuses:
         clauses.append(f"c.status IN ({', '.join('?' for _ in statuses)})")
         params.extend(statuses)
@@ -4966,7 +5110,7 @@ def _index_footer(result: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     if result.get("fallback_reason"):
         lines.append(
-            f"note: .eos-local not writable; used in-memory index ({_clip_cell(result['fallback_reason'], 120)})"
+            f"note: .cns-local not writable; used in-memory index ({_clip_cell(result['fallback_reason'], 120)})"
         )
     if result.get("skipped_invalid"):
         lines.append(f"note: {result['skipped_invalid']} card file(s) with invalid front matter were not indexed")
@@ -4977,7 +5121,7 @@ def format_card_search_text(result: dict[str, Any]) -> str:
     """Scannable one-line-per-card table for ``epic.py find``."""
     matches = result.get("matches") or []
     head = (
-        f"eos find: {len(matches)} match(es){' (truncated)' if result.get('truncated') else ''} "
+        f"cns find: {len(matches)} match(es){' (truncated)' if result.get('truncated') else ''} "
         f"of {result.get('indexed_cards', 0)} indexed cards · {result.get('elapsed_ms', 0)} ms · "
         f"index: {result.get('index_mode', 'disk')}"
     )
@@ -5010,7 +5154,7 @@ def format_epic_index_text(result: dict[str, Any]) -> str:
     """Scannable repo map for ``epic.py find --epics``."""
     epics = result.get("epics") or []
     head = (
-        f"eos find --epics: {len(epics)} epic(s) · {result.get('indexed_cards', 0)} indexed cards · "
+        f"cns find --epics: {len(epics)} epic(s) · {result.get('indexed_cards', 0)} indexed cards · "
         f"{result.get('elapsed_ms', 0)} ms · index: {result.get('index_mode', 'disk')}"
     )
     if not epics:
