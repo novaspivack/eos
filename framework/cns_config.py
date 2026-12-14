@@ -348,6 +348,20 @@ V19_CARD_SCHEMA: dict[str, str] = {
     "methodology": "str",
     "team": "str",
     "housekeep_fingerprint": "str",
+    "department": "str",
+    "sender_email": "str",
+    "reply_to": "str",
+    "target_stream": "str",
+    "route_id": "str",
+    "routing_method": "str",
+    "routing_gate_decision": "str",
+    "routing_confidence": "float",
+    "created_by_identity": "str",
+    "resolution": "str",
+    "resolution_note": "str",
+    "reply_url": "str",
+    "resolved_by": "str",
+    "resolved_at": "str",
 }
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
 

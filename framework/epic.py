@@ -180,6 +180,9 @@ NULLABLE_STR_KEYS = (
     "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "source_repo",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
     "model_profile", "team", "housekeep_fingerprint",
+    "department", "sender_email", "reply_to", "target_stream", "route_id",
+    "routing_method", "routing_gate_decision", "created_by_identity",
+    "resolution", "resolution_note", "reply_url", "resolved_by", "resolved_at",
 )
 VALID_CROSS_MODEL_ATTESTATIONS = ("dispatcher_observed", "transcript_corroborated", "self_reported")
 BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")

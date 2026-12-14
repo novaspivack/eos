@@ -495,3 +495,60 @@ def test_find_stream_incremental_refresh_after_epic_md_stream_change(tmp_path: P
     r_alpha = cns_recall.search_cards_index(repo, stream="alpha")
     assert r_alpha["matches"] == []
 
+
+def test_intake_drop_and_resolve_frontmatter_pass_strict_validation(tmp_path: Path) -> None:
+    """Intake drop + routing metadata + intake resolve frontmatter keys all pass strict validation."""
+    import re
+    import cns_intake
+
+    repo = _make_repo(tmp_path, "intake_strict_repo")
+
+    drop = cns_intake.create_intake_drop(
+        repo,
+        title="External bot bug report",
+        body="Steps to reproduce",
+        source_channel="mcp",
+        sender="grokbot",
+        sender_email="bot@example.com",
+        reply_to="reply@example.com",
+        department="engineering",
+        source_ref="x:12345",
+        suggested_stream="bugs",
+        target_stream="inbox",
+        caller_identity="grokbot",
+        notify_board=False,
+    )
+    card_id = drop["card_id"]
+    card_path = Path(drop["path"])
+    inbox_dir = card_path.parent.parent.parent
+    card1 = epic_mod.parse_card(card_path)
+    assert epic_mod.validate_card_schema(card1, repo_root=repo) == []
+    ep = epic_mod.load_epic(inbox_dir, repo_root=repo)
+    vr1 = epic_mod.validate(ep, strict=True)
+    assert [e for e in vr1.errors if card_id in e] == [], f"Card errors after drop: {vr1.errors}"
+
+    res = cns_intake.resolve_intake_card(
+        repo,
+        card_id=card_id,
+        resolution_kind="resolved",
+        resolution_note="Fixed in v2.2.4",
+        reply_url="https://github.com/swarmcns/swarmcns/releases/tag/v2.2.4",
+        actor="coordinator",
+    )
+    assert res["ok"] is True
+    card2 = epic_mod.parse_card(card_path)
+    assert card2.status == "done"
+    assert card2.meta["resolution"] == "resolved"
+    assert card2.meta["resolved_by"] == "coordinator"
+    assert epic_mod.validate_card_schema(card2, repo_root=repo) == []
+    ep2 = epic_mod.load_epic(inbox_dir, repo_root=repo)
+    vr2 = epic_mod.validate(ep2, strict=True)
+    assert [e for e in vr2.errors if card_id in e] == [], f"Card errors after resolve: {vr2.errors}"
+
+    # Structural ratchet: every frontmatter key assigned in framework/cns_intake.py is in KNOWN_CARD_FIELDS
+    src = (Path(__file__).resolve().parent.parent / "framework" / "cns_intake.py").read_text(encoding="utf-8")
+    assigned_keys = set(re.findall(r'(?:frontmatter|fm_obj)\[["\']([a-z0-9_]+)["\']\]\s*=', src))
+    missing = sorted(assigned_keys - set(epic_mod.KNOWN_CARD_FIELDS))
+    assert not missing, f"cns_intake.py writes card frontmatter keys missing from KNOWN_CARD_FIELDS: {missing}"
+
+
