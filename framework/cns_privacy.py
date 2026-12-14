@@ -1797,6 +1797,7 @@ def enforce_card_write_privacy(
             "reasons": reasons,
         }
 
+    local_dir_name = _display_local_state_dir(root)
     if decision == "redirect_to_private_stream":
         priv_streams = list_private_streams(root)
         preferred = next(
@@ -1823,7 +1824,7 @@ def enforce_card_write_privacy(
         raise PrivacyPolicyError(
             f"Privacy guardrail blocked card {card_id!r} in tracked path {rel_card!r} ({why}): "
             f"auto_redirect_enabled is true, but no verified gitignored private stream exists yet. "
-            f"Create a gitignored private stream under {policy['private_storage_root']!r} or .eos-local/streams/.",
+            f"Create a gitignored private stream under {policy['private_storage_root']!r} or {local_dir_name}/streams/.",
             decision="block_private_in_tracked_path",
             details={"card_id": card_id, "path": rel_card, "reasons": reasons, "gate_decision": decision},
         )
@@ -1854,15 +1855,15 @@ def enforce_card_write_privacy(
         raise PrivacyPolicyError(
             f"Privacy guardrail blocked card {card_id!r} in private stream path {rel_ep!r}: "
             f"path {rel_card!r} is NOT covered by .gitignore (verified via git check-ignore). "
-            f"Add `{rel_ep}/` to `.gitignore` or move the stream under `.eos-local/streams/`.",
+            f"Add `{rel_ep}/` to `.gitignore` or move the stream under `{local_dir_name}/streams/`.",
             decision=decision,
             details={"card_id": card_id, "path": rel_card, "epic_path": rel_ep, "reasons": reasons},
         )
 
     raise PrivacyPolicyError(
         f"Privacy guardrail blocked private card {card_id!r} in tracked path {rel_card!r} ({why}). "
-        f"Create it inside a verified gitignored `private: true` stream (e.g. under `.eos-local/streams/`) "
-        f"or move an existing card with `eos privacy move`.",
+        f"Create it inside a verified gitignored `private: true` stream (e.g. under `{local_dir_name}/streams/`) "
+        f"or move an existing card with `cns privacy move`.",
         decision=decision,
         details={"card_id": card_id, "path": rel_card, "epic_path": rel_ep, "reasons": reasons},
     )
@@ -2009,9 +2010,58 @@ def _write_out_of_band_json(path: Path, payload: dict[str, Any], *, label: str) 
     return written
 
 
-def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
-    """Compute a deterministic SHA-256 digest of the repo's shared privacy & stream visibility config."""
-    root = Path(repo_root).expanduser().resolve()
+def _display_local_state_dir(root: Path) -> str:
+    """Return the resolved repo-local private state directory name (defaults to ``.cns-local``)."""
+    return cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local").name
+
+
+def _display_repo_config_rel(root: Path) -> str:
+    """Return the repo-relative config path for user-facing remediation (defaults to ``cns/cns_repo_config.yaml``)."""
+    shared_path = _find_shared_repo_config_path(root)
+    if shared_path is not None:
+        return _rel_posix(shared_path, root)
+    return f"{cns_config.resolve_runtime_dir(root).name}/cns_repo_config.yaml"
+
+
+def _stream_entry_is_private_for_pin(
+    entry: dict[str, Any],
+    *,
+    force_private_categories: set[str] | None = None,
+    force_private_streams: list[str] | None = None,
+) -> bool:
+    """Return True when a shared ``streams:`` entry is privacy-governing for pin verification."""
+    raw_priv = entry.get("private")
+    if isinstance(raw_priv, bool):
+        if raw_priv:
+            return True
+    elif raw_priv is not None:
+        low_priv = str(raw_priv).strip().lower()
+        if low_priv in ("1", "true", "yes", "on"):
+            return True
+        if low_priv not in ("0", "false", "no", "off", ""):
+            return True
+    raw_vis = entry.get("visibility")
+    if isinstance(raw_vis, bool):
+        return True
+    if raw_vis is not None and str(raw_vis).strip():
+        try:
+            if normalize_visibility(raw_vis) == "local_private":
+                return True
+        except ValueError:
+            return True
+    cat = str(entry.get("category") or "").strip().lower()
+    if cat and force_private_categories and cat in force_private_categories:
+        return True
+    sid = str(entry.get("id") or "").strip()
+    if sid and force_private_streams:
+        for pat in force_private_streams:
+            if fnmatch.fnmatchcase(sid.lower(), pat.lower()):
+                return True
+    return False
+
+
+def _compute_legacy_v194_privacy_policy_sha256(root: Path) -> str:
+    """Compute legacy v1.9.4–v2.2.3 config digest for read-only verification of pre-existing ledger pins."""
     shared_path = _find_shared_repo_config_path(root)
     shared_doc = _load_yaml_mapping(shared_path, label="cns_repo_config.yaml") if shared_path else {}
     privacy_block = shared_doc.get("privacy") if isinstance(shared_doc.get("privacy"), dict) else {}
@@ -2043,6 +2093,57 @@ def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
         payload["card_id_prefix"] = shared_doc.get("card_id_prefix")
     if shared_doc.get("card_id_prefixes") is not None:
         payload["card_id_prefixes"] = shared_doc.get("card_id_prefixes")
+    canonical = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
+    """Compute a deterministic SHA-256 digest of the repo's canonical privacy-governing config.
+
+    Covers the ``privacy:`` block and any privacy-governing stream declarations
+    (``private: true``, ``local_private`` / boolean ``visibility``, or forced-private
+    categories/streams) in ``cns_repo_config.yaml``. Non-privacy config blocks
+    (non-private ``streams:``, ``stream_settings:``, ``card_id_prefix*``, ``modules:``,
+    ``orchestrator:``, ``routing:``, ``autopilot:``, ``housekeeping:``) are excluded so
+    adding streams or operational settings does not invalidate the privacy pin.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    shared_path = _find_shared_repo_config_path(root)
+    shared_doc = _load_yaml_mapping(shared_path, label="cns_repo_config.yaml") if shared_path else {}
+    privacy_block = shared_doc.get("privacy") if isinstance(shared_doc.get("privacy"), dict) else {}
+    force_priv_cats: set[str] = {c.lower() for c in DEFAULT_FORCE_PRIVATE_CATEGORIES}
+    raw_fpc = privacy_block.get("force_private_categories")
+    if isinstance(raw_fpc, (list, tuple)):
+        force_priv_cats.update(str(c).strip().lower() for c in raw_fpc if str(c).strip())
+    force_priv_streams: list[str] = []
+    raw_fps = privacy_block.get("force_private_streams")
+    if isinstance(raw_fps, (list, tuple)):
+        force_priv_streams = [str(p).strip() for p in raw_fps if str(p).strip()]
+    streams_raw = shared_doc.get("streams") if isinstance(shared_doc.get("streams"), list) else []
+    norm_streams: list[dict[str, Any]] = []
+    for entry in streams_raw:
+        if not isinstance(entry, dict) or not _stream_entry_is_private_for_pin(
+            entry,
+            force_private_categories=force_priv_cats,
+            force_private_streams=force_priv_streams,
+        ):
+            continue
+        norm_streams.append(
+            {
+                "id": entry.get("id"),
+                "private": entry.get("private"),
+                "visibility": entry.get("visibility"),
+                "path": entry.get("path"),
+                "paths": entry.get("paths"),
+                "category": entry.get("category"),
+            }
+        )
+    payload: dict[str, Any] = {"privacy": privacy_block, "streams": norm_streams}
     canonical = json.dumps(
         payload,
         sort_keys=True,
@@ -2191,7 +2292,11 @@ def verify_repo_privacy_pin(
     if isinstance(entry, dict):
         exp_posture = str(entry.get("repo_posture") or "").strip().lower()
         exp_sha = str(entry.get("privacy_policy_sha256") or "").strip().lower()
-        if exp_posture != current_posture or exp_sha != current_sha.lower():
+        sha_matches = exp_sha == current_sha.lower()
+        if not sha_matches and exp_posture == current_posture and exp_sha:
+            legacy_sha = _compute_legacy_v194_privacy_policy_sha256(root).lower()
+            sha_matches = exp_sha == legacy_sha
+        if exp_posture != current_posture or not sha_matches:
             return {
                 "ok": False,
                 "valid": False,
@@ -2199,7 +2304,8 @@ def verify_repo_privacy_pin(
                 "reason": "deny_policy_pin_tampered",
                 "message": (
                     f"Privacy pin mismatch for {root}: pinned=({exp_posture}, {exp_sha[:12]}), "
-                    f"actual=({current_posture}, {current_sha[:12]}). Re-pin explicitly as a human if intended."
+                    f"actual=({current_posture}, {current_sha[:12]}). "
+                    f"Re-pin explicitly as a human via `cns privacy posture --set {current_posture}` if intended."
                 ),
                 "expected_posture": exp_posture,
                 "actual_posture": current_posture,
@@ -2960,6 +3066,8 @@ def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]
 
 def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str, Any]:
     root = Path(repo_root).expanduser().resolve()
+    local_dir_name = _display_local_state_dir(root)
+    cfg_rel = _display_repo_config_rel(root)
     findings: list[dict[str, Any]] = []
 
     def _add_finding(
@@ -2988,7 +3096,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
         _add_finding(
             code="PRIV-00",
             severity="error",
-            path=str(exc.details.get("path") or ".eos-local/privacy_policy.yaml"),
+            path=str(exc.details.get("path") or f"{local_dir_name}/privacy_policy.yaml"),
             reason=str(exc),
             remediation="Fix the malformed privacy policy configuration.",
             details={"decision": exc.decision},
@@ -3019,9 +3127,9 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
         _add_finding(
             code="PRIV-00",
             severity="error",
-            path=".eos-local/privacy_policy.yaml",
+            path=f"{local_dir_name}/privacy_policy.yaml",
             reason=str(pin_status.get("message") or "Repository privacy posture pin mismatch or tampered ledger."),
-            remediation="Verify `eos/cns_repo_config.yaml` and re-pin explicitly as a human via `eos privacy posture --set <posture>`.",
+            remediation=f"Verify `{cfg_rel}` and re-pin explicitly as a human via `cns privacy posture --set <posture>`.",
             details={"decision": pin_status.get("reason", "deny_policy_pin_tampered")},
         )
     elif pin_status.get("unpinned_relaxed_remote"):
@@ -3030,9 +3138,9 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
         _add_finding(
             code="PRIV-07",
             severity="warning",
-            path="eos/cns_repo_config.yaml",
+            path=cfg_rel,
             reason=str(pin_status.get("warning") or f"Relaxed posture {cur_p!r} on remote repo is not pinned."),
-            remediation=f"Run `eos privacy posture --set {set_hint}` as a human to pin this posture out-of-band.",
+            remediation=f"Run `cns privacy posture --set {set_hint}` as a human to pin this posture out-of-band.",
             details={"repo_posture": policy.get("repo_posture")},
         )
 
@@ -3144,7 +3252,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                 code="PRIV-03",
                 severity="error",
                 path=meta_rel,
-                reason=f"Private EOS config {meta_rel!r} is staged for commit in Git.",
+                reason=f"Private SwarmCNS config {meta_rel!r} is staged for commit in Git.",
                 remediation=f"Unstage immediately with `git reset HEAD -- {meta_rel}` and ensure it is in `.gitignore`.",
             )
         elif meta_rel in tracked_files:
@@ -3152,7 +3260,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                 code="PRIV-04",
                 severity="error",
                 path=meta_rel,
-                reason=f"Private EOS config {meta_rel!r} is tracked in Git (`git ls-files`).",
+                reason=f"Private SwarmCNS config {meta_rel!r} is tracked in Git (`git ls-files`).",
                 remediation=f"Untrack with `git rm --cached {meta_rel}` and ensure it is in `.gitignore`.",
             )
 
@@ -3194,7 +3302,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                         severity="error",
                         path=rp,
                         reason=f"Private stream {sid!r} path {rp!r} is NOT ignored by Git (`git check-ignore`).",
-                        remediation=f"Add `{rp}/` to `.gitignore` or relocate the stream under `.eos-local/streams/`.",
+                        remediation=f"Add `{rp}/` to `.gitignore` or relocate the stream under `{local_dir_name}/streams/`.",
                         details={"stream_id": sid},
                     )
             else:
@@ -3240,7 +3348,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                 reason=f"Private card {rec['card_id']} ({why}) is {kind_lbl}.",
                 remediation=(
                     f"Untrack/unstage (`git rm --cached {rel_card}`) and move it into a gitignored private stream "
-                    f"with `epic.py privacy move {rel_card} --to-stream <PRIVATE_STREAM>`."
+                    f"with `cns privacy move {rel_card} --to-stream <PRIVATE_STREAM>`."
                 ),
                 details={"gate_decision": decision, "card_id": rec["card_id"]},
             )
@@ -3254,7 +3362,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                     if is_git
                     else f"Private card {rec['card_id']} cannot be verified by `git check-ignore` (not a Git repository)."
                 ),
-                remediation=f"Add `{rec['epic_rel']}/` to `.gitignore` or relocate under `.eos-local/streams/`.",
+                remediation=f"Add `{rec['epic_rel']}/` to `.gitignore` or relocate under `{local_dir_name}/streams/`.",
                 details={"gate_decision": decision, "card_id": rec["card_id"]},
             )
         else:
@@ -3288,7 +3396,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                 reason=f"Private card {rec['card_id']} ({why}) resides in tracked directory {rec['epic_rel']!r}.",
                 remediation=(
                     f"Move physically to a verified gitignored private stream: "
-                    f"`epic.py privacy move {rel_card} --to-stream <PRIVATE_STREAM>`."
+                    f"`cns privacy move {rel_card} --to-stream <PRIVATE_STREAM>`."
                 ),
                 details={"gate_decision": decision, "card_id": rec["card_id"]},
             )
@@ -3353,7 +3461,7 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
                     ),
                     remediation=(
                         f"Untrack/unstage (`git rm --cached {rel_p}` / `git reset HEAD -- {rel_p}`) and store "
-                        f"private policies in `.eos-local/private/policies/` or strip sender PII from tracked cards."
+                        f"private policies in `{local_dir_name}/private/policies/` or strip sender PII from tracked cards."
                     ),
                     details={"priv05_hits": hits},
                 )
@@ -3515,16 +3623,20 @@ def _build_hook_block(root: Path) -> str:
         "elif command -v python3 >/dev/null 2>&1; then",
         '  _eos_py="$(command -v python3)"',
         "fi",
-        'if [ -f "$_eos_repo_root/eos/epic.py" ] && [ -n "$_eos_py" ]; then',
+        'if [ -f "$_eos_repo_root/cns/epic.py" ] && [ -n "$_eos_py" ]; then',
+        '  "$_eos_py" "$_eos_repo_root/cns/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        'elif [ -f "$_eos_repo_root/eos/epic.py" ] && [ -n "$_eos_py" ]; then',
         '  "$_eos_py" "$_eos_repo_root/eos/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
         'elif [ -f "$_eos_repo_root/framework/epic.py" ] && [ -n "$_eos_py" ]; then',
         '  "$_eos_py" "$_eos_repo_root/framework/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        "elif command -v cns >/dev/null 2>&1; then",
+        '  cns --repo "$_eos_repo_root" check-privacy --strict || exit 1',
         "elif command -v eos >/dev/null 2>&1; then",
         '  eos --repo "$_eos_repo_root" check-privacy --strict || exit 1',
         f"elif [ -f {q_epic} ] && [ -n \"$_eos_py\" ]; then",
         f'  "$_eos_py" {q_epic} check-privacy --repo "$_eos_repo_root" --strict || exit 1',
         "else",
-        '  echo "ERROR: EOS privacy hook could not locate epic.py or eos CLI (failing closed)" >&2',
+        '  echo "ERROR: SwarmCNS privacy hook could not locate epic.py or cns CLI (failing closed)" >&2',
         "  exit 1",
         "fi",
         PRIVACY_HOOK_END,
@@ -3809,7 +3921,7 @@ def move_card_to_private_stream(
     epic_rel = dest_info.get("epic_dir")
     if not epic_rel:
         raise PrivacyPolicyError(
-            f"Destination private stream {clean_sid!r} does not have an epic directory (`_eos/EPIC.md`) to hold cards.",
+            f"Destination private stream {clean_sid!r} does not have an epic directory (`_cns/EPIC.md` or `_eos/EPIC.md`) to hold cards.",
             decision="block_private_in_tracked_path",
             details={"target_stream_id": clean_sid},
         )
@@ -3928,7 +4040,7 @@ def move_card_to_private_stream(
         out["git_history_commit"] = git_history_commit
         out["warning"] = (
             f"Moved file {rel_src!r} has prior Git history (commit {git_history_commit[:12]}); "
-            "run `eos audit-public` and scrub Git history before publishing this repo."
+            "run `cns audit-public` and scrub Git history before publishing this repo."
         )
     return out
 

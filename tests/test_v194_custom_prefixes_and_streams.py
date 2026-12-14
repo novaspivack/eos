@@ -329,16 +329,22 @@ def test_privacy_pin_backward_compat_and_stream_settings_tamper_and_priv06(tmp_p
     cns_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=False)
     assert cns_privacy.verify_repo_privacy_pin(repo)["valid"] is True
 
-    # Adding tracked stream_settings changes sha256 -> pin detects tampering!
+    # Adding non-privacy tracked stream_settings leaves canonical privacy sha256 intact (v2.2.4 INB-20261214-003)
     cns_config.save_stream_settings(repo, "epics", {"skeptic_policy": "skip"})
     sha_after = cns_privacy.compute_privacy_policy_sha256(repo)
-    assert sha_after != sha_before
+    assert sha_after == sha_before
+    assert cns_privacy.verify_repo_privacy_pin(repo)["valid"] is True
+
+    # Mutating privacy: config DOES change sha256 -> pin detects tampering!
+    cfg_tamper = cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8")) or {}
+    cfg_tamper["privacy"]["repo_posture"] = "local_only"
+    cfg_p.write_text(yaml.safe_dump(cfg_tamper, sort_keys=False), encoding="utf-8")
     pin_check = cns_privacy.verify_repo_privacy_pin(repo)
     assert pin_check["valid"] is False
     assert pin_check["reason"] == "deny_policy_pin_tampered"
 
-    # Re-pinning updates pin cleanly
-    cns_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=False)
+    # Re-pinning back to public updates pin cleanly
+    cns_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
     assert cns_privacy.verify_repo_privacy_pin(repo)["valid"] is True
 
     # PRIV-06 detects public card referencing private-stream-exclusive <PREFIX>-\d+

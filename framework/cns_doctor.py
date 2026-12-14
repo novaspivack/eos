@@ -1681,8 +1681,8 @@ def _scan_worktree_hygiene_doc08(
                     f"(split_brain_eos_diff): {sample_sb}."
                 ),
                 "recommendation": (
-                    "EOS state updates should route to the primary checkout via `--git-common-dir`; "
-                    "reconcile and clean dirty `_eos/` changes inside linked worktrees before merging."
+                    "SwarmCNS state updates should route to the primary checkout via `--git-common-dir`; "
+                    "reconcile and clean dirty `_cns/` / `_eos/` changes inside linked worktrees before merging."
                 ),
                 "details": {"worktrees": split_brain_wts[:10]},
             }
@@ -1704,8 +1704,8 @@ def _scan_worktree_hygiene_doc08(
                     f"{sample_closed}."
                 ),
                 "recommendation": (
-                    "Run `python3 cns/epic.py worktree gc --dry-run` (then `--confirm`) to safely remove "
-                    "clean merged worktrees, or run `epic.py status <ID> done --clear-worktree`."
+                    f"Run `python3 {cns_config.resolve_runtime_dir(root).name}/epic.py worktree gc --dry-run` (then `--confirm`) to safely remove "
+                    "clean merged worktrees, or run `cns status <ID> done --clear-worktree`."
                 ),
                 "details": {"worktrees": closed_bound_wts[:10]},
             }
@@ -1724,6 +1724,7 @@ def _scan_finops_hygiene_doc15(
     findings: list[dict[str, Any]] = []
     applied: list[str] = []
 
+    doc15_local_dir_name = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local").name
     ls_proc = subprocess.run(
         ["git", "-C", str(root), "ls-files", "--", *FINOPS_LOCAL_FILES],
         capture_output=True,
@@ -1734,6 +1735,7 @@ def _scan_finops_hygiene_doc15(
     if ls_proc.returncode == 0:
         tracked = [ln.strip() for ln in ls_proc.stdout.splitlines() if ln.strip()]
         if tracked:
+            tracked_dir_hint = ".eos-local/" if all(p.startswith(".eos-local/") for p in tracked) else f"{doc15_local_dir_name}/"
             findings.append(
                 {
                     "code": "DOC-15",
@@ -1747,7 +1749,7 @@ def _scan_finops_hygiene_doc15(
                     "recommendation": (
                         "Untrack immediately with `git rm --cached "
                         + " ".join(tracked[:3])
-                        + "` and ensure `.eos-local/` is listed in `.gitignore`."
+                        + f"` and ensure `{tracked_dir_hint}` is listed in `.gitignore`."
                     ),
                     "details": {"tracked_files": tracked[:10]},
                 }
@@ -1821,14 +1823,14 @@ def _scan_finops_hygiene_doc15(
                 "code": "DOC-15",
                 "category": "finops_pricing_stale",
                 "severity": "warning",
-                "path": ".eos-local/pricing.json",
+                "path": f"{doc15_local_dir_name}/pricing.json",
                 "summary": (
                     f"FinOps pricing uses `DEFAULT_PRICING_FALLBACK` (effective {pricing_status.get('effective_date')}) "
                     f"which is {pricing_status.get('age_days')} days old (exceeds "
                     f"{pricing_status.get('stale_after_days')}-day staleness window)."
                 ),
                 "recommendation": (
-                    "Create `.eos-local/pricing.json` (per-repo) or `~/.eos/pricing.json` (global) "
+                    f"Create `{doc15_local_dir_name}/pricing.json` (per-repo) or `~/.cns/pricing.json` (global) "
                     "with current model rates or `billing_mode: \"subscription\"` / `\"local\"` overrides."
                 ),
                 "details": pricing_status,
@@ -2060,6 +2062,8 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                 "permission_warnings": [],
             }
     local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+    local_dir_name = local_dir.name
+    runtime_dir_name = cns_config.resolve_runtime_dir(root).name
     local_dir_is_symlink = False
 
     summary: dict[str, Any] = {
@@ -2078,20 +2082,20 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                 "code": "DOC-17",
                 "category": "autopilot_local_symlink",
                 "severity": "error",
-                "path": ".eos-local",
-                "summary": "Local Autopilot state directory `.eos-local` is a symlink (fail-closed).",
-                "recommendation": "Remove the `.eos-local` symlink and use a real directory owned by the local user.",
+                "path": local_dir_name,
+                "summary": f"Local Autopilot state directory `{local_dir_name}` is a symlink (fail-closed).",
+                "recommendation": f"Remove the `{local_dir_name}` symlink and use a real directory owned by the local user.",
             }
         )
         return findings, summary
 
-    # 1. File permissions & symlink hygiene on .eos-local/ Autopilot artifacts
+    # 1. File permissions & symlink hygiene on .cns-local/ (or legacy .eos-local/) Autopilot artifacts
     symlinked_files: set[str] = set()
     broad_perm_files: set[str] = set()
     if local_dir.is_dir():
         for fname in _AUTOPILOT_LOCAL_FILES_DOC17:
             cand = local_dir / fname
-            rel_p = f".eos-local/{fname}"
+            rel_p = f"{local_dir_name}/{fname}"
             if os.path.islink(str(cand)) or cand.is_symlink():
                 symlinked_files.add(fname)
                 findings.append(
@@ -2101,7 +2105,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "severity": "warning",
                         "path": rel_p,
                         "summary": f"Autopilot local file `{rel_p}` is a symlink (refused by fail-closed guards).",
-                        "recommendation": f"Remove the symlink `{rel_p}` and let EOS recreate it as a regular 0o600 file.",
+                        "recommendation": f"Remove the symlink `{rel_p}` and let SwarmCNS recreate it as a regular 0o600 file.",
                     }
                 )
                 continue
@@ -2130,6 +2134,7 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
 
     # 2. Kill-switch state (warning if active; error if JSON corrupted)
     ks_path = local_dir / "kill_switch.json"
+    ks_rel = f"{local_dir_name}/kill_switch.json"
     if ks_path.exists() and "kill_switch.json" not in symlinked_files:
         try:
             ks_state = cns_board.get_kill_switch_state(root)
@@ -2140,9 +2145,9 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "code": "DOC-17",
                         "category": "kill_switch_corrupt",
                         "severity": "error",
-                        "path": ".eos-local/kill_switch.json",
-                        "summary": str(ks_state.get("reason") or "Corrupt .eos-local/kill_switch.json (fail-closed active)."),
-                        "recommendation": "Inspect `.cns-local/kill_switch.json` and run `python3 cns/epic.py kill-switch clear --reason \"...\"` once verified safe.",
+                        "path": ks_rel,
+                        "summary": str(ks_state.get("reason") or f"Corrupt {ks_rel} (fail-closed active)."),
+                        "recommendation": f"Inspect `{ks_rel}` and run `python3 {runtime_dir_name}/epic.py kill-switch clear --reason \"...\"` once verified safe.",
                     }
                 )
             elif ks_state.get("active"):
@@ -2153,11 +2158,11 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "code": "DOC-17",
                         "category": "kill_switch_active",
                         "severity": "warning",
-                        "path": ".eos-local/kill_switch.json",
+                        "path": ks_rel,
                         "summary": f"Global Autopilot kill-switch is currently ACTIVE (actor={actor}, reason={reason}).",
                         "recommendation": (
-                            "Confirm the incident is resolved, then run `python3 cns/epic.py kill-switch clear --reason \"...\"` "
-                            "and `python3 cns/epic.py board resume`."
+                            f"Confirm the incident is resolved, then run `python3 {runtime_dir_name}/epic.py kill-switch clear --reason \"...\"` "
+                            f"and `python3 {runtime_dir_name}/epic.py board resume`."
                         ),
                         "details": {
                             "actor": actor,
@@ -2172,14 +2177,15 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                     "code": "DOC-17",
                     "category": "kill_switch_corrupt",
                     "severity": "error",
-                    "path": ".eos-local/kill_switch.json",
-                    "summary": f"Failed to inspect `.eos-local/kill_switch.json`: {exc}",
-                    "recommendation": "Inspect `.eos-local/kill_switch.json` for valid JSON.",
+                    "path": ks_rel,
+                    "summary": f"Failed to inspect `{ks_rel}`: {exc}",
+                    "recommendation": f"Inspect `{ks_rel}` for valid JSON.",
                 }
             )
 
     # 3. Admitted skills SHA-256 verification & skill_observations integrity
     skills_path = local_dir / "admitted_skills.json"
+    skills_rel = f"{local_dir_name}/admitted_skills.json"
     if skills_path.exists() and "admitted_skills.json" not in symlinked_files:
         ver = cns_skills.verify_admitted_skills(root, exclude_private=False)
         summary["admitted_skills_verified"] = int(ver.get("verified_count") or 0)
@@ -2201,17 +2207,18 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "code": "DOC-17",
                         "category": "admitted_skills_tampered",
                         "severity": "error",
-                        "path": ".eos-local/admitted_skills.json",
+                        "path": skills_rel,
                         "summary": (
                             f"Admitted skills SHA-256/safety verification failed ({len(tampered)} entry/entries): "
                             f"{'; '.join(ver.get('errors') or [])[:240]}"
                         ),
-                        "recommendation": "Run `python3 cns/epic.py skills verify` and revoke any tampered skills with `cns skills revoke <SKILL_ID>`.",
+                        "recommendation": f"Run `python3 {runtime_dir_name}/epic.py skills verify` and revoke any tampered skills with `cns skills revoke <SKILL_ID>`.",
                         "details": {"tampered": tampered[:10]},
                     }
                 )
 
     obs_path = local_dir / "skill_observations.json"
+    obs_rel = f"{local_dir_name}/skill_observations.json"
     if obs_path.exists() and "skill_observations.json" not in symlinked_files:
         try:
             cns_skills.list_observations(root, limit=1, include_fenced=False)
@@ -2222,13 +2229,14 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "code": "DOC-17",
                         "category": "skill_observations_corrupt",
                         "severity": "error",
-                        "path": ".eos-local/skill_observations.json",
-                        "summary": f"Skill observations store `.eos-local/skill_observations.json` is invalid: {exc}",
-                        "recommendation": "Inspect `.eos-local/skill_observations.json` and repair or reset malformed JSON.",
+                        "path": obs_rel,
+                        "summary": f"Skill observations store `{obs_rel}` is invalid: {exc}",
+                        "recommendation": f"Inspect `{obs_rel}` and repair or reset malformed JSON.",
                     }
                 )
 
     ext_prop_path = local_dir / "external_skill_proposals.json"
+    ext_prop_rel = f"{local_dir_name}/external_skill_proposals.json"
     if ext_prop_path.exists() and "external_skill_proposals.json" not in symlinked_files:
         try:
             cns_skills.list_external_skill_proposals(root, limit=1, include_fenced=False)
@@ -2239,14 +2247,15 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "code": "DOC-17",
                         "category": "external_skill_proposals_corrupt",
                         "severity": "error",
-                        "path": ".eos-local/external_skill_proposals.json",
-                        "summary": f"External skill proposals store `.eos-local/external_skill_proposals.json` is invalid: {exc}",
-                        "recommendation": "Inspect `.eos-local/external_skill_proposals.json` and repair or reset malformed JSON.",
+                        "path": ext_prop_rel,
+                        "summary": f"External skill proposals store `{ext_prop_rel}` is invalid: {exc}",
+                        "recommendation": f"Inspect `{ext_prop_rel}` and repair or reset malformed JSON.",
                     }
                 )
 
     # 4. ResultsLedger integrity
     ledger_path = local_dir / "results_ledger.json"
+    ledger_rel = f"{local_dir_name}/results_ledger.json"
     if ledger_path.exists() and "results_ledger.json" not in symlinked_files:
         try:
             cns_autopilot_kernel.ResultsLedger(root).load()
@@ -2257,13 +2266,15 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "code": "DOC-17",
                         "category": "results_ledger_corrupt",
                         "severity": "error",
-                        "path": ".eos-local/results_ledger.json",
-                        "summary": f"Autopilot ResultsLedger `.eos-local/results_ledger.json` is invalid: {exc}",
-                        "recommendation": "Inspect `.eos-local/results_ledger.json` for JSON corruption.",
+                        "path": ledger_rel,
+                        "summary": f"Autopilot ResultsLedger `{ledger_rel}` is invalid: {exc}",
+                        "recommendation": f"Inspect `{ledger_rel}` for JSON corruption.",
                     }
                 )
 
     # 5. Reflex state corruption & hop-storm saturation
+    reflex_state_rel = f"{local_dir_name}/reflex_state.json"
+    reflex_yaml_rel = f"{local_dir_name}/reflex.yaml"
     try:
         rstat = cns_reflex.get_reflex_status(root, exclude_private=False)
         if rstat.get("state_corrupt") and "reflex_state.json" not in symlinked_files:
@@ -2273,9 +2284,9 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                     "code": "DOC-17",
                     "category": "reflex_state_corrupt",
                     "severity": "error",
-                    "path": ".eos-local/reflex_state.json",
-                    "summary": "Local reflex state `.eos-local/reflex_state.json` is corrupted or unreadable.",
-                    "recommendation": "Run `python3 cns/epic.py reflex reset` after inspecting `.cns-local/reflex_state.json`.",
+                    "path": reflex_state_rel,
+                    "summary": f"Local reflex state `{reflex_state_rel}` is corrupted or unreadable.",
+                    "recommendation": f"Run `python3 {runtime_dir_name}/epic.py reflex reset` after inspecting `{reflex_state_rel}`.",
                 }
             )
         for cw in rstat.get("config_warnings") or []:
@@ -2284,9 +2295,9 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                     "code": "DOC-17",
                     "category": "reflex_config_warning",
                     "severity": "warning",
-                    "path": ".eos-local/reflex.yaml",
+                    "path": reflex_yaml_rel,
                     "summary": f"Reflex configuration warning: {cw}",
-                    "recommendation": "Inspect `.eos-local/reflex.yaml` and remove invalid or forbidden executable rule keys.",
+                    "recommendation": f"Inspect `{reflex_yaml_rel}` and remove invalid or forbidden executable rule keys.",
                 }
             )
         max_hops = int((rstat.get("config") or {}).get("max_reflex_hops") or cns_reflex.DEFAULT_MAX_REFLEX_HOPS)
@@ -2304,9 +2315,9 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                     "code": "DOC-17",
                     "category": "reflex_hop_storm_saturated",
                     "severity": "warning",
-                    "path": ".eos-local/reflex_state.json",
+                    "path": reflex_state_rel,
                     "summary": f"{len(saturated)} reflex target(s) reached hop-limit saturation ({sample_t}).",
-                    "recommendation": "Resolve the underlying recurring trigger failure, then run `python3 cns/epic.py reflex reset`.",
+                    "recommendation": f"Resolve the underlying recurring trigger failure, then run `python3 {runtime_dir_name}/epic.py reflex reset`.",
                     "details": {
                         "max_reflex_hops": max_hops,
                         "saturated_targets": summary["reflex_saturated_targets"],
@@ -2319,9 +2330,9 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                 "code": "DOC-17",
                 "category": "reflex_status_error",
                 "severity": "warning",
-                "path": ".eos-local/reflex_state.json",
+                "path": reflex_state_rel,
                 "summary": f"Failed to inspect local reflex state: {exc}",
-                "recommendation": "Inspect `.eos-local/reflex_state.json` and `.eos-local/reflex.yaml`.",
+                "recommendation": f"Inspect `{reflex_state_rel}` and `{reflex_yaml_rel}`.",
             }
         )
 
@@ -3320,7 +3331,7 @@ def _scan_dead_in_progress_claim_pids_doc18(
                     "code": "DOC-18",
                     "category": "claim_pid_probe_error",
                     "severity": "warning",
-                    "path": "_eos/work",
+                    "path": "_cns/work",
                     "summary": f"Failed to scan in-progress claim PIDs: {exc}",
                     "recommendation": "Run `python3 cns/epic.py doctor` to inspect repository card claim state.",
                     "auto_fixable": False,
@@ -3897,6 +3908,8 @@ def _scan_governance_and_ledger_hygiene_doc19(
             )
 
     # 2. PRIV-05 private-department / PII tracked leak check (strictly target-repo scoped)
+    doc19_local_dir_name = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local").name
+    doc19_runtime_name = cns_config.resolve_runtime_dir(root).name
     if _has_local_git_root(root):
         try:
             import cns_privacy as _eos_privacy
@@ -3911,9 +3924,9 @@ def _scan_governance_and_ledger_hygiene_doc19(
                         "code": "DOC-19",
                         "category": "private_department_leak",
                         "severity": "error",
-                        "path": str(pf.get("path") or ".eos-local/private/policies"),
+                        "path": str(pf.get("path") or f"{doc19_local_dir_name}/private/policies"),
                         "summary": str(pf.get("reason") or "PRIV-05 private-department or PII leak detected in tracked/staged Git files."),
-                        "recommendation": str(pf.get("remediation") or "Untrack/unstage and move into gitignored `.eos-local/private/policies/`."),
+                        "recommendation": str(pf.get("remediation") or f"Untrack/unstage and move into gitignored `{doc19_local_dir_name}/private/policies/`."),
                         "auto_fixable": False,
                         "details": dict(pf.get("details") or {}),
                     }
@@ -3924,9 +3937,9 @@ def _scan_governance_and_ledger_hygiene_doc19(
                     "code": "DOC-19",
                     "category": "privacy_probe_error",
                     "severity": "warning",
-                    "path": ".eos-local/private/policies",
+                    "path": f"{doc19_local_dir_name}/private/policies",
                     "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
-                    "recommendation": "Run `python3 cns/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "recommendation": f"Run `python3 {doc19_runtime_name}/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
                     "auto_fixable": False,
                 }
             )
@@ -3975,8 +3988,8 @@ def _scan_governance_and_ledger_hygiene_doc19(
                         "category": "governance_ledger_symlink",
                         "severity": "warning",
                         "path": rel_p,
-                        "summary": f"Sensitive EOS ledger `{rel_p}` is a symlink (refused by fail-closed guards).",
-                        "recommendation": f"Remove symlink `{rel_p}` and let EOS recreate a regular 0o600 file.",
+                        "summary": f"Sensitive SwarmCNS ledger `{rel_p}` is a symlink (refused by fail-closed guards).",
+                        "recommendation": f"Remove symlink `{rel_p}` and let SwarmCNS recreate a regular 0o600 file.",
                         "auto_fixable": False,
                     }
                 )
@@ -4002,8 +4015,8 @@ def _scan_governance_and_ledger_hygiene_doc19(
                         "category": "governance_ledger_permissions",
                         "severity": "warning",
                         "path": rel_p,
-                        "summary": f"Sensitive EOS ledger `{rel_p}` has broad permissions (0o{mode_bits:03o}; expected 0o600).",
-                        "recommendation": f"Tighten permissions with `chmod 600 {rel_p}` (or `epic.py doctor --fix`).",
+                        "summary": f"Sensitive SwarmCNS ledger `{rel_p}` has broad permissions (0o{mode_bits:03o}; expected 0o600).",
+                        "recommendation": f"Tighten permissions with `chmod 600 {rel_p}` (or `cns doctor --fix`).",
                         "auto_fixable": True,
                         "details": {"mode_octal": f"0o{mode_bits:03o}"},
                     }
@@ -4788,7 +4801,7 @@ def run_doctor(
                     path="specs/",
                     summary=f"Skipped cross-repo epic validation via {sys.executable} ({exc}).",
                     recommendation=(
-                        "Run `eos/epic.py doctor` directly with the project's Python environment (e.g. Conda/venv with PyYAML)."
+                        f"Run `{runtime_label}/epic.py doctor` directly with the project's Python environment (e.g. Conda/venv with PyYAML)."
                     ),
                 )
         elif em is not None:
@@ -4842,7 +4855,7 @@ def run_doctor(
                     f"or `awaiting:` cards untouched for >=7 days."
                 ),
                 recommendation=(
-                    "Review each card and either close completed work (`epic.py status <ID> done --clear-awaiting --epic <EPIC> && epic.py checkpoint --epic <EPIC>`) "
+                    "Review each card and either close completed work (`cns status <ID> done --clear-awaiting --epic <EPIC> && cns checkpoint --epic <EPIC>`) "
                     "or explicitly mark optional work `deferred`/`dropped`."
                 ),
                 details={"cards": forgotten[:15]},
@@ -4888,6 +4901,7 @@ def run_doctor(
             )
 
     # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
+    doc_local_dir_name = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local").name
     try:
         ls_wh = (
             subprocess.run(
@@ -4917,8 +4931,8 @@ def run_doctor(
                         f"which exposes webhook URLs/tokens in repository history."
                     ),
                     recommendation=(
-                        "Move webhook configuration into gitignored `.eos-local/webhooks.yaml` (mode 0600) "
-                        "or `~/.eos/webhooks.yaml`, rotate exposed webhook URLs, and untrack the file with `git rm --cached`."
+                        f"Move webhook configuration into gitignored `{doc_local_dir_name}/webhooks.yaml` (mode 0600) "
+                        "or `~/.cns/webhooks.yaml`, rotate exposed webhook URLs, and untrack the file with `git rm --cached`."
                     ),
                     details={"tracked_files": tracked_wh[:10]},
                 )
@@ -4945,9 +4959,9 @@ def run_doctor(
             code="DOC-09",
             category="webhook_hygiene_probe_error",
             severity="warning",
-            path=".eos-local/webhooks.yaml",
+            path=f"{doc_local_dir_name}/webhooks.yaml",
             summary=f"Failed to inspect webhook configuration hygiene: {exc}",
-            recommendation="Inspect `eos/webhooks.yaml`, `.eos-local/webhooks.yaml`, and Git tracking state.",
+            recommendation=f"Inspect `{runtime_label}/webhooks.yaml`, `{doc_local_dir_name}/webhooks.yaml`, and Git tracking state.",
         )
 
     # 7. Unmerged/dirty/split-brain/stale linked git worktrees (DOC-08)
@@ -4996,12 +5010,12 @@ def run_doctor(
                 severity="warning",
                 path=", ".join(p["path"] for p in stale_plugins),
                 summary=(
-                    f"{len(stale_plugins)} installed EOS IDE plugin(s) lag EOS v{CNS_VERSION} "
+                    f"{len(stale_plugins)} installed SwarmCNS IDE plugin(s) lag SwarmCNS v{CNS_VERSION} "
                     f"or lack a version stamp: {', '.join(desc_parts)}."
                 ),
                 recommendation=(
-                    "Run `python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade` "
-                    "(or `python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins`) "
+                    "Run `python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade` "
+                    "(or `python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins`) "
                     "to refresh all installed IDE plugins."
                 ),
                 details={"expected_version": CNS_VERSION, "stale_plugins": stale_plugins},
@@ -5091,16 +5105,25 @@ def run_doctor(
         if not saw_priv00_pin:
             pin_status = _eos_privacy.verify_repo_privacy_pin(root, priv_policy)
             if not pin_status.get("valid", True):
+                cfg_file_obj = cns_config.resolve_repo_config_file(root)
+                try:
+                    cfg_rel_disp = (
+                        cfg_file_obj.resolve().relative_to(root.resolve()).as_posix()
+                        if cfg_file_obj is not None
+                        else f"{runtime_label}/cns_repo_config.yaml"
+                    )
+                except ValueError:
+                    cfg_rel_disp = f"{runtime_label}/cns_repo_config.yaml"
                 _add(
                     code="DOC-11",
                     category="privacy_pin_tampered",
                     severity="error",
-                    path=".eos-local/privacy_policy.yaml",
+                    path=f"{doc_local_dir_name}/privacy_policy.yaml",
                     summary=str(
                         pin_status.get("message")
                         or "Repository privacy posture pin mismatch or tampered ledger (deny_policy_pin_tampered)."
                     ),
-                    recommendation="Verify `cns/cns_repo_config.yaml` and re-pin explicitly as a human via `cns privacy posture --set <posture>`.",
+                    recommendation=f"Verify `{cfg_rel_disp}` and re-pin explicitly as a human via `cns privacy posture --set <posture>`.",
                     details={"decision": pin_status.get("reason", "deny_policy_pin_tampered")},
                 )
         if runtime_health["yaml_backend"] == "unavailable":
@@ -5117,9 +5140,9 @@ def run_doctor(
         if callable(find_leaks_fn):
             for sf in find_leaks_fn(root):
                 sf_cat = str(sf.get("category") or "stream_settings_hygiene")
-                sf_path = str(sf.get("path") or "cns/cns_repo_config.yaml")
+                sf_path = str(sf.get("path") or f"{runtime_label}/cns_repo_config.yaml")
                 sf_rec = (
-                    "Move private stream entries and settings into `.eos-local/cns_local_streams.yaml`."
+                    f"Move private stream entries and settings into `{doc_local_dir_name}/cns_local_streams.yaml`."
                     if "private_stream" in sf_cat
                     else "Fix invalid `card_id_prefix` or `stream_settings` values in configuration."
                 )
@@ -5206,7 +5229,7 @@ def run_doctor(
             code=str(fo_finding.get("code") or "DOC-15"),
             category=str(fo_finding.get("category") or "finops_hygiene"),
             severity=str(fo_finding.get("severity") or "warning"),
-            path=str(fo_finding.get("path") or ".eos-local"),
+            path=str(fo_finding.get("path") or doc_local_dir_name),
             summary=str(fo_finding.get("summary") or ""),
             recommendation=str(fo_finding.get("recommendation") or ""),
             auto_fixable=bool(fo_finding.get("auto_fixable", False)),
@@ -5234,7 +5257,7 @@ def run_doctor(
             code=str(ap_finding.get("code") or "DOC-17"),
             category=str(ap_finding.get("category") or "autopilot_health"),
             severity=str(ap_finding.get("severity") or "warning"),
-            path=str(ap_finding.get("path") or ".eos-local"),
+            path=str(ap_finding.get("path") or doc_local_dir_name),
             summary=str(ap_finding.get("summary") or ""),
             recommendation=str(ap_finding.get("recommendation") or ""),
             auto_fixable=False,
@@ -5276,7 +5299,7 @@ def run_doctor(
             code=str(gh19.get("code") or "DOC-19"),
             category=str(gh19.get("category") or "governance_hygiene"),
             severity=str(gh19.get("severity") or "warning"),
-            path=str(gh19.get("path") or ".eos-local"),
+            path=str(gh19.get("path") or doc_local_dir_name),
             summary=str(gh19.get("summary") or ""),
             recommendation=str(gh19.get("recommendation") or ""),
             auto_fixable=bool(gh19.get("auto_fixable", False)),
