@@ -115,6 +115,7 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "loop_contract",
         "methodology",
         "team",
+        "housekeep_fingerprint",
     )
     for k in expected_keys:
         assert k in cns_config.V19_CARD_OPTIONAL_KEYS
@@ -148,6 +149,7 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "loop_contract": {"workflow": "iterative-refinement-loop", "iteration": 1, "max_iterations": 3},
         "methodology": "dialectical-panel",
         "team": "core_engineering",
+        "housekeep_fingerprint": "hk:forgotten_cards:EPIC_001_DEM",
     }
     for k, val in valid_samples.items():
         assert cns_config.validate_typed_field(k, val, cns_config.V19_CARD_SCHEMA[k]) is None
