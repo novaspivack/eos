@@ -4906,6 +4906,7 @@ def check_v210_routing_gc_extension_ratchets(
         "framework/cns_gc.py",
         "framework/cns_housekeep.py",
         "framework/cns_extensions.py",
+        "framework/cns_ambient.py",
     )
     for offline_rel in strictly_offline:
         if offline_rel in _V190_SANCTIONED_NETWORK_FILES or offline_rel in _V190_HOSTNAME_ONLY_SOCKET_FILES:
@@ -4930,10 +4931,10 @@ def check_v210_routing_gc_extension_ratchets(
                         f"v2.1 offline-isolation violation: {offline_rel}:{node.lineno} imports {node.module!r}"
                     )
 
-    # 2. framework/cns_gc.py and framework/cns_housekeep.py must NEVER import shutil or call file-deletion primitives
+    # 2. framework/cns_gc.py, framework/cns_housekeep.py, and framework/cns_ambient.py must NEVER import shutil or call file-deletion primitives
     banned_delete_names = {"unlink", "rmdir", "remove", "rmtree"}
     git_rm_re = re.compile(r"\bgit\s+rm\b", re.IGNORECASE)
-    for non_del_rel in ("framework/cns_gc.py", "framework/cns_housekeep.py"):
+    for non_del_rel in ("framework/cns_gc.py", "framework/cns_housekeep.py", "framework/cns_ambient.py"):
         gc_path = repo_root / non_del_rel
         if not gc_path.is_file():
             continue
@@ -5058,6 +5059,75 @@ def check_v210_routing_gc_extension_ratchets(
                     errors.append(
                         f"v2.1 extension security violation: {hook_fn_name}() in {ext_rel} must enforce rejected_security_override"
                     )
+
+
+_V223_REQUIRED_AMBIENT_POST_ROUTES: tuple[str, ...] = (
+    "/api/ambient/resolve",
+)
+
+
+def check_v223_ambient_post_guards(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: v2.2.3 Dashboard ambient POST route (/api/ambient/resolve) enforces _check_host, _check_csrf, and ctx.writable."""
+    site_path = repo_root / "framework" / "cns_site.py"
+    if not site_path.is_file():
+        return
+    rel = _rel(site_path, repo_root) if site_path.is_relative_to(repo_root) else str(site_path)
+    tree = _parsed_ast(site_path, ast_cache)
+
+    handle_post_fn: ast.FunctionDef | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "_handle_post":
+            handle_post_fn = node
+            break
+
+    if handle_post_fn is None:
+        errors.append(f"v2.2.3 ambient POST-guard violation: missing _handle_post() in {rel}")
+        return
+
+    body = handle_post_fn.body
+    host_idx = next((i for i, s in enumerate(body) if _is_early_self_check_guard(s, "_check_host")), None)
+    if host_idx is None:
+        errors.append(f"v2.2.3 ambient POST-guard violation: _handle_post() missing top-level _check_host() in {rel}")
+        return
+
+    seen_routes: set[str] = set()
+
+    def _scan_routes(stmts: list[ast.stmt], *, top_level: bool) -> None:
+        for idx, stmt in enumerate(stmts):
+            if not isinstance(stmt, ast.If):
+                continue
+            routes = _extract_route_literals(stmt.test)
+            if routes is not None:
+                after_host = (not top_level) or (idx > host_idx)
+                has_csrf = any(_is_early_self_check_guard(s, "_check_csrf") for s in stmt.body)
+                has_writable = any(_is_early_writable_guard(s) for s in stmt.body)
+                for r in routes:
+                    seen_routes.add(r)
+                    if r.startswith("/api/ambient/"):
+                        if not after_host:
+                            errors.append(f"v2.2.3 ambient POST-guard violation: {r} precedes _check_host() in {rel}:{stmt.lineno}")
+                        if not has_csrf:
+                            errors.append(f"v2.2.3 ambient POST-guard violation: {r} missing _check_csrf() in {rel}:{stmt.lineno}")
+                        if not has_writable:
+                            errors.append(f"v2.2.3 ambient POST-guard violation: {r} missing ctx.writable guard in {rel}:{stmt.lineno}")
+                if stmt.orelse:
+                    _scan_routes(stmt.orelse, top_level=False)
+            else:
+                if stmt.body:
+                    _scan_routes([s for s in stmt.body if isinstance(s, ast.If)], top_level=False)
+                if stmt.orelse:
+                    _scan_routes(stmt.orelse, top_level=False)
+
+    _scan_routes(body, top_level=True)
+
+    for req_route in _V223_REQUIRED_AMBIENT_POST_ROUTES:
+        if req_route not in seen_routes:
+            errors.append(f"v2.2.3 ambient POST-guard violation: missing POST route {req_route!r} in {rel}")
 
 
 def check_v1100_release_doc_and_formal_guards(
@@ -5346,6 +5416,7 @@ def main() -> int:
     check_v193_privacy_post_guards(errors, ast_cache=ast_cache)
     check_v194_governance_and_prefix_ratchets(errors, ast_cache=ast_cache)
     check_v210_routing_gc_extension_ratchets(errors, ast_cache=ast_cache)
+    check_v223_ambient_post_guards(errors, ast_cache=ast_cache)
     check_v1100_release_doc_and_formal_guards(errors)
     check_cns_brand_token_ratchet(errors)
     check_legacy_eos_doc_stragglers(errors)

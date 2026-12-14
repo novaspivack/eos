@@ -25,10 +25,12 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import cns_board  # noqa: E402
+import cns_ambient  # noqa: E402
 import cns_community  # noqa: E402
 import cns_config  # noqa: E402
 import cns_llm_router  # noqa: E402
 import cns_mcp  # noqa: E402
+import cns_openapi  # noqa: E402
 import cns_orchestrator  # noqa: E402
 import cns_privacy  # noqa: E402
 import cns_routing  # noqa: E402
@@ -100,6 +102,8 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "VisibilityExceptionGateMatrix",
         "IntakeRoutingGateMatrix",
         "HousekeepActionGateMatrix",
+        "AmbientConflictGateMatrix",
+        "OpenApiCallGateMatrix",
     )
     matrix_paths = [LEAN_DIR / "CnsFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -793,8 +797,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 65
-    assert len(exporter.generate_lean_files()) == 65
+    assert len(all_mods) == 67
+    assert len(exporter.generate_lean_files()) == 67
     assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "CnsFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
@@ -988,3 +992,96 @@ def test_intake_routing_gate_matrix_theorems_and_live_python_parity() -> None:
 
     assert cns_routing.evaluate_intake_routing_gate("bogus", "local_self", True, True, True) == "deny_invalid_input"
     assert cns_routing.evaluate_intake_routing_gate("non_code_stream", "bogus", True, True, True) == "deny_invalid_input"
+
+
+def test_ambient_conflict_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.AmbientConflictGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "CnsFormal" / "AmbientConflictGateMatrix.lean").read_text(encoding="utf-8")
+    for thm in (
+        "table_matches_model",
+        "at_most_one_spokesperson_ask",
+        "zero_silent_write_on_active_overlap",
+        "guaranteed_resume_on_user_answer",
+        "no_overlap_or_same_session_always_allows",
+        "gate_exhaustive_coverage",
+    ):
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*(true|false),\s*(true|false),\s*ConflictState\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*AmbientAction\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == len(cns_ambient.AMBIENT_CONFLICT_STATES) * 32 == 128
+
+    parsed = {
+        (ov == "true", same_s == "true", st, spoke == "true", ans == "true", force == "true"): act
+        for ov, same_s, st, spoke, ans, force, act in arms
+    }
+    for ov in (False, True):
+        for same_s in (False, True):
+            for st in cns_ambient.AMBIENT_CONFLICT_STATES:
+                for spoke in (False, True):
+                    for ans in (False, True):
+                        for force in (False, True):
+                            allowed, action, _reason = cns_ambient.evaluate_ambient_conflict_gate(
+                                ov, same_s, st, spoke, ans, force
+                            )
+                            assert parsed[(ov, same_s, st, spoke, ans, force)] == action
+                            assert allowed == (action in ("allow", "resume_with_decision"))
+
+
+def test_openapi_call_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.OpenApiCallGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "CnsFormal" / "OpenApiCallGateMatrix.lean").read_text(encoding="utf-8")
+    for thm in (
+        "table_matches_model",
+        "unregistered_always_denied",
+        "non_allowlisted_host_always_denied",
+        "unsafe_scheme_always_denied",
+        "non_env_auth_always_denied",
+        "dry_run_always_safe_for_valid_ops",
+        "irreversible_always_requires_human_approved",
+        "irreversible_execute_iff",
+        "gate_exhaustive_coverage",
+    ):
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*(true|false),\s*(true|false),\s*(true|false),\s*EffectClass\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*OpenApiGateVerdict\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == len(cns_openapi.OPENAPI_EFFECT_CLASSES) * 128 == 640
+
+    parsed = {
+        (
+            reg == "true",
+            host_ok == "true",
+            scheme_ok == "true",
+            eff,
+            exec_req == "true",
+            mut_ok == "true",
+            human_ok == "true",
+            env_ok == "true",
+        ): reason
+        for reg, host_ok, scheme_ok, eff, exec_req, mut_ok, human_ok, env_ok, reason in arms
+    }
+    for reg in (False, True):
+        for host_ok in (False, True):
+            for scheme_ok in (False, True):
+                for eff in cns_openapi.OPENAPI_EFFECT_CLASSES:
+                    for exec_req in (False, True):
+                        for mut_ok in (False, True):
+                            for human_ok in (False, True):
+                                for env_ok in (False, True):
+                                    allowed, mode, reason = cns_openapi.evaluate_openapi_call_gate(
+                                        reg, host_ok, scheme_ok, eff, exec_req, mut_ok, human_ok, env_ok
+                                    )
+                                    assert parsed[(reg, host_ok, scheme_ok, eff, exec_req, mut_ok, human_ok, env_ok)] == reason
+                                    if eff == "irreversible" and exec_req and not human_ok:
+                                        assert (allowed, mode) == (False, "deny")

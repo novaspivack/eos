@@ -191,6 +191,8 @@ def test_run_tlc_discover_and_list() -> None:
         "CnsRemoteCasLease_Fixed.cfg": "pass",
         "CnsSwarmAutopilotBridge_Buggy.cfg": "fail",
         "CnsSwarmAutopilotBridge_Fixed.cfg": "pass",
+        "CnsAmbientConflictArbiter_Buggy.cfg": "fail",
+        "CnsAmbientConflictArbiter_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -203,7 +205,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 22
+    assert len(payload["configs"]) == 24
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

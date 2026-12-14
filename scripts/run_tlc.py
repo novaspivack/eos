@@ -39,6 +39,7 @@ KNOWN_TLA_MODULES: tuple[str, ...] = (
     "CnsPolicyEpochDecisionBlock",
     "CnsRemoteCasLease",
     "CnsSwarmAutopilotBridge",
+    "CnsAmbientConflictArbiter",
 )
 
 

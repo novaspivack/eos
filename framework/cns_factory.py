@@ -41,6 +41,7 @@ try:
     import cns_config
     import cns_privacy
     import cns_reflex
+    import cns_secret_patterns
     import cns_security
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import (
@@ -48,6 +49,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
         cns_config,
         cns_privacy,
         cns_reflex,
+        cns_secret_patterns,
         cns_security,
     )
 
@@ -1519,7 +1521,10 @@ def _check_no_embedded_secrets(raw_text: str, raw_cfg: Any) -> list[str]:
     """Scan raw YAML text and parsed structure for embedded API keys, tokens, or secret literals."""
     violations: list[str] = []
     for label, pat in _SECRET_TOKEN_PATTERNS:
-        if pat.search(raw_text):
+        if label == "Bearer token literal":
+            if any(cns_secret_patterns._is_plausible_bearer_token(m.group(0)) for m in pat.finditer(raw_text)):
+                violations.append(f"Embedded secret detected ({label})")
+        elif pat.search(raw_text):
             violations.append(f"Embedded secret detected ({label})")
 
     def _walk(node: Any, path: str) -> None:

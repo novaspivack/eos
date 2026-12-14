@@ -18026,6 +18026,379 @@ def run_repo_migration(repo_root: Path | str, *, dry_run: bool = True) -> dict[s
     }
 
 
+def _parse_json_cli_arg(raw: str | None, flag: str, *, require_dict: bool = True) -> Any:
+    if raw is None:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except ValueError as exc:
+        raise CnsError(f"{flag} must be valid JSON: {exc}") from exc
+    if require_dict and not isinstance(parsed, dict):
+        raise CnsError(f"{flag} must be a JSON object")
+    return parsed
+
+
+def _register_ambient_and_openapi_subparsers(sub: argparse._SubParsersAction[Any]) -> None:
+    amb_p = sub.add_parser("ambient", help="cross-chat ambient discovery, path leases, and single-spokesperson conflict arbitration")
+    amb_sub = amb_p.add_subparsers(dest="ambient_cmd", required=True)
+
+    amb_st = amb_sub.add_parser("status", help="show active ambient sessions, leases, conflicts, and radar")
+    amb_st.add_argument("--session-id", dest="session_id", default=None, help="optional session ID to filter peers and tailor radar")
+    amb_st.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="omit private paths from status output")
+    amb_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    amb_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    amb_hb = amb_sub.add_parser("heartbeat", help="record or refresh an ambient session heartbeat")
+    amb_hb.add_argument("--session-id", dest="session_id", required=True, help="unique session identifier")
+    amb_hb.add_argument("--agent", required=True, help="agent or chat label")
+    amb_hb.add_argument("--tool", default="", help="IDE/CLI harness name (e.g. antigravity, claude, codex, cursor)")
+    amb_hb.add_argument("--intent", default="", help="short description of current task intent")
+    amb_hb.add_argument("--paths", nargs="*", default=[], help="active repo-relative paths or globs")
+    amb_hb.add_argument("--branch", default="", help="current git branch name")
+    amb_hb.add_argument("--ttl", dest="ttl_seconds", type=int, default=None, help="session TTL in seconds")
+    amb_hb.add_argument("--repo", type=Path, default=None, help="repository root")
+    amb_hb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    amb_ls = amb_sub.add_parser("lease", help="acquire a pre-edit ambient path lease or return conflict gate action")
+    amb_ls.add_argument("--session-id", dest="session_id", required=True, help="unique session identifier")
+    amb_ls.add_argument("--agent", required=True, help="agent or chat label")
+    amb_ls.add_argument("--paths", nargs="+", required=True, help="target repo-relative paths or globs")
+    amb_ls.add_argument("--intent", default="", help="short edit intent summary")
+    amb_ls.add_argument("--tool", default="", help="IDE/CLI harness name")
+    amb_ls.add_argument("--branch", default="", help="current git branch name")
+    amb_ls.add_argument("--force-override", dest="force_override", action="store_true", help="override active overlap guard")
+    amb_ls.add_argument("--ttl", dest="ttl_seconds", type=int, default=None, help="lease TTL in seconds")
+    amb_ls.add_argument("--repo", type=Path, default=None, help="repository root")
+    amb_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    amb_neg = amb_sub.add_parser("negotiate", help="post a peer split/sequencing proposal for an ambient conflict")
+    amb_neg.add_argument("conflict_id", help="ambient conflict ID (e.g. CONFLICT-01)")
+    amb_neg.add_argument("--session-id", dest="session_id", required=True, help="unique session identifier")
+    amb_neg.add_argument("--agent", required=True, help="agent or chat label")
+    amb_neg.add_argument("--proposal", required=True, help="negotiation proposal summary")
+    amb_neg.add_argument("--incompatible", action="store_true", help="mark proposal incompatible with self-resolution")
+    amb_neg.add_argument("--resolved-paths", dest="resolved_paths", nargs="*", default=None, help="agreed non-overlapping paths for this session")
+    amb_neg.add_argument("--sequenced", action="store_true", help="mark edits explicitly sequenced")
+    amb_neg.add_argument("--repo", type=Path, default=None, help="repository root")
+    amb_neg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    amb_esc = amb_sub.add_parser("escalate", help="escalate an unresolvable conflict and elect exactly one spokesperson")
+    amb_esc.add_argument("conflict_id", help="ambient conflict ID (e.g. CONFLICT-01)")
+    amb_esc.add_argument("--session-id", dest="session_id", required=True, help="unique session identifier")
+    amb_esc.add_argument("--agent", required=True, help="agent or chat label")
+    amb_esc.add_argument("--question", required=True, help="single concise question for the human user")
+    amb_esc.add_argument("--options", nargs="*", default=[], help="optional decision options")
+    amb_esc.add_argument("--reason", default="", help="escalation rationale")
+    amb_esc.add_argument("--repo", type=Path, default=None, help="repository root")
+    amb_esc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    amb_ans = amb_sub.add_parser("answer", help="resolve an ambient conflict from any chat or dashboard")
+    amb_ans.add_argument("conflict_id", help="ambient conflict ID (e.g. CONFLICT-01)")
+    amb_ans.add_argument("--answer", required=True, help="user decision text")
+    amb_ans.add_argument("--answered-by", dest="answered_by", default="owner", help="responder handle (default: owner)")
+    amb_ans.add_argument("--session-id", dest="session_id", default="", help="session ID where answer was entered")
+    amb_ans.add_argument("--create-decision", dest="create_decision", action="store_true", help="also log a DEC-AMB-* decision in mandates ledger")
+    amb_ans.add_argument("--repo", type=Path, default=None, help="repository root")
+    amb_ans.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    oa_p = sub.add_parser("openapi", help="governed OpenAPI 3.x / Swagger 2.0 tool bridge (dry-run by default)")
+    oa_sub = oa_p.add_subparsers(dest="openapi_cmd", required=True)
+
+    oa_add = oa_sub.add_parser("add", help="register a local OpenAPI 3.x or Swagger 2.0 specification")
+    oa_add.add_argument("name", help="short spec identifier")
+    oa_add.add_argument("spec_path", help="repo-relative or local path to OpenAPI JSON/YAML spec")
+    oa_add.add_argument("--allowed-hosts", dest="allowed_hosts", nargs="*", default=[], help="explicit allowlisted target hosts")
+    oa_add.add_argument(
+        "--auth-scheme",
+        dest="auth_scheme",
+        choices=("none", "bearer", "apiKey", "api_key", "header", "basic"),
+        default="none",
+        help="env-var-only auth scheme (default: none)",
+    )
+    oa_add.add_argument("--auth-env", dest="auth_env", default=None, help="environment variable name holding auth token (never raw secret)")
+    oa_add.add_argument("--auth-header", dest="auth_header", default="Authorization", help="HTTP header name for auth (default: Authorization)")
+    oa_add.add_argument("--auth-prefix", dest="auth_prefix", default=None, help="HTTP header value prefix (default depends on scheme)")
+    oa_add.add_argument("--allow-mutations", dest="allow_mutations", action="store_true", help="permit policy-allowed POST/PUT/PATCH mutations (DELETE still requires --human-approved)")
+    oa_add.add_argument("--allow-loopback-http", dest="allow_loopback_http", action="store_true", help="allow loopback HTTP (127.0.0.1/localhost/::1)")
+    oa_add.add_argument("--description", default="", help="short spec description")
+    oa_add.add_argument("--repo", type=Path, default=None, help="repository root")
+    oa_add.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    oa_list = oa_sub.add_parser("list", help="list registered OpenAPI specifications")
+    oa_list.add_argument("--repo", type=Path, default=None, help="repository root")
+    oa_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    oa_insp = oa_sub.add_parser("inspect", help="inspect a registered OpenAPI specification and its operations")
+    oa_insp.add_argument("name", help="registered spec identifier")
+    oa_insp.add_argument("--repo", type=Path, default=None, help="repository root")
+    oa_insp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    oa_ops = oa_sub.add_parser("operations", help="list or search normalized operations for a registered OpenAPI spec")
+    oa_ops.add_argument("name", help="registered spec identifier")
+    oa_ops.add_argument("--query", default=None, help="case-insensitive substring filter across ID/path/summary")
+    oa_ops.add_argument("--method", default=None, help="HTTP method filter (e.g. GET, POST)")
+    oa_ops.add_argument("--repo", type=Path, default=None, help="repository root")
+    oa_ops.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    oa_rm = oa_sub.add_parser("remove", help="unregister an OpenAPI spec from cns_openapi.yaml (never deletes spec file)")
+    oa_rm.add_argument("name", help="registered spec identifier")
+    oa_rm.add_argument("--repo", type=Path, default=None, help="repository root")
+    oa_rm.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    oa_call = oa_sub.add_parser("call", help="preview (dry-run default) or execute a governed OpenAPI operation")
+    oa_call.add_argument("name", help="registered spec identifier")
+    oa_call.add_argument("operation_id", help="operationId from the registered spec")
+    oa_call.add_argument("--params", default=None, help="JSON object of path parameters")
+    oa_call.add_argument("--query-params", dest="query_params", default=None, help="JSON object of query parameters")
+    oa_call.add_argument("--headers", default=None, help="JSON object of extra HTTP headers")
+    oa_call.add_argument("--body", default=None, help="JSON request body")
+    oa_call.add_argument("--execute", action="store_true", help="execute live HTTP call (omit for safe dry-run preview)")
+    oa_call.add_argument("--human-approved", dest="human_approved", action="store_true", help="explicit human approval for irreversible/mutating operations")
+    oa_call.add_argument("--repo", type=Path, default=None, help="repository root")
+    oa_call.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+
+def _handle_ambient_cmd(args: argparse.Namespace, repo_root: Path) -> int:
+    import cns_ambient as _cns_ambient  # noqa: PLC0415
+
+    cmd = args.ambient_cmd
+    if cmd == "status":
+        res = _cns_ambient.get_ambient_status(
+            repo_root,
+            session_id=args.session_id,
+            exclude_private=bool(args.exclude_private),
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            if res.get("radar"):
+                print(res["radar"])
+            else:
+                print(
+                    f"ambient status: solo={res['solo']} sessions={len(res['sessions'])} "
+                    f"open_conflicts={len(res['open_conflicts'])}"
+                )
+        return 0
+
+    if cmd == "heartbeat":
+        hb_kw: dict[str, Any] = {}
+        if getattr(args, "ttl_seconds", None) is not None:
+            hb_kw["ttl_seconds"] = int(args.ttl_seconds)
+        res = _cns_ambient.heartbeat_ambient_session(
+            repo_root,
+            session_id=args.session_id,
+            agent=args.agent,
+            tool=args.tool,
+            intent=args.intent,
+            paths=list(args.paths or ()),
+            branch=args.branch,
+            **hb_kw,
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"ambient heartbeat: session={res['session_id']} active_peers={res['active_peer_count']}")
+        return 0
+
+    if cmd == "lease":
+        ls_kw: dict[str, Any] = {}
+        if getattr(args, "ttl_seconds", None) is not None:
+            ls_kw["ttl_seconds"] = int(args.ttl_seconds)
+        res = _cns_ambient.acquire_ambient_lease(
+            repo_root,
+            session_id=args.session_id,
+            agent=args.agent,
+            paths=list(args.paths or ()),
+            intent=args.intent,
+            tool=args.tool,
+            branch=args.branch,
+            force_override=bool(args.force_override),
+            **ls_kw,
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            cid = res.get("conflict_id") or "-"
+            print(f"ambient lease: ok={res['ok']} action={res['action']} reason={res['reason_code']} conflict={cid}")
+        return 0 if res.get("ok") else 2
+
+    if cmd == "negotiate":
+        res = _cns_ambient.negotiate_ambient_conflict(
+            repo_root,
+            conflict_id=args.conflict_id,
+            session_id=args.session_id,
+            agent=args.agent,
+            proposal=args.proposal,
+            compatible=not bool(args.incompatible),
+            resolved_paths=args.resolved_paths,
+            sequenced=bool(args.sequenced),
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"ambient negotiate {res['conflict_id']}: status={res['status']} resolved={res['resolved']} ({res['reason']})")
+        return 0
+
+    if cmd == "escalate":
+        res = _cns_ambient.escalate_ambient_conflict(
+            repo_root,
+            conflict_id=args.conflict_id,
+            session_id=args.session_id,
+            agent=args.agent,
+            question=args.question,
+            options=list(args.options or ()),
+            reason=args.reason,
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(res.get("message") or f"ambient escalate {res['conflict_id']}: action={res['action']}")
+        return 0
+
+    if cmd == "answer":
+        res = _cns_ambient.resolve_ambient_conflict(
+            repo_root,
+            conflict_id=args.conflict_id,
+            answer=args.answer,
+            answered_by=args.answered_by,
+            answered_in_session=args.session_id,
+            create_decision=bool(args.create_decision),
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            dec_part = f" decision={res['decision_id']}" if res.get("decision_id") else ""
+            print(f"ambient answer {res['conflict_id']}: status={res['status']}{dec_part}")
+        return 0
+
+    return 2
+
+
+def _handle_openapi_cmd(args: argparse.Namespace, repo_root: Path) -> int:
+    import cns_openapi as _cns_openapi  # noqa: PLC0415
+
+    cmd = args.openapi_cmd
+    if cmd == "add":
+        raw_scheme = str(args.auth_scheme or "none").strip()
+        eff_scheme = "api_key" if raw_scheme.lower() == "apikey" else raw_scheme.lower()
+        if args.auth_prefix is not None:
+            eff_prefix = args.auth_prefix
+        elif eff_scheme == "bearer":
+            eff_prefix = "Bearer "
+        elif eff_scheme == "basic":
+            eff_prefix = "Basic "
+        else:
+            eff_prefix = ""
+        res = _cns_openapi.register_openapi_spec(
+            repo_root,
+            name=args.name,
+            spec_source=args.spec_path,
+            allowed_hosts=list(args.allowed_hosts or ()),
+            auth_scheme=eff_scheme,
+            auth_env=args.auth_env,
+            auth_header=args.auth_header,
+            auth_prefix=eff_prefix,
+            allow_mutations=bool(args.allow_mutations),
+            allow_loopback_http=bool(args.allow_loopback_http),
+            description=args.description,
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"openapi add {res['name']}: version={res['openapi_version']} ops={res['operation_count']} "
+                f"hosts={','.join(res['allowed_hosts'])}"
+            )
+        return 0
+
+    if cmd == "list":
+        specs = _cns_openapi.list_openapi_specs(repo_root)
+        if args.as_json:
+            print(json.dumps({"ok": True, "count": len(specs), "specs": specs}, indent=2))
+        elif not specs:
+            print("(no OpenAPI specs registered)")
+        else:
+            for sp in specs:
+                print(
+                    f"{sp['name']}\tv{sp.get('openapi_version', '?')}\tops={sp.get('operation_count', 0)}\t"
+                    f"hosts={','.join(sp.get('allowed_hosts') or [])}\tauth={sp.get('auth_scheme', 'none')}"
+                )
+        return 0
+
+    if cmd == "inspect":
+        res = _cns_openapi.inspect_openapi_spec(repo_root, args.name)
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"openapi inspect {res['name']}: v{res.get('openapi_version', '?')} "
+                f"base_url={res.get('base_url', '')} ops={res.get('operation_count', 0)}"
+            )
+            for op in res.get("operations") or []:
+                print(f"  {op['operation_id']}\t{op['method']}\t{op['path']}\t[{op['effect_class']}]")
+        return 0
+
+    if cmd == "operations":
+        ops = _cns_openapi.list_openapi_operations(
+            repo_root,
+            args.name,
+            query=args.query,
+            method=args.method,
+        )
+        if args.as_json:
+            print(json.dumps({"ok": True, "spec": args.name, "count": len(ops), "operations": ops}, indent=2))
+        elif not ops:
+            print("(no matching OpenAPI operations)")
+        else:
+            for op in ops:
+                print(f"{op['operation_id']}\t{op['method']}\t{op['path']}\t[{op['effect_class']}]")
+        return 0
+
+    if cmd == "remove":
+        res = _cns_openapi.remove_openapi_spec(repo_root, args.name)
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"openapi remove {res['name']}: removed={res['removed']}")
+        return 0
+
+    if cmd == "call":
+        path_params = _parse_json_cli_arg(args.params, "--params", require_dict=True)
+        query_params = _parse_json_cli_arg(args.query_params, "--query-params", require_dict=True)
+        header_params = _parse_json_cli_arg(args.headers, "--headers", require_dict=True)
+        json_body = _parse_json_cli_arg(args.body, "--body", require_dict=False)
+        res = _cns_openapi.call_openapi_operation(
+            repo_root,
+            args.name,
+            args.operation_id,
+            path_params=path_params,
+            query_params=query_params,
+            header_params=header_params,
+            json_body=json_body,
+            execute=bool(args.execute),
+            human_approved=bool(args.human_approved),
+            actor="cli_human" if args.human_approved else "cli_agent",
+            raise_on_deny=False,
+        )
+        if args.as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            if not res.get("ok"):
+                print(
+                    f"ERROR: OpenAPI call {args.name}.{args.operation_id} denied: {res.get('reason_code')}",
+                    file=sys.stderr,
+                )
+            elif res.get("mode") == "dry_run":
+                print(f"openapi call [dry-run] {res['method']} {res['url']} (effect={res['effect_class']})")
+            else:
+                print(f"openapi call [{res.get('status_code')}] {res['method']} {res['url']}")
+                if res.get("fenced_response"):
+                    print(res["fenced_response"])
+        return 0 if res.get("ok") else 1
+
+    return 2
+
+
 def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _cns/ or _eos/), or the _cns/ / _eos/ folder itself")
@@ -20324,6 +20697,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     _cns_gc_cli.register_gc_subparser(sub)
     _cns_hk_cli.register_housekeep_subparser(sub)
+    _register_ambient_and_openapi_subparsers(sub)
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -20422,6 +20796,10 @@ def main(argv: list[str] | None = None) -> int:
         if callable(ext_handler):
             rc = ext_handler(args)
             return int(rc) if isinstance(rc, int) else 0
+        if args.cmd == "ambient":
+            return _handle_ambient_cmd(args, _resolve_cli_repo_root(getattr(args, "repo", None)))
+        if args.cmd == "openapi":
+            return _handle_openapi_cmd(args, _resolve_cli_repo_root(getattr(args, "repo", None)))
         if args.cmd == "gc":
             import cns_gc as _cns_gc  # noqa: PLC0415
 
@@ -26817,6 +27195,13 @@ def main(argv: list[str] | None = None) -> int:
             "LlmRouterError",
             "LlmRouterConfigError",
             "LlmRouterSSRFError",
+            "OpenAPIError",
+            "OpenAPIConfigError",
+            "OpenAPISpecError",
+            "OpenAPISpecNotFoundError",
+            "OpenAPISecurityError",
+            "OpenAPIGateDeniedError",
+            "OpenAPITransportError",
         ):
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

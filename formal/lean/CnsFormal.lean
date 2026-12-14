@@ -63,3 +63,5 @@ import CnsFormal.ForkContributorClaimGateMatrix
 import CnsFormal.PlanAndQaGateMatrix
 import CnsFormal.IntakeRoutingGateMatrix
 import CnsFormal.HousekeepActionGateMatrix
+import CnsFormal.AmbientConflictGateMatrix
+import CnsFormal.OpenApiCallGateMatrix

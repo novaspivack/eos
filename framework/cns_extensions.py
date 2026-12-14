@@ -160,6 +160,8 @@ RESERVED_CLI_COMMANDS: frozenset[str] = frozenset(
         "workflow",
         "panel",
         "lease",
+        "ambient",
+        "openapi",
     }
 )
 

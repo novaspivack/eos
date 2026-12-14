@@ -99,6 +99,14 @@ try:
     import cns_card_lifecycle
 except ImportError:  # pragma: no cover
     cns_card_lifecycle = None  # type: ignore[assignment]
+try:
+    import cns_ambient
+except ImportError:  # pragma: no cover
+    cns_ambient = None  # type: ignore[assignment]
+try:
+    import cns_openapi
+except ImportError:  # pragma: no cover
+    cns_openapi = None  # type: ignore[assignment]
 import streams
 
 
@@ -8382,6 +8390,45 @@ def create_live_server(
                     target_ctx = found_ctx
                 self._send_json(200, _collect_privacy_posture_payload(target_ctx), head_only=head_only)
                 return
+            if route_path == "/api/ambient/status":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if cns_ambient is None:
+                    self._send_json(503, {"ok": False, "error": "ambient_unavailable"}, head_only=head_only)
+                    return
+                raw_ep = (qs.get("exclude_private") or [""])[0].strip().lower()
+                eff_exclude_private = bool(target_ctx.exclude_private or raw_ep in ("1", "true", "yes", "on"))
+                sid = (qs.get("session_id") or [""])[0].strip() or None
+                payload = cns_ambient.get_ambient_status(
+                    target_ctx.repo_root,
+                    session_id=sid,
+                    exclude_private=eff_exclude_private,
+                )
+                payload["ok"] = True
+                payload["exclude_private"] = eff_exclude_private
+                self._send_json(200, payload, head_only=head_only)
+                return
+            if route_path == "/api/openapi/specs":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if cns_openapi is None:
+                    self._send_json(503, {"ok": False, "error": "openapi_unavailable"}, head_only=head_only)
+                    return
+                specs = cns_openapi.list_openapi_specs(target_ctx.repo_root)
+                self._send_json(200, {"ok": True, "count": len(specs), "specs": specs}, head_only=head_only)
+                return
             if route_path == "/api/replay/download":
                 req_repo = (qs.get("repo") or [""])[0].strip()
                 target_ctx = ctx
@@ -9178,6 +9225,49 @@ def create_live_server(
                     return
                 ctx.invalidate_cache()
                 self._send_json(200, {"ok": True, "revoked": bool(revoked)})
+                return
+
+            if route_path == "/api/ambient/resolve":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "resolve ambient conflict")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if cns_ambient is None:
+                    self._send_json(503, {"ok": False, "error": "ambient_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                conflict_id = str(body.get("conflict_id") or "").strip()
+                answer = str(body.get("answer") or "").strip()
+                if not conflict_id or not answer:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "missing_ambient_resolve_fields",
+                            "message": "Provide non-empty conflict_id and answer.",
+                        },
+                    )
+                    return
+                answered_by = str(body.get("answered_by") or "owner").strip() or "owner"
+                session_id = str(body.get("session_id") or "").strip()
+                create_decision = bool(body.get("create_decision", False))
+                try:
+                    res = cns_ambient.resolve_ambient_conflict(
+                        ctx.repo_root,
+                        conflict_id=conflict_id,
+                        answer=answer,
+                        answered_by=answered_by,
+                        answered_in_session=session_id,
+                        create_decision=create_decision,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": "invalid_ambient_resolve", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, res)
                 return
 
             if route_path == "/api/check-updates":

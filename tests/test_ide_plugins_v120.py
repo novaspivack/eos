@@ -850,7 +850,32 @@ def test_antigravity_preinvocation_hook_live_directives_and_dedup(tmp_path: Path
     out_wt = json.loads(res_wt.stdout)
     assert "MSG-20261208-100003-ddd444" in out_wt["injectSteps"][0]["systemMessage"]["systemMessage"]
 
-    # 5. Acked directive via cursors.json -> {} even for a fresh conversation
+    # 5. Acked directive via cursors.json:
+    #    - In a solo repo with no peer sessions -> {}
+    solo_repo = tmp_path / "solo_cns_repo"
+    solo_bdir = solo_repo / ".cns-board"
+    solo_bdir.mkdir(parents=True)
+    (solo_bdir / "messages.jsonl").write_text(json.dumps(msgs[3]) + "\n", encoding="utf-8")
+    (solo_bdir / "cursors.json").write_text(
+        json.dumps(
+            {
+                "coordinator": {
+                    "last_read_id": "MSG-20261208-100003-ddd444",
+                    "last_read_ts": "2026-12-08T10:00:03Z",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    res_solo = _run_hook_poll(
+        json.dumps({"conversationId": "conv-solo", "cwd": str(solo_repo), "workspacePaths": [str(solo_repo)]}),
+        plugin_data=plugin_data,
+        use_python3=True,
+    )
+    assert res_solo.returncode == 0
+    assert json.loads(res_solo.stdout) == {}
+
+    #    - In a multi-session repo with active sibling heartbeats -> surfaces [CNS AMBIENT] peer radar!
     (bdir / "cursors.json").write_text(
         json.dumps(
             {
@@ -865,7 +890,11 @@ def test_antigravity_preinvocation_hook_live_directives_and_dedup(tmp_path: Path
     payload_c = json.dumps({"conversationId": "conv-C", "cwd": str(cns_repo), "workspacePaths": [str(cns_repo)]})
     res_c = _run_hook_poll(payload_c, plugin_data=plugin_data, use_python3=True)
     assert res_c.returncode == 0
-    assert json.loads(res_c.stdout) == {}
+    out_c = json.loads(res_c.stdout)
+    ambient_msg = out_c["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert "[CNS AMBIENT]" in ambient_msg
+    assert "Peers(3):" in ambient_msg
+    assert "antigravity-conv-A" in ambient_msg
 
     # 6. Bounded seen list (last 200 IDs) when >200 directives are processed
     many_msgs = [

@@ -160,6 +160,16 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_housekeep
 
 try:
+    import cns_ambient
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_ambient
+
+try:
+    import cns_openapi
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_openapi
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -264,6 +274,8 @@ _MCP_REFUSAL_ERROR_TYPES: frozenset[str] = frozenset(
         "MandateConflictError",
         "DecisionRateLimitError",
         "CrossRepoError",
+        "OpenAPIGateDeniedError",
+        "OpenAPISecurityError",
         "PermissionError",
     }
 )
@@ -770,12 +782,14 @@ _IDEMPOTENT_WRITE_TOOLS: frozenset[str] = frozenset({
     "cns_decision_resolve",
     "cns_skills_propose_external",
     "cns_housekeep_run",
+    "cns_ambient_conflict_resolve",
 })
 _OPEN_WORLD_TOOLS: frozenset[str] = frozenset({
     "cns_skills_catalog_search",
     "cns_skills_propose_external",
     "cns_email_send_outbound",
     "cns_email_process_owner",
+    "cns_openapi_call",
 })
 
 
@@ -7983,6 +7997,127 @@ def _tool_bulk_preview(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
     return out
 
 
+def _tool_ambient_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    sid = str(args.get("session_id") or "").strip() or None
+    res = cns_ambient.get_ambient_status(
+        server.repo_root,
+        session_id=sid,
+        exclude_private=exclude_private,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "read_only": True,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_ambient_conflict_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    conflict_id = str(args.get("conflict_id") or "").strip()
+    answer = str(args.get("answer") or "").strip()
+    answered_by = str(args.get("answered_by") or "owner").strip() or "owner"
+    session_id = str(args.get("session_id") or "").strip()
+    create_decision = bool(args.get("create_decision", False))
+    res = cns_ambient.resolve_ambient_conflict(
+        server.repo_root,
+        conflict_id=conflict_id,
+        answer=answer,
+        answered_by=answered_by,
+        answered_in_session=session_id,
+        create_decision=create_decision,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "applied",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_openapi_list(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    spec_name = str(args.get("spec") or "").strip()
+    if spec_name:
+        inspected = cns_openapi.inspect_openapi_spec(server.repo_root, spec_name)
+        ops = cns_openapi.list_openapi_operations(
+            server.repo_root,
+            spec_name,
+            query=str(args.get("query") or "").strip() or None,
+            method=str(args.get("method") or "").strip() or None,
+        )
+        payload: dict[str, Any] = {
+            "ok": True,
+            "spec": {k: v for k, v in inspected.items() if k != "operations"},
+            "operation_count": len(ops),
+            "operations": ops,
+            "read_only": True,
+            "gate_verdict": gate_verdict,
+            "outcome_state": "done",
+        }
+    else:
+        specs = cns_openapi.list_openapi_specs(server.repo_root)
+        payload = {
+            "ok": True,
+            "count": len(specs),
+            "specs": specs,
+            "read_only": True,
+            "gate_verdict": gate_verdict,
+            "outcome_state": "done",
+        }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_openapi_call(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    spec_name = str(args.get("spec") or "").strip()
+    operation_id = str(args.get("operation_id") or "").strip()
+    execute = bool(args.get("execute", False))
+    path_params = args.get("path_params") if isinstance(args.get("path_params"), dict) else None
+    query_params = args.get("query_params") if isinstance(args.get("query_params"), dict) else None
+    header_params = args.get("header_params") if isinstance(args.get("header_params"), dict) else None
+    json_body = args.get("json_body") if "json_body" in args else None
+
+    # Constitutional human-only wall: MCP agents cannot self-grant human_approved=True
+    # for irreversible operations; dry-run previews and policy-allowed calls work normally.
+    res = cns_openapi.call_openapi_operation(
+        server.repo_root,
+        spec_name,
+        operation_id,
+        path_params=path_params,
+        query_params=query_params,
+        header_params=header_params,
+        json_body=json_body,
+        execute=execute,
+        human_approved=False,
+        actor=f"mcp:{server.agent}",
+        raise_on_deny=True,
+    )
+    outcome = "applied" if res.get("executed") else "done"
+    payload: dict[str, Any] = {
+        **res,
+        "gate_verdict": gate_verdict,
+        "outcome_state": outcome,
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    out["exclude_private"] = exclude_private
+    return out
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
         # ---- Tier: read (25 tools) ----
@@ -8571,6 +8706,34 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_housekeep_plan,
+        ),
+        McpToolSpec(
+            name="cns_ambient_status",
+            tier="read",
+            effect_class="read",
+            description="Inspect live cross-chat ambient sessions, path leases, active conflicts, and bounded peer radar.",
+            input_schema=_schema(
+                {
+                    "session_id": {"type": "string", "description": "Optional session ID to filter peers and tailor radar."},
+                    "exclude_private": {"type": "boolean", "description": "Omit private path references from status output."},
+                }
+            ),
+            handler=_tool_ambient_status,
+        ),
+        McpToolSpec(
+            name="cns_openapi_list",
+            tier="read",
+            effect_class="read",
+            description="List registered OpenAPI 3.x / Swagger 2.0 specs or inspect operations for a registered spec (never exposes auth secrets).",
+            input_schema=_schema(
+                {
+                    "spec": {"type": "string", "description": "Optional registered spec name to inspect operations for."},
+                    "query": {"type": "string", "description": "Optional substring filter over operationId/path/summary."},
+                    "method": {"type": "string", "description": "Optional HTTP method filter (e.g. GET, POST)."},
+                    "exclude_private": {"type": "boolean", "description": "Scrub host paths from output."},
+                }
+            ),
+            handler=_tool_openapi_list,
         ),
         # ---- Tier: inbox_intake (2 blind / creator-scoped intake tools) ----
         McpToolSpec(
@@ -9366,6 +9529,47 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_housekeep_run,
+        ),
+        McpToolSpec(
+            name="cns_ambient_conflict_resolve",
+            tier="cos_write",
+            effect_class="change",
+            description="Answer-anywhere resolution for an escalated or negotiating ambient conflict, clearing hold barriers for all peers.",
+            input_schema=_schema(
+                {
+                    "conflict_id": {"type": "string", "description": "Ambient conflict ID (e.g. CONFLICT-01)."},
+                    "answer": {"type": "string", "description": "Resolution decision text."},
+                    "answered_by": {"type": "string", "description": "Responder label (default: owner)."},
+                    "session_id": {"type": "string", "description": "Optional session ID where answer was entered."},
+                    "create_decision": {"type": "boolean", "description": "Also record a DEC-AMB-* decision in mandates ledger (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Scrub private path references from output."},
+                },
+                required=["conflict_id", "answer"],
+            ),
+            handler=_tool_ambient_conflict_resolve,
+        ),
+        McpToolSpec(
+            name="cns_openapi_call",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Preview (dry-run default) or execute a governed OpenAPI operation via evaluate_openapi_call_gate "
+                "(enforces SSRF, env-var-only auth, and human_approved wall on irreversible calls)."
+            ),
+            input_schema=_schema(
+                {
+                    "spec": {"type": "string", "description": "Registered OpenAPI spec name."},
+                    "operation_id": {"type": "string", "description": "operationId to preview or execute."},
+                    "path_params": {"type": "object", "description": "Optional path parameter values."},
+                    "query_params": {"type": "object", "description": "Optional query parameter values."},
+                    "header_params": {"type": "object", "description": "Optional non-auth header values."},
+                    "json_body": {"description": "Optional JSON request body."},
+                    "execute": {"type": "boolean", "description": "Execute live HTTP call when true; defaults to false (safe dry-run preview)."},
+                    "exclude_private": {"type": "boolean", "description": "Scrub host paths from output."},
+                },
+                required=["spec", "operation_id"],
+            ),
+            handler=_tool_openapi_call,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(
