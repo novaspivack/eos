@@ -995,8 +995,8 @@ def test_status_on_a_moved_card_refuses_unless_reopen(tmp_path: Path, capsys: py
     card = eos.parse_card(path)
     assert card.status == "todo" and card.opt("moved_to") is None and not eos.validate_card_schema(card)
     assert "status moved → todo (reopened; it had moved to EPIC_901_DPF/S2-05). Project Owner wants it back here" in path.read_text(encoding="utf-8")
-    # --reopen only makes sense on a moved card, and not together with status moved.
-    with pytest.raises(eos.CnsError, match="only for a card whose status is moved"):
+    # --reopen only makes sense on a closed/parked card transitioning to an active status, and not together with status moved.
+    with pytest.raises(eos.CnsError, match="closed/parked card"):
         eos.set_status(src, "X-54", "done", "x", reopen=True)
     eos.set_status(src, "X-54", "moved", "again", moved_to="EPIC_901_DPF/S2-04")
     with pytest.raises(eos.CnsError, match="new status other than moved"):
