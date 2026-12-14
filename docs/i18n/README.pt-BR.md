@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: f15b2f0357c448fa274a835dda25f0203ff245bc1179d1e5a4fe2e9a35a20eb5 -->
+<!-- cns-i18n-source-sha256: 9e276d3741d1a97be840d949fe7b30f5e88c3a29c55584b38e34e6da017a3432 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — O Sistema Nervoso Central para Agentes de Código IA](../../docs/images/swarmcns-cover.png)
 
@@ -80,12 +80,12 @@ Compare lado a lado na **[Matriz Comparativa (`docs/COMPARISON_MATRIX.md`)](../.
 
 ## Capacidades Inovadoras
 
-- **Metaswarms Multi-IDE em Git Puro:** Coordene Claude Code, Codex, Antigravity, Cursor (Grok Build), Gemini CLI e OpenClaw no mesmo repositório simultaneamente — sem nuvem, sem DB, sem chaves de API ([Manual Metaswarm Local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
-- **Verificação Formal e Test Labs de Escala Real:** Jogamos 20 a 50 agentes simultâneos — injetando travamentos, contenção de locks, cards tóxicos e kill switches no meio da onda — e o sistema manteve **zero claims perdidos, zero corrupção de estado, parada em `<= 5s` e latência p95 `<40ms`** (`8/8` suítes do Autopilot Test Lab, `cns sim-lab`). Por baixo há matemática real: **`65` módulos Lean 4 sem `sorry` (`734` teoremas)**, **`11` modelos TLA+ (`22` configs, `2.99M` estados)** e catracas AST `<1s` ([docs/VERIFICATION.md](../../docs/VERIFICATION.md)).
+- **Metaswarms Multi-IDE e Descoberta Ambiental em Git Puro:** Coordene Claude Code, Codex, Antigravity, Cursor (Grok Build), Gemini CLI e OpenClaw no mesmo repositório simultaneamente com **Descoberta Ambiental entre Chats**, negociação pré-edição e arbitragem de porta-voz único (`cns ambient`) — sem nuvem, sem DB, sem chaves de API ([Manual Metaswarm Local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+- **Verificação Formal e Test Labs de Escala Real:** Jogamos 20 a 50 agentes simultâneos — injetando travamentos, contenção de locks, cards tóxicos e kill switches no meio da onda — e o sistema manteve **zero claims perdidos, zero corrupção de estado, parada em `<= 5s` e latência p95 `<40ms`** (`8/8` suítes do Autopilot Test Lab, `cns sim-lab`). Por baixo há matemática real: **`67` módulos Lean 4 sem `sorry` (`756` teoremas)**, **`12` modelos TLA+ (`24` configs, `2.99M+` estados)** e catracas AST `<1s` ([docs/VERIFICATION.md](../../docs/VERIFICATION.md)).
 - **Orquestração Avançada Opcional e Autopilot v2 Constitucional:** Mantenha zero cerimônia no modo solo ou ative **Autopilot v2**, **`13` Personas Especialistas**, **`5` Times** com assentos humanos, **Workflows Recursivos** (`/cns-flow`), **Painéis Dialéticos e Crucibles** (`/cns-panel`), **Blueprints YAML** (`19` loops / `28` templates), **Constituição Layer 0.5**, leases CAS remotos e **Autolimpeza `$0`** (`cns housekeep`) ([Manual do Ciclo Autônomo](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)).
 - **GraphRAG Local e Busca `<100ms`:** SQLite FTS5 + Personalized PageRank (`cns recall`) e busca indexada (`cns find`) com rastreio de contradições e atualização incremental sem ruído ([Manual Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
-- **Hub de Bots Externos e Multi-Streams Além de Código:** Roteie feeds do X, e-mail, CRM e suporte via `cns_routing.yaml` (Reflex `$0` ou roteador IA), `cns_intake_add` / `cns_intake_resolve` e webhooks assinados ([Manual de Bots Externos](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)).
-- **Dashboard Offline em 14 Idiomas, FinOps e Servidor MCP/ACP:** UI sem CDN (Mapa de Metrô, Grafo de Conhecimento, RTL árabe/hebraico), FinOps empírico por card, SPI `cns_extensions`, `cns acp serve` e **`73` ferramentas MCP** (padrão compacto `core` de `20`) ([Manual MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+- **Hub de Bots Externos, Multi-Streams e OpenAPI 3.x Além de Código:** Roteie feeds do X, e-mail, CRM, suporte e specs **OpenAPI 3.x governadas** com dry-run por padrão (`cns openapi`) via `cns_routing.yaml`, `cns_intake_add` / `cns_intake_resolve` e webhooks assinados ([Manual de Bots Externos](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)).
+- **Dashboard Offline em 14 Idiomas, FinOps e Servidor MCP/ACP:** UI sem CDN (Mapa de Metrô, Grafo de Conhecimento, resolução de Conflitos Ambientais, RTL árabe/hebraico), FinOps empírico por card, SPI `cns_extensions`, `cns acp serve` e **`77` ferramentas MCP** (padrão compacto `core` de `20`) ([Manual MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
 - **Privacidade Zero-Trust (`PRIV-06`) e Liberdade Fair Source:** Quatro posturas de privacidade, sandbox OCI e `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge — **100% gratuito internamente** para uso pessoal, acadêmico e empresarial ([SECURITY.md](../../SECURITY.md) · [docs/LICENSING.md](../../docs/LICENSING.md)).
 
 ---
@@ -142,20 +142,20 @@ Ou cole o **[Prompt Inicial](../../instructions/GET_STARTED_PROMPT.md)** em qual
 
 | Capacidade | O Que o SwarmCNS Oferece | Saiba Mais |
 | :--- | :--- | :--- |
-| **Verificação Formal e Test Labs** | **65 módulos Lean 4** (`569` teoremas públicos / `734` totais, `0 sorry`), **11 modelos TLA+** (`22` configs, `2.99M` estados), catracas AST `<1s`, **Autopilot Test Lab** `$0` (`8/8` suítes, `36/36` checks, `cns sim-lab`) e **Simulação 20–50 Agentes** (`0` claims duplos, `0` corrupção, `0` perdas, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Manual de Verificação Formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
-| **Servidor MCP e ACP Nativo** | MCP `stdio` e HTTP loopback sem dependências (**`73` ferramentas em `6` perfis**: padrão `core` `20`, `readonly` `35`, `owner_readonly` `35`, `inbox_only` `2`, `cos` `71`, `full` `73`), `16` presets de cliente e `cns acp serve`. | [Manual MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Perfis MCP](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
+| **Verificação Formal e Test Labs** | **67 módulos Lean 4** (`584` teoremas públicos / `756` totais, `0 sorry`), **12 modelos TLA+** (`24` configs, `2.99M+` estados), catracas AST `<1s`, **Autopilot Test Lab** `$0` (`8/8` suítes, `36/36` checks, `cns sim-lab`) e **Simulação 20–50 Agentes** (`0` claims duplos, `0` corrupção, `0` perdas, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Manual de Verificação Formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
+| **Servidor MCP e ACP Nativo** | MCP `stdio` e HTTP loopback sem dependências (**`77` ferramentas em `6` perfis**: padrão `core` `20`, `readonly` `37`, `owner_readonly` `37`, `inbox_only` `2`, `cos` `75`, `full` `77`), `16` presets de cliente e `cns acp serve`. | [Manual MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Perfis MCP](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **Plugins IDE Oficiais e Upgrades** | Instalação em **3 camadas sem conflito** para **10 ecossistemas IDE** + **6 marketplaces** (`17` comandos `/cns*`, `18` skills, `0` custo fixo de contexto) e `--upgrade` em `<5s`. | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [Manual Plugins IDE](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **GraphRAG Local e Busca Rápida** | SQLite FTS5 `0o600` + grafo 2-hop (`cns recall`) e `cns find` com atualização incremental `<100ms` e particionamento estrito `PRIV-06`. | [Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Manual de Recall](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
 | **Módulos, Blueprints e `cns_extensions` SPI** | Núcleo leve (`PyYAML` + stdlib), `8` módulos opcionais, `28` templates, `19` blueprints, `13` personas, `5` times, `4` workflows e `46` Manuais Operacionais. | [Mapa da Plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [46 Manuais](../../docs/handbooks/README.md) |
 
 ---
 
-## Novidades na `v2.2.2`
+## Novidades na `v2.2.3`
 
-- **Redesign Zero-Loss do `README.md` e `llms.txt`:** `README.md` enxuto como porta de entrada (`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md` unificado, [`llms.txt`](../../llms.txt) na raiz e sincronização em 7 idiomas `docs/i18n/README.*.md`), além de reforço de temporização no teste de consulta em CI ([`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)).
-- **Autolimpeza `$0` Opcional (`cns housekeep`, `v2.2.1`):** Limpeza sem exclusões em fronteiras seguras (`post_checkpoint`, `post_gc`, `post_wave`) — fecha épicos entregues, limpa reservas expiradas, aquece índices, registra cards deduplicados e escala alertas sob um gate Lean 4 de `576` estados ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **Presença Supervisionada, Correção SPDX e GraphRAG Completo (`v2.2.1`):** Escrita atômica única em `cns_board.record_presence()`, catracas de ordem de lock para quarentena e fusível, correção SPDX `DOC-02`/`DOC-03`, pílula de cadência nos 14 idiomas e rastreamento incremental unificado de GraphRAG e `cns find` ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **Destaques da v2.2.0 Autopilot v2.2 & Wave Bridge:** Resumos `$0` (`cns autopilot report` / `cns_autopilot_report`), matriz de escalação em 4 níveis, watchdog de travamento, quarentena tóxica, leases CAS remotos, `/cns-autopilot` e Níveis 0–5 ([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
+- **Descoberta Ambiental entre Chats e Arbitragem de Porta-Voz Único (`cns ambient`):** Zero ruído no modo solo, negociação automática de sobreposições (`cns_edit_guard.py`), escalação determinística de porta-voz único (`AmbientConflictGateMatrix.lean`, `CnsAmbientConflictArbiter.tla`) e resposta em 14 idiomas no Dashboard e MCP ([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
+- **Ponte OpenAPI 3.x Governada e Regras Worktree Multichat (`cns openapi`):** Ponte REST dry-run por padrão (`OpenApiCallGateMatrix.lean` `#67`, listas SSRF, auth via env-vars, recibos SHA-256 `0o600`, `77` ferramentas MCP), isolamento defensivo de worktrees e correção `bearer_token` ([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
+- **Redesign Zero-Loss do `README.md` e `llms.txt` (`v2.2.2`):** Porta de entrada enxuta com `docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md` unificado, [`llms.txt`](../../llms.txt) na raiz e sincronização em 7 idiomas `docs/i18n/README.*.md` ([`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)).
+- **Autolimpeza `$0` e Autopilot v2.2 (`v2.2.0`–`v2.2.1`):** Limpeza sem exclusões sob gate Lean 4 de `576` estados (`cns housekeep`), resumos `$0` (`cns autopilot report`), escalação em 4 níveis, leases CAS remotos e Níveis 0–5 ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 - **Fique Atualizado (`updates.swarmcns.ai`):** Inscreva-se em **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** ou leia o histórico em **[CHANGELOG.md](../../CHANGELOG.md)**.
 
 ---
@@ -195,7 +195,7 @@ Veja todos os subcomandos, quadro Metaswarm, sandbox e flags MCP na **[Referênc
 
 O SwarmCNS surgiu da escrita de cerca de **15 milhões de linhas de código agêntico** entre Cursor, Claude Code, Codex e Antigravity — evoluindo depois com o próprio SwarmCNS coordenando Metaswarms multi-IDE em seu código-fonte. Criado e mantido por **Nova Spivack**, construído em colaboração entre:
 
-1. **Antigravity** — Construtor principal e orquestrador Metaswarm de `v0.1` a `v2.2.2`, conduzindo o CLI em Git, servidor MCP, Dashboard local, módulos opcionais e verificação formal.
+1. **Antigravity** — Construtor principal e orquestrador Metaswarm de `v0.1` a `v2.2.3`, conduzindo o CLI em Git, servidor MCP, Dashboard local, módulos opcionais e verificação formal.
 2. **Claude Code** — Codesenvolvimento multi-IDE, contribuições no módulo Theory & Reasoning e testes multisessão.
 3. **Codex** — Testes de coordenação multi-IDE, refinamento de CLI e revisões de código.
 4. **Grok Build (ex-Cursor)** — Testes de coordenação, integração de workspace e iteração de UI.

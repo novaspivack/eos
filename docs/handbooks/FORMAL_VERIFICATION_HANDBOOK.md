@@ -246,9 +246,9 @@ Never transcribe a policy table into Lean by hand. Instead, follow a four-step p
 3. **Prove invariants with `decide`:** Finite `inductive` enums (`deriving DecidableEq, Repr, BEq`) let Lean's kernel check every case exhaustively with zero hand-written proof scripts.
 4. **Gate CI on `--check` + `lake build`:** Any edit to a Python policy gate without regenerating and recompiling Lean fails `--check` immediately.
 
-#### Current Verification Scale (`65` Lean 4 Modules / `569` Public Theorems)
+#### Current Verification Scale (`67` Lean 4 Modules / `584` Public Theorems)
 
-SwarmCNS currently verifies **`569` public machine-checked theorems** (`480` `decide` uses, `165` private, `734` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`65` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 65-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The nine foundational modules below illustrate the auto-export pattern:
+SwarmCNS currently verifies **`584` public machine-checked theorems** (`495` `decide` uses, `172` private, `756` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`67` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 67-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The nine foundational modules below illustrate the auto-export pattern:
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |
@@ -287,9 +287,9 @@ Unit tests rarely hit the exact 2-microsecond interleaving where Thread A reads 
 1. **Honest Lock Granularity (`Models:` header):** Declare `\* Models: <repo-relative source files>` at the top of every `.tla` module, and split actions at the *real* lock boundaries in your code. In [`formal/tla/CnsClaimReorder.tla`](../../formal/tla/CnsClaimReorder.tla), claiming a card releases `epic_lock` before acquiring `board_lock`—the model reflects that two-phase boundary explicitly instead of pretending the whole operation is atomic.
 2. **Mandatory Negative `*_Buggy*.cfg` Counterexample:** Every passing `*_Fixed.cfg` spec **must** be paired with at least one `*_Buggy*.cfg` configuration that flips a race toggle (for example, `AllowBuggyRace = TRUE`) and **fails TLC by violating a real invariant**. If the buggy config passes, your invariant or model is vacuous.
 
-#### Current SwarmCNS TLA+ Coverage (`11` Models / `22` Configs — `2,992,474` Fixed States)
+#### Current SwarmCNS TLA+ Coverage (`12` Models / `24` Configs)
 
-Alongside the four foundational models below, SwarmCNS verifies `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla`, `CnsRemoteCasLease.tla`, and `CnsSwarmAutopilotBridge.tla` (`22/22` Fixed+Buggy configs PASS; see the full TLA+ inventory in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)):
+Alongside the four foundational models below, SwarmCNS verifies `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla`, `CnsRemoteCasLease.tla`, `CnsSwarmAutopilotBridge.tla`, and `CnsAmbientConflictArbiter.tla` (`24/24` Fixed+Buggy configs PASS; see the full TLA+ inventory in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)):
 
 | Model | `Models:` Source Files | `*_Fixed.cfg` Result | `*_Buggy.cfg` Counterexample |
 | :--- | :--- | :--- | :--- |

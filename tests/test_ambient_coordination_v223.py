@@ -688,3 +688,349 @@ def test_tla_ambient_conflict_arbiter_structure_and_tlc(tmp_path: Path) -> None:
     )
     assert res_buggy["ok"] is True, res_buggy
     assert res_buggy["violated_invariant"] == "InvAtMostOneSpokesperson"
+
+
+def test_dashboard_ambient_conflict_panel_node_dom_i18n_and_http(tmp_path: Path) -> None:
+    """Verify 14-locale ambient UI keys, RTL-safe CSS, cns_site HTTP endpoints, and Node DOM render/resolve."""
+    if str(FRAMEWORK) not in sys.path:
+        sys.path.insert(0, str(FRAMEWORK))
+    import http.client
+    import io
+    import cns_site
+    import epic as epic_mod
+
+    i18n_dir = FRAMEWORK / "site_assets" / "i18n"
+    locales_meta = json.loads((i18n_dir / "locales.json").read_text(encoding="utf-8"))
+    assert len(locales_meta) == 14
+    ambient_keys = [
+        "board.ambient_conflicts_heading",
+        "board.ambient_conflicts_count",
+        "board.ambient_spokesperson",
+        "board.ambient_default_question",
+        "board.ambient_answer_placeholder",
+        "board.ambient_answer_aria",
+        "board.ambient_answer_btn",
+        "board.ambient_resolving_btn",
+        "board.ambient_readonly_hint",
+        "board.ambient_resolved_toast",
+        "board.ambient_resolve_failed",
+    ]
+    for loc in locales_meta:
+        cat = json.loads((i18n_dir / f"{loc['code']}.json").read_text(encoding="utf-8"))
+        for k in ambient_keys:
+            assert k in cat and isinstance(cat[k], str) and cat[k].strip(), f"{loc['code']}.json missing {k}"
+
+    css_text = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
+    assert ".ambient-conflict-item" in css_text
+    assert "border-inline-start: 3.5px solid var(--danger);" in css_text
+
+    # Verify live HTTP handler contract for GET /api/ambient/status and POST /api/ambient/resolve
+    repo = _make_cns_repo(tmp_path, "site_ambient_repo")
+    subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+
+    cns_ambient.heartbeat_ambient_session(repo, session_id="chat-a", agent="agent-a", paths=["src/auth/login.py"])
+    cns_ambient.heartbeat_ambient_session(repo, session_id="chat-b", agent="agent-b", paths=["src/auth/login.py"])
+    cns_ambient.acquire_ambient_lease(repo, session_id="chat-a", agent="agent-a", paths=["src/auth/login.py"])
+    lease_b = cns_ambient.acquire_ambient_lease(repo, session_id="chat-b", agent="agent-b", paths=["src/auth/login.py"])
+    cid = lease_b["conflict_id"]
+    cns_ambient.escalate_ambient_conflict(
+        repo,
+        conflict_id=cid,
+        session_id="chat-a",
+        agent="agent-a",
+        question="Keep session token TTL at 15m or 60m?",
+        options=["15m", "60m"],
+    )
+
+    def _dispatch(
+        server: object,
+        method: str,
+        path: str,
+        *,
+        body_json: dict | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, object]:
+        port = server.server_address[1]
+        req_hdrs = {"Host": f"127.0.0.1:{port}"}
+        body_bytes = b""
+        if body_json is not None:
+            body_bytes = json.dumps(body_json).encode("utf-8")
+            req_hdrs["Content-Type"] = "application/json"
+            req_hdrs["Content-Length"] = str(len(body_bytes))
+        if headers:
+            req_hdrs.update(headers)
+
+        class _FakeSocket:
+            def __init__(self, req_bytes: bytes) -> None:
+                self._in = io.BytesIO(req_bytes)
+                self._out = io.BytesIO()
+
+            def makefile(self, mode: str, *args: object, **kwargs: object):
+                return self._in if "r" in mode else self._out
+
+            def sendall(self, data: bytes) -> None:
+                self._out.write(data)
+
+            def close(self) -> None:
+                return None
+
+        req_lines = [f"{method} {path} HTTP/1.1"]
+        for k, v in req_hdrs.items():
+            req_lines.append(f"{k}: {v}")
+        req_lines.append("")
+        req_bytes = ("\r\n".join(req_lines) + "\r\n").encode("utf-8") + body_bytes
+        fake_sock = _FakeSocket(req_bytes)
+        server.RequestHandlerClass(fake_sock, ("127.0.0.1", 55555), server)
+        resp_raw = fake_sock._out.getvalue()
+
+        class _FakeRespSock:
+            def __init__(self, data: bytes) -> None:
+                self._bio = io.BytesIO(data)
+
+            def makefile(self, mode: str, *args: object, **kwargs: object):
+                return self._bio
+
+        resp = http.client.HTTPResponse(_FakeRespSock(resp_raw))  # type: ignore[arg-type]
+        resp.begin()
+        resp_body = resp.read()
+        ctype = resp.getheader("Content-Type") or ""
+        if "application/json" in ctype:
+            return resp.status, json.loads(resp_body.decode("utf-8"))
+        return resp.status, resp_body.decode("utf-8", errors="replace")
+
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
+    try:
+        st_html, html_body = _dispatch(srv, "GET", "/")
+        assert st_html == 200 and isinstance(html_body, str)
+        m_rt = re.search(r"window\.__EOS_RUNTIME__\s*=\s*(\{.*?\});", html_body, re.DOTALL)
+        assert m_rt, "Missing window.__EOS_RUNTIME__ in index HTML"
+        rt_cfg = json.loads(m_rt.group(1))
+        assert rt_cfg["ambient_status_api"] == "/api/ambient/status"
+        assert rt_cfg["ambient_resolve_api"] == "/api/ambient/resolve"
+        csrf = rt_cfg["csrf_token"]
+
+        st_status, body_status = _dispatch(srv, "GET", "/api/ambient/status")
+        assert st_status == 200 and isinstance(body_status, dict)
+        assert len(body_status["escalated_conflicts"]) == 1
+        assert body_status["escalated_conflicts"][0]["conflict_id"] == cid
+
+        st_no_csrf, _ = _dispatch(
+            srv,
+            "POST",
+            "/api/ambient/resolve",
+            body_json={"conflict_id": cid, "answer": "Use 15m"},
+        )
+        assert st_no_csrf == 403
+
+        st_res, body_res = _dispatch(
+            srv,
+            "POST",
+            "/api/ambient/resolve",
+            body_json={"conflict_id": cid, "answer": "Use 15m"},
+            headers={"X-SwarmCNS-CSRF": csrf},
+        )
+        assert st_res == 200 and isinstance(body_res, dict)
+        assert body_res["ok"] is True
+        assert body_res["conflict_id"] == cid
+        assert body_res["status"] == "resolved"
+
+        st_after, body_after = _dispatch(srv, "GET", "/api/ambient/status")
+        assert st_after == 200 and isinstance(body_after, dict)
+        assert body_after["escalated_conflicts"] == []
+    finally:
+        srv.server_close()
+
+    node_bin = shutil.which("node")
+    if node_bin is None:
+        pytest.skip("node not installed")
+
+    node_script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const localesMeta = JSON.parse(fs.readFileSync("framework/site_assets/i18n/locales.json", "utf8"));
+const bundles = {};
+for (const m of localesMeta) {
+  bundles[m.code] = JSON.parse(fs.readFileSync(`framework/site_assets/i18n/${m.code}.json`, "utf8"));
+}
+const byId = new Map();
+const makeEl = (tag, props = {}) => {
+  let htmlBuf = "";
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    id: props.id || "",
+    className: props.className || "",
+    hidden: Boolean(props.hidden),
+    value: "",
+    textContent: "",
+    children: [],
+    attrs: {},
+    dataset: props.dataset || {},
+    style: {},
+    classList: {
+      add() {}, remove() {}, toggle() {}, contains: () => false,
+    },
+    get innerHTML() { return htmlBuf; },
+    set innerHTML(val) { htmlBuf = String(val == null ? "" : val); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    appendChild(c) { c.parentNode = this; this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+    removeChild() {},
+    insertBefore(c) { c.parentNode = this; this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+    insertAdjacentElement(_pos, c) { if (c && c.id) byId.set(c.id, c); return c; },
+    remove() {},
+    focus() {},
+    scrollIntoView() {},
+    showModal() {},
+    close() {},
+    closest() { return null; },
+    addEventListener() {},
+    querySelector(sel) {
+      if (typeof sel === "string" && sel.startsWith("#")) return byId.get(sel.slice(1)) || null;
+      if (sel === ".toast-close-btn") return makeEl("button");
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+  Object.assign(el, props);
+  if (el.id) byId.set(el.id, el);
+  return el;
+};
+
+const body = makeEl("body");
+const tabsBar = makeEl("div", { className: "tabs-bar" });
+const navTabs = makeEl("nav", { className: "tabs" });
+for (const t of ["overview", "kanban", "epics", "graphs", "audit", "chronology"]) {
+  navTabs.appendChild(makeEl("button", { id: `tab-${t}`, className: "tab-btn", dataset: { tab: t } }));
+}
+tabsBar.appendChild(navTabs);
+body.appendChild(tabsBar);
+const mainEl = makeEl("main", { className: "main" });
+for (const p of ["overview", "kanban", "epics", "graphs", "audit", "chronology", "board"]) {
+  mainEl.appendChild(makeEl("section", { id: `panel-${p}`, className: "tab-panel" }));
+}
+body.appendChild(mainEl);
+for (const id of [
+  "repoTitle", "repoMeta", "count-kanban", "count-epics", "count-graphs", "count-audit", "count-chronology",
+  "globalSearch", "globalSearchClear", "globalSearchKbd", "refreshBtn", "autoRefreshWrap", "autoRefreshChk",
+  "quickAddBtn", "alertsToggleBtn", "settingsBtn", "chatToggleBtn", "chatCloseBtn", "chatForm", "chatInput",
+  "chatFabWrap", "chatFabBtn", "chatFabHideBtn", "inspectorDialog", "inspectorTitle", "inspectorBadges",
+  "inspectorBody", "cmdPalette", "cmdPaletteInput", "cmdPaletteList", "cmdPaletteBtn", "exportMenuWrap",
+  "exportMenuBtn", "exportDropdown", "toastStack", "topInboxBtn", "topInboxUnreadBadge",
+  "portfolioControlsWrap", "portfolioRepoSelect", "portfolioDrawerBtn", "portfolioCountBadge",
+  "globalTrustAlertBanner", "serverReloadBtn", "serverRestartBanner"
+]) {
+  body.appendChild(makeEl("div", { id }));
+}
+
+const fetchCalls = [];
+let statusPayload = {
+  ok: true,
+  escalated_conflicts: [
+    {
+      conflict_id: "CONFLICT-01",
+      spokesperson_agent: "agent-a",
+      question: "Use Redis or SQLite cache <img src=x onerror=alert(1)>?",
+      options: ["Redis", "SQLite"],
+      paths: ["framework/cns_ambient.py"]
+    }
+  ]
+};
+
+const baseSnap = {
+  meta: { repo_id: "r1", repo_name: "Repo 1", enabled_modules: [], counts: {} },
+  streams: [],
+  epics: [],
+  items: [],
+  board: {
+    has_board_activity: true,
+    messages: [
+      { id: "msg-1", ts: "2026-12-14T15:00:00Z", from_agent: "agent-a", kind: "ambient_escalate", to: "@owner", message: "Need conflict decision" }
+    ],
+  },
+};
+
+const sandbox = {
+  window: {
+    location: { hash: "#board", search: "", pathname: "/", href: "http://127.0.0.1:8765/#board" },
+    history: { replaceState() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    __EOS_SNAPSHOT__: baseSnap,
+    __EOS_RUNTIME__: {
+      live_api: "/api/snapshot.json",
+      writable: true,
+      csrf_token: "csrf-v223",
+      ambient_status_api: "/api/ambient/status",
+      ambient_resolve_api: "/api/ambient/resolve",
+    },
+    __EOS_I18N_META__: localesMeta,
+    __EOS_I18N_EN__: bundles.en,
+    __EOS_I18N_BUNDLES__: bundles,
+    addEventListener() {},
+  },
+  document: {
+    body,
+    documentElement: makeEl("html", { lang: "en-US", dir: "ltr" }),
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => makeEl(tag),
+    querySelector: (sel) => (sel === ".tabs-bar" ? tabsBar : sel === ".tabs" ? navTabs : sel === "main.main" ? mainEl : null),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  },
+  fetch: async (url, opts = {}) => {
+    fetchCalls.push({ url, opts });
+    const hdrs = { get: () => "application/json" };
+    if (String(url).includes("/api/snapshot.json")) {
+      return { ok: true, status: 200, headers: hdrs, json: async () => baseSnap };
+    }
+    if (String(url).includes("/api/ambient/resolve")) {
+      statusPayload = { ok: true, escalated_conflicts: [] };
+      return { ok: true, status: 200, headers: hdrs, json: async () => ({ ok: true }) };
+    }
+    return { ok: true, status: 200, headers: hdrs, json: async () => statusPayload };
+  },
+  navigator: { languages: ["en-US"], language: "en-US" },
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  history: { replaceState() {} },
+  HTMLDialogElement: function() {},
+  AbortController,
+  ResizeObserver: class { observe() {} disconnect() {} },
+  URL, Blob, URLSearchParams, Intl, Map, Set, Array, Object, Number, String, Boolean, Math, Date, RegExp, JSON, Promise, Error,
+  setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {}, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, console,
+  module: { exports: {} },
+};
+sandbox.HTMLDialogElement.prototype = { closedBy: "any" };
+sandbox.globalThis = sandbox;
+vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), sandbox);
+const app = sandbox.module.exports;
+
+(async () => {
+  await new Promise((r) => setTimeout(r, 10));
+  await app.fetchAmbientStatus(false);
+  app.renderBoard();
+  const htmlWithConflict = byId.get("panel-board").innerHTML;
+  assert(htmlWithConflict.includes('id="boardAmbientConflictsPanel"'));
+  assert(htmlWithConflict.includes("CONFLICT-01"));
+  assert(htmlWithConflict.includes("Ambient Peer Conflicts"));
+  assert(!htmlWithConflict.includes("<img src=x"), "HTML in conflict question must be escaped");
+  assert(htmlWithConflict.includes('data-ambient-option-value="Redis"'));
+
+  await app.submitAmbientConflictResolve("CONFLICT-01", "Redis");
+  const resolveCall = fetchCalls.find((c) => String(c.url).includes("/api/ambient/resolve"));
+  assert(resolveCall, "Expected POST /api/ambient/resolve");
+  assert.strictEqual(resolveCall.opts.method, "POST");
+  assert.strictEqual(resolveCall.opts.headers["X-SwarmCNS-CSRF"], "csrf-v223");
+  assert.strictEqual(JSON.parse(resolveCall.opts.body).answer, "Redis");
+
+  const htmlAfterResolve = byId.get("panel-board").innerHTML;
+  assert(!htmlAfterResolve.includes("boardAmbientConflictsPanel"), "Panel must stay hidden when 0 conflicts remain");
+  console.log("AMBIENT_UI_DOM_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+'''
+    proc = subprocess.run([node_bin, "-e", node_script], cwd=str(ROOT), capture_output=True, text=True)
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
+    assert "AMBIENT_UI_DOM_OK" in proc.stdout

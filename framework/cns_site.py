@@ -1461,6 +1461,8 @@ def render_site_html(
         "intake_routes_api": f"{prefix}/intake/routes" if is_live else None,
         "gc_shipped_api": f"{prefix}/gc/shipped" if is_live else None,
         "gc_shipped_apply_api": f"{prefix}/gc/shipped" if is_write else None,
+        "ambient_status_api": f"{prefix}/ambient/status" if is_live else None,
+        "ambient_resolve_api": f"{prefix}/ambient/resolve" if is_write else None,
         "extension_tabs": _collect_extension_tabs_for_repo(meta.get("repo_root") or None) if is_live else [],
         "i18n_api": f"{prefix}/i18n" if is_live else None,
         "registration_banner_dismissed": eff_reg_banner_dismissed,

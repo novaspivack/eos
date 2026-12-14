@@ -491,6 +491,12 @@
     boardApplicationsData: null,
     boardApplicationsLoading: false,
     boardApplicationsError: "",
+    ambientStatusData: null,
+    ambientStatusLoading: false,
+    ambientStatusError: "",
+    ambientStatusRepo: null,
+    ambientAnswerDrafts: {},
+    ambientResolvingId: "",
     desktopAlertsEnabled: (() => {
       try {
         return localStorage.getItem("eos-desktop-alerts") === "1";
@@ -5848,6 +5854,12 @@
     state.autopilotCadenceSaving = false;
     state.roomChannel = "all";
     state.boardReplyEpic = "";
+    state.ambientStatusData = null;
+    state.ambientStatusLoading = false;
+    state.ambientStatusError = "";
+    state.ambientStatusRepo = null;
+    state.ambientAnswerDrafts = {};
+    state.ambientResolvingId = "";
   }
 
   function navigateToRepo(slug) {
@@ -11609,6 +11621,85 @@
     }
   }
 
+  function getAmbientStatusApiUrl() {
+    if (RUNTIME && RUNTIME.ambient_status_api) return RUNTIME.ambient_status_api;
+    if (LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/ambient/status`;
+    }
+    return null;
+  }
+
+  function getAmbientResolveApiUrl() {
+    if (RUNTIME && RUNTIME.ambient_resolve_api) return RUNTIME.ambient_resolve_api;
+    if (RUNTIME && RUNTIME.writable && LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/ambient/resolve`;
+    }
+    return null;
+  }
+
+  async function fetchAmbientStatus(force) {
+    const url = getAmbientStatusApiUrl();
+    if (!url || state.ambientStatusLoading) return;
+    const activeRepo = getActiveRepoId();
+    if (!force && state.ambientStatusData && state.ambientStatusRepo === activeRepo) return;
+    state.ambientStatusLoading = true;
+    state.ambientStatusError = "";
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json();
+      state.ambientStatusRepo = activeRepo;
+      if (res.ok && data && typeof data === "object") {
+        state.ambientStatusData = data;
+      } else {
+        state.ambientStatusError = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+      }
+    } catch (err) {
+      state.ambientStatusRepo = activeRepo;
+      state.ambientStatusError = String(err && err.message ? err.message : err || "error");
+    } finally {
+      state.ambientStatusLoading = false;
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
+  async function submitAmbientConflictResolve(conflictId, answerText) {
+    const resolveUrl = getAmbientResolveApiUrl();
+    const cid = String(conflictId || "").trim();
+    const answer = String(answerText || "").trim();
+    if (!resolveUrl || !cid || !answer || state.ambientResolvingId) return;
+    const ident = getLocalIdentity();
+    state.ambientResolvingId = cid;
+    if (state.tab === "board") renderBoard();
+    try {
+      const { res, data } = await apiPostJson(resolveUrl, {
+        conflict_id: cid,
+        answer,
+        answered_by: ident.handle || "owner",
+        session_id: "dashboard",
+      });
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("board.ambient_resolve_failed"), "error");
+        return;
+      }
+      if (state.ambientAnswerDrafts && typeof state.ambientAnswerDrafts === "object") {
+        delete state.ambientAnswerDrafts[cid];
+      }
+      state.ambientStatusRepo = null;
+      await fetchAmbientStatus(true);
+      if (typeof refreshSnapshot === "function") {
+        await refreshSnapshot(true);
+      }
+      showToast(t("board.ambient_resolved_toast", { id: cid }), "ok");
+    } catch (err) {
+      showToast(t("board.ambient_resolve_failed"), "error");
+    } finally {
+      state.ambientResolvingId = "";
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
   function openApplicationInspector(app) {
     if (!app) return;
     const st = String(app.status || "pending").toLowerCase();
@@ -11841,6 +11932,22 @@
     if (prevReplyEl) state.boardReplyTo = prevReplyEl.value;
     const prevThreadEl = el.querySelector("#boardComposeThreadId");
     if (prevThreadEl) state.boardThreadId = prevThreadEl.value;
+    let focusedAmbientCid = "";
+    let focusedAmbientSelStart = null;
+    let focusedAmbientSelEnd = null;
+    el.querySelectorAll("[data-ambient-answer-input]").forEach((inp) => {
+      const cid = String(inp.getAttribute("data-ambient-answer-input") || "").trim();
+      if (!cid) return;
+      if (!state.ambientAnswerDrafts || typeof state.ambientAnswerDrafts !== "object") {
+        state.ambientAnswerDrafts = {};
+      }
+      state.ambientAnswerDrafts[cid] = inp.value;
+      if (document.activeElement === inp) {
+        focusedAmbientCid = cid;
+        focusedAmbientSelStart = inp.selectionStart;
+        focusedAmbientSelEnd = inp.selectionEnd;
+      }
+    });
 
     const b = SNAP.board || { active_count: 0, presence: [], recently_completed: [], messages: [], reservations: [], control: {}, archives: [] };
     const ident = getLocalIdentity();
@@ -12274,6 +12381,68 @@
         <div class="list-stack" style="max-height:320px;overflow-y:auto">
           ${attListHtml}
         </div>` : ""}
+      </div>`;
+    }
+
+    const ambientStatusApi = getAmbientStatusApiUrl();
+    const ambientResolveApi = getAmbientResolveApiUrl();
+    const activeAmbientRepo = getActiveRepoId();
+    if (ambientStatusApi && !state.ambientStatusLoading && state.ambientStatusRepo !== activeAmbientRepo) {
+      void fetchAmbientStatus(false);
+    }
+    const ambientPayload = state.ambientStatusData || {};
+    const escalatedConflicts = Array.isArray(ambientPayload.escalated_conflicts)
+      ? ambientPayload.escalated_conflicts.filter((c) => c && c.conflict_id)
+      : [];
+    let ambientConflictsHtml = "";
+    if (escalatedConflicts.length > 0) {
+      ambientConflictsHtml = `<div class="panel board-ambient-conflicts-panel" id="boardAmbientConflictsPanel" style="margin-bottom:16px">
+        <h2 class="section-heading">
+          <span>⚡ ${esc(t("board.ambient_conflicts_heading"))}</span>
+          <span class="pill pill-danger">${esc(t("board.ambient_conflicts_count", { count: escalatedConflicts.length }))}</span>
+        </h2>
+        <div class="list-stack" style="max-height:300px;overflow-y:auto">
+          ${escalatedConflicts
+            .map((c) => {
+              const cid = String(c.conflict_id || "").trim();
+              const spokes = String(c.spokesperson_agent || c.spokesperson_session_id || "peer").trim();
+              const qTxt = String(c.question || "").trim() || t("board.ambient_default_question");
+              const cPaths = Array.isArray(c.paths) ? c.paths.slice(0, 3) : [];
+              const cOpts = Array.isArray(c.options) ? c.options.filter((o) => String(o || "").trim()) : [];
+              const draftVal = (state.ambientAnswerDrafts && state.ambientAnswerDrafts[cid]) || "";
+              const isBusy = state.ambientResolvingId === cid;
+              return `<div class="ambient-conflict-item" data-ambient-conflict-id="${esc(cid)}">
+                <div class="attention-item-head">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <span class="pill pill-mono">${esc(cid)}</span>
+                    <span class="pill">${esc(t("board.ambient_spokesperson", { agent: spokes }))}</span>
+                    ${cPaths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}
+                  </div>
+                </div>
+                <div class="ambient-conflict-question">${esc(qTxt)}</div>
+                ${
+                  RUNTIME.writable && ambientResolveApi
+                    ? `${
+                        cOpts.length
+                          ? `<div class="ambient-conflict-options">
+                              ${cOpts
+                                .map(
+                                  (opt) => `<button type="button" class="btn btn-sm" data-ambient-option-btn="${esc(cid)}" data-ambient-option-value="${esc(opt)}" ${isBusy ? "disabled" : ""}>${esc(opt)}</button>`
+                                )
+                                .join("")}
+                            </div>`
+                          : ""
+                      }
+                      <form class="ambient-resolve-form" data-ambient-resolve-form="${esc(cid)}">
+                        <input type="text" class="ambient-answer-input" data-ambient-answer-input="${esc(cid)}" value="${esc(draftVal)}" placeholder="${esc(t("board.ambient_answer_placeholder"))}" aria-label="${esc(t("board.ambient_answer_aria", { id: cid }))}" ${isBusy ? "disabled" : ""} required>
+                        <button type="submit" class="btn btn-primary btn-sm" ${isBusy ? "disabled" : ""}>${esc(isBusy ? t("board.ambient_resolving_btn") : t("board.ambient_answer_btn"))}</button>
+                      </form>`
+                    : `<div style="font-size:11.5px;color:var(--text-muted)">${esc(t("board.ambient_readonly_hint"))} <code>cns ambient resolve ${esc(cid)} --answer "..."</code></div>`
+                }
+              </div>`;
+            })
+            .join("")}
+        </div>
       </div>`;
     }
 
@@ -12829,6 +12998,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
 
         <div class="board-human-rail">
+          ${ambientConflictsHtml}
           ${humanAttentionHtml}
           ${applicationsSectionHtml}
           ${moderationHtml}
@@ -13359,6 +13529,46 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           showToast(t("board.endpoint_unreachable"), "error");
         }
       });
+    }
+    el.querySelectorAll("[data-ambient-answer-input]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const cid = String(inp.getAttribute("data-ambient-answer-input") || "").trim();
+        if (!cid) return;
+        if (!state.ambientAnswerDrafts || typeof state.ambientAnswerDrafts !== "object") {
+          state.ambientAnswerDrafts = {};
+        }
+        state.ambientAnswerDrafts[cid] = inp.value;
+      });
+    });
+    el.querySelectorAll("[data-ambient-resolve-form]").forEach((form) => {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const cid = String(form.getAttribute("data-ambient-resolve-form") || "").trim();
+        const inp = form.querySelector("[data-ambient-answer-input]");
+        const answer = inp ? inp.value : (state.ambientAnswerDrafts && state.ambientAnswerDrafts[cid]) || "";
+        await submitAmbientConflictResolve(cid, answer);
+      });
+    });
+    el.querySelectorAll("[data-ambient-option-btn]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cid = String(btn.getAttribute("data-ambient-option-btn") || "").trim();
+        const val = String(btn.getAttribute("data-ambient-option-value") || "").trim();
+        await submitAmbientConflictResolve(cid, val);
+      });
+    });
+    if (focusedAmbientCid) {
+      const escapedCid = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+        ? CSS.escape(focusedAmbientCid)
+        : focusedAmbientCid.replace(/["\\]/g, "\\$&");
+      const nextAmbInp = el.querySelector(`[data-ambient-answer-input="${escapedCid}"]`);
+      if (nextAmbInp) {
+        nextAmbInp.focus();
+        if (typeof focusedAmbientSelStart === "number" && typeof focusedAmbientSelEnd === "number") {
+          try {
+            nextAmbInp.setSelectionRange(focusedAmbientSelStart, focusedAmbientSelEnd);
+          } catch (e) {}
+        }
+      }
     }
     applyCollapsiblePanes(el);
   }
@@ -22835,6 +23045,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (prevHash !== nextHash) {
         const prevSnapCopy = { ...SNAP };
         SNAP.board = nextBoard;
+        state.ambientStatusRepo = null;
         checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
         rebuildSnapIndex(SNAP);
         updateHeader();
@@ -22895,6 +23106,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           state.finopsError = "";
           state.autopilotRepo = null;
           state.autopilotError = "";
+          state.ambientStatusRepo = null;
         }
         SNAP = next;
         if (!force) checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
@@ -26756,6 +26968,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       getCardWakeTriggerInfo,
       buildFactoryRoomChannels,
       renderBoard,
+      fetchAmbientStatus,
+      submitAmbientConflictResolve,
       formatAutopilotBandLabel,
       formatAutopilotActionLabel,
       syncAutopilotControlPill,

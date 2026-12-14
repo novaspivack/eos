@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.2.3 — 2026-12-14
+
+**SwarmCNS™ (CNS) `v2.2.3` — Ambient Cross-Chat Discovery & Single-Spokesperson Arbitration (`cns ambient`), Governed OpenAPI 3.x Tool Bridge (`cns openapi`), 14-Locale Dashboard Conflict Resolver, Multi-Chat Worktree Rules & Bearer Prose Polish.**
+
+Ships **SwarmCNS v2.2.3** (ambient cross-chat collision prevention, dry-run-by-default OpenAPI 3.0/3.1 & Swagger 2.0 integration, Dashboard conflict resolution UI, and multi-chat worktree safety):
+
+### Added & Improved
+- **Ambient Cross-Chat Discovery, Pre-Edit Guard & Single-Spokesperson Conflict Arbitration (`framework/cns_ambient.py`, `cns ambient`, `plugins/antigravity-swarmcns/hooks/cns_edit_guard.py`, `AmbientConflictGateMatrix.lean` `#66`, `CnsAmbientConflictArbiter.tla`):**
+  - Tracks live cross-chat sessions and path leases in `.cns-board/ambient.json` (with `.eos-board/` dual-read), staying zero-noise silent when solo while surfacing bounded peer radar (`cns ambient status|heartbeat|lease|negotiate|escalate|answer`) when multiple chats overlap.
+  - Pre-edit `PreToolUse` hook (`cns_edit_guard.py`) detects exact, directory, and glob overlaps, supports autonomous peer split/sequencing negotiation, and deterministically elects **exactly one spokesperson** on unresolvable conflicts (`CnsAmbientConflictArbiter.tla` `640` Fixed states PASS / Buggy catches `InvAtMostOneSpokesperson` in `122` states; `AmbientConflictGateMatrix.lean` `#66` `128` states, `0 sorry`) so the user is never asked duplicate questions across chats.
+  - **Answer-Anywhere Resolution & Dashboard UI (`framework/site_assets/`):** Resolving via `cns ambient answer`, MCP `cns_ambient_conflict_resolve`, or the new zero-noise **Ambient Peer Conflicts** notice inside the Dashboard Board & Attention view (`GET /api/ambient/status`, `POST /api/ambient/resolve` with CSRF + `check_v223_ambient_post_guards`, localized across all `14` UI languages + RTL) unblocks all holding peers simultaneously.
+- **Governed OpenAPI 3.0/3.1 & Swagger 2.0 Tool Bridge (`framework/cns_openapi.py`, `cns openapi`, `OpenApiCallGateMatrix.lean` `#67`):**
+  - Registers local REST specs in `cns/cns_openapi.yaml` (`cns openapi add|list|inspect|operations|remove|call`), enforcing a `640`-state Lean 4–verified gate (`0 sorry`): **dry-run preview by default** (`--execute` required), strict SSRF host/IP allowlisting + opt-in loopback flag, env-var-only `auth_env` headers, read-only `GET`/`HEAD` default (`allow_mutations` + `--human-approved` for mutations/deletes), monotonic `fencing_token` checks, and `0o600` `.cns-local/openapi_audit.jsonl` SHA-256 audit receipts.
+  - Exposes `cns_ambient_status`, `cns_ambient_conflict_resolve`, `cns_openapi_list`, and `cns_openapi_call` via MCP (`77` total tools across `6` profiles defaulting to compact `core`: `readonly=37`, `owner_readonly=37`, `inbox_only=2`, `core=20`, `cos=75`, `full=77`, `72` offline / `5` outbound `openWorldHint: true`), bringing formal coverage to **`67` Lean 4 modules (`584` public / `172` private = `756` total theorems, `0 sorry`)** and **`12` TLA+ models (`24` Fixed+Buggy configs)**.
+- **Defensive Multi-Chat Worktree & Sibling `STATE.md` Isolation Rules (`instructions/CNS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `plugins/antigravity-swarmcns/rules/AGENTS.md`):** Guides concurrent chats toward isolated Git worktrees (`cns worktree spawn` / IDE *Fork in New Git Worktree*), forbids scooping or reverting sibling sessions' uncommitted `STATE.md` or card edits (`git add <explicit-paths>` only), and scopes `cns migrate --dry-run`/`--apply` to quiet checkpoints.
+- **Docs, Manifests & 14-File `docs/i18n/` Sync (`v2.2.3`):** Updated `docs/ARCHITECTURE.md`, `docs/PLATFORM_ARCHITECTURE_MAP.md`, `docs/CLI_REFERENCE.md`, `docs/VERIFICATION.md`, `llms.txt`, `specs/CNS_HOME.md`, `framework/CNS_ASSISTANT_KNOWLEDGE.md`, `framework/cns_control.py`, all `13` manifests + `framework/cns_routing.py`, `README.md`, `QUICKSTART.md`, and all `14` `docs/i18n/` translations.
+
+### Fixed
+- **`BUG-01` Bearer Prose False-Positive Polish (`framework/cns_secret_patterns.py`, `framework/cns_factory.py`):** Refined the `bearer_token` secret heuristic so lowercase slash/hyphen English prose (e.g., `bearer token/header`) no longer triggers false-positive secret alerts while preserving strict high-entropy Bearer token detection.
+
 ## 2.2.2 — 2026-12-13
 
 **SwarmCNS™ (CNS) `v2.2.2` — Zero-Loss Front-Door `README.md` Redesign (`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md`, `llms.txt`, `7`-Language `docs/i18n/` Sync) & CI Consult-Test Timing Hardening.**

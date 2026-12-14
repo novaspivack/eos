@@ -3504,6 +3504,55 @@ dialog.inspector-dialog::backdrop {
   gap: 7px;
 }
 
+.board-ambient-conflicts-panel {
+  border: 1.5px solid color-mix(in srgb, var(--danger) 65%, var(--border));
+  background: color-mix(in srgb, var(--danger) 5%, var(--bg-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 12%, transparent), var(--shadow-sm);
+}
+
+.ambient-conflict-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  border-inline-start: 3.5px solid var(--danger);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ambient-conflict-question {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.ambient-conflict-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ambient-resolve-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ambient-answer-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
 .board-compose-paused-note {
   padding: 8px 11px;
   margin-bottom: 10px;

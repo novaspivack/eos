@@ -317,11 +317,11 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_cns_invariants.py
 
-# 3. Lean 4 formal proof sync & build (569 public zero-sorry, zero-axiom theorems across 65 modules)
+# 3. Lean 4 formal proof sync & build (584 public zero-sorry, zero-axiom theorems across 67 modules)
 python3 scripts/export_cns_tables_to_lean.py --check
 lake -d formal/lean build
 
-# 4. TLA+ / TLC concurrency model checker (11 models / 22 configs: 11 Fixed PASS + 11 Buggy FAIL)
+# 4. TLA+ / TLC concurrency model checker (12 models / 24 configs: 12 Fixed PASS + 12 Buggy FAIL)
 python3 scripts/run_tlc.py --require-tlc --jar /path/to/tla2tools.jar --workers auto
 
 # 5. 6-process OS Metaswarm collision simulator + 50-epic / 1,500-card scale benchmark
@@ -1373,7 +1373,7 @@ python3 cns/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 ### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
 
 - **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `cns purge` remains strictly human-only.
-- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `73` typed tools (`35` `readonly` / `35` `owner_readonly` / `2` `inbox_only` / `20` `core` / `71` `cos` / `73` `full` — `35/35/2/20/71/73`) with complete `ToolAnnotations` (`openWorldHint: false` on `69` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `77` typed tools (`37` `readonly` / `37` `owner_readonly` / `2` `inbox_only` / `20` `core` / `75` `cos` / `77` `full` — `37/37/2/20/75/77`) with complete `ToolAnnotations` (`openWorldHint: false` on `72` offline tools / `true` on `5` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
 
 [↑ Back to Top](#table-of-contents)
 

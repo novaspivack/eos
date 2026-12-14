@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.2.2 capabilities."""
-    assert CNS_VERSION == "2.2.2"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.2.3 capabilities."""
+    assert CNS_VERSION == "2.2.3"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,13 +46,24 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "65 Lean 4 modules with `569` public theorems",
+        "67 Lean 4 modules with `584` public theorems",
+        "AmbientConflictGateMatrix.lean",
+        "OpenApiCallGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
+        "framework/cns_ambient.py",
+        "framework/cns_openapi.py",
         "framework/cns_housekeep.py",
+        "cns ambient status",
+        "cns openapi list",
         "cns housekeep --dry-run",
+        "cns_ambient_status",
+        "cns_ambient_conflict_resolve",
+        "cns_openapi_list",
+        "cns_openapi_call",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "35/35/2/20/71/73",
+        "37/37/2/20/75/77",
+        "CnsAmbientConflictArbiter.tla",
         "CnsSwarmAutopilotBridge.tla",
         "cns autopilot unquarantine",
         "antigravity-swarm",
@@ -286,10 +297,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`35` readonly / `35` owner_readonly / `2` inbox_only / `20` core / `71` cos / `73` full",
-        "65 Lean 4",
-        "569",
-        "11 TLA+",
+        "`37` readonly / `37` owner_readonly / `2` inbox_only / `20` core / `75` cos / `77` full",
+        "67 Lean 4",
+        "584",
+        "12 TLA+",
         "cns autopilot unquarantine",
         "antigravity-swarm",
         "16` `--client` presets",
@@ -546,7 +557,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "35/35/2/20/71/73", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "37/37/2/20/75/77", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
 
     res_housekeep = cns_control.handle_chat_message(
@@ -561,6 +572,25 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "576",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "35/35/2/20/71/73",
+        "37/37/2/20/75/77",
     ):
         assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"
+
+    res_v223 = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How do cns ambient conflict resolution and cns openapi governed API calls work in v2.2.3?",
+        writable=False,
+    )
+    for tok in (
+        "cns_ambient.py",
+        "cns_openapi.py",
+        "cns_ambient_status",
+        "cns_ambient_conflict_resolve",
+        "cns_openapi_list",
+        "cns_openapi_call",
+        "CnsAmbientConflictArbiter.tla",
+        "AmbientConflictGateMatrix.lean",
+        "OpenApiCallGateMatrix.lean",
+    ):
+        assert tok.lower() in res_v223["reply"].lower(), f"Missing {tok!r}: {res_v223['reply']}"

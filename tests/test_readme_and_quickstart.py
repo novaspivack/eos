@@ -306,7 +306,10 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "PlanAndQaGateMatrix.lean",
         "IntakeRoutingGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
-        "65 Lean 4 modules with `569` public theorems",
+        "AmbientConflictGateMatrix.lean",
+        "OpenApiCallGateMatrix.lean",
+        "CnsAmbientConflictArbiter.tla",
+        "67 Lean 4 modules with `584` public theorems",
         "scripts/run_tlc.py",
         "scripts/export_cns_tables_to_lean.py",
         "scripts/check_cns_invariants.py",
@@ -560,7 +563,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # CLI Reference readonly MCP profile table must enumerate every read-tier tool (35 total)
+    # CLI Reference readonly MCP profile table must enumerate every read-tier tool (37 total)
     cli_ref_text = (ROOT / "docs" / "CLI_REFERENCE.md").read_text(encoding="utf-8")
     readonly_row = next(
         (ln for ln in cli_ref_text.splitlines() if ln.startswith("| **`readonly`** |")),
@@ -568,7 +571,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "docs/CLI_REFERENCE.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in cns_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 35
+    assert len(read_tools) == 37
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"docs/CLI_REFERENCE.md readonly table missing MCP tool {tool_name!r}"
 

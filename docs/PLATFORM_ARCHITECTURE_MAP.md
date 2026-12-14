@@ -1,6 +1,6 @@
 # SwarmCNS™ Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **SwarmCNS `v2.2.2`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **SwarmCNS `v2.2.3`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how SwarmCNS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -15,7 +15,7 @@ A complete, numbered hierarchical guide to **SwarmCNS `v2.2.2`** — **the agent
    - [1.6 Reversible Card Archive, Trash Bin & `wait-human` Gates](#16-reversible-card-archive-trash-bin--wait-human-gates)
    - [1.7 `$0` Backlog Hygiene, Dry-Run Bulk Ops, Self-Housekeeping, Weekly Digest & Dependency Checker](#17-0-backlog-hygiene-dry-run-bulk-ops-self-housekeeping-weekly-digest--dependency-checker)
 2. [Multi-Agent Swarms, Metaswarms & Cross-Session Coordination](#2-multi-agent-swarms-metaswarms--cross-session-coordination)
-   - [2.1 Local Metaswarms, Cross-Session Board & `#epic` Factory Rooms](#21-local-metaswarms-cross-session-board--epic-factory-rooms)
+   - [2.1 Local Metaswarms, Cross-Session Board, Ambient Discovery & `#epic` Factory Rooms](#21-local-metaswarms-cross-session-board-ambient-discovery--epic-factory-rooms)
    - [2.2 Conversation `/fork` Safety & Retry-Loop Stall Detection](#22-conversation-fork-safety--retry-loop-stall-detection)
    - [2.3 Swarm Chaining Sentinels & Program Orchestrator (`--role program-lead`)](#23-swarm-chaining-sentinels--program-orchestrator---role-program-lead)
    - [2.4 Master Orchestrator & Monotonic Policy Ceilings](#24-master-orchestrator--monotonic-policy-ceilings)
@@ -48,10 +48,10 @@ A complete, numbered hierarchical guide to **SwarmCNS `v2.2.2`** — **the agent
    - [7.3 Terminal Control Room (`cns top`) & Build Replays (`cns replay`)](#73-terminal-control-room-cns-top--build-replays-cns-replay)
    - [7.4 Empirical FinOps Ledger, OTLP Receiver & Cost-Per-Card Leaderboards](#74-empirical-finops-ledger-otlp-receiver--cost-per-card-leaderboards)
 8. [IDE, Protocol, Tracker & Automation Integrations](#8-ide-protocol-tracker--automation-integrations)
-   - [8.1 Native MCP Server (`73` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-73-tools-6-profiles-loopback-http-mcp--16-presets)
+   - [8.1 Native MCP Server (`77` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-77-tools-6-profiles-loopback-http-mcp--16-presets)
    - [8.2 Native Agent Client Protocol (`cns acp serve`)](#82-native-agent-client-protocol-cns-acp-serve)
    - [8.3 Official IDE Plugins & `17` Native `/cns*` Slash Commands (`/cns-autopilot`, `/cns-flow`, `/cns-panel`, `/cns-govern`)](#83-official-ide-plugins--17-native-cns-slash-commands-cns-autopilot-cns-flow-cns-panel-cns-govern)
-   - [8.4 GitHub Bridge, Selective Trackers, Observability Intake & Signed Webhooks](#84-github-bridge-selective-trackers-observability-intake--signed-webhooks)
+   - [8.4 GitHub Bridge, Selective Trackers, Governed OpenAPI 3.x Bridge, Observability & Signed Webhooks](#84-github-bridge-selective-trackers-governed-openapi-3x-bridge-observability--signed-webhooks)
 9. [Composable Optional Modules (`modules/`)](#9-composable-optional-modules-modules)
    - [9.1 Software Delivery (`autopilot`, `releases`, `github_bridge`, `trackers`)](#91-software-delivery-autopilot-releases-github_bridge-trackers)
    - [9.2 Research, Formal Math & AutoResearch (`theory`, `lean`, `experiments`)](#92-research-formal-math--autoresearch-theory-lean-experiments)
@@ -128,9 +128,9 @@ New repositories onboard in under 60 seconds with read-only X-Ray analysis (`uvx
 
 SwarmCNS coordinates heterogeneous agents across separate IDE tabs, CLI terminals, background swarms, and teammates' machines without requiring them to share one vendor runtime.
 
-### 2.1 Local Metaswarms, Cross-Session Board & `#epic` Factory Rooms
+### 2.1 Local Metaswarms, Cross-Session Board, Ambient Discovery & `#epic` Factory Rooms
 
-Multiple tools (Antigravity `/swarm`, Claude Code, Codex, Cursor, Gemini CLI, OpenClaw) coordinate simultaneously through the local gitignored Cross-Session Board (`.cns-board/`), supporting `@mentions`, direct-to-human escalation badges with explicit read/unread acknowledgment, and live per-epic **`#epic` Factory Rooms** in the Dashboard.
+Multiple tools (Antigravity `/swarm`, Claude Code, Codex, Cursor, Gemini CLI, OpenClaw) coordinate simultaneously through the local gitignored Cross-Session Board (`.cns-board/`), supporting `@mentions`, direct-to-human escalation badges with explicit read/unread acknowledgment, and live per-epic **`#epic` Factory Rooms** in the Dashboard. Alongside explicit board posts, **`framework/cns_ambient.py`** (`cns ambient`) and the pure-stdlib `cns_edit_guard.py` `PreToolUse` hook provide **Ambient Cross-Chat Discovery & Single-Spokesperson Conflict Arbitration** (`AmbientConflictGateMatrix.lean` `#66` `128` states, `CnsAmbientConflictArbiter.tla`): zero-noise when solo, automatic peer-overlap negotiation on shared paths, deterministic single-spokesperson escalation so only one chat asks the user, and Answer-Anywhere resolution (`cns ambient answer`, MCP `cns_ambient_conflict_resolve`, or Dashboard `POST /api/ambient/resolve`) that unblocks all peers simultaneously.
 
 - **Learn more:** [Local Metaswarm Handbook](handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Power Workflows Handbook](handbooks/POWER_WORKFLOWS_HANDBOOK.md)
 
@@ -227,12 +227,12 @@ Cards support **13 opt-in Specialist Personas** (`framework/cns_templates/person
 
 SwarmCNS's core security and concurrency invariants are verified across four stacked layers:
 
-| Layer | Technology | Current Verified Coverage (`v2.2.2`) |
+| Layer | Technology | Current Verified Coverage (`v2.2.3`) |
 | :--- | :--- | :--- |
-| **1. Static CI Ratchets** | `scripts/check_cns_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, zero GC deletions, extension escape-wall, constitution & anchor ratchets |
+| **1. Static CI Ratchets** | `scripts/check_cns_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, zero GC deletions, extension escape-wall, ambient POST guards, constitution & anchor ratchets |
 | **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + `3,000+` tests | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, `$0` Advanced Test Lab, 20–50 agent chaos scale sims, and deterministic Eval Regression Gates |
-| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, `v4.14.0`, zero `sorry` / zero `axiom`) | **65 modules / 569 public theorems** (`480` public `decide`, `165` private, `734` total) exported directly from live Python |
-| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **11 models / 22 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,992,474` Fixed states) |
+| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **67 modules / 584 public theorems** (`172` private, `756` total) exported directly from live Python |
+| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **12 models / 24 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples) |
 
 - **Learn more:** [Formal Verification Handbook](handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Verification Record](VERIFICATION.md)
 
@@ -317,7 +317,7 @@ Supervise single repos or multi-repo portfolios visually in the browser or headl
 
 ### 7.1 Zero-CDN 14-Language RTL Dashboard & Multi-Repo Portfolio Mode
 
-`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer + Archive/Trash Bin + `wait-human` Attention badges, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, Settings Privacy Posture, Stream Settings (`card_id_prefix`, `skeptic_policy`), Model Router & Human Exceptions panels, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,472` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
+`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer + Archive/Trash Bin + `wait-human` Attention badges, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox + zero-noise **Ambient Peer Conflicts** resolver when escalated), FinOps, Autopilot Kill-Switch, Settings Privacy Posture, Stream Settings (`card_id_prefix`, `skeptic_policy`), Model Router & Human Exceptions panels, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,536` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
 
 - **Learn more:** [User Guide](USER_GUIDE.md) · [Architecture §3](ARCHITECTURE.md#3-dashboard-multi-repo-portfolio--public-export-boundaries)
 
@@ -347,9 +347,9 @@ The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local 
 
 SwarmCNS plugs directly into the coding agents, editors, issue trackers, and automation pipelines you already run.
 
-### 8.1 Native MCP Server (`73` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)
+### 8.1 Native MCP Server (`77` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)
 
-`epic.py mcp serve` (and `cns-mcp`) runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `cns mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **6 least-privilege profiles** — defaulting to compact **`core`** (`20` tools via `CORE_PROFILE_TOOLS`: `10` read + `2` intake + `6` CoS write + `2` claim/release), alongside `readonly` (`35` tools incl. `cns_autopilot_report` & `cns_housekeep_plan`), `owner_readonly` (`35` tools with owner private-stream access), `inbox_only` (`2` tools: `cns_intake_add` + creator-scoped `cns_intake_resolve`), `cos` (`71` tools incl. `cns_housekeep_run`), and `full` (`73` tools) (`McpProfileMatrix.lean`, `30` states), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `6` profiles, complete MCP `2025-06-18` `ToolAnnotations` (`openWorldHint: false` on `69` offline tools / `true` on `4` outbound tools) + `structuredContent`, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `cns://` resources**, and **16 `--client` presets** (adding `codex`).
+`epic.py mcp serve` (and `cns-mcp`) runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `cns mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **6 least-privilege profiles** — defaulting to compact **`core`** (`20` tools via `CORE_PROFILE_TOOLS`: `10` read + `2` intake + `6` CoS write + `2` claim/release), alongside `readonly` (`37` tools incl. `cns_ambient_status`, `cns_openapi_list`, `cns_autopilot_report` & `cns_housekeep_plan`), `owner_readonly` (`37` tools with owner private-stream access), `inbox_only` (`2` tools: `cns_intake_add` + creator-scoped `cns_intake_resolve`), `cos` (`75` tools incl. `cns_ambient_conflict_resolve`, `cns_openapi_call`, & `cns_housekeep_run`), and `full` (`77` tools) (`McpProfileMatrix.lean`, `30` states), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `6` profiles, complete MCP `2025-06-18` `ToolAnnotations` (`openWorldHint: false` on `72` offline tools / `true` on `5` outbound tools) + `structuredContent`, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `cns://` resources**, and **16 `--client` presets** (adding `codex`).
 
 - **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
 
@@ -365,10 +365,11 @@ SwarmCNS plugs directly into the coding agents, editors, issue trackers, and aut
 
 - **Learn more:** [IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)
 
-### 8.4 GitHub Bridge, Selective Trackers, Observability Intake & Signed Webhooks
+### 8.4 GitHub Bridge, Selective Trackers, Governed OpenAPI 3.x Bridge, Observability & Signed Webhooks
 
 - **GitHub Bridge (`--with-module github_bridge`):** Syncs labeled GitHub Issues into thin SwarmCNS cards idempotently, turns issues directly into claimed cards/worktrees/Draft PR Proof Packets (`epic.py gh work-issue <N>`), and posts SHA-256 PR verification summaries.
 - **Selective Trackers & Observability (`--with-module trackers`):** Pulls filtered working sets from Jira (ADF), Linear, Trello, Notion, Salesforce/HubSpot CRM, Generic JSON, and offline `sentry`/`datadog`/`ci-log` bug exports with `<= 4 KB` fenced thin cards and hard PII blocking.
+- **Governed OpenAPI 3.x / Swagger 2.0 Tool Bridge (`framework/cns_openapi.py`, `cns openapi`):** Registers local OpenAPI 3.0/3.1 & Swagger 2.0 specs in `cns/cns_openapi.yaml`, enforcing `OpenApiCallGateMatrix.lean` (`#67`, `640` states): dry-run preview by default (`--execute` required), SSRF host/IP allowlisting, env-var-only auth (`auth_env`), read-only default (`allow_mutations` + `--human-approved`), monotonic `fencing_token`, and `.cns-local/openapi_audit.jsonl` receipts.
 - **Signed Outbound Webhooks (`epic.py notify`):** Local-only (`0600`) SSRF-verified HMAC-SHA256 webhooks (`WebhookSsrfMatrix.lean`) for Slack, Discord, PagerDuty, Zapier, Make, n8n, and Mobile Approval Relays.
 - **Ecosystem Recipes (`examples/integrations/`):** Ready-to-copy adapters for SuperPlane, Factory.ai, Jules, LangGraph, Repomix, DeepWiki, Alook, `the-harness`, Devin, OpenHands, OpenCode, Cline/Roo Code, Google Workspace Gemini, and Cloudflare Email Worker.
 
