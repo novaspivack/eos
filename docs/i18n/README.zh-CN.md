@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: e096c69b22539624a857c8591c2b0f017390b72c57748937df91806ea85870ee -->
+<!-- cns-i18n-source-sha256: f15b2f0357c448fa274a835dda25f0203ff245bc1179d1e5a4fe2e9a35a20eb5 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,11 @@ cns ui
 
 ---
 
-## `v2.2.1` 更新亮点
+## `v2.2.2` 更新亮点
 
-- **按需 `$0` 自整理引擎（`cns housekeep`）：** 在安全边界（`post_checkpoint`、`post_gc`、`post_wave`）执行零删除清理 —— 自动关闭已交付史诗、清理过期预留、预热召回索引、去重提交进件卡并向负责人升级策略问题，受 `576` 状态 Lean 4 门控保护（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
-- **一等受监督在线状态与锁顺序棘轮对齐：** 将 `autopilot` 在线字段晋升为 `cns_board.record_presence()` 原生单次原子写入，并将 Autopilot 隔离锁与熔断锁纳入静态锁顺序棘轮（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
-- **SPDX `DOC-02`/`DOC-03` 修复与 GraphRAG 完整性：** 消除 Fair Source / SPDX 许可证行触发的误报警告，在全部 14 种语言本地化报告周期标签，并统一 GraphRAG 与 `cns find` 增量语料跟踪（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
+- **零丢失 `README.md` 改版与 `llms.txt`：** 将 `README.md` 精简为清晰入口（配套 `docs/CLI_REFERENCE.md`、`docs/DASHBOARD_TOUR.md`、合并版 `docs/INSTALLATION.md`、根目录 [`llms.txt`](../../llms.txt) 以及 7 种语言 `docs/i18n/README.*.md` 同步），并加固 CI 协商测试线程时序（[`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)）。
+- **按需 `$0` 自整理引擎（`cns housekeep`，`v2.2.1`）：** 在安全边界（`post_checkpoint`、`post_gc`、`post_wave`）执行零删除清理 —— 自动关闭已交付史诗、清理过期预留、预热召回索引、去重提交进件卡并向负责人升级策略问题，受 `576` 状态 Lean 4 门控保护（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
+- **一等受监督在线状态、SPDX 修复与 GraphRAG 完整性（`v2.2.1`）：** `cns_board.record_presence()` 单次原子写入、隔离与熔断锁顺序棘轮、SPDX `DOC-02`/`DOC-03` 误报修复、14 语言报告周期标签以及统一的 GraphRAG / `cns find` 增量语料跟踪（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
 - **v2.2.0 Autopilot v2.2 与波次桥亮点：** 定期 `$0` 状态摘要（`cns autopilot report` / `cns_autopilot_report`）、4 级升级矩阵与卡顿看门狗、毒卡片隔离、远程 Git CAS 租约、史诗级多 Autopilot、`/cns-autopilot` 与自主等级 0–5（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
 - **订阅动态（`updates.swarmcns.ai`）：** 在 **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** 订阅版本公告与 Atom 源，或在 **[CHANGELOG.md](../../CHANGELOG.md)** 阅读完整历史。
 
@@ -195,7 +195,7 @@ cns checkpoint --epic specs/EPIC_001_APP
 
 SwarmCNS 诞生于跨越 Cursor、Claude Code、Codex 与 Antigravity 编写约 **1500 万行智能体代码**的实战经验，并随后用 SwarmCNS 自身驱动多 IDE Metaswarm 持续迭代本仓库。本项目由 **Nova Spivack** 创建并维护，由以下智能体协同构建：
 
-1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.2.1` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
+1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.2.2` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献与多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build（原 Cursor）** — 跨 IDE 协同测试、工作区集成与 UI 迭代。

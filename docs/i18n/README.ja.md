@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: e096c69b22539624a857c8591c2b0f017390b72c57748937df91806ea85870ee -->
+<!-- cns-i18n-source-sha256: f15b2f0357c448fa274a835dda25f0203ff245bc1179d1e5a4fe2e9a35a20eb5 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,11 @@ cns ui
 
 ---
 
-## `v2.2.1` の新機能
+## `v2.2.2` の新機能
 
-- **オプトイン `$0` セルフハウスキーピング（`cns housekeep`）：** 安全な境界（`post_checkpoint`、`post_gc`、`post_wave`）で削除ゼロの自動整理を実行 —— 完了エピックのクローズ、期限切れ予約の解放、検索インデックス更新、重複排除インテーク起票、オーナーエスカレーションを `576` 状態の Lean 4 ゲートで保護（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
-- **ファーストクラス監視プレゼンス＆ロック順パリティ：** `autopilot` 監視フィールドを `cns_board.record_presence()` の単一アトミック書き込みへ統合し、隔離ロック・ヒューズロックの静的検査を追加（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
-- **SPDX `DOC-02`/`DOC-03` 修正＆GraphRAG 完全性：** Fair Source / SPDX ライセンス表記の誤検知を解消し、14 言語でレポート頻度ピルを翻訳し、GraphRAG と `cns find` の増分監視を統合（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
+- **ゼロロス `README.md` 再設計 & `llms.txt`：** `README.md` を簡潔なフロントドアへ刷新（`docs/CLI_REFERENCE.md`、`docs/DASHBOARD_TOUR.md`、統合版 `docs/INSTALLATION.md`、ルート [`llms.txt`](../../llms.txt)、7 言語 `docs/i18n/README.*.md` 同期）し、CI の consult テスト待機タイミングを強化（[`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)）。
+- **オプトイン `$0` セルフハウスキーピング（`cns housekeep`、`v2.2.1`）：** 安全な境界（`post_checkpoint`、`post_gc`、`post_wave`）で削除ゼロの自動整理を実行 —— 完了エピックのクローズ、期限切れ予約の解放、検索インデックス更新、重複排除インテーク起票、オーナーエスカレーションを `576` 状態の Lean 4 ゲートで保護（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
+- **監視プレゼンス・SPDX 修正・GraphRAG 完全性（`v2.2.1`）：** `cns_board.record_presence()` 単一アトミック書き込み、隔離/ヒューズロック順ラチェット、SPDX `DOC-02`/`DOC-03` 誤検知解消、14 言語レポート頻度ピル、GraphRAG と `cns find` の増分追跡統合（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
 - **v2.2.0 Autopilot v2.2 & Wave Bridge ハイライト：** `$0` 定期ダイジェスト（`cns autopilot report` / `cns_autopilot_report`）、4 段階エスカレーション＆スタック監視、毒カード隔離、リモート Git CAS リース、`/cns-autopilot`、自律レベル 0–5（[`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)）。
 - **最新情報を受け取る（`updates.swarmcns.ai`）：** **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** で登録・Atom 購読、または **[CHANGELOG.md](../../CHANGELOG.md)** で全履歴を確認できます。
 
@@ -195,7 +195,7 @@ cns checkpoint --epic specs/EPIC_001_APP
 
 SwarmCNS は Cursor、Claude Code、Codex、Antigravity を横断して約 **1,500 万行のエージェントコード**を書いた実践から生まれ、その後 SwarmCNS 自身を用いたマルチ IDE Metaswarm で開発されています。**Nova Spivack** によって創設・維持され、以下のエージェントと協働して構築されました：
 
-1. **Antigravity** — `v0.1` から `v2.2.1` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
+1. **Antigravity** — `v0.1` から `v2.2.2` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
 2. **Claude Code** — IDE 横断共同開発、Theory & Reasoning モジュール、マルチセッション検証。
 3. **Codex** — IDE 横断協調テスト、CLI 洗練、コードレビュー。
 4. **Grok Build（旧 Cursor）** — IDE 横断協調テスト、ワークスペース統合、UI 改善。

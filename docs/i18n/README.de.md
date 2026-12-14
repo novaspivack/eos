@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: e096c69b22539624a857c8591c2b0f017390b72c57748937df91806ea85870ee -->
+<!-- cns-i18n-source-sha256: f15b2f0357c448fa274a835dda25f0203ff245bc1179d1e5a4fe2e9a35a20eb5 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Das zentrale Nervensystem für KI-Coding-Agenten](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,11 @@ Oder füge den **[Get-Started-Prompt](../../instructions/GET_STARTED_PROMPT.md)*
 
 ---
 
-## Neu in `v2.2.1`
+## Neu in `v2.2.2`
 
-- **Opt-in `$0`-Selbstpflege (`cns housekeep`):** Löschfreie Bereinigung an sicheren Grenzen (`post_checkpoint`, `post_gc`, `post_wave`) — schließt ausgelieferte Epics, räumt abgelaufene Reservierungen auf, wärmt Indizes vor, erstellt deduplizierte Intake-Karten und eskaliert Policy-Funde hinter einem `576`-Zustände-Lean-4-Gate ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **Erstklassige überwachte Präsenz & Lock-Order-Parität:** Integriert `autopilot`-Präsenzfelder direkt in den atomaren Schreibvorgang von `cns_board.record_presence()` und sichert Quarantäne- und Fuse-Locks statisch ab ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **SPDX-`DOC-02`/`DOC-03`-Fix & GraphRAG-Vollständigkeit:** Vermeidet Fehlalarme bei Fair-Source-/SPDX-Zeilen, übersetzt die Melde-Kadenz-Anzeige in alle 14 Sprachen und vereinheitlicht das inkrementelle Corpus-Tracking für GraphRAG und `cns find` ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **Zero-Loss-`README.md`-Redesign & `llms.txt`:** `README.md` auf ein klares Front-Door-Format gestrafft (`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, zusammengeführte `docs/INSTALLATION.md`, Root-[`llms.txt`](../../llms.txt) und 7-Sprachen-Sync `docs/i18n/README.*.md`), plus robusteres CI-Consult-Test-Timing ([`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)).
+- **Opt-in `$0`-Selbstpflege (`cns housekeep`, `v2.2.1`):** Löschfreie Bereinigung an sicheren Grenzen (`post_checkpoint`, `post_gc`, `post_wave`) — schließt ausgelieferte Epics, räumt abgelaufene Reservierungen auf, wärmt Indizes vor, erstellt deduplizierte Intake-Karten und eskaliert Policy-Funde hinter einem `576`-Zustände-Lean-4-Gate ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **Überwachte Präsenz, SPDX-Fix & GraphRAG-Vollständigkeit (`v2.2.1`):** Atomare Einzel-Schreibvorgänge in `cns_board.record_presence()`, Quarantäne-/Fuse-Lock-Order-Ratchets, SPDX-`DOC-02`/`DOC-03`-Fix, 14-Sprachen-Kadenz-Badge und einheitliches inkrementelles GraphRAG-/`cns find`-Tracking ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 - **v2.2.0 Autopilot v2.2 & Wave Bridge Highlights:** Periodische `$0`-Statusberichte (`cns autopilot report` / `cns_autopilot_report`), 4-Stufen-Eskalation, Stall-Watchdog, Gift-Quarantäne, Remote-CAS-Leases, `/cns-autopilot` und Autonomie-Stufen 0–5 ([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
 - **Auf dem Laufenden bleiben (`updates.swarmcns.ai`):** Release-Hinweise und Atom-Feeds unter **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** oder die volle Historie in **[CHANGELOG.md](../../CHANGELOG.md)**.
 
@@ -195,7 +195,7 @@ Alle Unterbefehle, Board-Kommandos, Sandboxes und MCP-Flags stehen in der **[CLI
 
 SwarmCNS entstand aus dem Schreiben von rund **15 Millionen Zeilen agentenbasiertem Code** mit Cursor, Claude Code, Codex und Antigravity — und nutzt seither sich selbst zur Koordination von Multi-IDE-Metaswarms am eigenen Code. Entwickelt und gepflegt von **Nova Spivack**, gemeinsam erbaut mit:
 
-1. **Antigravity** — Hauptentwickler und Metaswarm-Orchestrator über SwarmCNS `v0.1` bis `v2.2.1` für CLI, MCP-Server, Dashboard, Module und formale Verifikation.
+1. **Antigravity** — Hauptentwickler und Metaswarm-Orchestrator über SwarmCNS `v0.1` bis `v2.2.2` für CLI, MCP-Server, Dashboard, Module und formale Verifikation.
 2. **Claude Code** — IDE-übergreifende Co-Entwicklung, Theory-&-Reasoning-Beiträge und Multi-Session-Tests.
 3. **Codex** — IDE-übergreifende Koordinationstests, CLI-Feinschliff und Code-Reviews.
 4. **Grok Build (ehemals Cursor)** — Koordinationstests, Workspace-Integration und UI-Iterationen.

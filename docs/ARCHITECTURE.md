@@ -1,6 +1,6 @@
 # SwarmCNS™ Architecture & Operating Limits
 
-This document explains how **SwarmCNS `v2.2.1`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — structures ownership across files, enforces concurrency and security boundaries, and isolates optional extensions. Core SwarmCNS remains lightweight by default (`epic.py new -> claim -> verify -> release -> checkpoint`) with zero daemons, zero databases, and pure Python 3.10+ stdlib + `PyYAML`; every advanced capability is **100% opt-in**. It is written for engineers, security reviewers, and contributors evaluating what SwarmCNS guarantees — and what it intentionally leaves out of scope.
+This document explains how **SwarmCNS `v2.2.2`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — structures ownership across files, enforces concurrency and security boundaries, and isolates optional extensions. Core SwarmCNS remains lightweight by default (`epic.py new -> claim -> verify -> release -> checkpoint`) with zero daemons, zero databases, and pure Python 3.10+ stdlib + `PyYAML`; every advanced capability is **100% opt-in**. It is written for engineers, security reviewers, and contributors evaluating what SwarmCNS guarantees — and what it intentionally leaves out of scope.
 
 ## Table of Contents
 

@@ -148,12 +148,12 @@ Or paste the **[Get Started Prompt](instructions/GET_STARTED_PROMPT.md)** into a
 
 ---
 
-## What's New in `v2.2.1`
+## What's New in `v2.2.2`
 
-- **Opt-In `$0` Self-Housekeeping (`cns housekeep`):** Zero-deletion cleanup at safe boundaries (`post_checkpoint`, `post_gc`, `post_wave`) — auto-closing shipped epics, pruning expired reservations, warming Recall/search indexes, filing deduplicated intake cards, and escalating policy issues behind a `576`-state Lean 4 gate ([`CHANGELOG.md#221--2026-12-13`](CHANGELOG.md#221--2026-12-13)).
-- **First-Class Supervised Presence & Lock-Order Parity:** Promotes `autopilot` presence fields into atomic `cns_board.record_presence()` writes and adds static lock-order ratchets for Autopilot quarantine and fuse locks ([`CHANGELOG.md#221--2026-12-13`](CHANGELOG.md#221--2026-12-13)).
-- **SPDX `DOC-02`/`DOC-03` Fix & GraphRAG Completeness:** Eliminates false stale-version warnings on Fair Source / SPDX lines, localizes the Reporting Cadence pill across all 14 UI locales, and unifies GraphRAG / `cns find` incremental corpus tracking ([`CHANGELOG.md#221--2026-12-13`](CHANGELOG.md#221--2026-12-13)).
-- **v2.2.0 Autopilot v2.2 & Wave Bridge Highlights:** Periodic `$0` digests (`cns autopilot report` / `cns_autopilot_report`), 4-Tier Escalation + mid-turn stall watchdog, poison quarantine, Remote Git CAS Leases, epic-scoped multi-Autopilot, `/cns-autopilot`, and Autonomy Levels 0–5 ([`CHANGELOG.md#220--2026-12-13`](CHANGELOG.md#220--2026-12-13)).
+- **Zero-Loss `README.md` Redesign & `llms.txt`:** Streamlined `README.md` into a crisp front door (`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, merged `docs/INSTALLATION.md`, root [`llms.txt`](llms.txt), and 7-language `docs/i18n/README.*.md` sync) plus CI consult-test timing hardening ([`CHANGELOG.md#222--2026-12-13`](CHANGELOG.md#222--2026-12-13)).
+- **Opt-In `$0` Self-Housekeeping (`cns housekeep`, `v2.2.1`):** Zero-deletion cleanup at safe boundaries (`post_checkpoint`, `post_gc`, `post_wave`) — closing shipped epics, pruning expired reservations, warming Recall/search indexes, filing deduplicated intake cards, and escalating policy issues behind a `576`-state Lean 4 gate ([`CHANGELOG.md#221--2026-12-13`](CHANGELOG.md#221--2026-12-13)).
+- **First-Class Supervised Presence, SPDX Fix & GraphRAG Completeness (`v2.2.1`):** Single-write `autopilot` presence in `cns_board.record_presence()`, quarantine/fuse lock-order ratchets, SPDX `DOC-02`/`DOC-03` false-positive fix, 14-locale cadence pill, and unified GraphRAG/`cns find` incremental corpus tracking ([`CHANGELOG.md#221--2026-12-13`](CHANGELOG.md#221--2026-12-13)).
+- **Autopilot v2.2 & Wave Bridge Highlights (`v2.2.0`):** Periodic `$0` digests (`cns autopilot report` / `cns_autopilot_report`), 4-Tier Escalation + stall watchdog, poison quarantine, Remote Git CAS Leases, epic-scoped multi-Autopilot, `/cns-autopilot`, and Autonomy Levels 0–5 ([`CHANGELOG.md#220--2026-12-13`](CHANGELOG.md#220--2026-12-13)).
 - **Stay Updated (`updates.swarmcns.ai`):** Subscribe to release announcements and Atom feeds at **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** or read the full history in **[CHANGELOG.md](CHANGELOG.md)**.
 
 ---
@@ -193,7 +193,7 @@ See every subcommand, Metaswarm board operation, sandbox check, and MCP server f
 
 SwarmCNS grew out of writing roughly **15 million lines of agentic code** across Cursor, Claude Code, Codex, and Antigravity — then dogfooding SwarmCNS itself to coordinate multi-IDE Metaswarms on its own codebase. Created and maintained by **Nova Spivack**, SwarmCNS has been built collaboratively across:
 
-1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.2.1`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
+1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.2.2`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

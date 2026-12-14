@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.2 — 2026-12-13
+
+**SwarmCNS™ (CNS) `v2.2.2` — Zero-Loss Front-Door `README.md` Redesign (`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md`, `llms.txt`, `7`-Language `docs/i18n/` Sync) & CI Consult-Test Timing Hardening.**
+
+Ships **SwarmCNS v2.2.2** (front-door documentation architecture overhaul, 1-shot AI agent index, and CI timing reliability release):
+
+### Added & Improved
+- **Zero-Loss Front-Door `README.md` Redesign (`README.md`, `docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md`, `llms.txt`, `docs/i18n/README.*.md`):**
+  - Streamlined `README.md` from `1,141` lines to `~206` lines with the top wordmark banner (`docs/images/swarmcns-cover.png`), above-the-fold Dashboard hero + 2×2 visual tour, 4-layer Central Nervous System pitch (*Why SwarmCNS Exists*), Breakthrough Capabilities featuring Test Labs & Formal Verification, 60-second Quick Start, Ways to Use SwarmCNS, Platform Capabilities at a Glance, Essential CLI (6 daily commands), and Fair Source licensing + multi-agent provenance.
+  - Extracted zero-loss reference guides into [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) (complete CLI & least-privilege MCP profile reference), [`docs/DASHBOARD_TOUR.md`](docs/DASHBOARD_TOUR.md) (complete Dashboard visual tour & Demo Project showcase), and merged [`docs/INSTALLATION.md`](docs/INSTALLATION.md) (requirements, 10-IDE plugins, 6 marketplaces, MCP client presets, and safe upgrades).
+  - Added root [`llms.txt`](llms.txt) for 1-shot AI agent consumption and synchronized all **7 `docs/i18n/README.*.md`** translations (`zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with refreshed `cns-i18n-source-sha256` digests and expanded front-door invariant checks (`tests/test_readme_and_quickstart.py`).
+- **Version & Manifest Parity (`v2.2.2`):** Synchronized `2.2.2` across `framework/cns_version.py`, `swarmcns_pkg/__init__.py`, `pyproject.toml`, `server.json`, `.claude-plugin/`, `.cursor-plugin/`, `plugins/`, `examples/integrations/hermes-plugin-catalog-swarmcns.yaml`, `framework/cns_routing.py`, `llms.txt`, `README.md`, `QUICKSTART.md`, `docs/ARCHITECTURE.md`, `docs/PLATFORM_ARCHITECTURE_MAP.md`, `docs/VERIFICATION.md`, `framework/CNS_ASSISTANT_KNOWLEDGE.md`, `framework/cns_control.py`, and all `14` `docs/i18n/` front-door files.
+
+### Fixed
+- **CI Consult-Test Thread Timing Hardening (`tests/test_v1100_panel_and_autopilot.py`):** Hardened `test_autopilot_consult_clamping_fencing_and_private_redaction` against heavy `pytest-xdist` CPU contention on `ubuntu-latest` / Python 3.13 by synchronizing responder thread start with `threading.Event`, guarding `messages.jsonl` test injection with `cns_board.board_lock()`, and widening the clamped `consult_wait_seconds` margin (`1.5s -> 10.0s`) while keeping `<0.2s` fast-exit polling (`0.05s`) and identical monotonic clamping assertions.
+
 ## 2.2.1 — 2026-12-13
 
 **SwarmCNS™ (CNS) `v2.2.1` — Opt-In `$0` Self-Housekeeping (`cns housekeep`), Lock-Order AST Ratchet Parity, First-Class Supervised Presence Fields, SPDX License `DOC-02`/`DOC-03` Fix, Discussion `#8` Release Routing & Localized Cadence Pill.**

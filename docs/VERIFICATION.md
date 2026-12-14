@@ -61,6 +61,19 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.2.2 verification (Zero-Loss Front-Door `README.md` Redesign, `docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, Merged `docs/INSTALLATION.md`, `llms.txt`, 7-Language `docs/i18n/README.*.md` Sync & CI Consult-Test Timing Hardening)
+
+Verified 2026-12-13 on macOS (targeted regression + front-door docs/i18n/assistant/plugin/release/autopilot suites, static AST/i18n/brand/formal invariants, Lean 4 table check, and plugin upgrade dry-run):
+
+- **Targeted `v2.2.2` Regression & Parity Suite (`7` test files, `-k "not live_html"`):** `69 passed in 26.12s` across `tests/test_v1100_panel_and_autopilot.py` (including hardened `test_autopilot_consult_clamping_fencing_and_private_redaction`), `tests/test_readme_and_quickstart.py` (verifying `README.md` `204` lines, `docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md`, `llms.txt`, `docs/VERIFICATION.md`, `QUICKSTART.md`, and all `14` `docs/i18n/` SHA-256 sync headers + anchors + CLI fences), `tests/test_cns_assistant.py` (`CNS_VERSION == "2.2.2"`), `tests/test_ide_plugins_v120.py` (all plugin/package/marketplace manifest parity), `tests/test_ap2_ux_discoverability.py`, `tests/test_release_workflow.py`, and `tests/test_board_v062.py`.
+- **Static AST, Lean 4 Table Parity & Plugin Upgrade Checks:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`0` errors; `14`-locale UI parity, `14`-file `docs/i18n/` SHA-256 sync, brand-token & formal sync ratchets).
+  - `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check`: PASS (`0` drift).
+  - `/usr/bin/python3 scripts/install_plugin.py --target all --upgrade --dry-run`: PASS (`v2.2.2`).
+- **Untested limits in this worker release-sync pass:** Full 4-shard repository pytest sweep, `lake build`, `scripts/run_tlc.py`, `examples/advanced-test-lab/run_lab.py`, live `site serve` browser QA (`live_html` deselected), and live GitHub Actions CI / release tag workflow were not re-run in this branch-scoped worker pass (covered at the `v2.2.0`/`v2.2.1` baselines below and reserved for coordinator verification).
+
+---
+
 ## v2.2.1 verification (Opt-In `$0` Self-Housekeeping `cns housekeep` + 576-State Lean 4 Proof, Lock-Order AST Ratchet Parity, First-Class Supervised Presence Fields, SPDX License `DOC-02`/`DOC-03` Fix, Discussion `#8` Release Routing & Localized Cadence Pill)
 
 Verified 2026-12-13 on macOS (targeted regression + self-housekeeping + formal/MCP/docs/i18n/assistant test suites, static AST/i18n/brand/formal invariants, Lean 4 table check, Node JS syntax check, and plugin upgrade dry-run):

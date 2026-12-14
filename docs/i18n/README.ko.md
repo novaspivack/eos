@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: e096c69b22539624a857c8591c2b0f017390b72c57748937df91806ea85870ee -->
+<!-- cns-i18n-source-sha256: f15b2f0357c448fa274a835dda25f0203ff245bc1179d1e5a4fe2e9a35a20eb5 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 코딩 에이전트를 위한 중앙 신경계](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,11 @@ cns ui
 
 ---
 
-## `v2.2.1` 새로운 기능
+## `v2.2.2` 새로운 기능
 
-- **선택형 `$0` 자가 정리 엔진(`cns housekeep`):** 안전 경계(`post_checkpoint`, `post_gc`, `post_wave`)에서 삭제 없는 정리를 수행합니다 — 완료된 에픽 자동 종료, 만료된 예약 정리, 검색 인덱스 예열, 중복 제거 인테이크 카드 등록, 정책 이슈 소유자 에스컬레이션을 `576` 상태 Lean 4 게이트로 보호합니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **일급 감독 프레즌스 & 락 순서 래칫 정합성:** `autopilot` 프레즌스 필드를 `cns_board.record_presence()`의 단일 원자적 쓰기로 통합하고, 격리 락과 퓨즈 락을 정적 락 순서 래칫에 등록했습니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **SPDX `DOC-02`/`DOC-03` 수정 & GraphRAG 완성도:** Fair Source / SPDX 라이선스 문구의 오탐을 제거하고, 14개 언어로 보고 주기 배지를 현지화했으며, GraphRAG와 `cns find`의 증분 코퍼스 추적을 통일했습니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **제로 로스 `README.md` 개편 및 `llms.txt`:** `README.md`를 간결한 프론트 도어로 정비(`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, 통합 `docs/INSTALLATION.md`, 루트 [`llms.txt`](../../llms.txt), 7개 언어 `docs/i18n/README.*.md` 동기화)하고 CI consult 테스트 타이밍을 보강했습니다([`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)).
+- **선택형 `$0` 자가 정리 엔진(`cns housekeep`, `v2.2.1`):** 안전 경계(`post_checkpoint`, `post_gc`, `post_wave`)에서 삭제 없는 정리를 수행합니다 — 완료된 에픽 자동 종료, 만료된 예약 정리, 검색 인덱스 예열, 중복 제거 인테이크 카드 등록, 정책 이슈 소유자 에스컬레이션을 `576` 상태 Lean 4 게이트로 보호합니다([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **감독 프레즌스, SPDX 수정 & GraphRAG 완성도(`v2.2.1`):** `cns_board.record_presence()` 단일 원자적 쓰기, 격리/퓨즈 락 순서 래칫, SPDX `DOC-02`/`DOC-03` 오탐 제거, 14개 언어 보고 주기 배지, GraphRAG와 `cns find`의 증분 코퍼스 추적 통일([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 - **v2.2.0 Autopilot v2.2 & Wave Bridge 주요 사항:** 주기적 `$0` 상태 요약(`cns autopilot report` / `cns_autopilot_report`), 4단계 에스컬레이션 & 정체 워치독, 독성 격리, 원격 Git CAS 리스, `/cns-autopilot`, 자율성 레벨 0~5([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
 - **업데이트 구독(`updates.swarmcns.ai`):** **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)**에서 릴리스 알림과 Atom 피드를 구독하거나 **[CHANGELOG.md](../../CHANGELOG.md)**에서 전체 변경 이력을 확인하세요.
 
@@ -195,7 +195,7 @@ cns checkpoint --epic specs/EPIC_001_APP
 
 SwarmCNS는 Cursor, Claude Code, Codex, Antigravity를 넘나들며 약 **1,500만 줄의 에이전트 코드**를 작성한 실전 경험에서 태어났으며, 이후 SwarmCNS 자체로 멀티 IDE Metaswarm을 조율하며 개발되었습니다. **Nova Spivack**이 창시하고 유지보수하며 다음 에이전트들과 함께 구축되었습니다:
 
-1. **Antigravity** — `v0.1`부터 `v2.2.1`까지 코어 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈, 형식 검증 스위트를 주도한 주 구축자 겸 Metaswarm 오케스트레이터.
+1. **Antigravity** — `v0.1`부터 `v2.2.2`까지 코어 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈, 형식 검증 스위트를 주도한 주 구축자 겸 Metaswarm 오케스트레이터.
 2. **Claude Code** — 크로스 IDE 공동 개발, Theory & Reasoning 모듈 기여 및 멀티 세션 테스트.
 3. **Codex** — 크로스 IDE 조율 테스트, CLI 개선 및 코드 리뷰.
 4. **Grok Build (구 Cursor)** — 크로스 IDE 조율 테스트, 워크스페이스 통합 및 UI 반복 개선.

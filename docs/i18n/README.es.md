@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: e096c69b22539624a857c8591c2b0f017390b72c57748937df91806ea85870ee -->
+<!-- cns-i18n-source-sha256: f15b2f0357c448fa274a835dda25f0203ff245bc1179d1e5a4fe2e9a35a20eb5 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — El Sistema Nervioso Central para Agentes de Programación IA](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,11 @@ O pega el **[Prompt de Inicio](../../instructions/GET_STARTED_PROMPT.md)** en cu
 
 ---
 
-## Novedades en `v2.2.1`
+## Novedades en `v2.2.2`
 
-- **Auto-Mantenimiento `$0` Opcional (`cns housekeep`):** Limpieza sin borrados en puntos seguros (`post_checkpoint`, `post_gc`, `post_wave`) — cierra épicas entregadas, libera reservas caducadas, calienta índices de búsqueda, registra tarjetas deduplicadas y escala alertas de política bajo una compuerta Lean 4 de `576` estados ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **Presencia Supervisada de Primera Clase y Paridad de Locks:** Promueve campos `autopilot` a escrituras atómicas en `cns_board.record_presence()` y registra los locks de cuarentena y fusible en el trinquete estático de orden de locks ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
-- **Corrección SPDX `DOC-02`/`DOC-03` y GraphRAG Completo:** Evita falsos positivos en líneas Fair Source / SPDX, localiza la píldora de cadencia en los 14 idiomas del Dashboard y unifica el seguimiento incremental de GraphRAG y `cns find` ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **Rediseño Zero-Loss de `README.md` y `llms.txt`:** `README.md` simplificado como portada (`docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, `docs/INSTALLATION.md` unificado, [`llms.txt`](../../llms.txt) raíz y sincronización de 7 idiomas `docs/i18n/README.*.md`), más endurecimiento de tiempos en el test de consulta en CI ([`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)).
+- **Auto-Mantenimiento `$0` Opcional (`cns housekeep`, `v2.2.1`):** Limpieza sin borrados en puntos seguros (`post_checkpoint`, `post_gc`, `post_wave`) — cierra épicas entregadas, libera reservas caducadas, calienta índices, registra tarjetas deduplicadas y escala alertas bajo una compuerta Lean 4 de `576` estados ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
+- **Presencia Supervisada, Corrección SPDX y GraphRAG Completo (`v2.2.1`):** Escritura atómica única en `cns_board.record_presence()`, trinquetes de locks de cuarentena y fusible, corrección SPDX `DOC-02`/`DOC-03`, píldora de cadencia en 14 idiomas y seguimiento incremental unificado para GraphRAG y `cns find` ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 - **Destacados de v2.2.0 Autopilot v2.2 y Wave Bridge:** Resúmenes periódicos `$0` (`cns autopilot report` / `cns_autopilot_report`), matriz de escalación de 4 niveles, watchdog de bloqueo, cuarentena tóxica, leases CAS remotos, `/cns-autopilot` y Niveles 0–5 ([`CHANGELOG.md#220--2026-12-13`](../../CHANGELOG.md#220--2026-12-13)).
 - **Mantente al Día (`updates.swarmcns.ai`):** Suscríbete en **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** o revisa el historial completo en **[CHANGELOG.md](../../CHANGELOG.md)**.
 
@@ -195,7 +195,7 @@ Consulta cada subcomando, operación del tablero, sandbox y opciones MCP en la *
 
 SwarmCNS nació tras escribir cerca de **15 millones de líneas de código agéntico** entre Cursor, Claude Code, Codex y Antigravity — y evolucionó usando al propio SwarmCNS en Metaswarms multi-IDE sobre su propio repositorio. Creado y mantenido por **Nova Spivack**, con desarrollo colaborativo junto a:
 
-1. **Antigravity** — Constructor principal y orquestador Metaswarm desde `v0.1` hasta `v2.2.1`, impulsando el CLI en Git, servidor MCP, Dashboard local, módulos opcionales y verificación formal.
+1. **Antigravity** — Constructor principal y orquestador Metaswarm desde `v0.1` hasta `v2.2.2`, impulsando el CLI en Git, servidor MCP, Dashboard local, módulos opcionales y verificación formal.
 2. **Claude Code** — Co-desarrollo multi-IDE, contribuciones al módulo Theory & Reasoning y pruebas multisesión.
 3. **Codex** — Pruebas de coordinación multi-IDE, refinamiento CLI y revisiones de código.
 4. **Grok Build (antes Cursor)** — Pruebas de coordinación, integración en workspace e iteración de UI.

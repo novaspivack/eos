@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "swarmcns"
-version = "2.2.1"
+version = "2.2.2"
 description = "SwarmCNS (CNS) — the Central Nervous System for AI agents and swarms (like a CMS, for agents): Git-native coordination, verification, and MCP server."
 readme = "README.md"
 license = "FSL-1.1-ALv2"
