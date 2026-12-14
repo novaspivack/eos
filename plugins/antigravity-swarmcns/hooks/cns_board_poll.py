@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreInvocation hook: push unread SwarmCNS live board directives into turn context.
+"""Antigravity PreInvocation hook: ambient peer discovery, conflict radar, and live board directives.
 
 Pure Python 3 stdlib only (no PyYAML, no network, no subprocesses).
 Always fails open by outputting ``{}`` and exiting ``0`` on any error or non-SwarmCNS workspace.
@@ -7,17 +7,74 @@ Always fails open by outputting ``{}`` and exiting ``0`` on any error or non-Swa
 
 from __future__ import annotations
 
+import contextlib
+from datetime import datetime, timezone
 import json
 import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    _fcntl = None
 
 _MAX_SEEN_IDS = 200
 _MAX_INJECTED_DIRECTIVES = 5
 _MAX_BODY_CHARS = 500
+_MAX_AMBIENT_RADAR_CHARS = 450
+_DEFAULT_AMBIENT_TTL_SECONDS = 900
+
+_SESSION_ENV_KEYS: tuple[str, ...] = (
+    "CNS_SESSION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CLAUDE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "CURSOR_SESSION_ID",
+    "CURSOR_TRACE_ID",
+)
+
+
+def _utc_iso(ts: float) -> str:
+    return (
+        datetime.fromtimestamp(ts, tz=timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def _detect_tool(payload: dict[str, Any]) -> str:
+    raw = str(payload.get("tool") or payload.get("ide") or os.environ.get("CNS_TOOL") or "").strip().lower()
+    if raw:
+        return raw
+    if payload.get("conversationId") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
+        return "antigravity"
+    if os.environ.get("CLAUDE_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        return "claude"
+    if os.environ.get("CODEX_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"):
+        return "codex"
+    if os.environ.get("CURSOR_SESSION_ID") or os.environ.get("CURSOR_TRACE_ID"):
+        return "cursor"
+    return "antigravity"
+
+
+def _detect_session_id(payload: dict[str, Any]) -> str:
+    for key in ("conversationId", "conversation_id", "sessionId", "session_id"):
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for env_key in _SESSION_ENV_KEYS:
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    return "default"
 
 
 def _resolve_git_common_root(start_dir: Path) -> Path | None:
@@ -51,7 +108,6 @@ def _resolve_git_common_root(start_dir: Path) -> Path | None:
                                 if not common_git.is_absolute():
                                     common_git = gitdir / common_git
                                 return common_git.resolve().parent
-                        # Fallback: <repo>/.git/worktrees/<name>
                         if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
                             return gitdir.parent.parent.parent
                         return cur
@@ -59,6 +115,42 @@ def _resolve_git_common_root(start_dir: Path) -> Path | None:
         except OSError:
             continue
     return None
+
+
+def _is_cns_repo_root(repo_root: Path) -> bool:
+    """Return True if ``repo_root`` appears to be a SwarmCNS/EOS-managed repository."""
+    for rel in (
+        ".cns-board",
+        ".eos-board",
+        ".cns-local",
+        ".eos-local",
+        "cns",
+        "eos",
+    ):
+        try:
+            if (repo_root / rel).is_dir():
+                return True
+        except OSError:
+            pass
+    specs_dir = repo_root / "specs"
+    try:
+        if specs_dir.is_dir():
+            for child in specs_dir.iterdir():
+                if child.is_dir() and ((child / "_cns").is_dir() or (child / "_eos").is_dir()):
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def _resolve_board_dir_for_root(repo_root: Path) -> Path:
+    cns_b = repo_root / ".cns-board"
+    eos_b = repo_root / ".eos-board"
+    if cns_b.exists() or cns_b.is_symlink():
+        return cns_b
+    if eos_b.exists() or eos_b.is_symlink():
+        return eos_b
+    return cns_b
 
 
 def _discover_board_dirs(payload: dict[str, Any]) -> list[Path]:
@@ -271,12 +363,7 @@ def _discover_repo_roots(payload: dict[str, Any]) -> list[Path]:
         else:
             _add(p)
         for cand in (p, *p.parents):
-            if (
-                (cand / ".cns-local").is_dir()
-                or (cand / ".eos-local").is_dir()
-                or (cand / "cns" / "mandates.yaml").is_file()
-                or (cand / "eos" / "mandates.yaml").is_file()
-            ):
+            if _is_cns_repo_root(cand):
                 _add(cand)
                 break
     return roots
@@ -307,7 +394,7 @@ def _collect_unread_directives(bdir: Path, *, allow_governance_markers: bool = F
         if str(msg.get("approval_state") or "").strip().lower() == "rejected":
             continue
         kind = str(msg.get("kind") or "note").strip().lower()
-        if kind == "consult":
+        if kind in ("consult", "ambient_negotiate"):
             continue
         priority = str(msg.get("priority") or "normal").strip().lower()
         if kind != "directive" and priority not in ("high", "critical"):
@@ -316,6 +403,188 @@ def _collect_unread_directives(bdir: Path, *, allow_governance_markers: bool = F
             continue
         out.append(msg)
     return out
+
+
+@contextlib.contextmanager
+def _board_flock(bdir: Path) -> Iterator[None]:
+    bdir.mkdir(parents=True, exist_ok=True)
+    lock_file = bdir / ".board.lock"
+    with lock_file.open("a+", encoding="utf-8") as fh:
+        if _fcntl is not None:
+            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if _fcntl is not None:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+
+
+def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_raw = tempfile.mkstemp(prefix=".ambient.", suffix=".tmp", dir=str(path.parent))
+    tmp = Path(tmp_raw)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+            fh.flush()
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _ambient_heartbeat_and_inspect(
+    repo_root: Path,
+    *,
+    session_id: str,
+    agent: str,
+    tool: str,
+    seen_set: set[str],
+) -> tuple[str, list[str]]:
+    """Auto-heartbeat into ``ambient.json`` and return ``(radar_text, new_resolved_keys)``."""
+    bdir = _resolve_board_dir_for_root(repo_root)
+    now = time.time()
+    now_iso = _utc_iso(now)
+    new_resolved_keys: list[str] = []
+
+    with _board_flock(bdir):
+        amb_path = bdir / "ambient.json"
+        read_path = amb_path
+        if not read_path.is_file():
+            legacy_amb = repo_root / ".eos-board" / "ambient.json"
+            if legacy_amb.is_file():
+                read_path = legacy_amb
+        doc = _safe_load_json_dict(read_path)
+        if not doc:
+            doc = {
+                "schema_version": 1,
+                "updated_at": now_iso,
+                "next_conflict_seq": 1,
+                "sessions": {},
+                "leases": {},
+                "conflicts": {},
+            }
+        sessions = doc.get("sessions") if isinstance(doc.get("sessions"), dict) else {}
+        leases = doc.get("leases") if isinstance(doc.get("leases"), dict) else {}
+        conflicts = doc.get("conflicts") if isinstance(doc.get("conflicts"), dict) else {}
+
+        # Prune expired sessions and leases.
+        for sid_k in [
+            k
+            for k, v in sessions.items()
+            if not isinstance(v, dict)
+            or float(v.get("expires_at_ts") or 0.0) <= now
+            or float(v.get("ttl_seconds") or 0) <= 0
+        ]:
+            sessions.pop(sid_k, None)
+        for lid_k in [
+            k
+            for k, v in leases.items()
+            if not isinstance(v, dict)
+            or float(v.get("expires_at_ts") or 0.0) <= now
+            or float(v.get("ttl_seconds") or 0) <= 0
+            or k not in sessions
+        ]:
+            leases.pop(lid_k, None)
+
+        existing = sessions.get(session_id) if isinstance(sessions.get(session_id), dict) else {}
+        created_ts = float(existing.get("created_ts") or now)
+        created_at = str(existing.get("created_at") or _utc_iso(created_ts))
+        sessions[session_id] = {
+            "session_id": session_id,
+            "agent": agent,
+            "tool": tool,
+            "intent": str(existing.get("intent") or ""),
+            "paths": list(existing.get("paths") or []),
+            "branch": str(existing.get("branch") or ""),
+            "host": str(existing.get("host") or os.uname().nodename.split(".", 1)[0]),
+            "created_at": created_at,
+            "created_ts": created_ts,
+            "last_seen": now_iso,
+            "last_seen_ts": now,
+            "ttl_seconds": _DEFAULT_AMBIENT_TTL_SECONDS,
+            "expires_at_ts": now + _DEFAULT_AMBIENT_TTL_SECONDS,
+        }
+        doc["sessions"] = sessions
+        doc["leases"] = leases
+        doc["conflicts"] = conflicts
+        doc["updated_at"] = now_iso
+        _atomic_write_json(amb_path, doc)
+
+    peers = [
+        v
+        for k, v in sorted(sessions.items(), key=lambda kv: (float(kv[1].get("created_ts") or 0.0), kv[0]))
+        if k != session_id
+    ]
+    escalated: list[dict[str, Any]] = []
+    negotiating: list[dict[str, Any]] = []
+    resolved_unseen: list[dict[str, Any]] = []
+
+    for cid in sorted(conflicts):
+        c = conflicts[cid]
+        if not isinstance(c, dict):
+            continue
+        st = str(c.get("status") or "").strip().lower()
+        if st == "escalated":
+            escalated.append(c)
+        elif st == "negotiating":
+            negotiating.append(c)
+        elif st == "resolved":
+            rkey = f"amb_resolved:{cid}:{c.get('resolved_at') or ''}"
+            if rkey not in seen_set:
+                resolved_unseen.append(c)
+                new_resolved_keys.append(rkey)
+
+    if not peers and not escalated and not negotiating and not resolved_unseen:
+        return "", []
+
+    parts: list[str] = []
+    if peers:
+        peer_bits: list[str] = []
+        for p in peers[:3]:
+            label = str(p.get("agent") or p.get("session_id") or "peer")
+            ptool = str(p.get("tool") or "").strip()
+            tag = f"{label}({ptool})" if ptool else label
+            ppaths = [str(x) for x in (p.get("paths") or []) if str(x)]
+            if ppaths:
+                shown = ",".join(ppaths[:2])
+                if len(ppaths) > 2:
+                    shown += f"+{len(ppaths) - 2}"
+                peer_bits.append(f"{tag}:[{shown}]")
+            else:
+                peer_bits.append(tag)
+        extra = f" +{len(peers) - 3} more" if len(peers) > 3 else ""
+        parts.append(f"Peers({len(peers)}): {'; '.join(peer_bits)}{extra}")
+
+    for c in escalated[:2]:
+        cid = str(c.get("conflict_id") or "CONFLICT")
+        spokes_sid = str(c.get("spokesperson_session_id") or "")
+        spokes_agent = str(c.get("spokesperson_agent") or spokes_sid)
+        if spokes_sid == session_id:
+            parts.append(f"{cid} ESCALATED [YOU=SPOKESPERSON ask user once]")
+        else:
+            parts.append(f"{cid} ESCALATED [HOLD; {spokes_agent} asking user]")
+
+    for c in negotiating[:2]:
+        cid = str(c.get("conflict_id") or "CONFLICT")
+        cpaths = ",".join(str(x) for x in (c.get("paths") or [])[:2])
+        parts.append(f"{cid} NEGOTIATING ({cpaths or 'shared'})")
+
+    for c in resolved_unseen[:1]:
+        cid = str(c.get("conflict_id") or "CONFLICT")
+        ans = str(c.get("answer") or "").strip().replace("\n", " ")
+        if len(ans) > 80:
+            ans = ans[:77] + "..."
+        parts.append(f"{cid} RESOLVED: {ans}")
+
+    radar = "[CNS AMBIENT] " + " | ".join(parts)
+    if len(radar) > _MAX_AMBIENT_RADAR_CHARS:
+        radar = radar[: _MAX_AMBIENT_RADAR_CHARS - 3].rstrip() + "..."
+    return radar, new_resolved_keys
 
 
 def _state_file_path(conversation_id: str) -> Path:
@@ -357,34 +626,46 @@ def _save_seen_ids(path: Path, seen_ids: list[str]) -> None:
         pass
 
 
-def _format_system_message(directives: list[dict[str, Any]], *, board_dir_name: str = ".cns-board") -> str:
-    shown = directives[-_MAX_INJECTED_DIRECTIVES:]
-    lines = [
-        "[CNS LIVE BOARD DIRECTIVE — automatic plugin hook]",
-        f"{len(directives)} new unread directive(s) on {board_dir_name}/:",
-    ]
-    for msg in shown:
-        mid = str(msg.get("id") or "")
-        prio = str(msg.get("priority") or "normal").upper()
-        frm = str(msg.get("from_agent") or "unknown")
-        to = str(msg.get("to") or "@all")
-        epic = str(msg.get("epic") or "").strip()
-        epic_tag = f" [{epic}]" if epic else ""
-        body = str(msg.get("message") or "").strip().replace("\r\n", "\n").replace("\n", " ")
-        if len(body) > _MAX_BODY_CHARS:
-            body = body[: _MAX_BODY_CHARS - 3] + "..."
-        lines.append(f"- [{mid}] ({prio}) from {frm} -> {to}{epic_tag}: {body}")
+def _format_system_message(
+    directives: list[dict[str, Any]],
+    *,
+    board_dir_name: str = ".cns-board",
+    ambient_radars: list[str] | None = None,
+) -> str:
+    sections: list[str] = []
+    if ambient_radars:
+        sections.extend(ambient_radars)
 
-    last_id = str(directives[-1].get("id") or "")
-    lines.extend(
-        [
-            "Act on or acknowledge these directive(s):",
-            f"- Reply: python3 cns/epic.py board post --from coordinator --kind answer --reply-to {last_id} --message \"<response>\"",
-            f"- Acknowledge: python3 cns/epic.py board ack --agent coordinator --up-to {last_id}",
-            "(Use `framework/epic.py` instead of `cns/epic.py` inside the SwarmCNS source repo.)",
+    if directives:
+        shown = directives[-_MAX_INJECTED_DIRECTIVES:]
+        lines = [
+            "[CNS LIVE BOARD DIRECTIVE — automatic plugin hook]",
+            f"{len(directives)} new unread directive(s) on {board_dir_name}/:",
         ]
-    )
-    return "\n".join(lines)
+        for msg in shown:
+            mid = str(msg.get("id") or "")
+            prio = str(msg.get("priority") or "normal").upper()
+            frm = str(msg.get("from_agent") or "unknown")
+            to = str(msg.get("to") or "@all")
+            epic = str(msg.get("epic") or "").strip()
+            epic_tag = f" [{epic}]" if epic else ""
+            body = str(msg.get("message") or "").strip().replace("\r\n", "\n").replace("\n", " ")
+            if len(body) > _MAX_BODY_CHARS:
+                body = body[: _MAX_BODY_CHARS - 3] + "..."
+            lines.append(f"- [{mid}] ({prio}) from {frm} -> {to}{epic_tag}: {body}")
+
+        last_id = str(directives[-1].get("id") or "")
+        lines.extend(
+            [
+                "Act on or acknowledge these directive(s):",
+                f"- Reply: python3 cns/epic.py board post --from coordinator --kind answer --reply-to {last_id} --message \"<response>\"",
+                f"- Acknowledge: python3 cns/epic.py board ack --agent coordinator --up-to {last_id}",
+                "(Use `framework/epic.py` instead of `cns/epic.py` inside the SwarmCNS source repo.)",
+            ]
+        )
+        sections.append("\n".join(lines))
+
+    return "\n\n".join(sections)
 
 
 def run_hook(stdin_text: str) -> dict[str, Any]:
@@ -398,8 +679,47 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         return {}
 
+    session_id = _detect_session_id(payload)
+    tool = _detect_tool(payload)
+    agent = str(payload.get("agent") or os.environ.get("CNS_AGENT") or f"{tool}-{session_id[:8]}").strip()
+
+    seen_path = _state_file_path(session_id)
+    seen_ids = _load_seen_ids(seen_path)
+    seen_set = set(seen_ids)
+
     board_dirs = _discover_board_dirs(payload)
     repo_roots = _discover_repo_roots(payload)
+
+    # Auto-heartbeat into ambient.json for detected CNS repos and gather compact radar.
+    ambient_radars: list[str] = []
+    ambient_seen_updates: list[str] = []
+    cns_roots: list[Path] = []
+    seen_cns: set[Path] = set()
+    for rr in repo_roots:
+        if _is_cns_repo_root(rr) and rr not in seen_cns:
+            seen_cns.add(rr)
+            cns_roots.append(rr)
+    for bdir in board_dirs:
+        b_root = bdir.parent.resolve()
+        if b_root not in seen_cns:
+            seen_cns.add(b_root)
+            cns_roots.append(b_root)
+
+    for cns_root in cns_roots:
+        try:
+            radar_text, new_res_keys = _ambient_heartbeat_and_inspect(
+                cns_root,
+                session_id=session_id,
+                agent=agent,
+                tool=tool,
+                seen_set=seen_set,
+            )
+            if radar_text:
+                ambient_radars.append(radar_text)
+            ambient_seen_updates.extend(new_res_keys)
+        except OSError:
+            pass
+
     gov_by_root: dict[Path, tuple[bool, list[dict[str, Any]], dict[str, Any]]] = {}
     for rr in repo_roots:
         gov_by_root[rr] = _is_governance_or_decision_active(rr)
@@ -444,16 +764,8 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
                 }
             )
 
-    if not unread_directives:
-        return {}
-
-    conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "default")
-    seen_path = _state_file_path(conv_id)
-    seen_ids = _load_seen_ids(seen_path)
-    seen_set = set(seen_ids)
-
     new_directives = [m for m in unread_directives if str(m.get("id") or "") not in seen_set]
-    if not new_directives:
+    if not new_directives and not ambient_radars:
         return {}
 
     updated_seen = list(seen_ids)
@@ -462,14 +774,23 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
         if mid and mid not in seen_set:
             updated_seen.append(mid)
             seen_set.add(mid)
-    _save_seen_ids(seen_path, updated_seen)
+    for rkey in ambient_seen_updates:
+        if rkey and rkey not in seen_set:
+            updated_seen.append(rkey)
+            seen_set.add(rkey)
+    if updated_seen != seen_ids:
+        _save_seen_ids(seen_path, updated_seen)
 
     board_label = board_dirs[0].name if board_dirs else ".cns-board"
     return {
         "injectSteps": [
             {
                 "systemMessage": {
-                    "systemMessage": _format_system_message(new_directives, board_dir_name=board_label),
+                    "systemMessage": _format_system_message(
+                        new_directives,
+                        board_dir_name=board_label,
+                        ambient_radars=ambient_radars,
+                    ),
                 }
             }
         ]
