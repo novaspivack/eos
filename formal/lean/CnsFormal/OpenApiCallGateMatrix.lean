@@ -763,7 +763,7 @@ theorem unregistered_always_denied
     isAllowed (evaluateOpenApiCallGate false hostAllowlisted schemeSafe effectClass executeRequested mutationPolicyAllowed humanApproved authSecretFromEnvOnly) = false ∧
     isExecute (evaluateOpenApiCallGate false hostAllowlisted schemeSafe effectClass executeRequested mutationPolicyAllowed humanApproved authSecretFromEnvOnly) = false := by
   rw [table_matches_model]
-  cases effectClass <;> rfl
+  simp [evalOpenApiCallGateModel, isAllowed, isExecute]
 
 /-- Non-allowlisted hosts (`hostAllowlisted = false`) are ALWAYS denied. -/
 theorem non_allowlisted_host_always_denied
@@ -772,7 +772,7 @@ theorem non_allowlisted_host_always_denied
     isAllowed (evaluateOpenApiCallGate specRegistered false schemeSafe effectClass executeRequested mutationPolicyAllowed humanApproved authSecretFromEnvOnly) = false ∧
     isExecute (evaluateOpenApiCallGate specRegistered false schemeSafe effectClass executeRequested mutationPolicyAllowed humanApproved authSecretFromEnvOnly) = false := by
   rw [table_matches_model]
-  cases specRegistered <;> cases effectClass <;> decide
+  cases specRegistered <;> simp [evalOpenApiCallGateModel, isAllowed, isExecute]
 
 /-- Unsafe schemes (`schemeSafe = false`) are ALWAYS denied. -/
 theorem unsafe_scheme_always_denied
@@ -781,7 +781,7 @@ theorem unsafe_scheme_always_denied
     isAllowed (evaluateOpenApiCallGate specRegistered hostAllowlisted false effectClass executeRequested mutationPolicyAllowed humanApproved authSecretFromEnvOnly) = false ∧
     isExecute (evaluateOpenApiCallGate specRegistered hostAllowlisted false effectClass executeRequested mutationPolicyAllowed humanApproved authSecretFromEnvOnly) = false := by
   rw [table_matches_model]
-  cases specRegistered <;> cases hostAllowlisted <;> cases effectClass <;> decide
+  cases specRegistered <;> cases hostAllowlisted <;> simp [evalOpenApiCallGateModel, isAllowed, isExecute]
 
 /-- Non-env-var auth configs (`authSecretFromEnvOnly = false`) are ALWAYS denied. -/
 theorem non_env_auth_always_denied
@@ -790,7 +790,7 @@ theorem non_env_auth_always_denied
     isAllowed (evaluateOpenApiCallGate specRegistered hostAllowlisted schemeSafe effectClass executeRequested mutationPolicyAllowed humanApproved false) = false ∧
     isExecute (evaluateOpenApiCallGate specRegistered hostAllowlisted schemeSafe effectClass executeRequested mutationPolicyAllowed humanApproved false) = false := by
   rw [table_matches_model]
-  cases specRegistered <;> cases hostAllowlisted <;> cases schemeSafe <;> cases effectClass <;> decide
+  cases specRegistered <;> cases hostAllowlisted <;> cases schemeSafe <;> simp [evalOpenApiCallGateModel, isAllowed, isExecute]
 
 /-- Dry-run (`executeRequested = false`) is ALWAYS safe (`dry_run_preview`, `isExecute = false`) for valid preconditions. -/
 theorem dry_run_always_safe_for_valid_ops
@@ -800,7 +800,7 @@ theorem dry_run_always_safe_for_valid_ops
     isDryRun (evaluateOpenApiCallGate true true true effectClass false mutationPolicyAllowed humanApproved true) = true ∧
     isExecute (evaluateOpenApiCallGate true true true effectClass false mutationPolicyAllowed humanApproved true) = false := by
   rw [table_matches_model]
-  cases effectClass <;> decide
+  simp [evalOpenApiCallGateModel, isDryRun, isExecute]
 
 /-- Irreversible operations (`DELETE` etc.) ALWAYS require `humanApproved = true`, even when `mutationPolicyAllowed = true`. -/
 theorem irreversible_always_requires_human_approved
