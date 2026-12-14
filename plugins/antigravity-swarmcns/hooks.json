@@ -21,5 +21,19 @@
         ]
       }
     ]
+  },
+  "cns-ambient-edit-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|create_file|Edit|Write|CreateFile",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/cns_edit_guard.py",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
   }
 }
