@@ -1,0 +1,308 @@
+# SwarmCNS™ CLI Reference
+
+Complete command-line and MCP profile reference for **SwarmCNS™ (`CNS`)** (`cns` / `swarmcns` / `python3 cns/epic.py`). Your coding agents run most card lifecycle commands automatically once wired to `cns/CNS_AGENT_RULES.md`; use this reference to launch Dashboards, inspect or steer work, run health and security checks, manage Metaswarms, or script automations.
+
+## Table of Contents
+
+1. [Dashboard, Multi-Repo Portfolio & Public Export](#dashboard-multi-repo-portfolio--public-export)
+2. [Epic & Card Lifecycle (What Agents Run Automatically)](#epic--card-lifecycle-what-agents-run-automatically)
+3. [Templates, Blueprints & Owner Inbox](#templates-blueprints--owner-inbox)
+4. [Metaswarm Board, Reservations, Pause / Resume & Crash Recovery](#metaswarm-board-reservations-pause--resume--crash-recovery)
+5. [Health Checks, Validation, Rule Linting & Upgrades](#health-checks-validation-rule-linting--upgrades)
+6. [Zero-Trust Security, Device Budgets, Sandbox & Team Governance](#zero-trust-security-device-budgets-sandbox--team-governance)
+7. [Native MCP Server, Master Orchestrator & Optional Modules](#native-mcp-server-master-orchestrator--optional-modules)
+8. [Least-Privilege MCP Profiles & Tool Tiers](#least-privilege-mcp-profiles--tool-tiers)
+
+---
+
+## Dashboard, Multi-Repo Portfolio & Public Export
+
+```sh
+# Launch read-only or writable local Dashboard (strictly loopback 127.0.0.1)
+python3 cns/epic.py site serve --port 8765
+python3 cns/epic.py site serve --writable --port 8765
+
+# Serve multiple repositories in one Multi-Repo Portfolio switcher
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+
+# Build a static single-file HTML snapshot, zero-CDN build replay + SVG card, or allowlist-only Public Progress Portal
+python3 cns/epic.py site build --out .cns-site/index.html
+python3 cns/epic.py replay --out .cns-site/build-replay.html --svg-out .cns-site/build-replay.svg
+python3 cns/epic.py site export-public --out ./public-status --with-embed
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Epic & Card Lifecycle (What Agents Run Automatically)
+
+```sh
+# Bootstrap a new epic, recall related history, or inspect what is ready right now
+python3 cns/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 cns/epic.py recall "auth token" --limit 12
+python3 cns/epic.py find --status open --epics --json
+python3 cns/epic.py find "auth token" --status open --severity P0 --json
+python3 cns/epic.py bug --repo /path/to/repo --title "Fix crash on reload" --severity P0 --scope "Repro steps" --json
+python3 cns/epic.py ready --epic specs/EPIC_001_APP
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP
+
+# Create work cards, first-class bugs, or renumber offline duplicate IDs
+python3 cns/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 cns/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 cns/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+
+# Atomically claim with declared file ownership (optionally spawning a sibling worktree), comment, rewind, release, promote backlog items, and checkpoint
+python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py worktree list
+python3 cns/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
+python3 cns/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 cns/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Templates, Blueprints & Owner Inbox
+
+```sh
+# Browse and apply built-in card templates (crucible, formal-verify, cold-eye-align, visual-qa, ...)
+python3 cns/epic.py template list
+python3 cns/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+
+# Browse and stamp atomic multi-card loop blueprints (hardened-epic, product-onramp, breakthrough-discovery, dialectical-panel, ...)
+python3 cns/epic.py blueprint list
+python3 cns/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 cns/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 cns/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
+
+# Opt into composable workflows, named agent teams, dialectical panels with human seats, bounded loops & $0 methodology recommendations
+python3 cns/epic.py teams list
+python3 cns/epic.py workflow list
+python3 cns/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 cns/epic.py panel formats --json
+python3 cns/epic.py methodology list --json
+python3 cns/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
+
+# Queue, triage, or acknowledge human directives & external intake (_cns/OWNER_INBOX.md + Stream #1 Inbox)
+python3 cns/epic.py inbox list --epic specs/EPIC_001_APP
+python3 cns/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 cns/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+python3 cns/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
+python3 cns/epic.py intake sync-email --dry-run --stdin
+python3 cns/epic.py intake routes --json
+python3 cns/epic.py intake render-worker --domain example.com
+python3 cns/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
+
+```sh
+# Check live presence, read/search board threads, and post cross-IDE or direct-to-epic messages
+python3 cns/epic.py board status
+python3 cns/epic.py board presence
+python3 cns/epic.py board read --limit 20
+python3 cns/epic.py board search "schema"
+python3 cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py wait-card S1-01 --epic specs/EPIC_001_APP --timeout 120
+
+# Atomically reserve not-yet-created epic numbers, card IDs, or file paths
+python3 cns/epic.py board reserve epic --agent antigravity-coord
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reservations
+python3 cns/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+
+# Emergency Pause / Resume, reactive pause wait, non-destructive board archive & Git sync
+python3 cns/epic.py board pause --message "Hold for schema review"
+python3 cns/epic.py board watch --agent antigravity-1 --timeout 60
+python3 cns/epic.py board resume --message "Schema approved"
+python3 cns/epic.py board archive --confirm --reason "End of Wave 1"
+python3 cns/epic.py board sync
+
+# Inspect stalled locks (read-only), view bounded dirty worktree diffs, or sweep crashed locks (use `doctor --fix-stale-locks` for stale .git/*.lock)
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py diff S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py sentinel check wave-1
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Health Checks, Validation, Rule Linting & Upgrades
+
+```sh
+# Post-Upgrade Doctor (`DOC-01`..`DOC-21`, read-only by default; opt-in --fix / --fix-gitignore / --clean-junk / --fix-stale-locks / --ack), non-destructive Shipped GC, and opt-in Self-Housekeeping
+python3 cns/epic.py doctor
+python3 cns/epic.py doctor --fix
+python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
+python3 cns/epic.py doctor --ack
+python3 cns/epic.py gc --shipped --dry-run
+python3 cns/epic.py housekeep --dry-run
+
+# Release Playbook automation (when modules/releases is installed)
+python3 cns/epic.py rel init-playbook --profile standard --json
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+
+# Policy Studio, Layer 0.5 AI Constitution, Blocking Decisions, Knowledge Factory, Wait-Human & Reversible Archive
+python3 cns/epic.py mandate templates --json
+python3 cns/epic.py mandate constitution --json
+python3 cns/epic.py decide list --status pending --json
+python3 cns/epic.py knowledge check --epic specs/EPIC_001_APP --json
+python3 cns/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
+python3 cns/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+
+# Destructive-command guard, edit freeze, skill context-bill & cross-platform background services
+python3 cns/epic.py guard check-cmd "pytest -q" --json
+python3 cns/epic.py guard freeze src/ --reason "Focused fix"
+python3 cns/epic.py guard unfreeze
+python3 cns/epic.py skills context-bill --json
+python3 cns/epic.py service render --json
+
+# Strict epic validation, PR Proof Gate, opt-in Plan/QA gates, receipts, evidence freshness, backlog reconciliation, privacy checks, dependency hygiene & rule linter
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 cns/epic.py check-pr --strict
+python3 cns/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py deps list
+python3 cns/epic.py deps check --scan-imports
+python3 cns/epic.py digest --weekly --days 7
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
+python3 cns/epic.py sim-lab --json
+python3 cns/cns_sim.py --suite extended --json
+python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py stale --backfill
+python3 cns/epic.py check-privacy --strict
+python3 cns/epic.py privacy posture --json
+python3 cns/epic.py audit-public --strict --json
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
+python3 cns/epic.py new --private --auto-id --title "Capture note" --scope "Draft" --acceptance "Reviewed" --json
+python3 cns/epic.py backlog hygiene --json
+python3 cns/epic.py bulk --all-epics --json
+python3 cns/epic.py personas catalog --json
+python3 cns/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 cns/epic.py check-rules --strict
+
+# 10-second repo onboarding, install/upgrade, or refresh your global trusted CLI (~/.cns/trusted/)
+python3 cns/epic.py init --dry-run
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Zero-Trust Security, Device Budgets, Sandbox & Team Governance
+
+```sh
+# Verify any external repo from your read-only Global Trusted CLI BEFORE opening it in an AI IDE
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
+
+# Inspect trust policy, device hardware profile, live Terminal Control Room, FinOps leaderboard & ingestion, and Docker sandbox
+~/.cns/bin/cns trust status --repo /path/to/external-repo
+~/.cns/bin/cns device detect
+python3 cns/epic.py top --once --json
+python3 cns/epic.py top --portfolio --once --plain
+~/.cns/bin/cns usage show --repo /path/to/your-repo
+~/.cns/bin/cns usage show --card S1-01 --repo /path/to/your-repo
+python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
+python3 cns/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
+python3 cns/epic.py usage leaderboard --share-card
+python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+~/.cns/bin/cns sandbox status --repo /path/to/external-repo
+~/.cns/bin/cns sandbox reviewer --dry-run --repo /path/to/external-repo
+
+# Optional remote Git CAS leases (disabled by default; enable via leases.remote_enabled: true)
+python3 cns/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+
+# Multi-user invites, contributor applications, and member management
+python3 cns/epic.py team invite --github bob --handle bob --role member
+python3 cns/epic.py team applications
+python3 cns/epic.py team kick bob --reason "Rotating access"
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Native MCP Server, Master Orchestrator & Optional Modules
+
+```sh
+# Print least-privilege MCP config for Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, OpenClaw, or VS Code, or serve stdio
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --profile cos
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
+
+# Master Orchestrator outer loop (status, policy ceiling, watchdog tick, adjudication, Skeptic QA)
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator skeptic --solo --json
+
+# Optional modules (when enabled via --with-module), Autopilot/Reflex/Skills/ACP, signed webhooks, IDE plugins & UI highlight decks
+python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot report --since 24h --history 10 --json
+python3 cns/epic.py autopilot unquarantine --all --json
+python3 cns/epic.py autopilot budget --json
+python3 cns/epic.py reflex eval --dry-run --json
+python3 cns/epic.py skills list --json
+python3 cns/epic.py skills catalog list --json
+python3 cns/epic.py models status --json
+python3 cns/epic.py personas list --json
+python3 cns/epic.py kill-switch status --json
+python3 cns/epic.py acp serve --mode readonly --exclude-private
+python3 cns/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --dry-run
+python3 cns/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 cns/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
+python3 cns/epic.py gh check-pr --strict
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 cns/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity --dry-run
+python3 cns/epic.py lean status --epic specs/EPIC_001_LEN
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py ops due --days 14
+python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Least-Privilege MCP Profiles & Tool Tiers
+
+Every MCP tool call passes through a Lean 4–verified profile gate ([Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)):
+
+| Profile | Permitted Tool Tiers | Intended Role |
+| :--- | :--- | :--- |
+| **`core`** *(cns-mcp default)* | `read` (`10`) + `inbox_write` (`2`) + `cos_write` (`6`) + `execution_claim` (`2`) | Compact default MCP surface (`20` tools via `CORE_PROFILE_TOOLS`: status/ready/read/search/recall/board/validate/proof/verify/trust, `cns_intake_add`/`cns_intake_resolve`, card/bug/comment/inbox/board/checkpoint, and `cns_claim`/`cns_release`; pass `--profile cos` for `71` or `--profile full` for `73` tools) |
+| **`readonly`** | `read` (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_autopilot_report`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_housekeep_plan`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`) plus `8` privacy-filtered `cns://` resources | Status dashboards, one-call Autopilot digests (`cns_autopilot_report`), `O(N)` GraphRAG recall (`cns_recall_related`), backlog hygiene, bulk & self-housekeeping dry-run previews (`cns_backlog_hygiene`, `cns_bulk_preview`, `cns_housekeep_plan`), personas/teams/workflows inspection (`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), model router inspection (`cns_models_status`), cross-repo status (`cns_cross_repo_status`), `L0..L4` policy checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills/catalog inspection, PR Proof Readiness, linked worktree inspection, FinOps leaderboard, dirty worktree diff inspection, webhook status, rule/sentinel/orchestrator watchdogs, and read-only audits (`35` tools) |
+| **`owner_readonly`** | `read` (same `35` read-tier tools) plus owner-authorized private-stream access & `8` `cns://` resources | Remote personal assistants over hardened loopback HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel (`35` tools; zero writes) |
+| **`inbox_only`** | `inbox_write` (`cns_intake_add`, creator-scoped `cns_intake_resolve`; zero `cns://` resources) | Blind external intake & creator-scoped reply closure (Cloudflare Email Worker, `support@swarmcns.ai` back office, social/community bots, Google Workspace Gemini, webhook relays) — zero repo-read surface (`2` tools) |
+| **`cos`** *(plugin preset)* | `read` + `cos_write` + `inbox_write` (`36` orchestration & intake write tools) | Chief of Staff orchestration — carding work, blind intake & closure, quarantined skill proposals, atomic backlog promotion, opt-in `$0` self-housekeeping (`cns_housekeep_run`), worktree GC, archive/rewind/trash, inbox directives, board messages, pause/resume, `<= 5s` kill-switch, policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, Owner Email-to-CoS, sentinels, conflict adjudication, and Skeptic QA (`71` tools) |
+| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | Execution agents inside an authorized workspace (`73` tools; MCP `2025-06-18` `ToolAnnotations` with `openWorldHint` + `structuredContent`, typed `effect_class` + `outcome_state`, and all safety, constitutional, and quota gates enforced) |
+
+- **User-registered & hardened loopback HTTP:** Always register SwarmCNS MCP in your personal client config pointing at `~/.cns/bin/cns` — never auto-run `.mcp.json` from an untrusted repository (`cns doctor` / `cns guard` warn when sibling `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas). For remote personal assistants, run `cns mcp serve --transport http` (strict loopback binding + `0o600` SHA-256 bearer tokens + `60 req/min` rate limits).
+- **Human-only constitutional & security escapes stay off-limits:** Destructive trash purges, policy activations, mandate steers, human decision resolutions/rollbacks, Skeptic overrides, external skill admissions, live outbound email/GitHub sends, sandbox opt-outs, quota overrides, dangerous-card approvals, and team kicks are omitted from `tools/list` and unconditionally denied across all `6` profiles (see [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+
+[↑ Back to Top](#table-of-contents)

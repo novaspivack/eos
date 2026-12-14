@@ -1,19 +1,22 @@
 # SwarmCNS™ Installation & Upgrade Guide
 
-This guide covers installing **SwarmCNS** into a new or existing Git repository, wiring your AI agent rules, enabling optional domain modules, and performing safe upgrades. It is written for developers and team leads setting up SwarmCNS locally on macOS or Linux.
+This guide covers installing **SwarmCNS™ (`CNS`)** into a new or existing Git repository, connecting official IDE plugins and MCP clients, wiring your AI agent rules, enabling optional domain modules, and performing safe upgrades on macOS or Linux.
 
 ## Table of Contents
 
 1. [Requirements](#requirements)
-2. [Run Directly From the SwarmCNS Checkout](#run-directly-from-the-swarmcns-checkout)
-3. [Install SwarmCNS Into Your Project](#install-swarmcns-into-your-project)
-4. [Wire Agent Instructions (Required)](#wire-agent-instructions-required)
-5. [Configure Repo Identity & Create Your First Epic](#configure-repo-identity--create-your-first-epic)
-6. [Install the Global Trusted CLI (External Repos & Multi-User Teams)](#install-the-global-trusted-cli-external-repos--multi-user-teams)
-7. [Upgrade Safely & Uninstall Policy](#upgrade-safely--uninstall-policy)
-8. [Optional Modules](#optional-modules)
-9. [Optional Automated GitHub Actions CI](#optional-automated-github-actions-ci)
-10. [Optional Worktree Examples](#optional-worktree-examples)
+2. [10-Second PyPI / `uvx` Onboarding or 1-Prompt Setup](#10-second-pypi--uvx-onboarding-or-1-prompt-setup)
+3. [Run Directly From the SwarmCNS Checkout](#run-directly-from-the-swarmcns-checkout)
+4. [Install SwarmCNS Into Your Project (`install.py`)](#install-swarmcns-into-your-project-installpy)
+5. [Wire Agent Instructions, Rules & Terminal Allowlists (Required)](#wire-agent-instructions-rules--terminal-allowlists-required)
+6. [Official IDE Plugins vs. Repo Install (Zero Conflict)](#official-ide-plugins-vs-repo-install-zero-conflict)
+7. [Supported MCP Clients & 1-Command Client Setup](#supported-mcp-clients--1-command-client-setup)
+8. [Configure Repo Identity & Create Your First Epic](#configure-repo-identity--create-your-first-epic)
+9. [Install the Global Trusted CLI (External Repos & Multi-User Teams)](#install-the-global-trusted-cli-external-repos--multi-user-teams)
+10. [Safe Upgrades & Uninstall Policy](#safe-upgrades--uninstall-policy)
+11. [Optional Modules, Blueprints & Composable Stacks](#optional-modules-blueprints--composable-stacks)
+12. [Optional Automated GitHub Actions CI](#optional-automated-github-actions-ci)
+13. [Optional Worktree Examples](#optional-worktree-examples)
 
 ---
 
@@ -25,7 +28,28 @@ Before installing SwarmCNS, verify that your workstation meets these three prere
 - **Python 3.10+ and `PyYAML`:** `PyYAML` (`requirements.txt`) is the only runtime dependency (`pytest` in `requirements-dev.txt` is only for running SwarmCNS's own test suite). Use a virtual environment or named Conda environment, and never run Python with `-O` (schema checks rely on `assert` statements).
 - **Local macOS or Linux POSIX filesystem:** Locking and lifecycle storage rely on POSIX `flock`, hard links, and `fsync`. Windows and shared network filesystems have not been certified.
 
-The verified installation path uses a source checkout rather than a published package registry. A plain repository install creates no background daemon, global service, credentials, or external database.
+A plain repository install creates no background daemon, global service, credentials, or external database.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 10-Second PyPI / `uvx` Onboarding or 1-Prompt Setup
+
+Bootstrap any Git repo in 10 seconds with `uvx swarmcns init` (`cns init` — safe read-only repo X-Ray, reversible `<!-- cns:start -->` markers across 13 detected clients including `gemini-cli`, and `--uninstall`), or install `cns` and `cns-mcp` globally from PyPI (`pip install swarmcns`):
+
+```sh
+# 1. Preview what SwarmCNS would do to your repo (read-only X-Ray, changes nothing)
+uvx swarmcns init --dry-run
+
+# 2. Install the standalone CLI & MCP server from PyPI
+pip install swarmcns
+
+# 3. Initialize the repository interactively (or use --yes)
+cns init --repo .
+```
+
+For automated 1-prompt onboarding or a 100% reversible trial on an isolated sibling copy, paste the **[Get Started Prompt](../instructions/GET_STARTED_PROMPT.md)** or **[Dry Run Prompt](../instructions/DRY_RUN_PROMPT.md)** into any coding agent inside your Git repository (see **[QUICKSTART.md](../QUICKSTART.md#1-option-a-automated-setup-with-your-coding-agent-recommended)**).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -33,16 +57,16 @@ The verified installation path uses a source checkout rather than a published pa
 
 ## Run Directly From the SwarmCNS Checkout
 
-If you want to evaluate SwarmCNS before copying it into your own repository, clone the official repository and run tools directly from the checkout. Keep any experimental state in your own repository or a disposable copy rather than mutating the shipped reference example ([examples/EPIC_001_DEM](../examples/EPIC_001_DEM)).
+If you want to kick the tires before copying SwarmCNS into your own repository, clone the official repository, run the test suite, and explore the synthetic 16-epic **Demo Project** directly inside your checkout (keep experimental state in your own repository rather than mutating [examples/EPIC_001_DEM](../examples/EPIC_001_DEM)):
 
 ```sh
-# Create an environment and verify tests inside the SwarmCNS checkout
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -r requirements-dev.txt
 python3 -m pytest -q
 
-# Launch the Demo Project Dashboard locally (loopback 127.0.0.1 only)
+# Inspect the Demo Project or launch its interactive Dashboard (loopback 127.0.0.1 only)
+python3 framework/epic.py stale --strict --repo examples/showcase-demo
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 ```
 
@@ -52,21 +76,24 @@ See [README.md](../README.md) and [QUICKSTART.md](../QUICKSTART.md) for the two-
 
 ---
 
-## Install SwarmCNS Into Your Project
+## Install SwarmCNS Into Your Project (`install.py`)
 
-The installer copies SwarmCNS's lightweight runtime (`cns/`), the agent operating rulebook (`cns/CNS_AGENT_RULES.md`), and a starter rule template (`AGENTS.cns.example.md`) into your target repository. Passing `--with-starter` also scaffolds a 4-card onboarding epic (`specs/EPIC_000_CNS`: `S1-01` through `S2-02`) and `specs/CNS_HOME.md` so your Kanban board and DAG work immediately.
+The installer copies SwarmCNS's lightweight self-contained runtime (`cns/`), the agent operating rulebook (`cns/CNS_AGENT_RULES.md`), and a starter rule template (`AGENTS.cns.example.md`) into your target repository. Passing `--with-starter` also scaffolds a 4-card onboarding epic (`specs/EPIC_000_CNS`: `S1-01` through `S2-02`) and `specs/CNS_HOME.md` so your Kanban board and DAG work immediately.
 
 ```sh
-# Fresh install with the 4-card starter epic (recommended for new projects)
-python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --with-starter
+# Plain install — full SwarmCNS runtime, no sample cards (recommended for existing repos)
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 
-# Fresh install without starter epic (recommended when adopting an existing repo)
-python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project
+# Starter install — adds a 4-card onboarding example epic (specs/EPIC_000_CNS + specs/CNS_HOME.md)
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# Optional domain modules (repeatable: autopilot, experiments, github_bridge, lean, ops, releases, theory, trackers)
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
 ```
 
 The installer checks destination paths up front and refuses to overwrite any existing file or symlink. It never replaces your project's `AGENTS.md` or existing SwarmCNS state, and never copies SwarmCNS's own top-level `specs/` or `examples/`. If an install is interrupted mid-way, inspect and clean up the partial state before retrying rather than running over it blindly.
 
-Add SwarmCNS's generated and local-only paths to your project's `.gitignore`:
+Add SwarmCNS's generated and local-only paths to your project's `.gitignore` (or run `python3 cns/epic.py doctor --fix-gitignore`):
 
 ```gitignore
 .cns-site/
@@ -81,41 +108,98 @@ cns/cns_local_streams.yaml
 
 ---
 
-## Wire Agent Instructions (Required)
+## Wire Agent Instructions, Rules & Terminal Allowlists (Required)
 
-SwarmCNS only stays accurate when your AI coding agents follow its operating contract. After installing into your project, complete these steps:
+You don't manage SwarmCNS by typing low-level card commands by hand — your coding agents run `claim`, `release`, `comment`, and `validate` automatically once `cns/CNS_AGENT_RULES.md` is wired into your tool. SwarmCNS uses a clear **4-Layer Precedence Stack** (`Local Host Safety` → `SwarmCNS Mechanical Invariants` → `Shared Repo Contract` → `Personal User Rules`) and never overwrites existing rules ([Rules & Conflict Linter Handbook](handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md)).
 
-1. **Localize your repo variables:** Open `cns/CNS_AGENT_RULES.md` and complete **Section 1 (Localization Checklist)** with your repository values.
-2. **Merge the starter rule summary:** Add the localized summary from `AGENTS.cns.example.md` (plus a pointer to `cns/CNS_AGENT_RULES.md`) into your coding tool's instruction file.
-3. **Keep the rulebook file intact:** Keep `cns/CNS_AGENT_RULES.md` inside `cns/` so future `--upgrade` runs refresh standard rules without touching your `AGENTS.md`.
-4. **Keep the optional engineering playbook available:** Fresh installs and upgrades also place `cns/EPIC_DEVELOPMENT_DISCIPLINE.md` on disk (a passive spec-first numbering, Crucible, resilience, and rule-layering guide with zero always-on context cost; pass `--skip-discipline` on `--upgrade` only if you wish to omit it). Your repo's `AGENTS.md`, `docs/000.*`, and global rules always take precedence.
-5. **Onboard an existing repo (if applicable):** If your project already has PRDs, RFCs, ADRs, or a `ROADMAP.md`, paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent to adopt SwarmCNS without renaming existing docs ([Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+SwarmCNS ships four clean, repo-independent instruction files under [`instructions/`](../instructions/):
 
-### Localization Placeholders (`cns/CNS_AGENT_RULES.md`)
+| File | Role | How to Use It |
+| :--- | :--- | :--- |
+| **[`instructions/CNS_AGENT_RULES.md`](../instructions/CNS_AGENT_RULES.md)** | **Required** core SwarmCNS contract | Wire into every SwarmCNS repo; defines rehydration, cards, checkpoints, atomic locks, and Owner Inbox discipline. |
+| **[`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** | **Optional** engineering playbook | Installed passively at zero context cost (`--skip-discipline` on `--upgrade` to omit); covers spec-first design, Crucibles, formal verification, and lean rule layering. |
+| **[`instructions/AGENTS.example.md`](../instructions/AGENTS.example.md)** | Starter repo rule template | Merge into your `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/cns.mdc`. |
+| **[`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../instructions/ADOPT_EXISTING_REPO_PROMPT.md)** | Existing-repo onboarding prompt | Paste into your coding agent to adopt SwarmCNS cleanly without moving existing docs ([Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)). |
 
-| Placeholder | Meaning |
-| :--- | :--- |
-| `<PYTHON_BIN>` | Python interpreter path (e.g., `python3` or your Conda/venv Python). |
-| `<CNS_DIR>` | Relative path to installed SwarmCNS runtime (default `eos`). |
-| `<SPECS_ROOT>` | Directory holding epics and specs (default `specs`). |
-| `<APPROVAL_AUTHORITY>` | Label for human approval authority matching `cns_repo_config.yaml`. |
-| `<PRIVATE_DIR>` | Optional gitignored directory for private streams or confidential notes. |
-| `<PUSH_POLICY>` | Repository policy governing whether agents may `git push` automatically. |
-| `<SITE_OUT_DIR>` | Output folder for static Dashboard builds (default `.cns-site`). |
+After installing into your project, complete these steps:
 
-### Where Each AI Tool Reads Instructions
+1. **Localize your repo variables:** Open `cns/CNS_AGENT_RULES.md` and complete **Section 1 (Localization Checklist)** with your repository values (`<PYTHON_BIN>`, `<CNS_DIR>` default `cns`, `<SPECS_ROOT>` default `specs`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>` default `.cns-site`).
+2. **Wire your coding tool's instruction file:** Merge the localized summary from `AGENTS.cns.example.md` (plus a pointer to `cns/CNS_AGENT_RULES.md`) into `<project>/AGENTS.md` (Antigravity / OpenAI Codex), `<project>/CLAUDE.md` (Claude Code), or `<project>/.cursor/rules/cns.mdc` (`alwaysApply: true`, Cursor / Grok Build). Keep `cns/CNS_AGENT_RULES.md` inside `cns/` so `--upgrade` refreshes standard rules safely.
+3. **Audit for rule conflicts:**
 
-| AI Tool / IDE | Target Instruction File |
-| :--- | :--- |
-| **Antigravity / OpenAI Codex** | `<project>/AGENTS.md` |
-| **Claude Code** | `<project>/CLAUDE.md` |
-| **Grok Build (formerly Cursor)** | `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`) |
+```sh
+# Audit repository rules & epic/spec naming (add --strict for CI, --include-global for personal IDE rules)
+python3 cns/epic.py check-rules
+~/.cns/bin/cns check-rules --repo /path/to/repo --include-global --strict
+```
 
-### Configure Terminal Allowlists (Recommended)
+4. **Configure Terminal Allowlists (Recommended):** Set up safe **Allow + Deny** terminal presets across **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf** — plus optional read-only Grok Bot access — via [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md).
+5. **Open the live Dashboard & start agents:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode) to inspect the Subway Map, drag-prioritize Kanban, and use the `$0` offline **Dashboard Chat** (with rolling phased history and optional `cns models` `12`-preset routing in `0o600` `.cns-local/models.json`):
 
-Once your agent rules are wired, configure a safe **Allow + Deny** terminal preset in your coding tool so `cns/epic.py`, `~/.cns/bin/cns`, and routine `git` checks run smoothly without constant approval popups — while keeping destructive `rm`/`git` flags, inline script heredocs, and SwarmCNS human-only security escapes blocked.
+```sh
+# Single repository Dashboard (loopback 127.0.0.1 only)
+python3 cns/epic.py site serve --writable --port 8765
 
-> **Ready-to-paste presets:** See [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md) for copy-ready configurations across **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf** — plus instructions for [connecting Grok Bot to your live SwarmCNS board](AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board).
+# Multi-Repo Portfolio Dashboard (requires scripts/install_global.py)
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Official IDE Plugins vs. Repo Install (Zero Conflict)
+
+SwarmCNS has three separate, non-overlapping layers — so installing the IDE plugin and updating directly from the repository **never conflict**:
+
+| Layer | Location | What It Gives You | How to Upgrade |
+| :--- | :--- | :--- | :--- |
+| **1. Per-Repo Runtime** | `<repo>/cns/` | Repo-local CLI, rules (`cns/CNS_AGENT_RULES.md`), templates, blueprints, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
+| **2. Global Trusted CLI** | `~/.cns/trusted/` & `~/.cns/bin/cns` | Multi-Repo Portfolio Dashboard, zero-trust verification of external repos, and the live MCP server binary | `scripts/install_global.py --upgrade` |
+| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/cns/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's 71-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs the **17 native `/cns*` slash commands** (including `/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-design`, and `/cns-govern`) + **`18` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
+
+- **Why install the plugin if you already install SwarmCNS per repo?** Repo installs give agents the local `cns/` files inside that project; the plugin automatically wires `~/.cns/bin/cns mcp serve --profile cos` into **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp, or Hermes** across *all* your repositories, pushes unread Antigravity board directives automatically before each turn, and loads deep SwarmCNS checklists on demand instead of consuming your always-on global rule budget.
+- **6-ecosystem marketplace & registry support:** Alongside the local installer (`scripts/install_plugin.py`), SwarmCNS ships native manifests for **Antigravity**, **Claude Code** (`/plugin marketplace add swarmcns/swarmcns`), **Cursor / Grok Build** ([.cursor-plugin/plugin.json](../.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`** (`npx skills add swarmcns/swarmcns`), **Nous Research Hermes** ([plugins/hermes-swarmcns/README.md](../plugins/hermes-swarmcns/README.md)), and the **Official MCP Registry** ([server.json](../server.json)).
+- **Safe plugin + CLI skew:** Nothing breaks if you update the repo/global CLI before refreshing the plugin — the plugin runs `~/.cns/bin/cns` live and defers to each repository's `cns/CNS_AGENT_RULES.md`. **`DOC-10`** in `epic.py doctor` automatically alerts you when an IDE plugin refresh is available ([IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+
+```sh
+# 1. Install the Global Trusted CLI (~/.cns/bin/cns) once
+python3 /path/to/swarmcns/scripts/install_global.py
+
+# 2. Install the IDE plugin for your tool (antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp)
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
+
+# 3. Later, refresh every already-installed IDE plugin in one command (never touches unused IDEs)
+python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Supported MCP Clients & 1-Command Client Setup
+
+SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`cns mcp serve` / `cns-mcp`) across `6` least-privilege profiles (`core` 20 tools by default, `readonly` 35, `owner_readonly` 35, `inbox_only` 2, `cos` 71, `full` 73) and `16` `--client` presets ([Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [CLI Reference](CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers)):
+
+| Category | Compatible Clients & Hubs | Config Preset / Target |
+| :--- | :--- | :--- |
+| **Always-On Chief of Staff Hubs** | **OpenClaw** *(drive SwarmCNS 24/7 via Telegram, WhatsApp, Slack, Discord, or web UI)* | `--client openclaw` → `~/.openclaw/openclaw.json` (`mcp.servers`) |
+| **Desktop Executive Assistants** | **Claude Desktop / Claude Cowork**, **Antigravity** *(ops chat + `/schedule`)* | `--client claude` or `--client antigravity` (`mcpServers`) |
+| **Agentic Coding IDEs & CLIs** | **Claude Code**, **Cognition Devin**, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, **VS Code / GitHub Copilot**, **OpenAI Codex** | `--client claude\|devin\|gemini-cli\|cursor\|codex\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode` (`~/.gemini/settings.json` for Gemini CLI; `servers` for VS Code; `[mcp_servers.cns]` in `~/.codex/config.toml` for Codex) |
+| **Custom Agent Frameworks** | **LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs** | `--client generic` (standard local `stdio` JSON-RPC 2.0) |
+
+```sh
+# Print ready-to-paste MCP config for any supported client
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client codex
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client vscode
+
+# Blind write-only intake profile (2 tools: cns_intake_add + creator-scoped cns_intake_resolve)
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -123,11 +207,9 @@ Once your agent rules are wired, configure a safe **Allow + Deny** terminal pres
 
 ## Configure Repo Identity & Create Your First Epic
 
-Before creating real project records, set `repo_id` and `approval_authority` in `cns/cns_repo_config.yaml`. These identify the repository and expected approval label (they are configuration metadata, not an authentication system).
+Before creating real project records, set `repo_id` and `approval_authority` in `cns/cns_repo_config.yaml`. You can override the config location with `PORTABLE_EOS_CONFIG` and customize `cns/ENV_PREFIX` if multiple independent SwarmCNS installations share one environment.
 
-You can override the config location with the `PORTABLE_EOS_CONFIG` environment variable, and you can customize `cns/ENV_PREFIX` if multiple independent SwarmCNS installations share one environment.
-
-If you did not use `--with-starter`, initialize your first epic with a matching directory and epic ID, create your first card, and add a short `specs/CNS_HOME.md` linking to the active epic, owner, next authorized action, holds, and source-owned records (never copy the reference example's state into a real project):
+If you did not use `--with-starter`, initialize your first epic, create your first card, and add a short `specs/CNS_HOME.md` linking to the active epic, owner, and next authorized action (never copy the reference example's state into a real project):
 
 ```sh
 # Initialize a new epic and create its first card
@@ -141,14 +223,11 @@ python3 cns/epic.py new S1-01 --epic specs/EPIC_001_DEM --title "Define acceptan
 
 ## Install the Global Trusted CLI (External Repos & Multi-User Teams)
 
-If you plan to inspect third-party repositories or join a multi-user Metaswarm, install SwarmCNS's read-only (`0444`) Global Trusted CLI once from the official `swarmcns/swarmcns` checkout. Running `~/.cns/bin/cns` avoids executing untrusted Python inside an unverified checkout ([Security Model](../SECURITY.md)).
+If you inspect third-party repositories or join a multi-user Metaswarm, install SwarmCNS's read-only (`0444`) Global Trusted CLI once from `swarmcns/swarmcns` so `~/.cns/bin/cns` never executes untrusted code inside an unverified checkout ([Security Model](../SECURITY.md)):
 
 ```sh
-# Install ~/.cns/bin/cns and optional global safety rule (also audits stale global IDE rules/plugins on --upgrade)
+# Install ~/.cns/bin/cns and optional global safety rule
 python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
-
-# Optional: install the official SwarmCNS Antigravity plugin or Claude/Cursor/Codex snippets
-python3 scripts/install_plugin.py --target antigravity
 
 # Verify any external repository before opening it in an AI IDE
 ~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
@@ -158,9 +237,9 @@ python3 scripts/install_plugin.py --target antigravity
 
 ---
 
-## Upgrade Safely & Uninstall Policy
+## Safe Upgrades & Uninstall Policy
 
-Run upgrades during a quiet window when no agents are actively mutating `_cns/`. Passing `--upgrade` checks `cns/CNS_MANIFEST.json` against local edits and active `in_progress` claims before updating files (pass `--force` only if an abandoned card is still `in_progress`), runs the fast `--no-epics` **Post-Upgrade Doctor** to flag `.gitignore` drift, stale rules, OS junk, or privacy findings without hanging on large multi-epic repos, and automatically refreshes repo-scoped 7-day FinOps telemetry (`--no-ingest` to skip; run `python3 cns/epic.py doctor` anytime for full epic-by-epic validation).
+Run upgrades during a quiet window when no agents are actively mutating `_cns/`. Passing `--upgrade` checks `cns/CNS_MANIFEST.json` against local edits and active `in_progress` claims before updating files (pass `--force` only if an abandoned card is still `in_progress`), runs the fast `--no-epics` **Post-Upgrade Doctor**, and refreshes repo-scoped 7-day FinOps telemetry (`--no-ingest` to skip; run `python3 cns/epic.py doctor` anytime for full validation):
 
 ```sh
 # 1. Pull the latest SwarmCNS release (or run `pip install -U swarmcns` for PyPI installs)
@@ -185,25 +264,23 @@ python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --up
 | `cns/templates/` and `cns/site_assets/` | `cns/ENV_PREFIX` and custom files in `cns/footers/` |
 | `cns/CNS_AGENT_RULES.md` and `cns/EPIC_DEVELOPMENT_DISCIPLINE.md` *(unless `--skip-discipline`)* | Existing `AGENTS.md`, `CLAUDE.md`, `AGENTS.cns.example.md` *(unless `--refresh-guide`)*, and all `_cns/` data |
 
-**No automatic uninstall:** The installer deliberately omits an uninstall flag so removing SwarmCNS tooling can never accidentally delete `_cns/` records, decisions, or evidence. Public licensing and package-registry distribution remain separate choices.
+**No automatic uninstall:** The installer deliberately omits an uninstall flag so removing SwarmCNS tooling can never accidentally delete `_cns/` records, decisions, or evidence (note: `cns init --uninstall` cleanly strips only the reversible `<!-- cns:start -->` client blocks).
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## Optional Modules
+## Optional Modules, Blueprints & Composable Stacks
 
-Optional domain modules (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, and `trackers`) are **off by default** and never copied during a plain install or upgrade. Enable one only when your repository needs it ([modules/README.md](../modules/README.md)):
+Optional domain modules (`autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers`) are **off by default** and never copied during a plain install or upgrade ([modules/README.md](../modules/README.md)). Enable one only when needed:
 
 ```sh
-# Fresh install with an optional module
-python3 scripts/install.py --destination /path/to/project --with-module theory
-
-# Add optional modules to an existing installation
-python3 scripts/install.py --destination /path/to/project --upgrade --with-module lean --with-module trackers
+# Fresh install or upgrade with optional modules
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --with-module theory --with-module lean
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --upgrade --with-module experiments
 ```
 
-Passing `--with-module` copies the module's rules and tools into `cns/modules/<name>/`, appends `<name>` to the `modules:` list in `cns/cns_repo_config.yaml` (leaving every other line untouched), and prints the rule pointer for your agent instructions. Subsequent plain `--upgrade` runs refresh already-installed modules automatically.
+SwarmCNS also includes an opt-in pure-YAML orchestration catalog (`28` card templates, `9` mandate templates, `19` loop blueprints, `4` composable workflows, `5` named teams, `13` specialist personas, and `cns showcase build` UI highlight decks) — strictly Zero-Tax silent when unused ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Workflows, Teams, Personas & Panels Handbook](handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -223,7 +300,7 @@ cp /path/to/swarmcns/examples/ci/cns-github-bridge.yml .github/workflows/cns-git
 ```
 
 > [!TIP]
-> **Keep SwarmCNS CI Lightweight & Decoupled on Private Repos:** [examples/ci/cns-validate.yml](../examples/ci/cns-validate.yml) enables `concurrency` (`cancel-in-progress: true`) so rapid swarm or bot pushes cancel superseded runs automatically. Keep this fast ~15-second SwarmCNS validation workflow running on every push, and add `paths-ignore: ['specs/**', 'docs/**', '**.md']` to separate heavy application build or deploy workflows so frequent SwarmCNS card and doc commits do not burn private GitHub Actions minutes ([SwarmCNS Best Practices Handbook](handbooks/CNS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms)).
+> **Keep SwarmCNS CI Lightweight & Decoupled on Private Repos:** [examples/ci/cns-validate.yml](../examples/ci/cns-validate.yml) enables `concurrency` (`cancel-in-progress: true`) so rapid swarm pushes cancel superseded runs automatically. Keep this ~15-second validation workflow running on every push and add `paths-ignore: ['specs/**', 'docs/**', '**.md']` to heavy app build workflows ([Best Practices Handbook](handbooks/CNS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms)).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -231,8 +308,6 @@ cp /path/to/swarmcns/examples/ci/cns-github-bridge.yml .github/workflows/cns-git
 
 ## Optional Worktree Examples
 
-The [worktree walkthrough](../examples/worktrees/README.md) is a standalone Git 2.36+ helper example rather than part of the default `cns/` installation, and can be run directly from the SwarmCNS checkout.
-
-Keep both worktree configuration flags set to `false` in your config: the core's full worktree adapter remains unavailable. The example helper does not alter those settings, modify existing cards, or change the source checkout's branch — follow its preview and exact-base confirmation steps before creating any linked worktree.
+For linked Git worktree usage across IDEs, see the [Worktree & `cns rewind` Handbook](handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) and [examples/worktrees/README.md](../examples/worktrees/README.md). Keep legacy worktree config flags disabled unless opting into `epic.py claim --worktree` or `epic.py worktree` ([Architecture §2](ARCHITECTURE.md#2-atomic-persistence-concurrency--filesystem-boundaries)).
 
 [↑ Back to Top](#table-of-contents)

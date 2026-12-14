@@ -16,8 +16,16 @@ if str(FRAMEWORK) not in sys.path:
 from cns_version import CNS_VERSION  # noqa: E402
 
 
-EXPECTED_DEMO_SCREENSHOTS = (
+EXPECTED_HERO_SCREENSHOTS = (
     "docs/images/swarmcns-cover.png",
+    "docs/images/dashboard-overview.png",
+    "docs/images/dashboard-kanban.png",
+    "docs/images/dashboard-board.png",
+    "docs/images/dashboard-autopilot.png",
+    "docs/images/dashboard-knowledge.png",
+)
+
+EXPECTED_DEMO_SCREENSHOTS = (
     "docs/images/dashboard-overview.png",
     "docs/images/dashboard-overview-light.png",
     "docs/images/dashboard-kanban.png",
@@ -29,6 +37,7 @@ EXPECTED_DEMO_SCREENSHOTS = (
     "docs/images/dashboard-audit-light.png",
     "docs/images/dashboard-chronology.png",
     "docs/images/dashboard-board.png",
+    "docs/images/dashboard-autopilot.png",
 )
 
 
@@ -101,61 +110,96 @@ def test_readme_anchors_toc_and_back_to_top() -> None:
     headings = _extract_headings(readme)
     slug_set = {slug for _, _, slug, _ in headings}
 
-    # 1. Every internal #anchor link in README.md must resolve to a real heading slug
+    # 1. Wordmark banner sits right at the top above H1 and README stays concise as a front door
+    cover_idx = readme.index("docs/images/swarmcns-cover.png")
+    h1_idx = readme.index("# SwarmCNS™")
+    assert cover_idx < h1_idx, "Wordmark banner must appear at the very top above H1"
+    assert 160 <= len(lines) <= 360, f"README.md should stay concise (~200-320 lines), got {len(lines)}"
+
+    # 2. Every internal #anchor link in README.md must resolve to a real heading slug
     internal_anchors = [
         target[1:]
         for _, target in _extract_markdown_links(readme)
         if target.startswith("#")
     ]
-    assert internal_anchors, "Expected internal anchor links in README.md"
     missing = [anchor for anchor in internal_anchors if anchor not in slug_set]
     assert not missing, f"Broken README.md #anchor links: {missing}"
 
-    # 2. Table of Contents exists and links to every major ## section below it
-    h2_headings = [(title, slug, idx) for lvl, title, slug, idx in headings if lvl == 2]
-    toc_entries = [(title, slug, idx) for title, slug, idx in h2_headings if slug == "table-of-contents"]
-    assert len(toc_entries) == 1, "README.md must have exactly one ## Table of Contents"
-    toc_idx = toc_entries[0][2]
+    # 3. Required front-door sections and zero-loss destination links exist in README.md
+    h2_titles = [title for lvl, title, _slug, _idx in headings if lvl == 2]
+    for expected_h2 in (
+        "Live Dashboard & Visual Tour",
+        "Why SwarmCNS Exists",
+        "Breakthrough Capabilities",
+        "Quick Start (60 Seconds)",
+        "Ways to Use SwarmCNS",
+        "Platform Capabilities at a Glance",
+        f"What's New in `v{CNS_VERSION}`",
+        "Essential CLI (6 Daily Commands)",
+        "Fair Source License, How It Was Built & Community",
+    ):
+        assert expected_h2 in h2_titles, f"README.md missing front-door section: {expected_h2!r}"
 
-    major_sections = [(title, slug, idx) for title, slug, idx in h2_headings if idx > toc_idx]
-    assert len(major_sections) >= 10, "Expected all major README.md sections below TOC"
+    for dest_rel in (
+        "docs/CLI_REFERENCE.md",
+        "docs/DASHBOARD_TOUR.md",
+        "docs/INSTALLATION.md",
+        "docs/VERIFICATION.md",
+        "llms.txt",
+    ):
+        assert dest_rel in readme, f"README.md missing link to {dest_rel}"
+        assert (ROOT / dest_rel).is_file(), f"Missing destination doc: {dest_rel}"
 
-    next_h2_after_toc = major_sections[0][2]
-    toc_block = "\n".join(lines[toc_idx:next_h2_after_toc])
-    toc_anchors = set(re.findall(r"\(#([a-z0-9_-]+)\)", toc_block))
-
-    for title, slug, _ in major_sections:
-        assert slug in toc_anchors, f"Section '## {title}' (#{slug}) missing from ## Table of Contents"
-
-    # 3. Every major ## section below TOC ends with [↑ Back to Top](#table-of-contents)
-    for pos, (title, _slug, start_idx) in enumerate(major_sections):
-        end_idx = major_sections[pos + 1][2] if pos + 1 < len(major_sections) else len(lines)
-        section_tail = "\n".join(lines[start_idx:end_idx]).rstrip()
-        # Strip trailing --- divider if present
-        section_body_lines = [ln for ln in section_tail.splitlines() if ln.strip() != "---"]
-        last_non_empty = next((ln.strip() for ln in reversed(section_body_lines) if ln.strip()), "")
-        assert last_non_empty == "[↑ Back to Top](#table-of-contents)", (
-            f"Section '## {title}' must end with '[↑ Back to Top](#table-of-contents)', got: {last_non_empty!r}"
-        )
+    # 4. Reference docs extracted from README.md follow DOCS_STYLE_GUIDE TOC + Back-to-Top rules
+    for ref_rel in ("docs/CLI_REFERENCE.md", "docs/DASHBOARD_TOUR.md", "docs/INSTALLATION.md"):
+        ref_text = (ROOT / ref_rel).read_text(encoding="utf-8")
+        ref_lines = ref_text.splitlines()
+        ref_headings = _extract_headings(ref_text)
+        ref_h2 = [(title, slug, idx) for lvl, title, slug, idx in ref_headings if lvl == 2]
+        toc_entries = [(title, slug, idx) for title, slug, idx in ref_h2 if slug == "table-of-contents"]
+        assert len(toc_entries) == 1, f"{ref_rel} must have exactly one ## Table of Contents"
+        toc_idx = toc_entries[0][2]
+        major_sections = [(title, slug, idx) for title, slug, idx in ref_h2 if idx > toc_idx]
+        assert major_sections, f"Expected major sections below TOC in {ref_rel}"
+        toc_block = "\n".join(ref_lines[toc_idx : major_sections[0][2]])
+        toc_anchors = set(re.findall(r"\(#([a-z0-9_-]+)\)", toc_block))
+        for title, slug, _ in major_sections:
+            assert slug in toc_anchors, f"{ref_rel}: section '## {title}' (#{slug}) missing from TOC"
+        for pos, (title, _slug, start_idx) in enumerate(major_sections):
+            end_idx = major_sections[pos + 1][2] if pos + 1 < len(major_sections) else len(ref_lines)
+            section_tail = "\n".join(ref_lines[start_idx:end_idx]).rstrip()
+            section_body_lines = [ln for ln in section_tail.splitlines() if ln.strip() != "---"]
+            last_non_empty = next((ln.strip() for ln in reversed(section_body_lines) if ln.strip()), "")
+            assert last_non_empty == "[↑ Back to Top](#table-of-contents)", (
+                f"{ref_rel}: section '## {title}' must end with '[↑ Back to Top](#table-of-contents)', got: {last_non_empty!r}"
+            )
 
 
 def test_readme_and_quickstart_relative_links_and_assets_exist() -> None:
-    for doc_name in ("README.md", "QUICKSTART.md"):
-        text = (ROOT / doc_name).read_text(encoding="utf-8")
+    for doc_name in ("README.md", "QUICKSTART.md", "docs/CLI_REFERENCE.md", "docs/DASHBOARD_TOUR.md", "docs/INSTALLATION.md", "llms.txt"):
+        doc_path = ROOT / doc_name
+        text = doc_path.read_text(encoding="utf-8")
         for _label, target in _extract_markdown_links(text):
             if target.startswith(("http://", "https://", "mailto:", "#")):
                 continue
             rel_path = target.split("#", 1)[0]
-            assert (ROOT / rel_path).exists(), f"{doc_name} references missing path: {rel_path}"
+            assert (doc_path.parent / rel_path).exists(), f"{doc_name} references missing path: {rel_path}"
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for img_rel in EXPECTED_HERO_SCREENSHOTS:
+        assert img_rel in readme, f"README.md missing hero/tour screenshot {img_rel}"
+        assert (ROOT / img_rel).is_file(), f"Missing image file on disk: {img_rel}"
+
+    tour = (ROOT / "docs" / "DASHBOARD_TOUR.md").read_text(encoding="utf-8")
     for img_rel in EXPECTED_DEMO_SCREENSHOTS:
-        assert img_rel in readme, f"README.md missing required screenshot {img_rel}"
+        rel_in_docs = img_rel.removeprefix("docs/")
+        assert rel_in_docs in tour, f"docs/DASHBOARD_TOUR.md missing required screenshot {rel_in_docs}"
         assert (ROOT / img_rel).is_file(), f"Missing image file on disk: {img_rel}"
 
 
 def test_readme_formal_section_branding_and_credits() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    verification = (ROOT / "docs" / "VERIFICATION.md").read_text(encoding="utf-8")
 
     # Zero Meridian references, Demo Project used for showcase
     assert "meridian" not in readme.lower(), "README.md must not mention Meridian"
@@ -175,8 +219,9 @@ def test_readme_formal_section_branding_and_credits() -> None:
             f"Use capital-M Metaswarm(s) in README.md prose at line {lineno}: {line}"
         )
 
-    # Dedicated Formal Verification section & key verified artifacts
-    assert "## Formal Verification & Engineering Guardrails" in readme
+    # README links to docs/VERIFICATION.md and docs/VERIFICATION.md preserves all formal artifacts
+    assert "docs/VERIFICATION.md" in readme
+    assert "## Formal Proof & Benchmark Inventory" in verification
     for needle in (
         "CnsClaimReorder.tla",
         "11,448",
@@ -274,13 +319,12 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "tests/test_v18_chaos_fuzz.py",
         "examples/collision-lab/metaswarm_sim.py",
         "623",
-        "docs/VERIFICATION.md",
         ".github/workflows/formal.yml",
     ):
-        assert needle in readme, f"README.md Formal Verification section missing {needle!r}"
+        assert needle in verification, f"docs/VERIFICATION.md missing {needle!r}"
 
     # Antigravity must appear first in Multi-Agent Provenance credits
-    credits_idx = readme.index("### Multi-Agent Provenance")
+    credits_idx = readme.index("### How SwarmCNS Was Built & Multi-Agent Provenance")
     credits_block = readme[credits_idx:]
     ag_pos = credits_block.index("1. **Antigravity**")
     cc_pos = credits_block.index("2. **Claude Code**")
@@ -292,18 +336,23 @@ def test_readme_formal_section_branding_and_credits() -> None:
 def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     quickstart = (ROOT / "QUICKSTART.md").read_text(encoding="utf-8")
+    cli_ref = (ROOT / "docs" / "CLI_REFERENCE.md").read_text(encoding="utf-8")
+    install_doc = (ROOT / "docs" / "INSTALLATION.md").read_text(encoding="utf-8")
+    handbooks_idx = (ROOT / "docs" / "handbooks" / "README.md").read_text(encoding="utf-8")
 
     assert f"v{CNS_VERSION}" in quickstart
     assert f"v{CNS_VERSION}" in readme
-    assert "46 Operational Handbooks" in readme
+    assert "46" in readme and "Handbooks" in readme
     assert "46 Operational Handbooks" in quickstart
-    assert "Recent Releases (`v1.9.3`–`v2.2.0`)" in readme
+    assert "docs/CLI_REFERENCE.md" in readme
+    assert "docs/INSTALLATION.md" in readme
     assert "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md" in readme
-    assert "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md" in readme
+    assert "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md" in handbooks_idx
     assert "meridian" not in quickstart.lower()
     assert "Demo Project" in quickstart
 
-    assert "## CLI Cheat Sheet" in readme
+    assert "## Essential CLI (6 Daily Commands)" in readme
+    assert "# SwarmCNS™ CLI Reference" in cli_ref
     assert "## 6. CLI Cheat Sheet" in quickstart
     assert "instructions/GET_STARTED_PROMPT.md" in readme
     assert "instructions/GET_STARTED_PROMPT.md" in quickstart
@@ -316,6 +365,7 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     agent_rules = (ROOT / "instructions" / "CNS_AGENT_RULES.md").read_text(encoding="utf-8")
     assert "Tool-Agnostic `/swarm` Handling" in agent_rules
 
+    combined_ref = cli_ref + "\n" + install_doc
     required_commands = (
         "scripts/install.py --destination /path/to/your-repo --with-starter",
         "epic.py site serve --writable",
@@ -332,9 +382,9 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     )
     for cmd in required_commands:
         assert cmd in quickstart, f"QUICKSTART.md missing command snippet: {cmd}"
-        assert cmd in readme, f"README.md missing synchronized command snippet: {cmd}"
+        assert cmd in combined_ref, f"docs/CLI_REFERENCE.md + docs/INSTALLATION.md missing synchronized command snippet: {cmd}"
 
-    # All 7 Quick-Start Runbooks must be present in QUICKSTART.md and README.md
+    # All 7 Quick-Start Runbooks must be present in QUICKSTART.md and docs/handbooks/README.md
     for workflow in (
         "Solo Coding",
         "Local Multi-IDE Swarm",
@@ -346,13 +396,17 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
         "Collision Lab",
     ):
         assert workflow in quickstart, f"QUICKSTART.md missing workflow runbook: {workflow}"
-        assert workflow in readme, f"README.md missing workflow runbook: {workflow}"
+        assert workflow in handbooks_idx, f"docs/handbooks/README.md missing workflow runbook: {workflow}"
 
 
 def test_core_docs_have_no_broken_anchors_relative_links_or_list_errors() -> None:
     core_docs = (
         "README.md",
         "QUICKSTART.md",
+        "llms.txt",
+        "docs/CLI_REFERENCE.md",
+        "docs/DASHBOARD_TOUR.md",
+        "docs/INSTALLATION.md",
         "docs/FAQ.md",
         "docs/ARCHITECTURE.md",
         "SECURITY.md",
@@ -466,7 +520,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
 
     checked_cmds = 0
     checked_bp_vars = 0
-    for doc_rel in ("README.md", "QUICKSTART.md", "docs/handbooks/README.md"):
+    for doc_rel in ("README.md", "QUICKSTART.md", "docs/CLI_REFERENCE.md", "docs/INSTALLATION.md", "docs/handbooks/README.md"):
         text = (ROOT / doc_rel).read_text(encoding="utf-8")
         in_fence = False
         for lineno, raw_line in enumerate(text.splitlines(), 1):
@@ -506,17 +560,17 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # README readonly MCP profile table must enumerate every read-tier tool (33 total in v1.10.0)
-    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    # CLI Reference readonly MCP profile table must enumerate every read-tier tool (35 total)
+    cli_ref_text = (ROOT / "docs" / "CLI_REFERENCE.md").read_text(encoding="utf-8")
     readonly_row = next(
-        (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
+        (ln for ln in cli_ref_text.splitlines() if ln.startswith("| **`readonly`** |")),
         "",
     )
-    assert readonly_row, "README.md missing **`readonly`** MCP profile row"
+    assert readonly_row, "docs/CLI_REFERENCE.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in cns_mcp._build_tool_registry().items() if spec.tier == "read")
     assert len(read_tools) == 35
     for tool_name in read_tools:
-        assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
+        assert f"`{tool_name}`" in readonly_row, f"docs/CLI_REFERENCE.md readonly table missing MCP tool {tool_name!r}"
 
 
 def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) -> None:
@@ -626,10 +680,12 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
             assert not in_fence, f"{rel_label} has an unclosed fenced code block"
 
             if src_name == "README.md":
-                for img_rel in EXPECTED_DEMO_SCREENSHOTS:
-                    assert f"../../{img_rel}" in text, f"{rel_label} missing demo screenshot ../../{img_rel}"
+                for img_rel in EXPECTED_HERO_SCREENSHOTS:
+                    assert f"../../{img_rel}" in text, f"{rel_label} missing hero/tour screenshot ../../{img_rel}"
+                for dest_rel in ("docs/CLI_REFERENCE.md", "docs/DASHBOARD_TOUR.md", "docs/INSTALLATION.md", "llms.txt"):
+                    assert f"../../{dest_rel}" in text, f"{rel_label} missing link to ../../{dest_rel}"
 
-    assert total_checked_cmds >= 250, f"Expected >=250 parsed CLI commands across 14 i18n files, got {total_checked_cmds}"
+    assert total_checked_cmds >= 200, f"Expected >=200 parsed CLI commands across 14 i18n files, got {total_checked_cmds}"
 
 
 def test_i18n_frontdoor_sync_ratchet_catches_drift_and_leaks(tmp_path: Path) -> None:

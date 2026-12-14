@@ -282,6 +282,6 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-*See also: [README](../../README.md) · [Quick Start](../../QUICKSTART.md) · [Release Playbook](../RELEASE_PLAYBOOK.md) · [Platform Architecture Map](../PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](../COMPARISON_MATRIX.md) · [FAQ](../FAQ.md) · [Vocabulary](../VOCABULARY.md) · [User Guide](../USER_GUIDE.md) · [Architecture](../ARCHITECTURE.md) · [Security Model](../../SECURITY.md) · [Verification](../VERIFICATION.md)*
+*See also: [README](../../README.md) · [Quick Start](../../QUICKSTART.md) · [CLI Reference](../CLI_REFERENCE.md) · [Dashboard Tour](../DASHBOARD_TOUR.md) · [Installation](../INSTALLATION.md) · [llms.txt](../../llms.txt) · [Release Playbook](../RELEASE_PLAYBOOK.md) · [Platform Architecture Map](../PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](../COMPARISON_MATRIX.md) · [FAQ](../FAQ.md) · [Vocabulary](../VOCABULARY.md) · [User Guide](../USER_GUIDE.md) · [Architecture](../ARCHITECTURE.md) · [Security Model](../../SECURITY.md) · [Verification](../VERIFICATION.md)*
 
 [↑ Back to Top](#table-of-contents)

@@ -1,0 +1,56 @@
+# SwarmCNS (CNS)
+
+> SwarmCNS™ (CNS) is a Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge), Git-native Central Nervous System for AI coding agents and swarms (`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`, MCP: `cns-mcp`). It connects coding agents across chats, IDEs, and machines in plain Git-versioned Markdown/YAML files with zero cloud server, zero database, and zero mandatory API keys.
+
+- **Version:** `v2.2.1`
+- **Repository:** https://github.com/swarmcns/swarmcns
+- **PyPI:** `swarmcns` (`cns`, `cns-mcp`)
+- **Official MCP Registry ID:** `ai.swarmcns/swarmcns` ([server.json](server.json))
+- **Updates & Mailing List:** https://updates.swarmcns.ai
+- **Support / Security:** support@swarmcns.ai
+
+## Core Architecture & Design Principles
+
+- **Plain-File Git State (`_cns/`):** Epics live in `specs/EPIC_<EEE>_<XXX>/_cns/` with authoritative work cards (`work/<ID>.md`), append-only decisions (`DECISIONS.md`), charter (`EPIC.md`), plan (`PLAN.md`), owner directives (`OWNER_INBOX.md`), and mechanically rebuilt views (`STATE.md`, `generated/LEDGER.md`, `generated/DAG.md`).
+- **Lightweight Core by Default (Zero Tax):** Everyday work uses `cns new -> claim -> verify -> release -> checkpoint`. All personas (`13`), named agent teams (`5`), Hybrid Dialectical Panels, composable workflows (`4`), Plan/QA gates, self-housekeeping (`cns housekeep`), and Autopilot v2 (`cns dispatch`) are 100% opt-in.
+- **Zero Runtime Dependencies:** Installed consumer `cns/` runtime uses only Python 3.10+ stdlib and `PyYAML`.
+- **Safety & Formal Assurance:** POSIX `flock` + `claim_epoch` + `owns_paths` collision locks, `Owned Files SHA-256` verify receipts, `Layer 0.5` agent-immutable AI Constitution, `<= 5s` global kill switch, `4` repo privacy postures × `4` storage tiers (`PRIV-06` split, `cns audit-public`), `65` Lean 4 modules (`569` public / `734` total theorems, `0 sorry`), `11` TLA+ models (`22` Fixed+Buggy configs), and sub-second static AST ratchets (`scripts/check_cns_invariants.py`).
+
+## Entrypoints (CLI, MCP, ACP & Dashboard)
+
+- **CLI:** `cns` / `swarmcns` / `python3 cns/epic.py` (`cns init`, `cns new`, `cns claim`, `cns verify`, `cns release`, `cns checkpoint`, `cns recall`, `cns find`, `cns rewind`, `cns board`, `cns intake`, `cns housekeep`, `cns doctor`, `cns check-pr`, `cns top`, `cns ui`)
+- **MCP Server:** `cns-mcp` / `~/.cns/bin/cns mcp serve` (`stdio` default + loopback Streamable-HTTP `--transport http`), exposing `73` tools across `6` Lean 4–verified profiles (`core` 20 default, `readonly` 35, `owner_readonly` 35, `inbox_only` 2, `cos` 71, `full` 73) and `16` `--client` presets.
+- **ACP Server:** `cns acp serve` (native Agent Client Protocol JSON-RPC 2.0 adapter)
+- **Local Dashboard:** `cns ui` / `python3 cns/epic.py site serve --writable` (strictly loopback `127.0.0.1`, zero-CDN, 14 languages including Arabic & Hebrew RTL)
+
+## Key Documentation
+
+- [README.md](README.md): Project overview, pitch, hero tour, quick start, capabilities, and Fair Source license
+- [QUICKSTART.md](QUICKSTART.md): 2-minute onboarding, Option A 1-prompt setup, Option B manual setup, and 8 quick-start runbooks
+- [docs/INSTALLATION.md](docs/INSTALLATION.md): Full installation, 10-IDE official plugin architecture, 6-ecosystem marketplaces, MCP setup, and safe upgrades
+- [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md): Complete CLI cheat sheet and least-privilege MCP profile reference
+- [docs/DASHBOARD_TOUR.md](docs/DASHBOARD_TOUR.md): Complete visual tour of all Dashboard views and Demo Project showcase
+- [docs/PLATFORM_ARCHITECTURE_MAP.md](docs/PLATFORM_ARCHITECTURE_MAP.md): Complete numbered hierarchical map of all 11 platform layers
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Storage ownership, atomic persistence, concurrency, and security boundaries
+- [docs/COMPARISON_MATRIX.md](docs/COMPARISON_MATRIX.md): Side-by-side comparison with hosted factories, IDE harnesses, and frameworks
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md): Daily human and agent workflow guide
+- [docs/VOCABULARY.md](docs/VOCABULARY.md): Shared SwarmCNS terms and prompt phrasebook
+- [docs/AGENT_PERMISSIONS.md](docs/AGENT_PERMISSIONS.md): Copy-ready terminal Allow/Deny presets across major AI IDEs
+- [docs/FAQ.md](docs/FAQ.md): 106 Frequently Asked Questions
+- [docs/VERIFICATION.md](docs/VERIFICATION.md): Formal verification inventory (65 Lean 4 modules, 11 TLA+ models, AST ratchets, chaos sims)
+- [SECURITY.md](SECURITY.md): Threat model, zero-trust joiner sandboxing, privacy postures, and vulnerability reporting
+- [docs/LICENSING.md](docs/LICENSING.md): Plain-English Fair Source (`FSL-1.1-Apache-2.0`) and `Apache-2.0` Edge licensing guide
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.2.1`)
+
+## Operational Handbooks & Examples
+
+- [docs/handbooks/README.md](docs/handbooks/README.md): Index of all 46 step-by-step operational handbooks
+- [docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md): MCP server profiles, 16 client presets, and loopback HTTP MCP
+- [docs/handbooks/LOCAL_METASWARM_HANDBOOK.md](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md): Multi-IDE parallel coordination, `.cns-board/`, `owns_paths`, and `/fork` safety
+- [docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md](docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md): Connecting external bots (`cns_intake_add` / `cns_intake_resolve`) and multi-stream routing
+- [docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md): Autopilot v2, Layer 0.5 AI Constitution, Policy Studio, and Causal Decision Rollback
+- [docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md): Git-versioned `KFL`/`DEC` knowledge cards and `O(N)` GraphRAG `cns recall`
+- [docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md): 4-layer Verification Pyramid (AST, Chaos, Lean 4, TLA+)
+- [instructions/CNS_AGENT_RULES.md](instructions/CNS_AGENT_RULES.md): Required core operating contract for agents
+- [examples/showcase-demo/README.md](examples/showcase-demo/README.md): Bundled 16-epic, 152-card synthetic Demo Project
+- [examples/advanced-test-lab/README.md](examples/advanced-test-lab/README.md): Clean-room `$0` 8-suite Autopilot & 20–50 agent chaos scale benchmark
