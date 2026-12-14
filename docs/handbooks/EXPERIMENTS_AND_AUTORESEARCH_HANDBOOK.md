@@ -8,8 +8,9 @@ This handbook explains how to run Git-native benchmark ledgers and Karpathy-styl
 2. [2. Real-World Use Cases](#2-real-world-use-cases)
 3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
 4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
-5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
-6. [Related Documentation](#related-documentation)
+5. [Running `karpathy/autoresearch` as a Zero-Server Multi-Agent Swarm (`agenthub` Parity)](#running-karpathyautoresearch-as-a-zero-server-multi-agent-swarm-agenthub-parity)
+6. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+7. [Related Documentation](#related-documentation)
 
 ---
 
@@ -85,11 +86,11 @@ python3 cns/epic.py new EXP-01 --epic specs/EPIC_001_EXP --title "Baseline ansat
 
 ### Step 4: Evaluate Wave 1 in `greedy` Mode with Safe Discard Isolation
 
-Run experiments on a dedicated branch or isolated worktree (`exp/<slug>`), and pass `--restore-discard` so discarded edits restore only `editable_paths`:
+Run experiments on a dedicated branch or isolated worktree (`exp/<slug>`), pass `--platform` to bucket fixed-wall-clock runs by hardware (`H100`, `M4-Max`, `4090`, `CPU`), and pass `--restore-discard` so discarded edits restore only `editable_paths`:
 
 ```sh
-# Evaluate wave 1 in greedy mode (marks best strictly improving candidate keep; others discard + done)
-python3 cns/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --restore-discard
+# Evaluate wave 1 in greedy mode on H100 (marks best strictly improving candidate keep; others discard + done)
+python3 cns/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --platform H100 --restore-discard
 ```
 
 ### Step 5: Use Top-$k$ `beam` Archive Mode on Rugged Landscapes
@@ -103,14 +104,72 @@ python3 cns/epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy b
 
 ### Step 6: Compare Runs, Inspect the Leaderboard, and Validate
 
-Review deltas across candidates, inspect the append-only leaderboard, and verify strict ratchet invariants:
+Review deltas across candidates (with automatic non-fatal hardware mismatch warnings), inspect the append-only leaderboard filtered by hardware platform, and verify strict ratchet invariants:
 
 ```sh
-# Compare two runs, inspect the leaderboard, and validate strictly
+# Compare two runs, inspect the platform-filtered leaderboard, and validate strictly
 python3 cns/epic.py exp compare EXP-01 EXP-02 --epic specs/EPIC_001_EXP
-python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP --platform H100 --json
 python3 cns/epic.py validate --strict --epic specs/EPIC_001_EXP
 ```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Running `karpathy/autoresearch` as a Zero-Server Multi-Agent Swarm (`agenthub` Parity)
+
+Teams running [`karpathy/autoresearch`](https://github.com/karpathy/autoresearch) across multiple agents do not need to deploy a central `agenthub` server or external database. SwarmCNS gives you full `agenthub` workflow parity directly on top of Git, append-only JSONL ledgers, isolated worktrees, and the local `.cns-board/` message board.
+
+Because `autoresearch` scores models over a fixed 5-minute wall-clock training budget (`val_bpb`), raw numbers only compare fairly within the same GPU or accelerator class. SwarmCNS buckets every run by optional `--platform` tag (`H100`, `A100`, `4090`, `M4-Max`, `CPU`) so fast clusters and local laptops share one repository without polluting each other's leaderboards.
+
+### 1-to-1 `karpathy/autoresearch` & `agenthub` Mapping
+
+| `autoresearch` / `agenthub` Concept | SwarmCNS Equivalent | How It Works |
+| :--- | :--- | :--- |
+| **`prepare.py` (fixed data & eval oracle)** | Locked `eval_script_sha256` + `eval_cmd` | Pinned by SHA-256 on every `EXP-*` card; `validate` and `exp evaluate` refuse to run if tampered, and `editable_paths` may never overlap it. |
+| **`train.py` (agent-editable model code)** | `editable_paths: ["train.py"]` | Restricts candidate mutations and `--restore-discard` rollbacks strictly to the training script. |
+| **5-minute `val_bpb` stdout block** | Native `_parse_metric_stdout` parser | Parses Karpathy's exact `val_bpb:          0.997900` summary format (including multi-line summaries with `training_seconds` / `peak_vram_mb`), plus `metric=value` and JSON. |
+| **`RESULTS.tsv` (`KEEP` / `DISCARD` / `CRASH`)** | `<EPIC>/_cns/experiments/ledger.jsonl` | Append-only JSONL preserves every `keep`, `beam_keep`, `discard`, and `error` crash record permanently so swarms never repeat dead ends. |
+| **`#discussion` agent coordination channel** | `.cns-board/` (`epic.py board post`) | Zero-server cross-agent board for sharing hypotheses, architectural findings, and failed ablations. |
+| **Branching experiment DAG / frontier** | `--strategy beam` + `cns worktree` | Top-$k$ `beam_keep` frontier + `parent_exp` lineage across isolated `exp/*` Git worktrees per agent. |
+| **Per-GPU leaderboard isolation** | `--platform <tag>` (`H100`, `M4-Max`, `4090`) | Persists `platform` into cards and `ledger.jsonl`, filters `exp leaderboard --platform`, lists `platforms_present`, and warns on cross-platform `exp compare`. |
+
+### Drop-In Setup, Evaluation & Platform-Filtered Leaderboard Commands
+
+```sh
+# 1. Enable the experiments module and scaffold an AutoResearch epic for val_bpb (lower is better)
+python3 scripts/install.py --destination /path/to/autoresearch --upgrade --with-module experiments
+python3 cns/epic.py init --epic specs/EPIC_001_EXP --id EPIC_001_EXP --title "AutoResearch val_bpb Swarm"
+python3 cns/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_bpb --var metric_direction=min
+
+# 2. Spawn an isolated worktree for a candidate card (never run git reset --hard on main)
+python3 cns/epic.py worktree spawn EXP-01 --epic specs/EPIC_001_EXP --branch-prefix exp --bind
+
+# 3. Post hypotheses or dead-end discoveries to the zero-server board (#discussion parity)
+python3 cns/epic.py board post --from agent-h100 --to @all --message "Wave 1: testing rotary base 500k on train.py (H100)"
+
+# 4. Evaluate Wave 1 with beam frontier + hardware bucketing + safe discard rollback
+python3 cns/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3 --platform H100 --restore-discard
+
+# 5. View the hardware-filtered leaderboard, compare two runs, and validate strictly
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP --platform H100
+python3 cns/epic.py exp compare EXP-01 EXP-02 --epic specs/EPIC_001_EXP
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_EXP
+```
+
+> [!NOTE]
+> When authoring `EXP-*` cards manually for GPU models whose name is purely numeric (such as `4090`), quote the YAML value (`platform: "4090"`) or pass `--platform 4090` via the CLI so it is stored as a string token rather than an integer.
+
+### Supported Upstream `autoresearch` & Community Hardware Forks
+
+| Ecosystem / Hardware | Repository | Suggested `--platform` Tag |
+| :--- | :--- | :--- |
+| **NVIDIA CUDA (Official)** | [`karpathy/autoresearch`](https://github.com/karpathy/autoresearch) | `H100` / `A100` / `H200` |
+| **macOS PyTorch / MPS** | [`miolini/autoresearch-macos`](https://github.com/miolini/autoresearch-macos) | `M4-Max` / `M3-Ultra` / `MPS` |
+| **Apple Silicon MLX** | [`trevin-creator/autoresearch-mlx`](https://github.com/trevin-creator/autoresearch-mlx) | `M4-Max-MLX` / `MLX` |
+| **Windows NVIDIA RTX** | [`jsegov/autoresearch-win-rtx`](https://github.com/jsegov/autoresearch-win-rtx) | `4090` / `3090` |
+| **AMD ROCm / Multi-GPU** | [`andyluo7/autoresearch`](https://github.com/andyluo7/autoresearch) | `MI300X` / `ROCm` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -161,6 +220,7 @@ Every `EXP-*` card tracks its oracle, editable scope, baseline, and ratchet deci
 | `keep_decision` | `enum:pending,keep,discard,beam_keep` | Ratchet verdict |
 | `parent_exp` | `str` | Optional ancestor `EXP-*` card ID |
 | `wave` | `int` | Optimization wave number |
+| `platform` | `str` | Optional hardware bucket tag (safe ASCII slug up to 64 chars, e.g., `H100`, `M4-Max`, `"4090"`) |
 
 ### Append-Only Ledger (`<EPIC>/_cns/experiments/ledger.jsonl`)
 
@@ -168,10 +228,20 @@ Every `epic.py exp evaluate` run appends one JSON line to `<EPIC>/_cns/experimen
 
 | Ledger Field Group | Recorded Keys |
 | :--- | :--- |
-| **Run identity & timing** | `timestamp`, `epic`, `card_id`, `wave`, `parent_exp`, `wall_time_sec` |
+| **Run identity & timing** | `timestamp`, `epic`, `card_id`, `wave`, `parent_exp`, `platform`, `wall_time_sec` |
 | **Oracle & Git provenance** | `oracle_type`, `oracle_sha256`, `baseline_sha`, `commit_sha`, `editable_paths` |
 | **Scoring & ratchet verdict** | `strategy`, `metric_name`, `metric_direction`, `baseline_value`, `candidate_value`, `delta`, `keep_decision` |
 | **Inputs & diagnostics** | `params`, `error` |
+
+### Hardware Platform Bucketing & Output Parsing
+
+Fixed-wall-clock optimization loops (such as 5-minute `val_bpb` runs) depend directly on accelerator throughput. To keep multi-device teams from mixing incompatible results:
+
+- **Sanitized `platform` tags:** `platform` accepts an optional ASCII slug up to 64 characters (`A-Za-z0-9._-`, spaces normalized to `-`) and defaults to `None` when omitted.
+- **Sticky evaluation provenance:** Passing `--platform` to `epic.py exp evaluate` records `platform` into both the `EXP-*` card front matter (when not already set) and the appended `ledger.jsonl` row.
+- **Filtered leaderboards:** `epic.py exp leaderboard --platform <tag>` filters rows case-insensitively and returns `platforms_present` so dashboards and agents see every hardware bucket present in the repository.
+- **Non-fatal cross-hardware comparison warnings:** `epic.py exp compare` includes `platform` on both rows and emits `platform_mismatch: true` with an explicit `warning` whenever the two cards declare different non-empty platforms.
+- **Native `autoresearch` stdout parsing:** `_parse_metric_stdout` extracts `val_bpb:          0.997900` (with arbitrary colon spacing and trailing summary lines) alongside `metric=value`, JSON dicts, and bare numbers.
 
 ### Safe Discard Isolation (No `git reset --hard` on `main`)
 

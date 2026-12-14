@@ -55,6 +55,7 @@ CARD_SCHEMA: dict[str, str] = {
     "keep_decision": "enum:pending,keep,discard,beam_keep",
     "parent_exp": "str",
     "wave": "int",
+    "platform": "str",
 }
 
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -70,6 +71,43 @@ _INTERPRETERS = frozenset(
     {"python", "python3", "pypy3", "bash", "sh", "zsh", "env", "pytest", "lake", "node", "ruby", "perl"}
 )
 _SCRIPT_EXTS = frozenset({".py", ".sh", ".lean", ".js", ".mjs", ".rb", ".pl"})
+_PLATFORM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def normalize_platform(raw: Any) -> str | None:
+    """Validate and normalize an optional hardware ``platform`` tag (safe ASCII slug <= 64 chars)."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise epic_mod.CnsError("platform must be a safe ASCII slug/token up to 64 chars, not a boolean")
+    s = str(raw).strip()
+    if not s:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in s):
+        raise epic_mod.CnsError(
+            f"Invalid platform {raw!r}; control characters are forbidden"
+        )
+    s = re.sub(r" +", "-", s)
+    if (
+        not s.isascii()
+        or ".." in s
+        or "/" in s
+        or "\\" in s
+        or len(s) > 64
+        or not _PLATFORM_RE.fullmatch(s)
+    ):
+        raise epic_mod.CnsError(
+            f"Invalid platform {raw!r}; expected safe ASCII slug/token up to 64 chars (A-Za-z0-9._-)"
+        )
+    return s
+
+
+def _safe_card_platform(raw: Any) -> str | None:
+    """Read optional card/ledger ``platform`` without crashing read-only projections on malformed legacy values."""
+    try:
+        return normalize_platform(raw)
+    except epic_mod.CnsError:
+        return None
 
 
 def _is_exp_card(card: Any) -> bool:
@@ -329,6 +367,12 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
         if base_sha and not _GIT_SHA_RE.fullmatch(base_sha):
             rep.errors.append(f"experiments: {card.id}: baseline_sha {base_sha!r} must be a 7-40 character hex commit SHA")
 
+        if meta.get("platform") is not None:
+            try:
+                normalize_platform(meta.get("platform"))
+            except epic_mod.CnsError as exc:
+                rep.errors.append(f"experiments: {card.id}: {exc}")
+
         script_path, _actual_sha, oracle_err = verify_locked_oracle(meta, repo_root, epic_root)
         if oracle_err:
             rep.errors.append(f"experiments: {card.id}: {oracle_err}")
@@ -553,13 +597,27 @@ def _parse_metric_stdout(stdout: str, metric_name: str) -> float:
                         val = float(obj[key])
                         if math.isfinite(val):
                             return val
+    # Match exact metric_name across summary lines (e.g. Karpathy autoresearch `val_bpb:          0.997900`).
+    clean_metric = str(metric_name or "").strip()
+    if clean_metric:
+        metric_pat = re.compile(rf"^{re.escape(clean_metric)}\s*[:=]\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$")
+        for ln in reversed(lines):
+            m_exact = metric_pat.match(ln)
+            if m_exact:
+                val = float(m_exact.group(1))
+                if math.isfinite(val):
+                    return val
     last = lines[-1]
-    m_kv = re.search(r"([A-Za-z0-9_.-]+)\s*=\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$", last)
+    m_kv = re.search(r"([A-Za-z0-9_.-]+)\s*[:=]\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$", last)
     if m_kv:
-        return float(m_kv.group(2))
+        val = float(m_kv.group(2))
+        if math.isfinite(val):
+            return val
     m_num = re.fullmatch(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", last)
     if m_num:
-        return float(last)
+        val = float(last)
+        if math.isfinite(val):
+            return val
     raise epic_mod.CnsError(f"Could not parse numeric metric {metric_name!r} from eval_cmd output: {last!r}")
 
 
@@ -822,10 +880,12 @@ def evaluate_wave(
     beam_width: int = 3,
     restore_discard: bool = False,
     accept_remote_card: bool = False,
+    platform: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate all ``EXP-*`` cards in ``wave``, apply greedy/beam selection, and append to ``ledger.jsonl``."""
     if beam_width < 1:
         raise epic_mod.CnsError("--beam-width must be >= 1")
+    cli_platform = normalize_platform(platform)
     ep = epic_mod.load_epic(epic_path)
     repo_root = (ep.repo_root or ep.root).resolve()
     epic_root = Path(ep.root).resolve()
@@ -897,6 +957,8 @@ def evaluate_wave(
         cand_val = float(cval_raw) if cval_raw is not None and not isinstance(cval_raw, bool) else None
         if cand_val is not None and not math.isfinite(cand_val):
             raise epic_mod.CnsError(f"{c.id}: non-finite candidate_value {cand_val!r}")
+        card_platform = normalize_platform(meta.get("platform"))
+        eff_platform = card_platform or cli_platform
         eval_cmd = str(meta.get("eval_cmd") or "").strip()
         timeout_sec = int(meta.get("timeout_sec") or 120)
 
@@ -941,6 +1003,8 @@ def evaluate_wave(
                 "commit_sha": commit_sha,
                 "editable_paths": editable,
                 "parent_exp": str(meta.get("parent_exp") or ""),
+                "platform": eff_platform,
+                "card_had_platform": bool(card_platform),
                 "snapshot": card_snapshot,
                 "error": run_err,
             }
@@ -1006,6 +1070,8 @@ def evaluate_wave(
                 updates["candidate_value"] = r["candidate_value"]
             if r["oracle_sha256"] and not r["card"].meta.get("eval_script_sha256"):
                 updates["eval_script_sha256"] = r["oracle_sha256"]
+            if cli_platform and not r["card_had_platform"]:
+                updates["platform"] = cli_platform
 
             note = (
                 f"wave {wave} ({eff_strategy}): {r['metric_name']}={r['candidate_value']} "
@@ -1059,6 +1125,7 @@ def evaluate_wave(
                 "wall_time_sec": r["wall_time_sec"],
                 "keep_decision": dec,
                 "parent_exp": r["parent_exp"],
+                "platform": r["platform"],
                 "editable_paths": r["editable_paths"],
                 "params": {
                     "tags": r["card"].lst("tags"),
@@ -1109,6 +1176,7 @@ def compare_experiments(epic_path: str | Path, exp_a: str, exp_b: str) -> dict[s
             "delta": round(delta, 8) if delta is not None and math.isfinite(delta) else None,
             "keep_decision": c.meta.get("keep_decision"),
             "parent_exp": c.meta.get("parent_exp"),
+            "platform": _safe_card_platform(c.meta.get("platform")),
         }
 
     row_a = _row(cards[exp_a])
@@ -1122,7 +1190,24 @@ def compare_experiments(epic_path: str | Path, exp_a: str, exp_b: str) -> dict[s
                 winner = exp_a if float(va) < float(vb) else exp_b
             else:
                 winner = exp_a if float(va) > float(vb) else exp_b
-    return {"epic": ep.name, "exp_a": row_a, "exp_b": row_b, "metric_direction": direction, "winner": winner}
+    plat_a = row_a.get("platform")
+    plat_b = row_b.get("platform")
+    platform_mismatch = bool(plat_a and plat_b and plat_a.lower() != plat_b.lower())
+    warning = (
+        f"Platform mismatch: {exp_a} ({plat_a}) vs {exp_b} ({plat_b}); "
+        "fixed-wall-clock metrics are not directly comparable across hardware."
+        if platform_mismatch
+        else None
+    )
+    return {
+        "epic": ep.name,
+        "exp_a": row_a,
+        "exp_b": row_b,
+        "metric_direction": direction,
+        "winner": winner,
+        "platform_mismatch": platform_mismatch,
+        "warning": warning,
+    }
 
 
 def _discover_epics(repo_root: Path, epic_path: str | Path | None = None) -> list[Any]:
@@ -1136,14 +1221,18 @@ def build_leaderboard(
     *,
     epic_path: str | Path | None = None,
     wave: int | None = None,
+    platform: str | None = None,
     exclude_private: bool = False,
 ) -> dict[str, Any]:
     """Return sorted leaderboard entries across one epic or the entire repository."""
     root = Path(repo_root).expanduser().resolve()
+    platform_filter = normalize_platform(platform)
+    platform_filter_key = platform_filter.lower() if platform_filter else None
     epics = _discover_epics(root, epic_path)
     policy = cns_privacy.load_privacy_policy(root) if exclude_private else {}
     configured_streams = cns_privacy._load_all_configured_streams(root) if exclude_private else []
     entries: list[dict[str, Any]] = []
+    seen_platforms: dict[str, str] = {}
     ledger_count = 0
     for ep in epics:
         if exclude_private and cns_privacy.is_epic_in_private_stream(
@@ -1158,12 +1247,7 @@ def build_leaderboard(
                     card_meta=c.meta, policy=policy, repo_root=root
                 ):
                     priv_card_ids.add(c.id)
-        lpath = ledger_path_for_epic(ep)
-        if lpath.is_file() and not lpath.is_symlink():
-            lrows, _ = read_ledger(lpath)
-            if exclude_private and priv_card_ids:
-                lrows = [r for r in lrows if str(r.get("card_id") or "") not in priv_card_ids]
-            ledger_count += len(lrows)
+        card_plat_by_id: dict[str, str | None] = {}
         for c in cards.values():
             if c.error or not _is_exp_card(c):
                 continue
@@ -1171,6 +1255,13 @@ def build_leaderboard(
                 continue
             if wave is not None and c.meta.get("wave") != wave:
                 continue
+            card_plat = _safe_card_platform(c.meta.get("platform"))
+            card_plat_by_id[c.id] = card_plat
+            if card_plat:
+                seen_platforms.setdefault(card_plat.lower(), card_plat)
+            if platform_filter_key is not None:
+                if not card_plat or card_plat.lower() != platform_filter_key:
+                    continue
             b = _finite_float(c.meta.get("baseline_value"))
             v = _finite_float(c.meta.get("candidate_value"))
             delta = (v - b) if (b is not None and v is not None) else None
@@ -1190,8 +1281,26 @@ def build_leaderboard(
                     "keep_decision": c.meta.get("keep_decision") or "pending",
                     "status": c.status,
                     "parent_exp": c.meta.get("parent_exp"),
+                    "platform": card_plat,
                 }
             )
+        lpath = ledger_path_for_epic(ep)
+        if lpath.is_file() and not lpath.is_symlink():
+            lrows, _ = read_ledger(lpath)
+            if exclude_private and priv_card_ids:
+                lrows = [r for r in lrows if str(r.get("card_id") or "") not in priv_card_ids]
+            for r in lrows:
+                row_plat = _safe_card_platform(r.get("platform"))
+                if row_plat:
+                    seen_platforms.setdefault(row_plat.lower(), row_plat)
+            if platform_filter_key is not None:
+                filtered_lrows: list[dict[str, Any]] = []
+                for r in lrows:
+                    row_plat = _safe_card_platform(r.get("platform")) or card_plat_by_id.get(str(r.get("card_id") or ""))
+                    if row_plat and row_plat.lower() == platform_filter_key:
+                        filtered_lrows.append(r)
+                lrows = filtered_lrows
+            ledger_count += len(lrows)
 
     def _sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
         val = _finite_float(row.get("candidate_value"))
@@ -1201,11 +1310,39 @@ def build_leaderboard(
         return (has_val, ranked, row.get("epic", ""), epic_mod.natural_key(str(row.get("id", ""))))
 
     entries.sort(key=_sort_key)
+    platforms_present = sorted(seen_platforms.values(), key=lambda s: (s.lower(), s))
     return {
         "total": len(entries),
         "ledger_runs": ledger_count,
+        "platform_filter": platform_filter,
+        "platforms_present": platforms_present,
         "entries": entries,
     }
+
+
+def leaderboard(
+    repo_root: Path | str | None = None,
+    *,
+    epic_path: str | Path | None = None,
+    wave: int | None = None,
+    platform: str | None = None,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Return sorted leaderboard entries across one epic or repository (alias for ``build_leaderboard``)."""
+    if repo_root is None:
+        if epic_path is None:
+            raise epic_mod.CnsError("leaderboard() requires repo_root or epic_path")
+        ep = epic_mod.load_epic(epic_path)
+        resolved_root = (ep.repo_root or ep.root).resolve()
+    else:
+        resolved_root = Path(repo_root)
+    return build_leaderboard(
+        resolved_root,
+        epic_path=epic_path,
+        wave=wave,
+        platform=platform,
+        exclude_private=exclude_private,
+    )
 
 
 def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
@@ -1259,6 +1396,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
             "pending": sum(1 for e in entries if e.get("keep_decision") in (None, "pending")),
             "ledger_runs": lb["ledger_runs"],
             "wave_count": len(waves),
+            "platforms_present": lb["platforms_present"],
         },
         "leaderboard": entries[:100],
         "waves": [waves[k] for k in sorted(waves)],
@@ -1274,13 +1412,15 @@ def _handle_exp_evaluate(args: argparse.Namespace, _epic_mod: Any) -> int:
         beam_width=args.beam_width,
         restore_discard=args.restore_discard,
         accept_remote_card=getattr(args, "accept_remote_card", False),
+        platform=getattr(args, "platform", None),
     )
     if args.as_json:
         print(json.dumps(res, indent=2))
     else:
         print(f"exp evaluate {res['epic']} wave={res['wave']} strategy={res['strategy']}: {len(res['results'])} evaluated")
         for r in res["results"]:
-            print(f"  {r['card_id']}: {r['metric_name']}={r['candidate_value']} (delta={r['delta']}) -> {r['keep_decision']}")
+            plat_tag = f" platform={r['platform']}" if r.get("platform") else ""
+            print(f"  {r['card_id']}:{plat_tag} {r['metric_name']}={r['candidate_value']} (delta={r['delta']}) -> {r['keep_decision']}")
     return 0
 
 
@@ -1301,19 +1441,35 @@ def _handle_exp_compare(args: argparse.Namespace, _epic_mod: Any) -> int:
         print(json.dumps(res, indent=2))
     else:
         a, b = res["exp_a"], res["exp_b"]
-        print(f"{a['id']}: {a['candidate_value']} ({a['keep_decision']}) vs {b['id']}: {b['candidate_value']} ({b['keep_decision']}) | winner={res['winner'] or 'tie'}")
+        pa = f" [{a['platform']}]" if a.get("platform") else ""
+        pb = f" [{b['platform']}]" if b.get("platform") else ""
+        print(f"{a['id']}{pa}: {a['candidate_value']} ({a['keep_decision']}) vs {b['id']}{pb}: {b['candidate_value']} ({b['keep_decision']}) | winner={res['winner'] or 'tie'}")
+        if res.get("warning"):
+            print(f"WARNING: {res['warning']}")
     return 0
 
 
 def _handle_exp_leaderboard(args: argparse.Namespace, _epic_mod: Any) -> int:
     repo_root = epic_mod._resolve_cli_repo_root(getattr(args, "repo", None))
-    res = build_leaderboard(repo_root, epic_path=args.epic, wave=args.wave)
+    res = build_leaderboard(
+        repo_root,
+        epic_path=args.epic,
+        wave=args.wave,
+        platform=getattr(args, "platform", None),
+    )
     if args.as_json:
         print(json.dumps(res, indent=2))
     else:
-        print(f"Experiments leaderboard ({res['total']} cards, {res['ledger_runs']} ledger runs):")
+        plats = res.get("platforms_present") or []
+        plat_hdr = f", platforms={','.join(plats)}" if plats else ""
+        filter_hdr = f", filter={res['platform_filter']}" if res.get("platform_filter") else ""
+        print(f"Experiments leaderboard ({res['total']} cards, {res['ledger_runs']} ledger runs{plat_hdr}{filter_hdr}):")
         for e in res["entries"]:
-            print(f"  [{e['keep_decision']}] {e['epic']}/{e['id']} wave={e['wave']} {e['metric_name']}={e['candidate_value']} (delta={e['delta']})")
+            plat_col = e.get("platform") or "-"
+            print(
+                f"  [{e['keep_decision']}] {e['epic']}/{e['id']} wave={e['wave']} "
+                f"platform={plat_col} {e['metric_name']}={e['candidate_value']} (delta={e['delta']})"
+            )
     return 0
 
 
@@ -1326,6 +1482,7 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     ev.add_argument("--wave", type=int, required=True, help="wave number to evaluate")
     ev.add_argument("--strategy", choices=("greedy", "beam"), default=None, help="selection strategy (default: card strategy or greedy)")
     ev.add_argument("--beam-width", dest="beam_width", type=int, default=3, help="top-k frontier width in beam mode (default: 3)")
+    ev.add_argument("--platform", default=None, help="optional hardware platform tag (e.g. H100, M4-Max, 4090) for ledger and card bucketing")
     ev.add_argument("--restore-discard", dest="restore_discard", action="store_true", help="safely restore declared editable_paths on discard without git reset --hard")
     ev.add_argument("--accept-remote-card", dest="accept_remote_card", action="store_true", help="leader-only consent override for non-dangerous peer cards")
     ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -1342,6 +1499,7 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     lb = exp_sub.add_parser("leaderboard", help="show ranked EXP-* experiments across an epic or repository")
     lb.add_argument("--epic", type=Path, default=None, help="optional epic folder filter")
     lb.add_argument("--wave", type=int, default=None, help="optional wave filter")
+    lb.add_argument("--platform", default=None, help="optional hardware platform filter (case-insensitive, e.g. H100, M4-Max)")
     lb.add_argument("--repo", type=Path, default=None, help="repository root")
     lb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     lb.set_defaults(_module_handler=_handle_exp_leaderboard)
