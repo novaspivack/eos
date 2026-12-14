@@ -79,6 +79,20 @@ def _import_sibling(name: str) -> Any:
         except ImportError:  # pragma: no cover
             from . import streams as _mod  # type: ignore[no-redef]
             return _mod
+    if name == "cns_privacy":
+        try:
+            import cns_privacy as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_privacy as _mod  # type: ignore[no-redef]
+            return _mod
+    if name == "epic":
+        try:
+            import epic as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import epic as _mod  # type: ignore[no-redef]
+            return _mod
     raise ImportError(f"Unsupported sibling module: {name!r}")
 
 
@@ -377,6 +391,60 @@ def _collect_private_scope(root: Path) -> tuple[set[str], list[str]]:
     return priv_ids, priv_rels
 
 
+def _collect_private_card_scope(root: Path) -> tuple[set[str], dict[str, set[str]]]:
+    """Return ``(private_card_uids, private_card_ids_by_epic)`` for card-level privacy filtering (PRIV-06)."""
+    cns_gc = _import_sibling("cns_gc")
+    cns_privacy = _import_sibling("cns_privacy")
+    epic_mod = _import_sibling("epic")
+    priv_uids: set[str] = set()
+    priv_by_epic: dict[str, set[str]] = {}
+    try:
+        policy = cns_privacy.load_privacy_policy(root)
+        for ep_dir in cns_gc._discover_epic_dirs(root, include_private=True):
+            ep_name = ep_dir.name
+            meta_dir = None
+            for m in ("_cns", "_eos"):
+                cand = ep_dir / m / "work"
+                if cand.is_dir() and not cand.is_symlink():
+                    meta_dir = cand
+                    break
+            if meta_dir is None:
+                continue
+            for cf in sorted(meta_dir.glob("*.md")):
+                if cf.is_symlink() or not cf.is_file():
+                    continue
+                try:
+                    parsed = epic_mod.parse_card(cf)
+                    if getattr(parsed, "error", None):
+                        continue
+                    cid = str(getattr(parsed, "id", "") or cf.stem).strip()
+                    meta = getattr(parsed, "meta", None) or {}
+                    vis = str(meta.get("visibility") or "").strip().lower()
+                    tags = parsed.lst("tags") if hasattr(parsed, "lst") else []
+                    stream_id = str(meta.get("stream") or "").strip() or None
+                    is_priv = bool(
+                        vis in ("private", "local_private", "repo_private", "founder_private")
+                        or meta.get("private") is True
+                        or str(meta.get("private") or "").strip().lower() in ("true", "yes", "1")
+                        or cns_privacy.card_matches_private_policy(
+                            visibility=vis or None,
+                            stream_id=stream_id,
+                            tags=tags,
+                            card_meta=meta,
+                            policy=policy,
+                            repo_root=root,
+                        )
+                    )
+                    if is_priv and cid:
+                        priv_uids.add(f"{ep_name}/{cid}")
+                        priv_by_epic.setdefault(ep_name, set()).add(cid)
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return priv_uids, priv_by_epic
+
+
 def _is_private_ref(
     raw: Any,
     priv_ids: set[str],
@@ -627,9 +695,8 @@ def run_housekeep(
     is_auto = clean_trigger in HOUSEKEEP_AUTO_TRIGGERS
     eff_respect_cooldown = bool(respect_cooldown) or is_auto
 
-    # Step 1: Fast cooldown / periodic interval pre-check under brief housekeep_lock (<5ms, 0 scans!)
-    with housekeep_lock(root):
-        state = _read_housekeep_state_unlocked(root)
+    # Step 1: Fast cooldown / periodic interval pre-check (read-only unlocked read — never creates .cns-local/housekeep.lock!)
+    state = _read_housekeep_state_unlocked(root)
 
     last_run_epoch = state.get("last_run_epoch")
     last_periodic_epoch = state.get("last_periodic_epoch")
@@ -835,7 +902,12 @@ def run_housekeep(
                 "keys": [str(r.get("key") or "") for r in expired_res[:20]],
             }
             if verdict == "execute_auto_do":
-                pruned = cns_board.prune_expired_reservations(root)
+                allowed_res_keys = (
+                    {str(r.get("key") or "") for r in expired_res if str(r.get("key") or "")}
+                    if exclude_private
+                    else None
+                )
+                pruned = cns_board.prune_expired_reservations(root, allowed_keys=allowed_res_keys)
                 act_rec["applied"] = True
                 act_rec["pruned_count"] = len(pruned)
                 applied_count += 1
@@ -884,6 +956,7 @@ def run_housekeep(
         fix=False,
     )
     doc_findings = list(doc_report.get("findings") or [])
+    priv_card_uids, priv_cards_by_epic = _collect_private_card_scope(root) if exclude_private else (set(), {})
 
     # Tier 2: DOC-06 forgotten_cards
     if bool(t2_cfg.get("forgotten_cards")):
@@ -896,9 +969,12 @@ def run_housekeep(
                     continue
                 ep_name = str(card_hit.get("epic") or "").strip()
                 ep_rel = str(card_hit.get("epic_rel") or "").strip()
+                cid = str(card_hit.get("id") or "").strip()
                 if exclude_private and (
                     _is_private_ref(ep_name, priv_ids, priv_rels)
                     or _is_private_ref(ep_rel, priv_ids, priv_rels)
+                    or (ep_name and cid and cid in priv_cards_by_epic.get(ep_name, ()))
+                    or (ep_name and cid and f"{ep_name}/{cid}" in priv_card_uids)
                 ):
                     continue
                 if ep_name:
@@ -933,9 +1009,22 @@ def run_housekeep(
                     continue
                 fp = f"hk:invalid_epic:{ep_name}"
                 err_cnt = int(fail_ep.get("error_count") or len(fail_ep.get("errors") or []) or 1)
-                sample_err = "; ".join(str(x) for x in (fail_ep.get("sample") or fail_ep.get("errors") or [])[:3])
+                raw_errs = [str(x) for x in (fail_ep.get("sample") or fail_ep.get("errors") or [])]
                 if exclude_private:
-                    sample_err = _scrub_host_text(sample_err, root)
+                    ep_priv_cids = priv_cards_by_epic.get(ep_name, set())
+                    safe_errs: list[str] = []
+                    for err_txt in raw_errs:
+                        if _is_private_ref(err_txt, priv_ids, priv_rels):
+                            continue
+                        if any(
+                            re.search(rf"(?<![A-Za-z0-9_-]){re.escape(pcid)}(?![A-Za-z0-9_-])", err_txt)
+                            for pcid in ep_priv_cids
+                        ):
+                            continue
+                        safe_errs.append(_scrub_host_text(err_txt, root))
+                    sample_err = "; ".join(safe_errs[:3])
+                else:
+                    sample_err = "; ".join(raw_errs[:3])
                 tier2_candidates.append(
                     {
                         "kind": "invalid_epics",
@@ -966,6 +1055,17 @@ def run_housekeep(
                     or _is_private_ref(wt_bound, priv_ids, priv_rels)
                     or _is_private_ref(wt_path, priv_ids, priv_rels)
                     or any(_is_private_ref(p, priv_ids, priv_rels) for p in dirty_cns)
+                    or (wt_bound and wt_bound in priv_card_uids)
+                    or any(
+                        wt_bound and (wt_bound == pcid or wt_bound.endswith(f"/{pcid}"))
+                        for pcids in priv_cards_by_epic.values()
+                        for pcid in pcids
+                    )
+                    or any(
+                        any(f"/{pcid}.md" in str(p).replace("\\", "/") or str(p).endswith(f"{pcid}.md") for pcid in pcids)
+                        for pcids in priv_cards_by_epic.values()
+                        for p in dirty_cns
+                    )
                 ):
                     continue
                 raw_label = wt_bound or (wt_branch if wt_branch and wt_branch != "(detached)" else Path(wt_path).name or cat)
@@ -1113,9 +1213,18 @@ def run_housekeep(
             continue
         raw_path = str(df.get("path") or "")
         raw_sum = str(df.get("summary") or "")
+        raw_rec = str(df.get("recommendation") or "")
         if exclude_private and (
             _is_private_ref(raw_path, priv_ids, priv_rels)
             or _is_private_ref(raw_sum, priv_ids, priv_rels)
+            or _is_private_ref(raw_rec, priv_ids, priv_rels)
+            or any(
+                f"/{pcid}.md" in txt.replace("\\", "/")
+                or re.search(rf"(?<![A-Za-z0-9_-]){re.escape(pcid)}(?![A-Za-z0-9_-])", txt)
+                for txt in (raw_path, raw_sum, raw_rec)
+                for pcids in priv_cards_by_epic.values()
+                for pcid in pcids
+            )
         ):
             continue
         verdict = evaluate_housekeep_action_gate(
@@ -1174,10 +1283,14 @@ def run_housekeep(
         with housekeep_lock(root):
             cur_state = _read_housekeep_state_unlocked(root)
             cur_state["last_run_epoch"] = now_ts
-            if clean_trigger == "periodic":
-                cur_state["last_periodic_epoch"] = now_ts
             cur_state["last_trigger"] = clean_trigger
-            cur_state["last_repo_sig"] = final_repo_sig
+            if (
+                final_status not in ("blocked_by_breaker", "completed_with_errors")
+                and not (eff_mode == "report" and (tier1_actions or tier2_evaluated))
+            ):
+                if clean_trigger == "periodic":
+                    cur_state["last_periodic_epoch"] = now_ts
+                cur_state["last_repo_sig"] = final_repo_sig
             cur_state["last_summary"] = dict(summary)
             recent = list(cur_state.get("recent_runs") or [])
             recent.append(run_rec)
@@ -1249,11 +1362,10 @@ def maybe_run_trigger(
 
 
 def get_housekeep_status(repo_root: Path | str) -> dict[str, Any]:
-    """Return housekeeping configuration, cooldown state, and recent run summary (read-only)."""
+    """Return housekeeping configuration, cooldown state, and recent run summary (read-only, zero disk writes)."""
     root = _resolve_repo_root(repo_root)
     hk_cfg = cns_config.load_housekeeping_config(root)
-    with housekeep_lock(root):
-        state = _read_housekeep_state_unlocked(root)
+    state = _read_housekeep_state_unlocked(root)
     last_run = state.get("last_run_epoch")
     cooldown_rem = 0
     if isinstance(last_run, (int, float)):

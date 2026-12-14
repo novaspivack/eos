@@ -6876,12 +6876,15 @@ def load_housekeeping_config(
         coerced_en = _coerce_opt_bool(hk["enabled"])
         if coerced_en is not None:
             enabled = coerced_en
+    master_disabled = False
     for mp_src in (mp_hk,):
         if "enabled" in mp_src and mp_src["enabled"] is not None:
             if _coerce_opt_bool(mp_src["enabled"]) is False:
                 enabled = False
+                master_disabled = True
     if _coerce_opt_bool(mp.get("housekeeping_enabled")) is False:
         enabled = False
+        master_disabled = True
 
     raw_mode = hk.get("mode")
     mode = "report"
@@ -6898,6 +6901,8 @@ def load_housekeeping_config(
                     mode = mp_mode
             else:
                 mode = "report"
+    if master_disabled:
+        mode = "report"
 
     cooldown_seconds = _clamp_int_bound(
         hk.get("cooldown_seconds"),

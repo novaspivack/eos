@@ -7907,10 +7907,17 @@ def _tool_housekeep_run(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
         respect_cooldown=bool(args.get("respect_cooldown", False)),
         exclude_private=exclude_private,
     )
+    res_status = str(res.get("status") or "")
+    if res_status == "blocked_by_breaker":
+        outcome = "refused"
+    elif apply and not res.get("skipped") and int((res.get("summary") or {}).get("applied_count") or 0) > 0:
+        outcome = "applied"
+    else:
+        outcome = "done"
     payload: dict[str, Any] = {
         **res,
         "gate_verdict": gate_verdict,
-        "outcome_state": "applied" if apply and not res.get("skipped") else "done",
+        "outcome_state": outcome,
     }
     out = _scrub_host_paths_obj(payload, server.repo_root)
     if exclude_private:

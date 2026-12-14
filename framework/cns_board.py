@@ -5978,8 +5978,16 @@ def list_reservations(
     return out
 
 
-def prune_expired_reservations(repo_root: Path | str) -> list[dict[str, Any]]:
-    """Atomically remove expired reservations from ``.cns-board/reservations.json`` without touching active locks."""
+def prune_expired_reservations(
+    repo_root: Path | str,
+    *,
+    allowed_keys: set[str] | frozenset[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Atomically remove expired reservations from ``.cns-board/reservations.json`` without touching active locks.
+
+    When ``allowed_keys`` is provided, only expired reservations whose key is in ``allowed_keys``
+    are pruned and returned (preserving hidden/private entries cleanly under ``exclude_private=True``).
+    """
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
     if not _reservations_path(bdir).is_file():
@@ -5993,6 +6001,8 @@ def prune_expired_reservations(repo_root: Path | str) -> list[dict[str, Any]]:
         pruned: list[dict[str, Any]] = []
         for k, rec in reservations.items():
             if _is_reservation_active(rec, now):
+                kept[k] = rec
+            elif allowed_keys is not None and k not in allowed_keys:
                 kept[k] = rec
             else:
                 item = dict(rec)

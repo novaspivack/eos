@@ -279,7 +279,7 @@ def test_housekeep_config_defaults_and_monotonic_master_policy_clamp() -> None:
         },
         master_policy={
             "housekeeping": {
-                "enabled": False,
+                "enabled": True,
                 "mode": "auto_do",
                 "cooldown_seconds": 3600,
                 "periodic_interval_hours": 48,
@@ -290,7 +290,7 @@ def test_housekeep_config_defaults_and_monotonic_master_policy_clamp() -> None:
             }
         },
     )
-    assert tight["enabled"] is False
+    assert tight["enabled"] is True
     assert tight["mode"] == "auto_do"
     assert tight["cooldown_seconds"] == 3600
     assert tight["periodic_interval_hours"] == 48
@@ -299,6 +299,14 @@ def test_housekeep_config_defaults_and_monotonic_master_policy_clamp() -> None:
     assert tight["triggers"]["post_checkpoint"] is True
     assert tight["tier1_auto_do"]["close_shipped"] is False
     assert tight["tier2_auto_card"]["dirty_worktrees"] is False
+
+    # Master policy enabled=False forces BOTH enabled=False AND mode="report"
+    mp_disabled = cns_config.load_housekeeping_config(
+        cfg={"housekeeping": {"enabled": True, "mode": "auto_do_and_card"}},
+        master_policy={"housekeeping": {"enabled": False}},
+    )
+    assert mp_disabled["enabled"] is False
+    assert mp_disabled["mode"] == "report"
 
     # Master policy cannot loosen a tighter repo config
     no_loosen = cns_config.load_housekeeping_config(
@@ -644,3 +652,120 @@ def test_housekeep_cli_triggers_and_mcp_tools(tmp_path: Path) -> None:
     run_data = json.loads(run_resp["result"]["content"][0]["text"])
     assert run_data["ok"] is True
     assert "SECRET_HK_CANARY" not in json.dumps(run_data)
+
+
+def test_verifier_v221b_regressions_master_policy_priv06_breaker_and_readonly_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regressions for all 5 @verifier-v221b findings (P1 #1-#2, P2 #3-#5)."""
+    repo, ep = _make_repo(
+        tmp_path,
+        "verif_reg_repo",
+        housekeep_yaml=(
+            "housekeeping:\n"
+            "  enabled: true\n"
+            "  mode: auto_do_and_card\n"
+            "  cooldown_seconds: 60\n"
+            "  triggers:\n"
+            "    post_wave: true\n"
+        ),
+    )
+    # Simulate hand-edited card-level private forgotten card inside a public epic (Stage 1 todo behind Stage 2 done)
+    (ep.work / "S1-99.md").write_text(
+        "---\nid: S1-99\nstage: S1\nstatus: todo\nvisibility: private\ntitle: SECRET_CARD_PRIV_99\n---\n\n# S1-99\n\nPrivate body.\n",
+        encoding="utf-8",
+    )
+    epic_mod.new_card(
+        ep,
+        "S2-01",
+        "Stage 2 Done",
+        "S2",
+        status="done",
+        owns_paths=["src/pub2.py"],
+    )
+
+    # P2 #4: Read-only plan & status MUST NOT create .cns-local/housekeep.lock on disk
+    lock_path = cns_housekeep.housekeep_lock_path(repo)
+    assert not lock_path.exists()
+    st_ro = cns_housekeep.get_housekeep_status(repo)
+    assert st_ro["ok"] is True
+    assert not lock_path.exists()
+    ro_plan = cns_housekeep.run_housekeep(repo, apply=False, exclude_private=True)
+    assert ro_plan["ok"] is True
+    assert not lock_path.exists()
+
+    # P1 #2A: Card-level private card S1-99 inside public epic MUST NOT leak into DOC-06 when exclude_private=True
+    assert "S1-99" not in json.dumps(ro_plan)
+    assert "SECRET_CARD_PRIV_99" not in json.dumps(ro_plan)
+
+    # P1 #2B: prune_stale_board with exclude_private=True MUST NOT prune or count hidden private expired reservations
+    bdir = cns_board.board_dir(repo)
+    bdir.mkdir(parents=True, exist_ok=True)
+    (bdir / "reservations.json").write_text(
+        json.dumps(
+            {
+                "reservations": {
+                    "path:src/public.py": {
+                        "key": "path:src/public.py",
+                        "agent": "a1",
+                        "epic": "EPIC_001_HKT",
+                        "resource": "src/public.py",
+                        "expires_at": "2020-01-01T00:00:00Z",
+                    },
+                    "path:.cns-local/private/secret.md": {
+                        "key": "path:.cns-local/private/secret.md",
+                        "agent": "a2",
+                        "epic": "PRIV_EPIC",
+                        "resource": ".cns-local/private/secret.md",
+                        "expires_at": "2020-01-01T00:00:00Z",
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    prune_res = cns_housekeep.run_housekeep(repo, apply=True, mode="auto_do", exclude_private=True, now_epoch=5000.0)
+    prune_act = next(a for a in prune_res["tier1_actions"] if a["kind"] == "prune_stale_board")
+    assert prune_act["count"] == 1
+    assert prune_act["pruned_count"] == 1
+    remaining_keys = {r["key"] for r in cns_board.list_reservations(repo, include_expired=True)}
+    assert remaining_keys == {"path:.cns-local/private/secret.md"}
+
+    # P1 #1: master_policy housekeeping.enabled=false MUST clamp mode to report and block run_housekeep(apply=True) + MCP
+    ep2_dir = repo / "specs" / "EPIC_011_MPG"
+    epic_mod.init_epic(ep2_dir, "EPIC_011_MPG", "Master Policy Guard Epic", light=False, scope="Test MP clamp.")
+    ep2 = epic_mod.load_epic(ep2_dir)
+    epic_mod.new_card(ep2, "S1-01", "Done Card", "S1", status="done", owns_paths=["src/mp.py"])
+    mp_file = tmp_path / "master_policy.yaml"
+    mp_file.write_text("housekeeping:\n  enabled: false\n", encoding="utf-8")
+    monkeypatch.setenv("CNS_MASTER_POLICY_PATH", str(mp_file))
+    mp_cfg = cns_config.load_housekeeping_config(repo)
+    assert mp_cfg["enabled"] is False
+    assert mp_cfg["mode"] == "report"
+    mp_run = cns_housekeep.run_housekeep(repo, apply=True, mode="auto_do_and_card", now_epoch=6000.0)
+    assert mp_run["mode"] == "report"
+    assert mp_run["summary"]["applied_count"] == 0
+    assert "status: active" in (ep2.eos / "EPIC.md").read_text(encoding="utf-8")
+    monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
+
+    # P2 #3 & #4B: blocked_by_breaker MUST NOT advance last_repo_sig (and MCP outcome_state == "refused")
+    cns_board.pause_board(repo, message="Pause for test", by="owner")
+    cos_srv = cns_mcp.EosMcpServer(repo, profile="cos")
+    paused_mcp = cos_srv.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {"name": "cns_housekeep_run", "arguments": {"apply": True, "trigger": "post_wave"}},
+        }
+    )
+    paused_data = json.loads(paused_mcp["result"]["content"][0]["text"])
+    assert paused_data["status"] == "blocked_by_breaker"
+    assert paused_data["outcome_state"] == "refused"
+    cns_board.resume_board(repo, message="Resume", by="owner")
+    # After cooldown expires with NO file changes, next post_wave MUST NOT return skipped_unchanged
+    resumed = cns_housekeep.maybe_run_trigger(repo, trigger="post_wave", apply=True, now_epoch=time.time() + 1000.0)
+    assert resumed["skipped"] is False
+    assert resumed["summary"]["applied_count"] >= 1
+    assert "status: complete" in (ep2.eos / "EPIC.md").read_text(encoding="utf-8")
+

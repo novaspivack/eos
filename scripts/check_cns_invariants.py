@@ -4904,6 +4904,7 @@ def check_v210_routing_gc_extension_ratchets(
     strictly_offline = (
         "framework/cns_routing.py",
         "framework/cns_gc.py",
+        "framework/cns_housekeep.py",
         "framework/cns_extensions.py",
     )
     for offline_rel in strictly_offline:
@@ -4929,29 +4930,31 @@ def check_v210_routing_gc_extension_ratchets(
                         f"v2.1 offline-isolation violation: {offline_rel}:{node.lineno} imports {node.module!r}"
                     )
 
-    # 2. framework/cns_gc.py must NEVER import shutil or call file-deletion primitives
-    gc_path = repo_root / "framework" / "cns_gc.py"
-    if gc_path.is_file():
+    # 2. framework/cns_gc.py and framework/cns_housekeep.py must NEVER import shutil or call file-deletion primitives
+    banned_delete_names = {"unlink", "rmdir", "remove", "rmtree"}
+    git_rm_re = re.compile(r"\bgit\s+rm\b", re.IGNORECASE)
+    for non_del_rel in ("framework/cns_gc.py", "framework/cns_housekeep.py"):
+        gc_path = repo_root / non_del_rel
+        if not gc_path.is_file():
+            continue
         gc_rel = _rel(gc_path, repo_root)
         gc_tree = _parsed_ast(gc_path, ast_cache)
-        banned_delete_names = {"unlink", "rmdir", "remove", "rmtree"}
-        git_rm_re = re.compile(r"\bgit\s+rm\b", re.IGNORECASE)
         for node in ast.walk(gc_tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name.split(".", 1)[0] == "shutil":
-                        errors.append(f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} imports shutil")
+                        errors.append(f"v2.1 GC/Housekeep non-deletion violation: {gc_rel}:{node.lineno} imports shutil")
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 if node.module.split(".", 1)[0] == "shutil":
-                    errors.append(f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} from-imports shutil")
+                    errors.append(f"v2.1 GC/Housekeep non-deletion violation: {gc_rel}:{node.lineno} from-imports shutil")
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Attribute) and node.func.attr in banned_delete_names:
                     errors.append(
-                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} calls .{node.func.attr}()"
+                        f"v2.1 GC/Housekeep non-deletion violation: {gc_rel}:{node.lineno} calls .{node.func.attr}()"
                     )
                 elif isinstance(node.func, ast.Name) and node.func.id in banned_delete_names:
                     errors.append(
-                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} calls {node.func.id}()"
+                        f"v2.1 GC/Housekeep non-deletion violation: {gc_rel}:{node.lineno} calls {node.func.id}()"
                     )
             elif isinstance(node, (ast.List, ast.Tuple)):
                 str_elts = [
@@ -4961,12 +4964,12 @@ def check_v210_routing_gc_extension_ratchets(
                 ]
                 if "git" in str_elts and "rm" in str_elts:
                     errors.append(
-                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} references git rm argv"
+                        f"v2.1 GC/Housekeep non-deletion violation: {gc_rel}:{node.lineno} references git rm argv"
                     )
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if git_rm_re.search(node.value):
                     errors.append(
-                        f"v2.1 GC non-deletion violation: {gc_rel}:{node.lineno} references 'git rm'"
+                        f"v2.1 GC/Housekeep non-deletion violation: {gc_rel}:{node.lineno} references 'git rm'"
                     )
 
     # 3. framework/cns_extensions.py must enforce HUMAN_ONLY_ESCAPE_TOOLS and non-bypassable Layer-1 gates
