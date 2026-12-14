@@ -62,6 +62,21 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.2.4 verification (Atomic Auto-IDs, Privacy-Only Pin Hashing, Unified `--epic` Resolution, Stream Search v3, `cns_card_status` in `core` MCP & `cns status --reopen`)
+
+Verified 2026-12-14 on macOS (Lean 4 `lake build`, TLA+ TLC, targeted `v2.2.4` / MCP / docs / i18n / assistant / plugin / audit / release suites, static AST/i18n/brand/formal invariants, Lean 4 table parity, and plugin upgrade dry-run):
+
+- **Lean 4 Formal Proofs (`67` modules / `584` public theorems, `172` private, `756` total theorems, `0 sorry`, `0 axiom`):**
+  - Synced `formal/lean/CnsFormal/ControlLattice.lean` with expanded `cns status --reopen` (`done`/`deferred`/`dropped`/`moved`) transitions; `lake --dir formal/lean build` (`138` jobs) PASS and `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check` PASS (`0` drift).
+- **TLA+ / TLC (`scripts/run_tlc.py`):** `12` models / `24/24` Fixed+Buggy configs PASS.
+- **MCP Profiles (`78` tools across `6` profiles):** `readonly=37`, `owner_readonly=37`, `inbox_only=2`, `core=20` (compact default: `8` read + `2` intake + `8` CoS write [`cns_card_status`, `cns_card_archive`] + `2` claim/release), `cos=76`, `full=78` (`73` offline / `5` outbound `openWorldHint: true`), adding `cns_card_status` (`cos_write`).
+- **Static AST, 14-Locale UI, 14-File `docs/i18n/` Sync & Plugin Upgrade Checks:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`0` errors; AST, lock-order, HTTP-gate, 14-locale Dashboard UI parity, 14-file `docs/i18n/` SHA-256 sync, always-on context-budget ceilings, brand-token & formal sync ratchets).
+  - `/usr/bin/python3 scripts/install_plugin.py --target all --upgrade --dry-run`: PASS (`v2.2.4`).
+- **Targeted `v2.2.4` Test Runs:** Recorded after final edits in this branch pass across `test_v224_*`, `test_v193_audit_public.py`, `test_cns_assistant.py`, `test_readme_and_quickstart.py`, `test_ide_plugins_v120.py`, `test_ap2_killswitch_and_docs.py`, `test_ap2_ux_discoverability.py`, `test_v18_dashboard_triage.py`, `test_wave2_clients_and_trust_v160.py`, `test_cns_rebrand_v200.py`, `test_release_workflow.py`, and `test_formal_lean.py` (reserved for coordinator full-suite + Gate 5B live browser QA).
+
+---
+
 ## v2.2.3 verification (Ambient Cross-Chat Discovery & Single-Spokesperson Arbitration, Governed OpenAPI 3.x / Swagger 2.0 Tool Bridge, 14-Locale Dashboard Conflict Resolver, Multi-Chat Worktree Rule & `BUG-01` Bearer Prose Polish)
 
 Verified 2026-12-14 on macOS (Lean 4 `lake build`, TLA+ TLC, targeted UI/i18n/docs/plugin/assistant/release/ambient/openapi suites, static AST/i18n/brand/formal invariants, Lean 4 table parity, Node JS syntax check, and plugin upgrade dry-run):

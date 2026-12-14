@@ -529,7 +529,7 @@ def test_remediation_commands_match_real_cli_and_no_drift(tmp_path: Path) -> Non
 
     assert "eos privacy pin" not in serialized
     assert "eos privacy pin" not in md_text
-    assert "eos privacy posture --set" in serialized
+    assert "cns privacy posture --set" in serialized
 
     path_b_cmds = "\n".join(report["remediation_paths"]["B"]["commands"])
     assert "site export-public" in path_b_cmds

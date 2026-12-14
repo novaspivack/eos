@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.2.3 capabilities."""
-    assert CNS_VERSION == "2.2.3"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.2.4 capabilities."""
+    assert CNS_VERSION == "2.2.4"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -62,7 +62,9 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "cns_openapi_call",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "37/37/2/20/75/77",
+        "37/37/2/20/76/78",
+        "cns_card_status",
+        "cns status <ID> todo --epic <E> --reopen",
         "CnsAmbientConflictArbiter.tla",
         "CnsSwarmAutopilotBridge.tla",
         "cns autopilot unquarantine",
@@ -297,7 +299,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`37` readonly / `37` owner_readonly / `2` inbox_only / `20` core / `75` cos / `77` full",
+        "`37` readonly / `37` owner_readonly / `2` inbox_only / `20` core / `76` cos / `78` full",
         "67 Lean 4",
         "584",
         "12 TLA+",
@@ -557,7 +559,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "37/37/2/20/75/77", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "37/37/2/20/76/78", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
 
     res_housekeep = cns_control.handle_chat_message(
@@ -572,7 +574,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "576",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "37/37/2/20/75/77",
+        "37/37/2/20/76/78",
     ):
         assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"
 

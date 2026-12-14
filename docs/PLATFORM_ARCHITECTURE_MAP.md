@@ -1,6 +1,6 @@
 # SwarmCNS™ Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **SwarmCNS `v2.2.3`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **SwarmCNS `v2.2.4`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how SwarmCNS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -48,7 +48,7 @@ A complete, numbered hierarchical guide to **SwarmCNS `v2.2.3`** — **the agent
    - [7.3 Terminal Control Room (`cns top`) & Build Replays (`cns replay`)](#73-terminal-control-room-cns-top--build-replays-cns-replay)
    - [7.4 Empirical FinOps Ledger, OTLP Receiver & Cost-Per-Card Leaderboards](#74-empirical-finops-ledger-otlp-receiver--cost-per-card-leaderboards)
 8. [IDE, Protocol, Tracker & Automation Integrations](#8-ide-protocol-tracker--automation-integrations)
-   - [8.1 Native MCP Server (`77` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-77-tools-6-profiles-loopback-http-mcp--16-presets)
+   - [8.1 Native MCP Server (`78` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-78-tools-6-profiles-loopback-http-mcp--16-presets)
    - [8.2 Native Agent Client Protocol (`cns acp serve`)](#82-native-agent-client-protocol-cns-acp-serve)
    - [8.3 Official IDE Plugins & `17` Native `/cns*` Slash Commands (`/cns-autopilot`, `/cns-flow`, `/cns-panel`, `/cns-govern`)](#83-official-ide-plugins--17-native-cns-slash-commands-cns-autopilot-cns-flow-cns-panel-cns-govern)
    - [8.4 GitHub Bridge, Selective Trackers, Governed OpenAPI 3.x Bridge, Observability & Signed Webhooks](#84-github-bridge-selective-trackers-governed-openapi-3x-bridge-observability--signed-webhooks)
@@ -227,7 +227,7 @@ Cards support **13 opt-in Specialist Personas** (`framework/cns_templates/person
 
 SwarmCNS's core security and concurrency invariants are verified across four stacked layers:
 
-| Layer | Technology | Current Verified Coverage (`v2.2.3`) |
+| Layer | Technology | Current Verified Coverage (`v2.2.4`) |
 | :--- | :--- | :--- |
 | **1. Static CI Ratchets** | `scripts/check_cns_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, zero GC deletions, extension escape-wall, ambient POST guards, constitution & anchor ratchets |
 | **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + `3,000+` tests | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, `$0` Advanced Test Lab, 20–50 agent chaos scale sims, and deterministic Eval Regression Gates |
@@ -347,9 +347,9 @@ The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local 
 
 SwarmCNS plugs directly into the coding agents, editors, issue trackers, and automation pipelines you already run.
 
-### 8.1 Native MCP Server (`77` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)
+### 8.1 Native MCP Server (`78` Tools, `6` Profiles, Loopback HTTP MCP & `16` Presets)
 
-`epic.py mcp serve` (and `cns-mcp`) runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `cns mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **6 least-privilege profiles** — defaulting to compact **`core`** (`20` tools via `CORE_PROFILE_TOOLS`: `10` read + `2` intake + `6` CoS write + `2` claim/release), alongside `readonly` (`37` tools incl. `cns_ambient_status`, `cns_openapi_list`, `cns_autopilot_report` & `cns_housekeep_plan`), `owner_readonly` (`37` tools with owner private-stream access), `inbox_only` (`2` tools: `cns_intake_add` + creator-scoped `cns_intake_resolve`), `cos` (`75` tools incl. `cns_ambient_conflict_resolve`, `cns_openapi_call`, & `cns_housekeep_run`), and `full` (`77` tools) (`McpProfileMatrix.lean`, `30` states), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `6` profiles, complete MCP `2025-06-18` `ToolAnnotations` (`openWorldHint: false` on `72` offline tools / `true` on `5` outbound tools) + `structuredContent`, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `cns://` resources**, and **16 `--client` presets** (adding `codex`).
+`epic.py mcp serve` (and `cns-mcp`) runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `cns mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **6 least-privilege profiles** — defaulting to compact **`core`** (`20` tools via `CORE_PROFILE_TOOLS`: `8` read + `2` intake + `8` CoS write [`cns_card_status`, `cns_card_archive`] + `2` claim/release), alongside `readonly` (`37` tools incl. `cns_ambient_status`, `cns_openapi_list`, `cns_autopilot_report` & `cns_housekeep_plan`), `owner_readonly` (`37` tools with owner private-stream access), `inbox_only` (`2` tools: `cns_intake_add` + creator-scoped `cns_intake_resolve`), `cos` (`76` tools incl. `cns_card_status`, `cns_ambient_conflict_resolve`, `cns_openapi_call`, & `cns_housekeep_run`), and `full` (`78` tools) (`McpProfileMatrix.lean`, `30` states), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `6` profiles, complete MCP `2025-06-18` `ToolAnnotations` (`openWorldHint: false` on `73` offline tools / `true` on `5` outbound tools) + `structuredContent`, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `cns://` resources**, and **16 `--client` presets** (adding `codex`).
 
 - **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
 

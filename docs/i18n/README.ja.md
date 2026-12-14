@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 9e276d3741d1a97be840d949fe7b30f5e88c3a29c55584b38e34e6da017a3432 -->
+<!-- cns-i18n-source-sha256: 915354272b723402aa2e010a13b1694c73e010994afecf523cc4ad0b76b543f7 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -85,7 +85,7 @@ Antigravity、Claude Code、Codex、Cursor の内蔵スウォームは一時的�
 - **高度なオプトイン・オーケストレーションと憲法型 Autopilot v2：** ソロ開発は儀式ゼロのまま、必要に応じて **Autopilot v2**、**`13` 専門ペルソナ**、人間席付き **`5` チーム**、**合成可能ワークフロー**（`/cns-flow`）、**弁証法パネル＆Crucibles**（`/cns-panel`）、**純 YAML ブループリント**（`19` ループ / `28` テンプレート）、**Layer 0.5 憲法**、リモート Git CAS リース、`$0` **セルフハウスキーピング**（`cns housekeep`）を追加できます（[自律ライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)）。
 - **ローカル GraphRAG リコールと `<100ms` 検索：** ローカル SQLite FTS5 + Personalized PageRank（`cns recall`）と高速カード検索（`cns find`）で過去の修正・決定・矛盾を即座に検索（[ナレッジファクトリーハンドブック](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)）。
 - **コード領域を超える外部ボット・マルチストリーム＆OpenAPI 3.x ハブ：** `cns_routing.yaml`、`cns_intake_add` / `cns_intake_resolve`、標準ドライランの**ガバナンス付き OpenAPI 3.x ブリッジ**（`cns openapi`）、署名付き Webhook で X・メール・CRM・サポートを隔離ストリームへ統合（[外部ボットハンドブック](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)）。
-- **14 言語オフラインダッシュボード・FinOps・精鋭 MCP/ACP：** ゼロ CDN UI（路線図、ナレッジグラフ、アンビエント競合インライン回答、アラビア語/ヘブライ語 RTL）、実測カード単価 FinOps、`cns_extensions` SPI、`cns acp serve`、**`77` MCP ツール**（標準 `core` `20` ツール）（[Chief of Staff MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
+- **14 言語オフラインダッシュボード・FinOps・精鋭 MCP/ACP：** ゼロ CDN UI（路線図、ナレッジグラフ、アンビエント競合インライン回答、アラビア語/ヘブライ語 RTL）、実測カード単価 FinOps、`cns_extensions` SPI、`cns acp serve`、**`78` MCP ツール**（標準 `core` `20` ツール）（[Chief of Staff MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
 - **ゼロトラストプライバシー（`PRIV-06`）と Fair Source の自由：** 4 つのリポジトリプライバシー姿勢、OCI サンドボックス、`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge — **個人・研究・社内商用利用は 100% 無料**（[SECURITY.md](../../SECURITY.md) · [docs/LICENSING.md](../../docs/LICENSING.md)）。
 
 ---
@@ -143,17 +143,17 @@ cns ui
 | 機能領域 | SwarmCNS が提供する価値 | 詳細 |
 | :--- | :--- | :--- |
 | **形式検証とライブテストラボ** | **67 Lean 4 モジュール**（`584` 公開 / `756` 総定理、`0 sorry`）、**12 TLA+ モデル**（`24` 構成、`299万+` 状態）、`<1s` AST ラチェット、`$0` **Autopilot テストラボ**（`8/8` スイート、`36/36` チェック、`cns sim-lab`）、**20–50 エージェント規模テスト**（二重取得 `0`、破損 `0`、欠損 `0`、`p95 <= 36ms`）。 | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [形式検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
-| **ネイティブ MCP & ACP サーバー** | ゼロ依存 `stdio` / ループバック HTTP MCP（**`6` 権限プロファイル・`77` ツール**: 標準 `core` `20`、`readonly` `37`、`owner_readonly` `37`、`inbox_only` `2`、`cos` `75`、`full` `77`）、`16` クライアントプリセット、`cns acp serve`。 | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP プロファイル](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
+| **ネイティブ MCP & ACP サーバー** | ゼロ依存 `stdio` / ループバック HTTP MCP（**`6` 権限プロファイル・`78` ツール**: 標準 `core` `20`、`readonly` `37`、`owner_readonly` `37`、`inbox_only` `2`、`cos` `76`、`full` `78`）、`16` クライアントプリセット、`cns acp serve`。 | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP プロファイル](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **公式 IDE プラグインと安全アップグレード** | **10 IDE エコシステム**＆**6 マーケットプレイス**対応の非競合 **3 層構成**（`17` `/cns*` コマンド、`18` スキル、常駐コンテキスト消費ゼロ）と `<5s` `--upgrade`。 | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [IDE プラグインハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **ローカル GraphRAG リコール＆高速検索** | `0o600` SQLite FTS5 + 2 ホップグラフ検索（`cns recall`）と `cns find`、`<100ms` 遅延増分更新と `PRIV-06` プライバシー分離。 | [ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [リコールハンドブック](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
 | **モジュール・ブループリント & SPI** | 軽量コア（`PyYAML` + 標準ライブラリのみ）＋ `8` オプトインモジュール、`28` テンプレート、`19` ブループリント、`13` ペルソナ、`5` チーム、`4` ワークフロー、`46` 冊の運用ハンドブック。 | [構成図](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [46 ハンドブック](../../docs/handbooks/README.md) |
 
 ---
 
-## `v2.2.3` の新機能
+## `v2.2.4` の新機能
 
-- **アンビエント横断発見＆単一スポークスパーソン仲裁（`cns ambient`）：** ソロ時は無音、複数 IDE 間の重複編集を自動調停（`cns_edit_guard.py`）、単一スポークスパーソン選出（`AmbientConflictGateMatrix.lean`、`CnsAmbientConflictArbiter.tla`）、14 言語ダッシュボード回答 UI を追加（[`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)）。
-- **ガバナンス付き OpenAPI 3.x ブリッジ＆マルチチャット Worktree 規約（`cns openapi`）：** 標準ドライランの REST 連携（`OpenApiCallGateMatrix.lean` `#67`、SSRF 許可リスト、環境変数認証、`0o600` SHA-256 監査、`77` MCP ツール）、Worktree 分離規約、`bearer_token` 誤検知修正を搭載（[`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)）。
+- **ドッグフーディング強化・アトミック自動 ID・`core` MCP への `cns_card_status` 追加・`cns status --reopen`（`v2.2.4`）：** 同時実行対応 `--auto-id` 排他ロック（`O_CREAT|O_EXCL`）、非プライベートストリーム向けのプライバシー専用ハッシュ検証、統一された `--epic` ID 解決、`cns find --stream` v3 インデックス、`20` ツール `core` MCP 強化（全 `78` ツール）、`cns` 表記統一、1 コマンド再開 `cns status <ID> todo --reopen`（[`CHANGELOG.md#224--2026-12-14`](../../CHANGELOG.md#224--2026-12-14)）。
+- **アンビエント横断発見＆ガバナンス付き OpenAPI 3.x ブリッジ（`v2.2.3`）：** ソロ時は無音、複数 IDE 間の重複編集調停（`cns_edit_guard.py`）、単一スポークスパーソン選出（`cns ambient`）、14 言語ダッシュボード回答 UI、標準ドライラン REST 連携（`cns openapi`）、マルチチャット Worktree 分離規約（[`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)）。
 - **ゼロロス `README.md` 再設計 & `llms.txt`（`v2.2.2`）：** `docs/CLI_REFERENCE.md`、`docs/DASHBOARD_TOUR.md`、統合版 `docs/INSTALLATION.md`、ルート [`llms.txt`](../../llms.txt)、7 言語 `docs/i18n/README.*.md` 同期を整備（[`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)）。
 - **オプトイン `$0` セルフハウスキーピング＆Autopilot v2.2（`v2.2.0`–`v2.2.1`）：** `576` 状態の Lean 4 ゲート付き自動整理（`cns housekeep`）、`$0` 定期ダイジェスト（`cns autopilot report`）、4 段階エスカレーション、リモート Git CAS リース、自律レベル 0–5（[`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)）。
 - **最新情報を受け取る（`updates.swarmcns.ai`）：** **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** で登録・Atom 購読、または **[CHANGELOG.md](../../CHANGELOG.md)** で全履歴を確認できます。
@@ -195,7 +195,7 @@ cns checkpoint --epic specs/EPIC_001_APP
 
 SwarmCNS は Cursor、Claude Code、Codex、Antigravity を横断して約 **1,500 万行のエージェントコード**を書いた実践から生まれ、その後 SwarmCNS 自身を用いたマルチ IDE Metaswarm で開発されています。**Nova Spivack** によって創設・維持され、以下のエージェントと協働して構築されました：
 
-1. **Antigravity** — `v0.1` から `v2.2.3` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
+1. **Antigravity** — `v0.1` から `v2.2.4` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
 2. **Claude Code** — IDE 横断共同開発、Theory & Reasoning モジュール、マルチセッション検証。
 3. **Codex** — IDE 横断協調テスト、CLI 洗練、コードレビュー。
 4. **Grok Build（旧 Cursor）** — IDE 横断協調テスト、ワークスペース統合、UI 改善。

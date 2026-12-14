@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.4 — 2026-12-14
+
+**SwarmCNS™ (CNS) `v2.2.4` — Atomic Auto-ID Card Creation, Privacy-Only Pin Hashing, Unified `--epic` Resolution, Stream Search v3, `cns_card_status` in `core` MCP & `cns status --reopen`.**
+
+Ships **SwarmCNS v2.2.4** (eight real-world dogfooding fixes for concurrent carding, custom streams, compact MCP workflows, and clean `cns` CLI ergonomics):
+
+### Fixed & Improved
+- **Atomic `epic_lock` + `O_CREAT|O_EXCL` Auto-ID Creation (`framework/epic.py`, `framework/cns_intake.py`):** Serializes `--auto-id` sequence generation across `new`, `bug`, `card`, and `--batch-json` under `epic_lock` with exclusive file creation (`O_CREAT|O_EXCL`), eliminating duplicate IDs and silent overwrites under concurrent sessions.
+- **Privacy-Only Canonical Pin Hash (`framework/cns_privacy.py`):** Hashes only privacy-governing configuration keys (`repo_posture`, `streams.*.private`, `privacy.*`), so adding non-private `streams:` entries in `cns/cns_repo_config.yaml` never invalidates human privacy pins while any privacy weakening still fails closed.
+- **Unified Bare `--epic` Resolution & Stream Search v3 (`framework/epic.py`, `framework/cns_recall.py`):** Resolves bare epic IDs (e.g., `EPIC_001_APP`) uniformly across `ready`, `claim`, `comment`, `release`, `status`, `validate`, `checkpoint`, `new`, and `find`; bumps `CARD_INDEX_SCHEMA_VERSION = "3"` so `cns find --stream` matches card `stream:` fields, configured stream IDs/slugs, and owning epic IDs/slugs accurately.
+- **Compact `20`-Tool `core` MCP Upgraded with `cns_card_status` (`framework/cns_mcp.py`, `37/37/2/20/76/78`):** Adds `cns_card_status` (`cos_write` tier, `effect_class: "change"`, `78` total tools / `73` offline / `5` outbound `openWorldHint: true`) and swaps `cns_card_status` + `cns_card_archive` into `CORE_PROFILE_TOOLS` (`8` read + `2` intake + `8` CoS write + `2` claim/release = `20` tools, alongside `readonly=37`, `owner_readonly=37`, `inbox_only=2`, `cos=76`, `full=78`), keeping `cns_trust_status` and `cns_check_pr_proof` in `readonly` / `cos` / `full`.
+- **One-Command `cns status <ID> todo --epic <E> --reopen` (`framework/epic.py`, `formal/lean/CnsFormal/ControlLattice.lean`):** Extends `--reopen` to `done`, `deferred`, `dropped`, and `moved` cards, automatically clearing stale `owner`, `agent`, and `started` fields (`67` Lean 4 modules / `584` public / `756` total theorems, `0 sorry`; `12` TLA+ models / `24` configs).
+- **SwarmCNS `cns` Branding & `docs/FAQ.md` #104 Polish (`framework/`, `docs/FAQ.md`):** Standardizes `cns find:`, `cns mcp config` (`"swarmcns"` server key across all `16` clients), `cns doctor` / `cns_privacy.py` / `cns_bulk.py` / `cns_publish_audit.py` remediation hints, `cns state`/`brief` output, and `docs/FAQ.md` #104 (`cns gc --shipped --apply`).
+- **Docs, Manifests & 14-File `docs/i18n/` Sync (`v2.2.4`):** Synchronized `2.2.4` and `37/37/2/20/76/78` across all `13` manifests, plugin READMEs, `framework/CNS_ASSISTANT_KNOWLEDGE.md`, `framework/cns_control.py`, `docs/`, `llms.txt`, `specs/CNS_HOME.md`, `README.md`, `QUICKSTART.md`, and all `14` `docs/i18n/` translations.
+
 ## 2.2.3 — 2026-12-14
 
 **SwarmCNS™ (CNS) `v2.2.3` — Ambient Cross-Chat Discovery & Single-Spokesperson Arbitration (`cns ambient`), Governed OpenAPI 3.x Tool Bridge (`cns openapi`), 14-Locale Dashboard Conflict Resolver, Multi-Chat Worktree Rules & Bearer Prose Polish.**

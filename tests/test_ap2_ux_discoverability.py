@@ -93,12 +93,12 @@ def test_cns_autopilot_plugin_files_frontmatter_budget_and_all_targets_dry_run(t
     inv_mod.check_always_on_context_budget(budget_errors, repo_root=ROOT)
     assert not budget_errors, f"Context/frontmatter budget errors: {budget_errors}"
 
-    # Plugin manifests & READMEs reflect 17 slash commands / 18 skills / 75 cos tools / 77 full tools
+    # Plugin manifests & READMEs reflect 17 slash commands / 18 skills / 76 cos tools / 78 full tools
     ag_readme = (ROOT / "plugins" / "antigravity-swarmcns" / "README.md").read_text(encoding="utf-8")
     assert "/cns-autopilot" in ag_readme
     assert "18" in ag_readme and "17" in ag_readme
     ap_json = json.loads((ROOT / "plugins" / "agent-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert "75" in str(ap_json) and "77" in str(ap_json)
+    assert "76" in str(ap_json) and "78" in str(ap_json)
     ap_readme = (ROOT / "plugins" / "agent-plugin" / "README.md").read_text(encoding="utf-8")
     assert "/cns-autopilot" in ap_readme and "18" in ap_readme and "17" in ap_readme
 
@@ -137,9 +137,9 @@ def test_docs_autonomy_ladder_runbook8_and_assistant_sync(tmp_path: Path) -> Non
 
     for doc in (faq, arch, hb_ap, hb_apl):
         assert "/cns-autopilot" in doc
-        assert "cns_autopilot_report" in doc or "37/37/2/20/75/77" in doc
+        assert "cns_autopilot_report" in doc or "37/37/2/20/76/78" in doc
     assert "/cns-autopilot" in hb_ide
-    assert "77" in hb_ide and "18" in hb_ide and "17" in hb_ide
+    assert "78" in hb_ide and "18" in hb_ide and "17" in hb_ide
     assert "Zero-Tax" in hb_wf or "Orchestration" in hb_wf
     assert "autopilot report" in hb_ap
 
@@ -156,7 +156,7 @@ def test_docs_autonomy_ladder_runbook8_and_assistant_sync(tmp_path: Path) -> Non
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
     for query, expected_tokens in (
         ("How do I use /cns-autopilot and cns autopilot report?", ["/cns-autopilot", "cns_autopilot_report", "Modules -> Autopilot", "Tier 3"]),
-        ("How do the core MCP profile and cns-mcp profiles work?", ["37/37/2/20/75/77"]),
+        ("How do the core MCP profile and cns-mcp profiles work?", ["37/37/2/20/76/78"]),
         ("Explain the 4-tier escalation matrix and Status Digest", ["Tier 1", "Tier 3", "Stop-and-Ask", "AUTOPILOT_STATUS.md"]),
         ("What are the Autonomy Levels 0-5?", ["Levels 0–5", "Autopilot Canary"]),
     ):

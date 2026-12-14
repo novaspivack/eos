@@ -2122,7 +2122,7 @@ export default {{
       headers: {{
         Authorization: `Bearer ${{ghToken}}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "cns-cloudflare-email-bridge/2.2.3",
+        "User-Agent": "cns-cloudflare-email-bridge/2.2.4",
         "Content-Type": "application/json",
         "X-SwarmCNS-Signature-256": signature,
         "X-SwarmCNS-Timestamp": String(timestampSec),

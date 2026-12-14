@@ -901,7 +901,7 @@ def _scan_plane1_working_tree(
             "POSTURE_PRIVATE_TEAM",
             "eos/cns_repo_config.yaml",
             "Repository posture is configured as `private_team` (permits repo_private files in Git).",
-            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `eos privacy posture --set <posture>` before publishing.",
+            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `cns privacy posture --set <posture>` before publishing.",
         )
     elif posture == "local_only" and posture_source in ("cns_repo_config", "local_privacy_policy"):
         collector.add(
@@ -910,7 +910,7 @@ def _scan_plane1_working_tree(
             "POSTURE_LOCAL_ONLY_EXPLICIT",
             "eos/cns_repo_config.yaml",
             "Repository posture is explicitly configured as `local_only`.",
-            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `eos privacy posture --set <posture>` before publishing.",
+            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `cns privacy posture --set <posture>` before publishing.",
         )
 
     return {
@@ -1617,7 +1617,7 @@ def _scan_plane4_cross_boundary(
             "POLICY_PIN_TAMPERED",
             "eos/cns_repo_config.yaml",
             str(pin_status.get("message") or "Repository privacy posture pin mismatch or tampered ledger."),
-            "Inspect `cns_repo_config.yaml` and re-pin explicitly as a human via `eos privacy posture --set <posture>`.",
+            "Inspect `cns_repo_config.yaml` and re-pin explicitly as a human via `cns privacy posture --set <posture>`.",
             details={"reason": pin_status.get("reason")},
         )
     elif pin_status.get("unpinned_relaxed_remote"):
@@ -1627,7 +1627,7 @@ def _scan_plane4_cross_boundary(
             "UNPINNED_RELAXED_REMOTE",
             "eos/cns_repo_config.yaml",
             str(pin_status.get("warning") or "Relaxed posture on remote repository is not pinned out-of-band."),
-            "Update posture to `public` / `private_may_publish` and pin with `eos privacy posture --set <posture>`.",
+            "Update posture to `public` / `private_may_publish` and pin with `cns privacy posture --set <posture>`.",
         )
 
     return {

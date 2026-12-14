@@ -3,7 +3,7 @@
   "name": "ai.swarmcns/swarmcns",
   "title": "SwarmCNS",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "websiteUrl": "https://swarmcns.ai",
   "repository": {
     "url": "https://github.com/swarmcns/swarmcns",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "swarmcns",
-      "version": "2.2.3",
+      "version": "2.2.4",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -30,7 +30,7 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: core (20 tools, cns-mcp default), readonly (37 tools), owner_readonly (37 tools), inbox_only (2 intake tools), cos (75 tools), or full (77 tools).",
+          "description": "Least-privilege MCP profile: core (20 tools, cns-mcp default), readonly (37 tools), owner_readonly (37 tools), inbox_only (2 intake tools), cos (76 tools), or full (78 tools).",
           "default": "core",
           "choices": [
             "core",
@@ -53,7 +53,7 @@
         "profiles": {
           "core": {
             "tools": 20,
-            "description": "Compact default cns-mcp profile (10 read, 2 intake, 6 CoS write, 2 claim/release)."
+            "description": "Compact default cns-mcp profile (8 read, 2 intake, 8 CoS write, 2 claim/release)."
           },
           "readonly": {
             "tools": 37,
@@ -68,11 +68,11 @@
             "description": "Blind intake drop & creator-scoped resolve profile (cns_intake_add, cns_intake_resolve; zero read or execution access)."
           },
           "cos": {
-            "tools": 75,
+            "tools": 76,
             "description": "Chief of Staff triage, intake, carding, board steering, ambient conflict arbitration, governed OpenAPI calls, rewind, worktree GC, opt-in self-housekeeping, kill-switch, mandates, decisions, and verification."
           },
           "full": {
-            "tools": 77,
+            "tools": 78,
             "description": "Full local operator surface; human-only constitutional security escapes remain excluded."
           }
         }

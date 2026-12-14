@@ -553,12 +553,12 @@ def _plan_card_mutation(
         if card.status == "moved":
             raise ValueError(
                 f"Refusing bulk set_status on moved card {epic.name}/{card.id}: "
-                "use epic.py status --reopen to reopen moved cards."
+                "use cns status --reopen to reopen closed/moved cards."
             )
         if card.status == "done" and not force:
             raise ValueError(
                 f"Refusing bulk reopening of done card {epic.name}/{card.id} "
-                f"(status='done' -> {set_status!r}): pass force=True or reopen individually via epic.py status."
+                f"(status='done' -> {set_status!r}): pass force=True or reopen individually via cns status --reopen."
             )
         updates["status"] = set_status
         diff_summary["status"] = {"old": card.status, "new": set_status}

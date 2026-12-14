@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 9e276d3741d1a97be840d949fe7b30f5e88c3a29c55584b38e34e6da017a3432 -->
+<!-- cns-i18n-source-sha256: 915354272b723402aa2e010a13b1694c73e010994afecf523cc4ad0b76b543f7 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Das zentrale Nervensystem für KI-Coding-Agenten](../../docs/images/swarmcns-cover.png)
 
@@ -85,7 +85,7 @@ Den direkten Vergleich mit gehosteten Fabriken und Frameworks liefert die **[Ver
 - **Optionale Orchestrierung & Verfassungs-Autopilot v2:** Solo ohne Zeremonie starten oder **Autopilot v2**, **`13` Spezialisten-Personas**, **`5` Teams** mit Menschensitzen, **komponierbare Workflows** (`/cns-flow`), **dialektische Panels & Crucibles** (`/cns-panel`), **YAML-Blueprints** (`19` Loops / `28` Vorlagen), **Layer-0.5-Verfassung**, Remote-CAS-Leases und `$0`-**Selbstpflege** (`cns housekeep`) zuschalten ([Autonomer-Lebenszyklus-Handbuch](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)).
 - **Lokaler GraphRAG Recall & `<100ms`-Suche:** Hybrides SQLite FTS5 + Personalized PageRank (`cns recall`) und `cns find` mit Widerspruchsverfolgung und inkrementellem Refresh ([Knowledge-Factory-Handbuch](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
 - **Externe Bots, Multi-Stream- & OpenAPI-3.x-Hub über Code hinaus:** Leite X, E-Mail, CRM, Support und Dry-Run-Standard-**OpenAPI-3.x-Specs** (`cns openapi`) über `cns_routing.yaml`, `cns_intake_add` / `cns_intake_resolve` und signierte Webhooks in isolierte Streams ([Externe-Bots-Handbuch](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)).
-- **14-Sprachen-Offline-Dashboard, FinOps & kompakter MCP/ACP-Server:** Zero-CDN-UI (Subway Map, Wissensgraph, Ambient-Peer-Konflikte, RTL Arabisch/Hebräisch), FinOps pro Karte, `cns_extensions`-SPI, `cns acp serve` und **`77` MCP-Tools** (`20`-Tool-Standard `core`) ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+- **14-Sprachen-Offline-Dashboard, FinOps & kompakter MCP/ACP-Server:** Zero-CDN-UI (Subway Map, Wissensgraph, Ambient-Peer-Konflikte, RTL Arabisch/Hebräisch), FinOps pro Karte, `cns_extensions`-SPI, `cns acp serve` und **`78` MCP-Tools** (`20`-Tool-Standard `core`) ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
 - **Zero-Trust-Datenschutz (`PRIV-06`) & Fair-Source-Freiheit:** Vier Privacy-Posturen, OCI-Sandboxing und `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge — **100 % kostenlos** für Privatpersonen, Forschung und internen Unternehmenseinsatz ([SECURITY.md](../../SECURITY.md) · [docs/LICENSING.md](../../docs/LICENSING.md)).
 
 ---
@@ -143,17 +143,17 @@ Oder füge den **[Get-Started-Prompt](../../instructions/GET_STARTED_PROMPT.md)*
 | Bereich | Was SwarmCNS bietet | Details |
 | :--- | :--- | :--- |
 | **Formale Verifikation & Live Test Labs** | **67 Lean-4-Module** (`584` öffentl. / `756` gesamt, `0 sorry`), **12 TLA+-Modelle** (`24` Configs, `2,99 Mio.+` Zustände), `<1s`-AST-Ratchets, `$0`-**Autopilot-Test-Lab** (`8/8` Suites, `36/36` Checks, `cns sim-lab`) und **20–50-Agenten-Skalenlab** (`0` Doppel-Claims, `0` Korruption, `0` Verluste, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Formale Verifikation](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
-| **Nativer MCP- & ACP-Server** | Abhängigkeitsfreier `stdio`- & Loopback-HTTP-MCP (**`77` Tools in `6` Profilen**: `core` `20` Standard, `readonly` `37`, `owner_readonly` `37`, `inbox_only` `2`, `cos` `75`, `full` `77`), `16` Presets und `cns acp serve`. | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP-Profile](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
+| **Nativer MCP- & ACP-Server** | Abhängigkeitsfreier `stdio`- & Loopback-HTTP-MCP (**`78` Tools in `6` Profilen**: `core` `20` Standard, `readonly` `37`, `owner_readonly` `37`, `inbox_only` `2`, `cos` `76`, `full` `78`), `16` Presets und `cns acp serve`. | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP-Profile](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **Offizielle IDE-Plugins & Upgrades** | Konfliktfreie **3-Schichten-Installation** für **10 IDE-Ökosysteme** + **6 Marketplaces** (`17` `/cns*`-Befehle, `18` Skills, `0` Kontext-Bloat) und `<5s` `--upgrade`. | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [IDE-Plugins](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **Lokaler GraphRAG Recall & Suche** | SQLite FTS5 `0o600` + 2-Hop-Graph (`cns recall`) und `cns find` mit `<100ms` inkrementellem Refresh und strikter `PRIV-06`-Trennung. | [Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Recall-Handbuch](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
 | **Module, Blueprints & `cns_extensions` SPI** | Schlanker Kern (`PyYAML` + Stdlib), `8` optionale Module, `28` Vorlagen, `19` Blueprints, `13` Personas, `5` Teams, `4` Workflows und `46` Handbücher. | [Plattform-Karte](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [46 Handbücher](../../docs/handbooks/README.md) |
 
 ---
 
-## Neu in `v2.2.3`
+## Neu in `v2.2.4`
 
-- **Ambient Cross-Chat Discovery & Single-Spokesperson Arbitration (`cns ambient`):** Solo geräuschlos, automatische Edit-Überlappungsverhandlung über IDEs (`cns_edit_guard.py`), deterministische Single-Spokesperson-Eskalation (`AmbientConflictGateMatrix.lean`, `CnsAmbientConflictArbiter.tla`) und 14-Sprachen-Antwortbox in Dashboard & MCP ([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
-- **Gouvernierte OpenAPI-3.x-Brücke & Multi-Chat-Worktree-Regeln (`cns openapi`):** Standard-Dry-Run-REST-Brücke (`OpenApiCallGateMatrix.lean` `#67`, SSRF-Allowlist, Env-Var-Auth, `0o600`-SHA-256-Quittungen, `77` MCP-Tools), Worktree-Isolationsregeln und `bearer_token`-Prosa-Fix ([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
+- **Praxis-Härtung, atomare Auto-IDs, `cns_card_status` im `core`-MCP & `cns status --reopen` (`v2.2.4`):** Exklusive `--auto-id`-Sperre (`O_CREAT|O_EXCL`), reiner Privacy-Pin-Hash für nicht-private Streams, einheitliche kurze `--epic`-Auflösung, `cns find --stream`-v3-Index, `20`-Tool-`core`-MCP (`78` Tools gesamt), `cns`-Branding-Bereinigung und 1-Befehl-Reopen `cns status <ID> todo --reopen` ([`CHANGELOG.md#224--2026-12-14`](../../CHANGELOG.md#224--2026-12-14)).
+- **Ambient Cross-Chat Discovery & Gouvernierte OpenAPI-3.x-Brücke (`v2.2.3`):** Solo geräuschlos, automatische Edit-Überlappungsverhandlung (`cns_edit_guard.py`), Einzel-Sprecher-Eskalation (`cns ambient`), 14-Sprachen-Antwortbox, Standard-Dry-Run-REST-Brücke (`cns openapi`) und Multi-Chat-Worktree-Isolationsregeln ([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
 - **Zero-Loss-`README.md`-Redesign & `llms.txt` (`v2.2.2`):** Klares Front-Door-Format mit `docs/CLI_REFERENCE.md`, `docs/DASHBOARD_TOUR.md`, zusammengeführter `docs/INSTALLATION.md`, Root-[`llms.txt`](../../llms.txt) und 7-Sprachen-Sync `docs/i18n/README.*.md` ([`CHANGELOG.md#222--2026-12-13`](../../CHANGELOG.md#222--2026-12-13)).
 - **Opt-in `$0`-Selbstpflege & Autopilot v2.2 (`v2.2.0`–`v2.2.1`):** Löschfreie Bereinigung hinter `576`-Zustände-Lean-4-Gate (`cns housekeep`), `$0`-Berichte (`cns autopilot report`), 4-Stufen-Eskalation, Remote-CAS-Leases und Autonomie-Stufen 0–5 ([`CHANGELOG.md#221--2026-12-13`](../../CHANGELOG.md#221--2026-12-13)).
 - **Auf dem Laufenden bleiben (`updates.swarmcns.ai`):** Release-Hinweise und Atom-Feeds unter **[https://updates.swarmcns.ai](https://updates.swarmcns.ai)** oder die volle Historie in **[CHANGELOG.md](../../CHANGELOG.md)**.
@@ -195,7 +195,7 @@ Alle Unterbefehle, Board-Kommandos, Sandboxes und MCP-Flags stehen in der **[CLI
 
 SwarmCNS entstand aus dem Schreiben von rund **15 Millionen Zeilen agentenbasiertem Code** mit Cursor, Claude Code, Codex und Antigravity — und nutzt seither sich selbst zur Koordination von Multi-IDE-Metaswarms am eigenen Code. Entwickelt und gepflegt von **Nova Spivack**, gemeinsam erbaut mit:
 
-1. **Antigravity** — Hauptentwickler und Metaswarm-Orchestrator über SwarmCNS `v0.1` bis `v2.2.3` für CLI, MCP-Server, Dashboard, Module und formale Verifikation.
+1. **Antigravity** — Hauptentwickler und Metaswarm-Orchestrator über SwarmCNS `v0.1` bis `v2.2.4` für CLI, MCP-Server, Dashboard, Module und formale Verifikation.
 2. **Claude Code** — IDE-übergreifende Co-Entwicklung, Theory-&-Reasoning-Beiträge und Multi-Session-Tests.
 3. **Codex** — IDE-übergreifende Koordinationstests, CLI-Feinschliff und Code-Reviews.
 4. **Grok Build (ehemals Cursor)** — Koordinationstests, Workspace-Integration und UI-Iterationen.

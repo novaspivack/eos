@@ -1970,7 +1970,7 @@ def call_openapi_operation(
     # Mask headers for dry-run / receipts (never store raw secret)
     masked_headers: dict[str, str] = {
         "Accept": "application/json",
-        "User-Agent": "SwarmCNS-OpenAPI/2.2.3",
+        "User-Agent": "SwarmCNS-OpenAPI/2.2.4",
         **caller_headers,
     }
     if body_bytes is not None:
