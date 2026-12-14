@@ -116,6 +116,20 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "methodology",
         "team",
         "housekeep_fingerprint",
+        "department",
+        "sender_email",
+        "reply_to",
+        "target_stream",
+        "route_id",
+        "routing_method",
+        "routing_gate_decision",
+        "routing_confidence",
+        "created_by_identity",
+        "resolution",
+        "resolution_note",
+        "reply_url",
+        "resolved_by",
+        "resolved_at",
     )
     for k in expected_keys:
         assert k in cns_config.V19_CARD_OPTIONAL_KEYS
@@ -150,6 +164,20 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "methodology": "dialectical-panel",
         "team": "core_engineering",
         "housekeep_fingerprint": "hk:forgotten_cards:EPIC_001_DEM",
+        "department": "engineering",
+        "sender_email": "bot@example.com",
+        "reply_to": "reply@example.com",
+        "target_stream": "inbox",
+        "route_id": "route-bugs",
+        "routing_method": "reflex",
+        "routing_gate_decision": "quarantine_triage_inbox",
+        "routing_confidence": 0.95,
+        "created_by_identity": "grokbot",
+        "resolution": "resolved",
+        "resolution_note": "Fixed in v2.2.4",
+        "reply_url": "https://github.com/swarmcns/swarmcns/releases/tag/v2.2.4",
+        "resolved_by": "coordinator",
+        "resolved_at": "2026-12-14T21:38:00Z",
     }
     for k, val in valid_samples.items():
         assert cns_config.validate_typed_field(k, val, cns_config.V19_CARD_SCHEMA[k]) is None

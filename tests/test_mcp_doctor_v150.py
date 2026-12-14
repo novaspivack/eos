@@ -539,7 +539,7 @@ def test_doctor_doc15_tracked_permissions_fix_and_pricing_staleness(
     ]
     assert len(stale_warns) == 1
     assert stale_warns[0]["severity"] == "warning"
-    assert ".eos-local/pricing.json" in stale_warns[0]["recommendation"]
+    assert ".cns-local/pricing.json" in stale_warns[0]["recommendation"]
 
     # 5. CLI `epic.py doctor --no-global --json` includes DOC-08 and DOC-15 cleanly
     env = dict(os.environ)
