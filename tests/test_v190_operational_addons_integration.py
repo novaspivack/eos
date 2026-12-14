@@ -493,8 +493,8 @@ def test_mcp_owner_readonly_counts_human_wait_tool_and_purge_lock(tmp_path: Path
         "owner_readonly": 37,
         "inbox_only": 2,
         "core": len(cns_mcp.CORE_PROFILE_TOOLS),
-        "cos": 75,
-        "full": 77,
+        "cos": 76,
+        "full": 78,
     }
     assert "cns_trash_purge" in cns_mcp.HUMAN_ONLY_ESCAPE_TOOLS
     assert "cns_request_human_permission" in _list_tools(cns_mcp.EosMcpServer(repo, profile="cos"))

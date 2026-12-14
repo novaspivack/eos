@@ -128,11 +128,15 @@ def test_cns_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     assert cns_mcp.TOOL_REGISTRY["cns_check_pr_proof"].input_schema["additionalProperties"] is False
     assert cns_mcp.evaluate_mcp_tool_gate("readonly", "read") == "allow"
 
-    for prof, expected_count in (("readonly", 37), ("owner_readonly", 37), ("core", 20), ("cos", 75), ("full", 77)):
+    for prof, expected_count in (("readonly", 37), ("owner_readonly", 37), ("cos", 76), ("full", 78)):
         srv = cns_mcp.EosMcpServer(repo, profile=prof)
         listed = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         assert len(listed) == expected_count
         assert "cns_check_pr_proof" in {t["name"] for t in listed}
+    core_srv = cns_mcp.EosMcpServer(repo, profile="core")
+    core_listed = core_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    assert len(core_listed) == 20
+    assert "cns_check_pr_proof" not in {t["name"] for t in core_listed}
     inbox_srv = cns_mcp.EosMcpServer(repo, profile="inbox_only")
     inbox_listed = inbox_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in inbox_listed] == ["cns_intake_add", "cns_intake_resolve"]

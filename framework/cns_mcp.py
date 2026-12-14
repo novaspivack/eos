@@ -199,7 +199,7 @@ VALID_MCP_PROFILES: tuple[str, ...] = (
 DEFAULT_MCP_PROFILE: str = "core"
 CORE_PROFILE_TOOLS: frozenset[str] = frozenset(
     {
-        # Read (10)
+        # Read (8)
         "cns_overview",
         "cns_ready",
         "cns_card_read",
@@ -207,16 +207,16 @@ CORE_PROFILE_TOOLS: frozenset[str] = frozenset(
         "cns_recall_related",
         "cns_board_snapshot",
         "cns_validate",
-        "cns_check_pr_proof",
         "cns_verify_repo",
-        "cns_trust_status",
         # Inbox intake (2)
         "cns_intake_add",
         "cns_intake_resolve",
-        # CoS write (6)
+        # CoS write (8)
         "cns_new_card",
         "cns_bug",
         "cns_comment",
+        "cns_card_status",
+        "cns_card_archive",
         "cns_inbox_add",
         "cns_board_post",
         "cns_checkpoint",
@@ -302,7 +302,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Claude Code / Desktop",
             wave=0,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.claude.json or ~/.claude/settings.json",
             rule_targets=("CLAUDE.md",),
         ),
@@ -311,7 +311,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Antigravity",
             wave=0,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.gemini/config/mcp_config.json",
             rule_targets=("GEMINI.md",),
         ),
@@ -320,7 +320,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Cursor",
             wave=0,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.cursor/mcp.json",
             rule_targets=(".cursor/rules/cns.mdc",),
         ),
@@ -329,7 +329,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Cognition Devin",
             wave=0,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             transport_fields={"type": "stdio"},
             default_config_hint="~/.devin/mcp.json",
             rule_targets=("AGENTS.md",),
@@ -339,7 +339,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="OpenClaw",
             wave=0,
             config_format="json",
-            wrapper_path=("mcp", "servers", "eos"),
+            wrapper_path=("mcp", "servers", "swarmcns"),
             transport_fields={"transport": "stdio", "disabled": False},
             default_config_hint="~/.openclaw/openclaw.json",
         ),
@@ -348,7 +348,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="VS Code / GitHub Copilot",
             wave=0,
             config_format="json",
-            wrapper_path=("servers", "eos"),
+            wrapper_path=("servers", "swarmcns"),
             transport_fields={"type": "stdio"},
             default_config_hint=".vscode/mcp.json or User mcp.json",
         ),
@@ -357,7 +357,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Windsurf",
             wave=0,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.codeium/windsurf/mcp_config.json",
             rule_targets=(".windsurfrules",),
         ),
@@ -366,7 +366,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Generic MCP Client",
             wave=0,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="client MCP JSON config",
         ),
         McpClientSpec(
@@ -374,7 +374,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="OpenCode",
             wave=1,
             config_format="json",
-            wrapper_path=("mcp", "eos"),
+            wrapper_path=("mcp", "swarmcns"),
             command_mode="argv",
             transport_fields={"type": "local", "enabled": True},
             default_config_hint="~/.config/opencode/opencode.json",
@@ -385,7 +385,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="OpenAI Codex",
             wave=1,
             config_format="toml",
-            wrapper_path=("mcp_servers", "eos"),
+            wrapper_path=("mcp_servers", "swarmcns"),
             default_config_hint="~/.codex/config.toml",
             rule_targets=("AGENTS.md",),
         ),
@@ -394,7 +394,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Cline",
             wave=1,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.cline/cline_mcp_settings.json",
             rule_targets=(".clinerules",),
         ),
@@ -403,7 +403,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Roo Code",
             wave=1,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.roo/mcp_settings.json",
             rule_targets=(".roo/rules/cns.md",),
         ),
@@ -412,7 +412,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Zed",
             wave=2,
             config_format="json",
-            wrapper_path=("context_servers", "eos"),
+            wrapper_path=("context_servers", "swarmcns"),
             command_mode="path_dict",
             default_config_hint="~/.config/zed/settings.json",
             rule_targets=(".rules",),
@@ -422,9 +422,9 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Block Goose",
             wave=2,
             config_format="yaml",
-            wrapper_path=("extensions", "eos"),
+            wrapper_path=("extensions", "swarmcns"),
             command_mode="cmd_args",
-            transport_fields={"name": "eos", "type": "stdio", "enabled": True},
+            transport_fields={"name": "swarmcns", "type": "stdio", "enabled": True},
             default_config_hint="~/.config/goose/config.yaml",
             rule_targets=(".goosehints",),
         ),
@@ -433,7 +433,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Sourcegraph Amp",
             wave=2,
             config_format="json",
-            wrapper_path=("amp.mcpServers", "eos"),
+            wrapper_path=("amp.mcpServers", "swarmcns"),
             default_config_hint="~/.config/amp/settings.json",
             rule_targets=("AGENTS.md",),
         ),
@@ -442,7 +442,7 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             display_name="Google Gemini CLI",
             wave=3,
             config_format="json",
-            wrapper_path=("mcpServers", "eos"),
+            wrapper_path=("mcpServers", "swarmcns"),
             default_config_hint="~/.gemini/settings.json",
             rule_targets=("GEMINI.md",),
         ),
@@ -7625,6 +7625,52 @@ def _enforce_card_lifecycle_privacy(
         )
 
 
+def _tool_card_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    _enforce_card_lifecycle_privacy(server, ep, card_id, args)
+    target_status = str(args.get("status") or "").strip().lower()
+    note = str(args.get("note") or "").strip()
+    if not note:
+        raise epic_mod.CnsError("--note must not be empty")
+    raw_awaiting = args.get("awaiting")
+    awaiting = str(raw_awaiting).strip() if raw_awaiting is not None and str(raw_awaiting).strip() else None
+    raw_question = args.get("question")
+    question = str(raw_question).strip() if raw_question is not None and str(raw_question).strip() else None
+    clear_awaiting = bool(args.get("clear_awaiting", False))
+    reopen = bool(args.get("reopen", False))
+    clear_agent = bool(args.get("clear_agent", False))
+
+    updated_path = epic_mod.set_status(
+        ep,
+        card_id,
+        target_status,
+        note=note,
+        awaiting=awaiting,
+        question=question,
+        clear_awaiting=clear_awaiting,
+        clear_agent=clear_agent,
+        reopen=reopen,
+    )
+    updated_card = epic_mod.parse_card(updated_path)
+    out: dict[str, Any] = {
+        "ok": True,
+        "epic": ep.name,
+        "card_id": updated_card.id,
+        "status": updated_card.status,
+        "claim_epoch": epic_mod.card_claim_epoch(updated_card),
+        "path": ep.display(updated_path),
+        "outcome_state": "applied",
+    }
+    if updated_card.opt("agent"):
+        out["agent"] = updated_card.opt("agent")
+    if updated_card.opt("awaiting"):
+        out["awaiting"] = updated_card.opt("awaiting")
+    if updated_card.opt("question"):
+        out["question"] = updated_card.opt("question")
+    return _scrub_host_paths_obj(out, server.repo_root)
+
+
 def _tool_card_archive(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
@@ -9354,6 +9400,53 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             handler=_tool_request_human_permission,
         ),
         McpToolSpec(
+            name="cns_card_status",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Update a card's status (todo, in_progress, blocked, done, deferred, dropped) and History note "
+                "under epic_lock, enforcing Skeptic QA, moved-card reopen, awaiting/question, and privacy invariants."
+            ),
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
+                    "status": {
+                        "type": "string",
+                        "enum": ["todo", "in_progress", "blocked", "done", "deferred", "dropped"],
+                        "description": "Target card status.",
+                    },
+                    "note": {"type": "string", "description": "Mandatory History note explaining the status change."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "reopen": {
+                        "type": "boolean",
+                        "description": "Reopen a moved card back to this epic (default: false).",
+                    },
+                    "clear_agent": {
+                        "type": "boolean",
+                        "description": "Clear active agent/claim fields when updating status (default: false).",
+                    },
+                    "awaiting": {
+                        "type": "string",
+                        "description": "Optional handle/role the card is waiting on (requires question).",
+                    },
+                    "question": {
+                        "type": "string",
+                        "description": "Optional blocking question when awaiting is set.",
+                    },
+                    "clear_awaiting": {
+                        "type": "boolean",
+                        "description": "Clear awaiting and question fields (default: false).",
+                    },
+                    "exclude_private": {
+                        "type": "boolean",
+                        "description": "Block operating on private streams/cards.",
+                    },
+                },
+                required=["card_id", "status", "note"],
+            ),
+            handler=_tool_card_status,
+        ),
+        McpToolSpec(
             name="cns_card_archive",
             tier="cos_write",
             effect_class="change",
@@ -10505,12 +10598,12 @@ def format_mcp_client_config(
 
             return yaml.safe_dump(cfg, sort_keys=False)
         except Exception:  # pragma: no cover - stdlib fallback
-            ext = cfg.get("extensions", {}).get("eos", {})
+            ext = cfg.get("extensions", {}).get("swarmcns", {})
             args_lines = "\n".join(f"      - {json.dumps(a)}" for a in ext.get("args", []))
             return (
                 "extensions:\n"
-                "  eos:\n"
-                f"    name: {json.dumps(ext.get('name', 'eos'))}\n"
+                "  swarmcns:\n"
+                f"    name: {json.dumps(ext.get('name', 'swarmcns'))}\n"
                 f"    type: {json.dumps(ext.get('type', 'stdio'))}\n"
                 f"    enabled: {'true' if ext.get('enabled', True) else 'false'}\n"
                 f"    cmd: {json.dumps(ext.get('cmd', 'python3'))}\n"
@@ -10518,10 +10611,10 @@ def format_mcp_client_config(
                 f"{args_lines}\n"
             )
     if spec.config_format == "toml":
-        srv = cfg.get("mcp_servers", {}).get("eos", {})
+        srv = cfg.get("mcp_servers", {}).get("swarmcns", {})
         args_toml = ", ".join(json.dumps(a) for a in srv.get("args", []))
         return (
-            "[mcp_servers.eos]\n"
+            "[mcp_servers.swarmcns]\n"
             f"command = {json.dumps(srv.get('command', 'python3'))}\n"
             f"args = [{args_toml}]\n"
         )

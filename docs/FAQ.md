@@ -1543,14 +1543,14 @@ See the [Inbox Triage and Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAI
 
 `framework/cns_gc.py` and `DOC-21` in `framework/cns_doctor.py` clean up completed-work drift non-destructively without ever calling filesystem deletion primitives:
 
-- **Non-Destructive Shipped GC (`DOC-21`):** Scans for done cards in active epic/work queues or completed epics left open, then marks cards `done`, sets completed epics to `status: complete`, or moves finished items to reversible archive. Run a dry-run preview or apply changes with:
+- **Non-Destructive Shipped GC (`DOC-21`):** Scans for unclosed shipped epics, release-gate cards, and linked shipped cards, then marks cards `done`, sets completed epics to `status: complete`, and checkpoints affected epics with zero deletions. `cns gc --shipped` defaults to `--dry-run` preview; pass `--apply` to apply changes:
 
 ```bash
 cns gc --shipped --dry-run
 ```
 
 ```bash
-cns gc --shipped
+cns gc --shipped --apply
 ```
 
 - **Automated Doctor Remediation (`cns doctor --fix`):** Safely updates `.gitignore`, prunes legacy `v1.x` migration leftovers, refreshes managed rule blocks, and applies FinOps repricing updates with:

@@ -419,9 +419,9 @@ def test_core_profile_default_exposure_gate_and_legacy_parity(tmp_path: Path) ->
     bare_srv = cns_mcp.EosMcpServer(repo)
     assert bare_srv.profile == "core"
     cfg = cns_mcp.build_mcp_client_config(repo)
-    assert "--profile" in cfg["mcpServers"]["eos"]["args"]
-    idx = cfg["mcpServers"]["eos"]["args"].index("--profile")
-    assert cfg["mcpServers"]["eos"]["args"][idx + 1] == "core"
+    assert "--profile" in cfg["mcpServers"]["swarmcns"]["args"]
+    idx = cfg["mcpServers"]["swarmcns"]["args"].index("--profile")
+    assert cfg["mcpServers"]["swarmcns"]["args"][idx + 1] == "core"
 
     # HTTP transport keeps fail-closed readonly default while supporting explicit core profile
     assert "core" in cns_mcp_http.VALID_MCP_HTTP_PROFILES
@@ -490,8 +490,8 @@ def test_core_profile_default_exposure_gate_and_legacy_parity(tmp_path: Path) ->
         "readonly": 37,
         "owner_readonly": 37,
         "inbox_only": 2,
-        "cos": 75,
-        "full": 77,
+        "cos": 76,
+        "full": 78,
     }
 
 

@@ -1043,7 +1043,7 @@ def test_cli_mcp_accepts_inbox_only_and_gemini_cli(tmp_path: Path) -> None:
     )
     assert r_cfg.returncode == 0, r_cfg.stderr
     cfg = json.loads(r_cfg.stdout)
-    entry = cfg["mcpServers"]["eos"]
+    entry = cfg["mcpServers"]["swarmcns"]
     assert "inbox_only" in entry["args"]
 
     # 2. mcp serve --help includes inbox_only

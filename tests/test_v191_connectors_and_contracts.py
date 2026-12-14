@@ -246,17 +246,17 @@ def test_mcp_codex_preset_owner_readonly_resources_and_init_next_steps(tmp_path:
     assert "codex" in cns_mcp.MCP_CLIENT_SPECS
     codex_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="codex")
     assert "mcp_servers" in codex_cfg
-    assert "--profile" in codex_cfg["mcp_servers"]["eos"]["args"]
+    assert "--profile" in codex_cfg["mcp_servers"]["swarmcns"]["args"]
     toml_txt = cns_mcp.format_mcp_client_config(repo, profile="cos", client="codex")
-    assert "[mcp_servers.eos]" in toml_txt
+    assert "[mcp_servers.swarmcns]" in toml_txt
     goose_yaml = cns_mcp.format_mcp_client_config(repo, profile="cos", client="goose")
-    assert yaml.safe_load(goose_yaml)["extensions"]["eos"]["type"] == "stdio"
+    assert yaml.safe_load(goose_yaml)["extensions"]["swarmcns"]["type"] == "stdio"
 
     # Wheel fallback when CNS_PACKAGE_INSTALL=1 and no ~/.eos/bin/eos
     monkeypatch.setenv("CNS_PACKAGE_INSTALL", "1")
     monkeypatch.setattr(cns_mcp.shutil, "which", lambda name: "/usr/local/bin/eos" if name == "eos" else None)
     wheel_cfg = cns_mcp.build_mcp_client_config(repo, profile="cos", client="codex")
-    assert wheel_cfg["mcp_servers"]["eos"]["command"] == "/usr/local/bin/eos"
+    assert wheel_cfg["mcp_servers"]["swarmcns"]["command"] == "/usr/local/bin/eos"
     monkeypatch.delenv("CNS_PACKAGE_INSTALL", raising=False)
 
     # owner_readonly resources/read reads private streams when exclude_private param is omitted,
