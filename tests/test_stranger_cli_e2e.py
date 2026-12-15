@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import os
 import site
+import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -640,3 +642,494 @@ def test_stranger_v150_power_fleet_cli_loop(tmp_path: Path) -> None:
     svg_text = svg_out.read_text(encoding="utf-8")
     assert "<!doctype html>" in html_text.lower()
     assert "<svg" in svg_text and "</svg>" in svg_text
+
+
+def test_stranger_v230_chains_followons_vertical_blueprints_and_local_strategy_digest(
+    tmp_path: Path,
+) -> None:
+    fake_home = tmp_path / "home_v230"
+    env = _isolated_cli_env(fake_home)
+    repo = tmp_path / "v230_stranger_repo"
+    _init_fresh_git_repo(repo, env)
+
+    init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
+    assert init_res.returncode == 0, init_res.stdout + init_res.stderr
+    epic_dir = repo / "specs" / "EPIC_000_CNS"
+    assert (epic_dir / "_cns" / "EPIC.md").is_file()
+
+    posture_res = _eos(
+        repo,
+        env,
+        "privacy",
+        "posture",
+        "--set",
+        "public",
+        "--by",
+        "owner",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert posture_res.returncode == 0, posture_res.stdout + posture_res.stderr
+    assert json.loads(posture_res.stdout)["repo_posture"] == "public"
+
+    assert _git(repo, env, "add", ".").returncode == 0
+    assert _git(repo, env, "commit", "-m", "chore: initial public CNS repo").returncode == 0
+
+    # 1. Chains: dry-run plan -> --save -> approve -> tick (2-wave + 3-concurrent-stream in real worktrees) -> status -> cancel
+    wave_manifest = {
+        "schema_version": 1,
+        "chain_id": "stranger-wave",
+        "title": "Stranger 2-Wave + 3-Concurrent Chain",
+        "mode": "background",
+        "adapter": "print_only",
+        "max_streams": 8,
+        "max_concurrent": 3,
+        "poll_interval_seconds": 15,
+        "require_ci_green": False,
+        "verify_head": False,
+        "halt_on_blocked": True,
+        "worktree_mode": "isolated",
+        "visibility": "public",
+        "streams": [
+            {
+                "id": "w1-alpha",
+                "title": "Wave 1 Alpha",
+                "depends_on": [],
+                "emit_sentinel_slug": "stranger-w1-alpha",
+                "adapter": "print_only",
+                "owns_paths": ["pkg/alpha/"],
+                "timeout_seconds": 60,
+                "prompt": "Wave 1 alpha print_only smoke",
+            },
+            {
+                "id": "w1-beta",
+                "title": "Wave 1 Beta",
+                "depends_on": [],
+                "emit_sentinel_slug": "stranger-w1-beta",
+                "adapter": "print_only",
+                "owns_paths": ["pkg/beta/"],
+                "timeout_seconds": 60,
+                "prompt": "Wave 1 beta print_only smoke",
+            },
+            {
+                "id": "w1-gamma",
+                "title": "Wave 1 Gamma",
+                "depends_on": [],
+                "emit_sentinel_slug": "stranger-w1-gamma",
+                "adapter": "print_only",
+                "owns_paths": ["pkg/gamma/"],
+                "timeout_seconds": 60,
+                "prompt": "Wave 1 gamma print_only smoke",
+            },
+            {
+                "id": "w2-verify",
+                "title": "Wave 2 Integration",
+                "depends_on": ["w1-alpha", "w1-beta", "w1-gamma"],
+                "adapter": "print_only",
+                "owns_paths": ["tests/"],
+                "timeout_seconds": 60,
+                "prompt": "Wave 2 integration print_only smoke",
+            },
+        ],
+    }
+    wave_file = tmp_path / "stranger_wave.json"
+    wave_file.write_text(json.dumps(wave_manifest), encoding="utf-8")
+
+    dry_plan_res = _eos(
+        repo,
+        env,
+        "chain",
+        "plan",
+        "--file",
+        str(wave_file),
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert dry_plan_res.returncode == 0, dry_plan_res.stdout + dry_plan_res.stderr
+    dry_plan = json.loads(dry_plan_res.stdout)
+    assert dry_plan["ok"] is True
+    assert dry_plan["saved"] is False
+    assert len(dry_plan["manifest_sha256"]) == 64
+    assert not (repo / ".cns-board" / "chains" / "stranger-wave.json").exists()
+
+    save_plan_res = _eos(
+        repo,
+        env,
+        "chain",
+        "plan",
+        "--file",
+        str(wave_file),
+        "--save",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert save_plan_res.returncode == 0, save_plan_res.stdout + save_plan_res.stderr
+    saved_plan = json.loads(save_plan_res.stdout)
+    assert saved_plan["saved"] is True
+    assert saved_plan["manifest_sha256"] == dry_plan["manifest_sha256"]
+
+    approve_res = _eos(
+        repo,
+        env,
+        "chain",
+        "approve",
+        "stranger-wave",
+        "--confirm-sha",
+        saved_plan["manifest_sha256"][:16],
+        "--actor",
+        "owner",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert approve_res.returncode == 0, approve_res.stdout + approve_res.stderr
+    assert json.loads(approve_res.stdout)["ok"] is True
+
+    tick_w1_res = _eos(
+        repo,
+        env,
+        "chain",
+        "tick",
+        "--chain",
+        "stranger-wave",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert tick_w1_res.returncode == 0, tick_w1_res.stdout + tick_w1_res.stderr
+    tick_w1 = json.loads(tick_w1_res.stdout)
+    assert tick_w1["decision"] == "allow_launch"
+    assert {x["stream_id"] for x in tick_w1["launched"]} == {"w1-alpha", "w1-beta", "w1-gamma"}
+
+    # Launch a running chain to test real PGID cancel while Wave 1 trampolines finish
+    stranger_bin = tmp_path / "stranger_bin"
+    stranger_bin.mkdir()
+    sleep_runner = stranger_bin / "opencode"
+    sleep_runner.write_text(
+        f"#!{sys.executable}\nimport sys, time\n_ = sys.stdin.read()\ntime.sleep(30)\n",
+        encoding="utf-8",
+    )
+    sleep_runner.chmod(0o755)
+    cancel_env = dict(env)
+    cancel_env["PATH"] = f"{stranger_bin}{os.pathsep}{env.get('PATH', '')}"
+
+    cancel_manifest = {
+        "schema_version": 1,
+        "chain_id": "stranger-cancel",
+        "title": "Stranger Cancel Chain",
+        "mode": "background",
+        "adapter": "opencode",
+        "max_streams": 2,
+        "max_concurrent": 1,
+        "worktree_mode": "isolated",
+        "visibility": "public",
+        "streams": [
+            {
+                "id": "hold-stream",
+                "title": "Hold Stream",
+                "depends_on": [],
+                "adapter": "opencode",
+                "owns_paths": ["hold/"],
+                "timeout_seconds": 60,
+                "prompt": "Wait until cancelled",
+            }
+        ],
+    }
+    cancel_file = tmp_path / "stranger_cancel.json"
+    cancel_file.write_text(json.dumps(cancel_manifest), encoding="utf-8")
+
+    c_plan = json.loads(
+        _eos(repo, cancel_env, "chain", "plan", "--file", str(cancel_file), "--save", "--repo", str(repo), "--json").stdout
+    )
+    c_start = _eos(
+        repo,
+        cancel_env,
+        "chain",
+        "start",
+        "stranger-cancel",
+        "--approve-sha",
+        c_plan["manifest_sha256"][:16],
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert c_start.returncode == 0, c_start.stdout + c_start.stderr
+
+    # 2. Follow-Ons (start while Wave 1 & hold-stream run asynchronously in the background)
+    fo_dec_res = _eos(
+        repo,
+        env,
+        "followon",
+        "add",
+        "--kind",
+        "decision",
+        "--severity",
+        "P1",
+        "--title",
+        "Confirm concurrency cap for stranger wave",
+        "--summary",
+        "Choose between 2 and 3 concurrent worktrees.",
+        "--recommendation",
+        "Use 3 concurrent worktrees",
+        "--option",
+        "3 (Recommended)",
+        "--option",
+        "2",
+        "--source-epic",
+        "EPIC_000_CNS",
+        "--unblocks-chain",
+        "stranger-wave",
+        "--unblocks-stream",
+        "w2-verify",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert fo_dec_res.returncode == 0, fo_dec_res.stdout + fo_dec_res.stderr
+    dec_id = json.loads(fo_dec_res.stdout)["followon"]["id"]
+
+    fo_list_res = _eos(repo, env, "followon", "list", "--status", "open", "--repo", str(repo), "--json")
+    assert fo_list_res.returncode == 0, fo_list_res.stdout + fo_list_res.stderr
+    listed_ids = {item["id"] for item in json.loads(fo_list_res.stdout)["items"]}
+    assert dec_id in listed_ids
+
+    fo_sum_res = _eos(repo, env, "followon", "summary", "--repo", str(repo), "--json")
+    assert fo_sum_res.returncode == 0, fo_sum_res.stdout + fo_sum_res.stderr
+    fo_sum = json.loads(fo_sum_res.stdout)
+    assert fo_sum["open_decisions_count"] == 1
+    assert "stranger-wave" in fo_sum["unblocked_chains"]
+
+    # By now Wave 1 is done and hold-stream is running: reap Wave 1 -> launch Wave 2, and cancel hold-stream
+    tick_w2_res = _eos(
+        repo,
+        env,
+        "chain",
+        "tick",
+        "--chain",
+        "stranger-wave",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert tick_w2_res.returncode == 0, tick_w2_res.stdout + tick_w2_res.stderr
+    wave_state = json.loads(tick_w2_res.stdout)
+    deadline_w1 = time.monotonic() + 8.0
+    while "w2-verify" not in [x.get("stream_id") for x in (wave_state.get("launched") or [])] and wave_state.get("status") != "completed":
+        if time.monotonic() >= deadline_w1:
+            break
+        time.sleep(0.2)
+        nxt = _eos(repo, env, "chain", "tick", "--chain", "stranger-wave", "--repo", str(repo), "--json")
+        assert nxt.returncode == 0, nxt.stdout + nxt.stderr
+        wave_state = json.loads(nxt.stdout)
+
+    cancel_res = _eos(
+        repo,
+        cancel_env,
+        "chain",
+        "cancel",
+        "stranger-cancel",
+        "--reason",
+        "Stranger operator cancel",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert cancel_res.returncode == 0, cancel_res.stdout + cancel_res.stderr
+    cancel_data = json.loads(cancel_res.stdout)
+    assert cancel_data["status"] == "cancelled"
+    assert (len(cancel_data["terminated"]) + len(cancel_data["escalated_sigkill"])) >= 1
+
+    # Finish follow-on resolve & promote while Wave 2 finishes in the background
+    fo_res_res = _eos(
+        repo,
+        env,
+        "followon",
+        "resolve",
+        dec_id,
+        "--answer",
+        "Use 3 concurrent worktrees",
+        "--by",
+        "owner",
+        "--via",
+        "cli",
+        "--record-decision",
+        "--epic",
+        str(epic_dir),
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert fo_res_res.returncode == 0, fo_res_res.stdout + fo_res_res.stderr
+    fo_res = json.loads(fo_res_res.stdout)
+    assert fo_res["followon"]["status"] == "answered"
+    assert fo_res["followon"]["resolved_by"] == "owner"
+    assert fo_res["followon"]["resolved_via"] == "cli"
+    assert "Use 3 concurrent worktrees" in (epic_dir / "_cns" / "DECISIONS.md").read_text(encoding="utf-8")
+
+    fo_prom_res = _eos(
+        repo,
+        env,
+        "followon",
+        "promote",
+        dec_id,
+        "--epic",
+        str(epic_dir),
+        "--stage",
+        "S2",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert fo_prom_res.returncode == 0, fo_prom_res.stdout + fo_prom_res.stderr
+    fo_prom = json.loads(fo_prom_res.stdout)
+    assert fo_prom["card_ref"].startswith("EPIC_000_CNS/S2-")
+    assert fo_prom["followon"]["status"] == "carded"
+    promoted_card_id = fo_prom["card_ref"].split("/", 1)[1]
+    promoted_card_path = Path(fo_prom["card_path"])
+    assert promoted_card_path.is_file()
+    assert promoted_card_path.parent.resolve() == (epic_dir / "_cns" / "work").resolve()
+    assert promoted_card_path.name.startswith(promoted_card_id)
+    assert f"followon={dec_id}" in promoted_card_path.read_text(encoding="utf-8")
+
+    # Complete Wave 2 and verify chain status
+    deadline_wave = time.monotonic() + 8.0
+    while wave_state.get("status") != "completed" and time.monotonic() < deadline_wave:
+        nxt = _eos(
+            repo,
+            env,
+            "chain",
+            "tick",
+            "--chain",
+            "stranger-wave",
+            "--repo",
+            str(repo),
+            "--json",
+        )
+        assert nxt.returncode == 0, nxt.stdout + nxt.stderr
+        wave_state = json.loads(nxt.stdout)
+        if wave_state.get("status") != "completed":
+            time.sleep(0.2)
+    assert wave_state["status"] == "completed", wave_state
+    for sid in ("w1-alpha", "w1-beta", "w1-gamma", "w2-verify"):
+        srec = wave_state["state"]["streams"][sid]
+        assert srec["status"] == "completed"
+        assert srec["branch"] == f"cns-chain/stranger-wave/{sid}"
+        assert Path(srec["worktree_path"]).is_dir()
+
+    status_res = _eos(repo, env, "chain", "status", "--repo", str(repo), "--json")
+    assert status_res.returncode == 0, status_res.stdout + status_res.stderr
+    ch_status = json.loads(status_res.stdout)
+    by_id = {c["chain_id"]: c for c in ch_status["chains"]}
+    assert by_id["stranger-wave"]["status"] == "completed"
+    assert by_id["stranger-cancel"]["status"] == "cancelled"
+
+    # 3. Vertical Starter Blueprints: list --category vertical -> dry-run --apply-streams -> real --apply-streams
+    bp_list_res = _eos(
+        repo,
+        env,
+        "blueprint",
+        "list",
+        "--category",
+        "vertical",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert bp_list_res.returncode == 0, bp_list_res.stdout + bp_list_res.stderr
+    vert_names = {b["name"] for b in json.loads(bp_list_res.stdout)["blueprints"]}
+    assert vert_names == {
+        "solo-founder",
+        "research-desk",
+        "agency-multi-client",
+        "operations-triage",
+        "growth-and-content",
+    }
+
+    pre_bp_cards = set((epic_dir / "_cns" / "work").glob("*.md"))
+    bp_dry_res = _eos(
+        repo,
+        env,
+        "--repo",
+        str(repo),
+        "blueprint",
+        "apply",
+        "solo-founder",
+        "--epic",
+        str(epic_dir),
+        "--dry-run",
+        "--apply-streams",
+        "--json",
+    )
+    assert bp_dry_res.returncode == 0, bp_dry_res.stdout + bp_dry_res.stderr
+    bp_dry = json.loads(bp_dry_res.stdout)
+    assert bp_dry["dry_run"] is True
+    assert len(bp_dry.get("streams_to_add") or []) >= 1
+    assert set((epic_dir / "_cns" / "work").glob("*.md")) == pre_bp_cards
+
+    bp_apply_res = _eos(
+        repo,
+        env,
+        "--repo",
+        str(repo),
+        "blueprint",
+        "apply",
+        "solo-founder",
+        "--epic",
+        str(epic_dir),
+        "--apply-streams",
+        "--json",
+    )
+    assert bp_apply_res.returncode == 0, bp_apply_res.stdout + bp_apply_res.stderr
+    bp_applied = json.loads(bp_apply_res.stdout)
+    assert bp_applied["dry_run"] is False
+    assert len(bp_applied.get("created_ids") or []) >= 4
+    assert len(bp_applied.get("streams_added") or []) >= 1
+
+    # Confirm specs/ auto-discovery still resolves EPIC_000_CNS by bare epic ID after --apply-streams
+    val_res = _eos(repo, env, "--repo", str(repo), "validate", "--epic", "EPIC_000_CNS")
+    assert val_res.returncode == 0, val_res.stdout + val_res.stderr
+
+    # 4. Strategy Digest: --strategy --write -> gitignored 0o600 .cns-local/STRATEGY_BRIEF.md; refuse tracked --out
+    dig_write_res = _eos(
+        repo,
+        env,
+        "digest",
+        "--strategy",
+        "--write",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert dig_write_res.returncode == 0, dig_write_res.stdout + dig_write_res.stderr
+    dig_data = json.loads(dig_write_res.stdout)
+    assert dig_data["written"] is True
+    assert dig_data["repo_posture"] == "public"
+    assert any(ep["epic_id"] == "EPIC_000_CNS" for ep in dig_data["active_epics"])
+    brief_path = repo / ".cns-local" / "STRATEGY_BRIEF.md"
+    assert Path(dig_data["out_path"]).resolve() == brief_path.resolve()
+    assert brief_path.is_file()
+    if os.name != "nt":
+        assert stat.S_IMODE(brief_path.stat().st_mode) == 0o600
+    assert "EPIC_000_CNS" in brief_path.read_text(encoding="utf-8")
+    tracked_brief = _git(repo, env, "ls-files", ".cns-local/STRATEGY_BRIEF.md")
+    assert tracked_brief.returncode == 0
+    assert tracked_brief.stdout.strip() == ""
+
+    dig_refuse_res = _eos(
+        repo,
+        env,
+        "digest",
+        "--strategy",
+        "--write",
+        "--out",
+        "specs/STRATEGY_BRIEF.md",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert dig_refuse_res.returncode != 0
+    assert "Refusing" in dig_refuse_res.stderr
+    assert not (repo / "specs" / "STRATEGY_BRIEF.md").exists()
