@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "chain_id": "parallel-three-stream-demo",
+  "title": "Synthetic Three-Stream Parallel Fan-Out + Fan-In Chain",
+  "mode": "background",
+  "adapter": "print_only",
+  "max_streams": 8,
+  "max_concurrent": 3,
+  "poll_interval_seconds": 15,
+  "require_ci_green": false,
+  "verify_head": false,
+  "halt_on_blocked": true,
+  "worktree_mode": "isolated",
+  "visibility": "public",
+  "streams": [
+    {
+      "id": "stream-alpha",
+      "title": "Parallel Stream Alpha",
+      "depends_on": [],
+      "emit_sentinel_slug": "demo-alpha-ready",
+      "adapter": "print_only",
+      "owns_paths": ["packages/alpha/"],
+      "timeout_seconds": 300,
+      "prompt": "Synthetic Stream Alpha: build and check packages/alpha/."
+    },
+    {
+      "id": "stream-beta",
+      "title": "Parallel Stream Beta",
+      "depends_on": [],
+      "emit_sentinel_slug": "demo-beta-ready",
+      "adapter": "print_only",
+      "owns_paths": ["packages/beta/"],
+      "timeout_seconds": 300,
+      "prompt": "Synthetic Stream Beta: build and check packages/beta/."
+    },
+    {
+      "id": "stream-gamma",
+      "title": "Parallel Stream Gamma",
+      "depends_on": [],
+      "emit_sentinel_slug": "demo-gamma-ready",
+      "adapter": "print_only",
+      "owns_paths": ["packages/gamma/"],
+      "timeout_seconds": 300,
+      "prompt": "Synthetic Stream Gamma: build and check packages/gamma/."
+    },
+    {
+      "id": "stream-integrate",
+      "title": "Fan-In Integration Check",
+      "depends_on": ["stream-alpha", "stream-beta", "stream-gamma"],
+      "adapter": "print_only",
+      "owns_paths": ["tests/integration/"],
+      "timeout_seconds": 300,
+      "prompt": "Synthetic Fan-In Stream: verify all three upstream modules together."
+    }
+  ]
+}

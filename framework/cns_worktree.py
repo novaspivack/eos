@@ -1501,6 +1501,81 @@ def spawn_worktree(
     }
 
 
+def spawn_chain_worktree(
+    repo_root: Path | str,
+    chain_id: str,
+    stream_id: str,
+    *,
+    epoch: int = 1,
+    base_ref: str = "HEAD",
+    upstream_branch: str | None = None,
+    upstream_worktree: Path | str | None = None,
+    worktree_root: Path | str | None = None,
+    branch_prefix: str = "cns-chain",
+    sync_allowlist: bool = True,
+    parent_branch: str | None = None,
+    record_lineage: bool = True,
+) -> dict[str, Any]:
+    """Spawn an isolated worktree for a SwarmCNS chain stream using ``branch_prefix="cns-chain"``.
+
+    When ``base_ref == "HEAD"`` and a single completed ``upstream_branch`` (and optional
+    clean ``upstream_worktree``) is provided, propagates ``base_ref`` from that upstream
+    branch; otherwise defaults cleanly to primary ``HEAD``.
+    """
+    primary = resolve_primary_repo_root(repo_root)
+    safe_chain = _validate_safe_id_token(chain_id, "chain_id")
+    safe_stream = _validate_safe_id_token(stream_id, "stream_id")
+    clean_prefix = str(branch_prefix or "cns-chain").strip().strip("/")
+    if not clean_prefix or _has_control_chars(clean_prefix) or clean_prefix.startswith("-"):
+        raise WorktreeError(f"Invalid branch_prefix {branch_prefix!r}")
+
+    eff_base_ref = str(base_ref or "HEAD").strip() or "HEAD"
+    eff_parent_branch = parent_branch
+    propagated_from_upstream = False
+
+    if eff_base_ref == "HEAD" and upstream_branch is not None and str(upstream_branch).strip():
+        cand_branch = str(upstream_branch).strip()
+        if not _has_control_chars(cand_branch) and not cand_branch.startswith("-"):
+            rev = _run_git(primary, ["rev-parse", "--verify", "--quiet", f"{cand_branch}^{{commit}}"])
+            if rev.returncode == 0 and rev.stdout.strip():
+                upstream_clean = True
+                if upstream_worktree is not None and str(upstream_worktree).strip():
+                    try:
+                        up_wt_path = validate_worktree_path(primary, upstream_worktree)
+                        if up_wt_path.is_dir():
+                            dirty_cnt, _ = _inspect_porcelain_status(up_wt_path, is_primary=False)
+                            active_op = detect_active_git_op(up_wt_path)
+                            if dirty_cnt > 0 or active_op is not None:
+                                upstream_clean = False
+                        else:
+                            upstream_clean = False
+                    except WorktreeError:
+                        upstream_clean = False
+                if upstream_clean:
+                    eff_base_ref = cand_branch
+                    if eff_parent_branch is None:
+                        eff_parent_branch = cand_branch
+                    propagated_from_upstream = True
+
+    res = spawn_worktree(
+        primary,
+        safe_chain,
+        safe_stream,
+        epoch=epoch,
+        base_ref=eff_base_ref,
+        worktree_root=worktree_root,
+        branch_prefix=clean_prefix,
+        sync_allowlist=sync_allowlist,
+        card_uid=f"chain:{safe_chain}/{safe_stream}",
+        parent_branch=eff_parent_branch,
+        record_lineage=record_lineage,
+    )
+    res["chain_id"] = safe_chain
+    res["stream_id"] = safe_stream
+    res["propagated_from_upstream"] = propagated_from_upstream
+    return res
+
+
 def bind_worktree(
     repo_root: Path | str,
     candidate_path: Path | str,
