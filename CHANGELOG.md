@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.3.0 — 2026-12-14
+
+**SwarmCNS™ (CNS) `v2.3.0` — Single-Orchestrator Background Swarm Chains (`cns chain`), Durable Structured Follow-On Ledger (`cns followon`) with 14-Locale Dashboard & Autopilot v2 Parity, 5 Non-Engineering Vertical Starter Blueprints, Local-Only Strategy Digest (`cns digest --strategy`) & `69` Lean 4 / `13` TLA+ Formal Proofs.**
+
+Ships **SwarmCNS v2.3.0** (calm single-cockpit multi-stream chain execution, zero-drop follow-on governance across Chat/Dashboard/Autopilot, non-engineering vertical starter packs, and strict local-only strategy briefings):
+
+### Added
+- **Single-Orchestrator Background Swarm Chains (`framework/cns_chain.py`, `framework/cns_service.py`, `framework/cns_worktree.py`, `framework/cns_board.py`, `cns chain`):**
+  - Execute multi-stream / multi-wave DAG chains from **one Orchestrator chat** (`cns chain plan|approve|tick|start|watch|status|cancel|setup`), dry-run by default (`--save` persists draft) and requiring SHA-256 TOCTOU approval (`0o600` `.cns-local/chains/<id>.approved.json`) before dispatch.
+  - Default `mode: background` runs each stream via a pure-stdlib Python trampoline (`_run-stream`) with exclusive `fcntl.flock` `.pidlock` (immune to OS PID reuse), isolated Git worktree (`cns_worktree.py`), stdin-only prompts, mandatory edit flags aligned with `modules/autopilot/runners.py`, unconditional credential env scrubbing, and 3-tier IDE adapters (`claude`, `codex`, `gemini`, `cursor-agent`, `opencode`, `print_only`; opt-in Antigravity `mode: chats` loopback; honest `notify_only` for closed GUI-only IDEs — zero AppleScript hacks).
+  - `$0` local sidecar service (`cns chain setup` in `cns_service.py`) uses `AbandonProcessGroup: True` on macOS `launchd` and `KillMode=process` on Linux `systemd --user`; `cns chain cancel` and the global kill-switch terminate active trampoline PGIDs within `<= 5s`; and private chains redact `.cns-board/messages.jsonl` posts per `PRIV-06`.
+- **Durable Structured Follow-On Ledger & Chat ↔ Dashboard ↔ Autopilot v2 Parity (`framework/cns_followon.py`, `cns followon`, `modules/autopilot/autopilot.py`, `framework/site_assets/`):**
+  - Captures `explicit | implied | bug | decision` items in `0o600` `.cns-board/followons.json` (dual-read `.eos-board/followons.json`, bounded open/closed rings with FIFO archive to `0o600` `.cns-local/followons_archive.jsonl`, SHA-256 deduplication, secret/host-path scrubbing, monotonic `PRIV-06` visibility, and strict untrusted runner harvester field allowlisting).
+  - Shared across three synchronized consumers: **Single Orchestrator Chat** (`cns_overview` Turn-1 counts + `cns followon` CLI), **14-Locale Web Dashboard** (`2,605` keys × `14` locales with RTL `ar`/`he` parity: Chains & Follow-Ons cockpit + topbar Attention badge + CSRF/Host/writable-guarded `POST /api/chains/control`, `/api/followons/add`, `/api/followons/resolve`, `/api/followons/promote`), and **Autopilot v2** bounded Tier-1/Tier-2 consumer (`cns_control_loops` authority; always escalates `decision` items to humans).
+  - Adds `5` MCP tools (`cns_chain_status`, `cns_followon_list`, `cns_strategy_digest` in `read`; `cns_followon_add`, `cns_followon_resolve` in `cos_write`) bringing totals to **`83` tools (`40/40/2/20/81/83`, `78` offline / `5` outbound)** while keeping **`core` strictly at `20` tools** and locking `cns_chain_approve`, `cns_chain_start`, and `cns_followon_resolve_decision_human` inside `HUMAN_ONLY_ESCAPE_TOOLS` across both `cns_mcp.py` and `cns_extensions.py`.
+- **5 Non-Engineering Vertical Starter Blueprints (`framework/cns_templates/blueprints/`, `framework/cns_blueprints.py`):**
+  - Adds `solo-founder`, `research-desk`, `agency-multi-client`, `operations-triage`, and `growth-and-content` (`category: vertical`, bringing blueprints to **`24` = `19` engineering + `5` vertical**), selectable via `cns blueprint list --category vertical` and `cns blueprint apply <name> --apply-streams --enable-personas` (`custom: true` `stream_presets`, strictly `local_private` `client-intake` in `agency-multi-client`, verified built-in personas, zero coding-repo bloat).
+- **Optional Local-Only Strategy Digest (`framework/cns_digest.py`, `cns digest --strategy`):**
+  - Pull-based `$0` deterministic daily/weekly executive brief bounded by `--days`, `--max-lines`, and `--max-tokens` and strict `PRIV-06` isolation — **strictly local-only (`0o600` `.cns-local/STRATEGY_BRIEF.md`, never tracked in Git)**, mechanically refused outside local-private directories on `public` and `private_may_publish` repositories, and exposed read-only via MCP `cns_strategy_digest`.
+- **Formal Verification, AST Ratchets & Chaos Fuzzing (`formal/lean/`, `formal/tla/`, `scripts/check_cns_invariants.py`, `tests/`):**
+  - Adds Lean 4 modules `#68` `ChainLaunchGateMatrix.lean` (`512` states) and `#69` `FollowOnTriageGateMatrix.lean` (`512` states) bringing Lean 4 totals to **`69` modules / `602` public / `180` private / `782` total theorems (`0 sorry`, `0 axiom`, Lean 4 `v4.36.0`)**; adds TLA+ model `#13` `CnsChainFollowOnLifecycle.tla` (`13` models / `26` Fixed+Buggy configs, `2,998,168` Fixed states TLC PASS); adds `chain_lock`/`followon_lock` + `check_v230_chain_followon_ratchets` + never-tracked ratchets; and adds seeded chaos fuzzing (`tests/test_v230_chain_followon_chaos.py`).
+
+### Fixed & Polished
+- **Brand, Discovery & Test Polish (`framework/`, `instructions/`, `tests/`):** Updated remaining legacy brand wording in `framework/footers/portable.md` and `instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`, hardened `cns_digest._discover_epics()` + `_PRIVATE_VISIBILITIES`, widened `FAST_SECONDS` (`3.0` → `8.0`) in `tests/test_v1101_perf_and_hook_fixes.py`, and synchronized `2.3.0` + `40/40/2/20/81/83` across all `13` manifests, canonical docs, `4` handbooks, Assistant Knowledge, `$0` Chat Assistant, and `14` `docs/i18n/` front-door translations.
+
 ## 2.2.4 — 2026-12-14
 
 **SwarmCNS™ (CNS) `v2.2.4` — Atomic Auto-ID Card Creation, Privacy-Only Pin Hashing, Unified `--epic` Resolution, Stream Search v3, `cns_card_status` in `core` MCP & `cns status --reopen`.**

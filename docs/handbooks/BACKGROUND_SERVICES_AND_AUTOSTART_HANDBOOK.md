@@ -1,6 +1,6 @@
 # Background Services & Auto-Start Handbook (`macOS` · `Linux` · `Windows`)
 
-Run SwarmCNS™ inbox watchers, `$0` Autopilot reflexes, the local Dashboard, and the loopback Streamable-HTTP MCP server automatically across user logins and wake-ups—without root/admin privileges or silent background installs. This handbook serves both agent builders wanting hands-free local automation and operators configuring native OS service supervisors across macOS, Linux, and Windows.
+Run SwarmCNS™ inbox watchers, `$0` Autopilot reflexes, `$0` background swarm chain pollers (`chain`), the local Dashboard, and the loopback Streamable-HTTP MCP server automatically across user logins and wake-ups—without root/admin privileges or silent background installs. This handbook serves both agent builders wanting hands-free local automation and operators configuring native OS service supervisors across macOS, Linux, and Windows.
 
 ## Table of Contents
 
@@ -45,6 +45,7 @@ SwarmCNS solves both problems with **strict opt-in consent** and **clean separat
 | :--- | :--- | :--- | :--- |
 | **Maintainer Running Local Triage** | Reboots workstation or wakes laptop after travel | Runs `watcher` on a 60-second timer (`intake watch-email --once`) | Queued emails catch up in bounded chronological batches (`max_burst=25`) into `#1 Inbox` |
 | **Builder Using `$0` Reactive Reflexes** | Cards unblock or scheduled timers expire overnight | Runs `reflex` every 60 seconds (`reflex tick`) | Evaluates Watch-and-Act rules locally at zero LLM token cost and wakes downstream work on wake |
+| **Orchestrator Running Swarm Chains** | Multi-wave `cns chain` waits for upstream stream completion | Runs `chain` on a 30-second timer (`chain tick --all --json` via `cns chain setup`) | Launches ready downstream stream trampolines automatically while detached PGIDs survive tick exit |
 | **Developer Preferring Browser Dashboard** | Starts workday and opens bookmarked `127.0.0.1:8765` | Keeps `dashboard` running via `RunAtLoad` / `default.target` / `LogonTrigger` | Dashboard is live immediately after login without keeping a dedicated terminal tab open |
 | **Remote Founder Checking In From Mobile** | Sends an Owner Email-to-CoS query or connects via Cloudflare Tunnel | Runs `watcher` + optional `mcp_http` bound strictly to `127.0.0.1:8766` | Remote Chief of Staff queries and verified Owner emails flow safely with zero open firewall ports |
 | **Headless Linux Server Operator** | Logs out of SSH after deploying SwarmCNS on a lab box | Installs `systemd --user` units and enables `loginctl enable-linger` | User services remain active across SSH disconnects and system reboots without root privileges |
@@ -101,8 +102,9 @@ Install the default trio (`watcher`, `reflex`, `dashboard`) for your current use
 # Install the default trio (watcher, reflex, dashboard) for your current user
 python3 cns/epic.py service install
 
-# Or include the optional loopback HTTP MCP server on port 8766
-python3 cns/epic.py service install --services watcher reflex dashboard mcp_http
+# Or add the $0 background chain watcher (`chain`) or loopback HTTP MCP (`mcp_http`)
+python3 cns/epic.py chain setup --apply
+python3 cns/epic.py service install --services watcher reflex chain dashboard mcp_http
 ```
 
 If you are using interactive `cns init`, SwarmCNS explains what runs in the background and pauses when your machine sleeps, defaulting to `[y/N]` (`No`). Non-interactive `--yes` runs never install OS services unless `--install-services` is explicitly passed.
@@ -149,12 +151,13 @@ Enabling user-level background services is optional and helpful when you want au
 
 ### Supported User Services & CLI Options
 
-SwarmCNS manages four user-scoped services, separating periodic one-shot watchers from genuine long-running servers so OS supervisors never enter respawn hot-loops:
+SwarmCNS manages five user-scoped services, separating periodic one-shot watchers from genuine long-running servers so OS supervisors never enter respawn hot-loops:
 
 | Service ID | Purpose | Execution Mode | Default Interval / Port |
 | :--- | :--- | :--- | :--- |
 | `watcher` | Poll configured inbox/email bridge (`intake watch-email --once`, or `--loop` when explicitly requested) | Periodic timer / `StartInterval` (default) | Every `60s` |
 | `reflex` | Evaluate `$0` reactive Watch-and-Act rules and card schedules (`reflex tick`) | Periodic timer / `StartInterval` | Every `60s` |
+| `chain` | Poll approved Single-Orchestrator Swarm Chains (`chain tick --all --json`) with `AbandonProcessGroup: True` (macOS) / `KillMode=process` (Linux) so detached trampolines survive tick exit | Periodic timer / `StartInterval` | Every `30s` (`cns chain setup`) |
 | `dashboard` | Serve the local loopback SwarmCNS Dashboard (`site serve --writable`) | Long-running loop (`KeepAlive` / `Restart=on-failure`) | `127.0.0.1:8765` |
 | `mcp_http` | Optional loopback Streamable-HTTP MCP server (`mcp serve --transport http`) | Long-running loop (`KeepAlive` / `Restart=on-failure`) | `127.0.0.1:8766` (`owner_readonly`) |
 
@@ -163,7 +166,7 @@ SwarmCNS manages four user-scoped services, separating periodic one-shot watcher
 | Flag | Applies To | Description |
 | :--- | :--- | :--- |
 | `--os macos\|linux\|windows` | `render`, `install`, `status`, `uninstall` | Override target OS (defaults to host platform) |
-| `--services watcher reflex dashboard mcp_http` | `render`, `install`, `status`, `uninstall` | Select a specific subset of services |
+| `--services watcher reflex chain dashboard mcp_http` | `render`, `install`, `status`, `uninstall` | Select a specific subset of services |
 | `--interval <seconds>` | `render`, `install` | Polling interval in seconds (`15`–`86400`, default `60`) |
 | `--port <port>` | `render`, `install` | Local Dashboard port (`1024`–`65535`, default `8765`) |
 | `--mcp-port <port>` | `render`, `install` | Loopback HTTP MCP port (default `8766`) |
@@ -181,6 +184,7 @@ SwarmCNS writes non-root LaunchAgents under `~/Library/LaunchAgents/`:
 
 - `ai.swarmcns.watcher.plist` (`StartInterval: 60`, `KeepAlive: false`)
 - `ai.swarmcns.reflex.plist` (`StartInterval: 60`, `KeepAlive: false`)
+- `ai.swarmcns.chain.plist` (`StartInterval: 30`, `KeepAlive: false`, `AbandonProcessGroup: True` so detached stream trampolines survive short tick exits)
 - `ai.swarmcns.dashboard.plist` (`RunAtLoad: true`, `KeepAlive: {SuccessfulExit: false}`)
 - `ai.swarmcns.mcp-http.plist` (optional; `RunAtLoad: true`, `KeepAlive: {SuccessfulExit: false}`)
 
@@ -204,8 +208,8 @@ launchctl kickstart -k "gui/$(id -u)/ai.swarmcns.reflex"
 
 SwarmCNS writes non-root user units under `~/.config/systemd/user/` (or `$XDG_CONFIG_HOME/systemd/user/`):
 
-- Periodic services (`eos-watcher.service` + `eos-watcher.timer`, `eos-reflex.service` + `eos-reflex.timer`) use `Type=oneshot` paired with `Persistent=true` timers so missed runs during sleep or power-off catch up immediately on boot/wake.
-- Long-running servers (`eos-dashboard.service`, optional `cns-mcp-http.service`) use `Type=simple`, `Restart=on-failure`, and `RestartSec=5`.
+- Periodic services (`cns-watcher.service` + `cns-watcher.timer`, `cns-reflex.service` + `cns-reflex.timer`, and `cns-chain.service` + `cns-chain.timer`) use `Type=oneshot` paired with `Persistent=true` timers so missed runs during sleep or power-off catch up immediately on boot/wake (`cns-chain.service` adds `KillMode=process` so detached stream trampolines outlive the `oneshot` tick).
+- Long-running servers (`cns-dashboard.service`, optional `cns-mcp-http.service`) use `Type=simple`, `Restart=on-failure`, and `RestartSec=5`.
 
 ```sh
 # 1. Install systemd user units & timers
@@ -221,7 +225,7 @@ systemctl --user status eos-watcher.service eos-dashboard.service
 
 #### Windows (Non-Admin Task Scheduler XML)
 
-SwarmCNS renders standard Windows Task Scheduler v1.2 XML definitions (`EOS-Watcher.xml`, `EOS-Reflex.xml`, `EOS-Dashboard.xml`, `EOS-MCP-HTTP.xml`) with:
+SwarmCNS renders standard Windows Task Scheduler v1.2 XML definitions (`SwarmCNS-Watcher.xml`, `SwarmCNS-Reflex.xml`, `SwarmCNS-Chain.xml`, `SwarmCNS-Dashboard.xml`, `SwarmCNS-MCP-HTTP.xml`) with:
 
 - `<LogonTrigger>` so tasks start when you sign in
 - `<StartWhenAvailable>true</StartWhenAvailable>` so missed runs catch up after sleep or shutdown
@@ -247,6 +251,7 @@ Every background service redirects stdout and stderr to gitignored local log fil
 | :--- | :--- | :--- |
 | `watcher` | `.cns-local/logs/watcher.out.log` | `.cns-local/logs/watcher.err.log` |
 | `reflex` | `.cns-local/logs/reflex.out.log` | `.cns-local/logs/reflex.err.log` |
+| `chain` | `.cns-local/logs/chain.out.log` | `.cns-local/logs/chain.err.log` |
 | `dashboard` | `.cns-local/logs/dashboard.out.log` | `.cns-local/logs/dashboard.err.log` |
 | `mcp_http` | `.cns-local/logs/mcp_http.out.log` | `.cns-local/logs/mcp_http.err.log` |
 

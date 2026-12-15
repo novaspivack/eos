@@ -18,9 +18,10 @@ Run multiple AI coding sessions in parallel on the same repository and epic — 
 12. [Conversation Forking Safety (`/fork` & `ForkedSessionError`)](#conversation-forking-safety-fork--forkedsessionerror)
 13. [Transcript Retry-Loop Stall Detection](#transcript-retry-loop-stall-detection)
 14. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
-15. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
-16. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
-17. [Related Documentation](#related-documentation)
+15. [Single-Orchestrator Background Swarm Chains (`cns chain`) & Follow-On Ledger (`cns followon`)](#single-orchestrator-background-swarm-chains-cns-chain--follow-on-ledger-cns-followon)
+16. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
+17. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
+18. [Related Documentation](#related-documentation)
 
 ---
 
@@ -53,7 +54,7 @@ Keeping internal subagent chatter separate from cross-session coordination preve
 | **Mixing AI Tools on One Epic** | Running Antigravity `/swarm` for backend APIs alongside Claude Code for billing and Codex for tests | Each session uses a unique `--agent` handle, `--owns-paths` scope, and shared `.cns-board/` via `--git-common-dir` | Zero double-claimed cards and zero overwritten files across tools |
 | **Parallel Builds & Test Suites** | Two chats need to run `pytest` or builds simultaneously | Pairs `git worktree add` + `epic.py claim --worktree ... --branch ...` before dispatching workers | Eliminates `.git/index` and build-directory races while lighting up Dashboard live trains |
 | **Forking an Active Chat (`/fork`)** | Splitting an IDE or CLI session mid-feature | Mechanical `session_id` fencing (`ForkedSessionError`) blocks the fork from touching the parent's card | Fork safely claims a fresh non-overlapping card instead of releasing live work |
-| **Overnight Multi-Wave Execution** | Chaining Wave 1 -> Wave 2 -> Wave 3 across fresh contexts | Coordinates via `epic.py sentinel`, optional `--role program-lead`, and `$0` `board watch --wake-on-message` | Next wave starts only after `git push` + green CI, halting immediately on `BLOCKED` |
+| **Overnight Multi-Wave Execution** | Chaining Wave 1 -> Wave 2 -> Wave 3 across fresh contexts | Coordinates via `cns chain` (`mode: background`), `epic.py sentinel`, and `cns followon` | Runs streams in isolated worktrees from one Orchestrator chat without manual prompt copy-pasting or dropped follow-ons |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -601,6 +602,44 @@ python3 cns/epic.py sentinel check series-a-complete --require-ci --verify-head 
 # List or clear Sentinels when a chain completes
 python3 cns/epic.py sentinel list
 python3 cns/epic.py sentinel clear series-a-complete
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Single-Orchestrator Background Swarm Chains (`cns chain`) & Follow-On Ledger (`cns followon`)
+
+Instead of opening many IDE tabs and manually pasting Sentinel prompts across chats, you can declare a multi-stream / multi-wave DAG chain and run it from **one Orchestrator chat** (`framework/cns_chain.py`) paired with a durable structured follow-on ledger (`framework/cns_followon.py`):
+
+### 1. Declarative Chain Lifecycle (`cns chain`)
+
+1. **Plan (`--save` optional):** `cns chain plan --file examples/chains/two-wave-demo.json` validates DAG acyclicity, disjoint `owns_paths` across concurrent streams, `PRIV-06` visibility inheritance, and adapter allowlists in dry-run mode (`--save` writes a draft to `.cns-board/chains/`).
+2. **SHA-256 TOCTOU Approval:** `cns chain approve <chain_id> --confirm-sha <sha>` pins an immutable `0o600` approved snapshot under `.cns-local/chains/<id>.approved.json` (human-only CLI; `cns_chain_approve` and `cns_chain_start` are denied across all MCP profiles via `HUMAN_ONLY_ESCAPE_TOOLS`).
+3. **Dispatch & `$0` Sidecar:** `cns chain start <chain_id>` (or `cns chain setup --apply` for the `30s` `$0` OS sidecar with `AbandonProcessGroup: True` on macOS and `KillMode=process` on Linux) evaluates the `512`-state Lean 4 gate (`ChainLaunchGateMatrix.lean` `#68`) and launches ready streams inside isolated `cns_worktree` checkouts via a pure-stdlib Python trampoline (`_run-stream`) holding an exclusive `fcntl.flock` `.pidlock`.
+4. **`<= 5s` Halt & Private Redaction:** `cns chain cancel <chain_id>` and the global kill-switch terminate active trampoline PGIDs within `<= 5s`, and private chains redact `.cns-board/messages.jsonl` posts per `PRIV-06`.
+
+### 2. Honest 3-Tier IDE Adapter Matrix
+
+| Execution Mode | Supported Runners / IDEs | Transport & Guarantees |
+| :--- | :--- | :--- |
+| **`background`** *(default)* | `claude` / `claude-code`, `codex` (ChatGPT CLI), `gemini` (Gemini CLI), `cursor-agent` (Cursor CLI), `opencode`, `print_only` | Pure-stdlib trampoline (`shell=False`), stdin-only prompts, mandatory edit-mode flags, scrubbed credential envs, isolated Git worktrees |
+| **`chats`** *(opt-in)* | Antigravity (`cns_control_loops.invoke_antigravity_conversation_service`) | Explicit opt-in only; opens fresh Antigravity chat via local loopback RPC when available |
+| **`notify_only`** | Closed GUI-only IDEs | Honest `.cns-board/` + Sentinel prompt emission with zero AppleScript or UI-automation hacks |
+
+### 3. Durable Structured Follow-On Ledger (`cns followon`)
+
+Every completed stream, swarm, or worker records `explicit | implied | bug | decision` items in `0o600` `.cns-board/followons.json` (with FIFO `.cns-local/followons_archive.jsonl`, SHA-256 deduplication, strict untrusted runner harvester field allowlisting, and monotonic `PRIV-06` visibility):
+
+- **Three Synchronized Consumers:** Single Orchestrator Chat (`cns_overview` Turn-1 counts + `cns followon`), the **14-Locale Web Dashboard** (Chains & Follow-Ons cockpit + Attention badge), and **Autopilot v2** (`autopilot.followons` bounded Tier-1/Tier-2 consumer).
+- **Human-Only Decision Walls:** `decision` items and chain-unblocking follow-ons can only be resolved by humans via CLI or Dashboard (`cns_followon_resolve_decision_human` is denied over MCP), verified by `FollowOnTriageGateMatrix.lean` (`#69`, `512` states) and `CnsChainFollowOnLifecycle.tla` (`#13`).
+
+```sh
+# Plan, approve, inspect, and watch a Single-Orchestrator Background Swarm Chain
+python3 cns/epic.py chain plan --file examples/chains/two-wave-demo.json --json
+python3 cns/epic.py chain status --json
+python3 cns/epic.py followon list --status open --json
+python3 cns/epic.py followon summary --json
 ```
 
 [↑ Back to Top](#table-of-contents)

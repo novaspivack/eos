@@ -16,11 +16,11 @@ python3 /path/to/cns/scripts/install_global.py
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
 | **`core`** *(cns-mcp default)* | 20 | Compact default coding & swarm surface (`8` read, `2` intake, `8` CoS write, `2` claim/release) |
-| **`readonly`** | 37 | Read-only portfolio, epic, card, board, ambient, OpenAPI spec, recall, worktree, FinOps, autopilot, housekeep plan, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
-| **`owner_readonly`** | 37 | Owner read-only surface (same 37 read-only inspection tools without mutations) |
+| **`readonly`** | 40 | Read-only portfolio, epic, card, board, chain status, follow-on ledger, strategy digest, ambient, OpenAPI spec, recall, worktree, FinOps, autopilot, housekeep plan, reflex, skills, mandates, decisions, personas, teams, workflows, and doctor inspection |
+| **`owner_readonly`** | 40 | Owner read-only surface (same 40 read-only inspection tools without mutations) |
 | **`inbox_only`** | 2 | Blind intake drop & creator-scoped reply closure (`cns_intake_add`, `cns_intake_resolve`; zero read or execution access) |
-| **`cos`** *(default)* | 76 | Chief of Staff triage, intake, carding, board steering, ambient conflict arbitration, governed OpenAPI calls, rewind, worktree GC, opt-in self-housekeeping, kill-switch, mandates, decisions, and verification |
-| **`full`** | 78 | Full local operator surface (human-only constitutional security escapes remain excluded) |
+| **`cos`** *(default)* | 81 | Chief of Staff triage, intake, carding, board steering, follow-on ledger triage, ambient conflict arbitration, governed OpenAPI calls, rewind, worktree GC, opt-in self-housekeeping, kill-switch, mandates, decisions, and verification |
+| **`full`** | 83 | Full local operator surface (human-only constitutional security escapes remain excluded) |
 
 ## Python Entrypoint
 

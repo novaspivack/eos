@@ -2,7 +2,7 @@
 
 > SwarmCNS™ (CNS) is a Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge), Git-native Central Nervous System for AI coding agents and swarms (`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`, MCP: `cns-mcp`). It connects coding agents across chats, IDEs, and machines in plain Git-versioned Markdown/YAML files with zero cloud server, zero database, and zero mandatory API keys.
 
-- **Version:** `v2.2.4`
+- **Version:** `v2.3.0`
 - **Repository:** https://github.com/swarmcns/swarmcns
 - **PyPI:** `swarmcns` (`cns`, `cns-mcp`)
 - **Official MCP Registry ID:** `ai.swarmcns/swarmcns` ([server.json](server.json))
@@ -14,12 +14,12 @@
 - **Plain-File Git State (`_cns/`):** Epics live in `specs/EPIC_<EEE>_<XXX>/_cns/` with authoritative work cards (`work/<ID>.md`), append-only decisions (`DECISIONS.md`), charter (`EPIC.md`), plan (`PLAN.md`), owner directives (`OWNER_INBOX.md`), and mechanically rebuilt views (`STATE.md`, `generated/LEDGER.md`, `generated/DAG.md`).
 - **Lightweight Core by Default (Zero Tax):** Everyday work uses `cns new -> claim -> verify -> release -> checkpoint`. All personas (`13`), named agent teams (`5`), Hybrid Dialectical Panels, composable workflows (`4`), Plan/QA gates, self-housekeeping (`cns housekeep`), and Autopilot v2 (`cns dispatch`) are 100% opt-in.
 - **Zero Runtime Dependencies:** Installed consumer `cns/` runtime uses only Python 3.10+ stdlib and `PyYAML`.
-- **Safety & Formal Assurance:** POSIX `flock` + `claim_epoch` + `owns_paths` collision locks, Ambient Cross-Chat Discovery & Single-Spokesperson Arbitration (`cns ambient`, `cns_edit_guard.py`), `Owned Files SHA-256` verify receipts, `Layer 0.5` agent-immutable AI Constitution, `<= 5s` global kill switch, `4` repo privacy postures × `4` storage tiers (`PRIV-06` split, `cns audit-public`), `67` Lean 4 modules (`584` public / `756` total theorems, `0 sorry`), `12` TLA+ models (`24` Fixed+Buggy configs), and sub-second static AST ratchets (`scripts/check_cns_invariants.py`).
+- **Safety & Formal Assurance:** POSIX `flock` + `claim_epoch` + `owns_paths` collision locks, Ambient Cross-Chat Discovery & Single-Spokesperson Arbitration (`cns ambient`, `cns_edit_guard.py`), `Owned Files SHA-256` verify receipts, `Layer 0.5` agent-immutable AI Constitution, `<= 5s` global kill switch, `4` repo privacy postures × `4` storage tiers (`PRIV-06` split, `cns audit-public`), `69` Lean 4 modules (`602` public / `782` total theorems, `0 sorry`), `13` TLA+ models (`26` Fixed+Buggy configs), and sub-second static AST ratchets (`scripts/check_cns_invariants.py`).
 
 ## Entrypoints (CLI, MCP, ACP & Dashboard)
 
-- **CLI:** `cns` / `swarmcns` / `python3 cns/epic.py` (`cns init`, `cns new`, `cns claim`, `cns verify`, `cns release`, `cns checkpoint`, `cns recall`, `cns find`, `cns rewind`, `cns board`, `cns ambient`, `cns openapi`, `cns intake`, `cns housekeep`, `cns doctor`, `cns check-pr`, `cns top`, `cns ui`)
-- **MCP Server:** `cns-mcp` / `~/.cns/bin/cns mcp serve` (`stdio` default + loopback Streamable-HTTP `--transport http`), exposing `78` tools across `6` Lean 4–verified profiles (`core` 20 default, `readonly` 37, `owner_readonly` 37, `inbox_only` 2, `cos` 76, `full` 78) and `16` `--client` presets.
+- **CLI:** `cns` / `swarmcns` / `python3 cns/epic.py` (`cns init`, `cns new`, `cns claim`, `cns verify`, `cns release`, `cns checkpoint`, `cns chain`, `cns followon`, `cns digest --strategy`, `cns recall`, `cns find`, `cns rewind`, `cns board`, `cns ambient`, `cns openapi`, `cns intake`, `cns housekeep`, `cns doctor`, `cns check-pr`, `cns top`, `cns ui`)
+- **MCP Server:** `cns-mcp` / `~/.cns/bin/cns mcp serve` (`stdio` default + loopback Streamable-HTTP `--transport http`), exposing `83` tools across `6` Lean 4–verified profiles (`core` 20 default, `readonly` 40, `owner_readonly` 40, `inbox_only` 2, `cos` 81, `full` 83) and `16` `--client` presets.
 - **ACP Server:** `cns acp serve` (native Agent Client Protocol JSON-RPC 2.0 adapter)
 - **Local Dashboard:** `cns ui` / `python3 cns/epic.py site serve --writable` (strictly loopback `127.0.0.1`, zero-CDN, 14 languages including Arabic & Hebrew RTL)
 
@@ -36,11 +36,11 @@
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md): Daily human and agent workflow guide
 - [docs/VOCABULARY.md](docs/VOCABULARY.md): Shared SwarmCNS terms and prompt phrasebook
 - [docs/AGENT_PERMISSIONS.md](docs/AGENT_PERMISSIONS.md): Copy-ready terminal Allow/Deny presets across major AI IDEs
-- [docs/FAQ.md](docs/FAQ.md): 106 Frequently Asked Questions
-- [docs/VERIFICATION.md](docs/VERIFICATION.md): Formal verification inventory (67 Lean 4 modules, 12 TLA+ models, AST ratchets, chaos sims)
+- [docs/FAQ.md](docs/FAQ.md): 109 Frequently Asked Questions
+- [docs/VERIFICATION.md](docs/VERIFICATION.md): Formal verification inventory (69 Lean 4 modules, 13 TLA+ models, AST ratchets, chaos sims)
 - [SECURITY.md](SECURITY.md): Threat model, zero-trust joiner sandboxing, privacy postures, and vulnerability reporting
 - [docs/LICENSING.md](docs/LICENSING.md): Plain-English Fair Source (`FSL-1.1-Apache-2.0`) and `Apache-2.0` Edge licensing guide
-- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.2.4`)
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.3.0`)
 
 ## Operational Handbooks & Examples
 

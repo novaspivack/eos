@@ -156,7 +156,7 @@ SwarmCNS has three separate, non-overlapping layers — so installing the IDE pl
 | :--- | :--- | :--- | :--- |
 | **1. Per-Repo Runtime** | `<repo>/cns/` | Repo-local CLI, rules (`cns/CNS_AGENT_RULES.md`), templates, blueprints, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
 | **2. Global Trusted CLI** | `~/.cns/trusted/` & `~/.cns/bin/cns` | Multi-Repo Portfolio Dashboard, zero-trust verification of external repos, and the live MCP server binary | `scripts/install_global.py --upgrade` |
-| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/cns/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's 71-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs the **17 native `/cns*` slash commands** (including `/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-design`, and `/cns-govern`) + **`18` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
+| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/cns/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's `81`-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs the **17 native `/cns*` slash commands** (including `/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-design`, and `/cns-govern`) + **`18` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
 
 - **Why install the plugin if you already install SwarmCNS per repo?** Repo installs give agents the local `cns/` files inside that project; the plugin automatically wires `~/.cns/bin/cns mcp serve --profile cos` into **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp, or Hermes** across *all* your repositories, pushes unread Antigravity board directives automatically before each turn, and loads deep SwarmCNS checklists on demand instead of consuming your always-on global rule budget.
 - **6-ecosystem marketplace & registry support:** Alongside the local installer (`scripts/install_plugin.py`), SwarmCNS ships native manifests for **Antigravity**, **Claude Code** (`/plugin marketplace add swarmcns/swarmcns`), **Cursor / Grok Build** ([.cursor-plugin/plugin.json](../.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`** (`npx skills add swarmcns/swarmcns`), **Nous Research Hermes** ([plugins/hermes-swarmcns/README.md](../plugins/hermes-swarmcns/README.md)), and the **Official MCP Registry** ([server.json](../server.json)).
@@ -179,7 +179,7 @@ python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 
 ## Supported MCP Clients & 1-Command Client Setup
 
-SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`cns mcp serve` / `cns-mcp`) across `6` least-privilege profiles (`core` 20 tools by default, `readonly` 37, `owner_readonly` 37, `inbox_only` 2, `cos` 75, `full` 77) and `16` `--client` presets ([Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [CLI Reference](CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers)):
+SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`cns mcp serve` / `cns-mcp`) across `6` least-privilege profiles (`core` 20 tools by default, `readonly` 40, `owner_readonly` 40, `inbox_only` 2, `cos` 81, `full` 83) and `16` `--client` presets ([Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [CLI Reference](CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers)):
 
 | Category | Compatible Clients & Hubs | Config Preset / Target |
 | :--- | :--- | :--- |
@@ -280,7 +280,7 @@ python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --wi
 python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --upgrade --with-module experiments
 ```
 
-SwarmCNS also includes an opt-in pure-YAML orchestration catalog (`28` card templates, `9` mandate templates, `19` loop blueprints, `4` composable workflows, `5` named teams, `13` specialist personas, and `cns showcase build` UI highlight decks) — strictly Zero-Tax silent when unused ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Workflows, Teams, Personas & Panels Handbook](handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)).
+SwarmCNS also includes an opt-in pure-YAML orchestration catalog (`28` card templates, `9` mandate templates, `24` loop blueprints [`19` engineering + `5` vertical starter blueprints], `4` composable workflows, `5` named teams, `13` specialist personas, and `cns showcase build` UI highlight decks) — strictly Zero-Tax silent when unused ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Workflows, Teams, Personas & Panels Handbook](handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)).
 
 [↑ Back to Top](#table-of-contents)
 
