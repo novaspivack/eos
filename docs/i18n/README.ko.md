@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: abb3f08a4ea045e5cf4c0720d2c9dbf835547c4d2d45e2291ba633483a1e99ce -->
+<!-- cns-i18n-source-sha256: b70eaea801472b12c0a973eae9c26f3b74b84af21146ac9ed4b97ff85e2c1ca6 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 코딩 에이전트를 위한 중앙 신경계](../../docs/images/swarmcns-cover.png)
 
@@ -150,8 +150,9 @@ cns ui
 
 ---
 
-## `v2.3.0` 새로운 기능
+## `v2.3.1` 새로운 기능
 
+- **유휴·계획 vs 실행 중 상태 구분, 기계식 후속 수집기 및 모바일 여백 개선(`v2.3.1`):** 앰비언트 피어를 `[running:<card>]` / `[editing:<paths>]` / `[idle]` 및 `(R running, E editing)` 카운트로 분류하고, CLI·`cns top`·14개 언어 대시보드에 파생 에픽 `execution_state`(`planned | idle | running | blocked | complete`)를 표시하며, `$0` `Stop` 훅 + `<50ms` `PreInvocation` 스위퍼 + `cns release --followon`으로 대화 후속 항목을 자동 수집하고 모바일 `#boardChainsFollowonsPanel` 하단 FAB 여백을 확보합니다([`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)).
 - **단일 오케스트레이터 백그라운드 스웜 체인, 영속 후속 원장 및 Hebbian GraphRAG(`v2.3.0`):** 단일 오케스트레이터 채팅에서 선언형 멀티 스트림 체인(`cns chain`)을 실행하고, 채팅·14개 언어 대시보드·Autopilot v2 전반에서 누락 없는 `cns followon` 기록을 추적하며, 프라이버시 분할 Hebbian 학습과 `0.20` 감쇠 하한으로 자주 탐색되는 GraphRAG 경로를 강화하고(`cns recall`), `5`가지 버티컬 블루프린트로 비엔지니어링 저장소를 시작하며, 로컬 전용 `$0` 전략 브리프(`cns digest --strategy`)를 생성하고, `70`개 Lean 4 모듈 / `13`개 TLA+ 모델로 검증합니다([`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)).
 - **실전 도그푸딩 강화, 원자적 자동 ID, `core` MCP `cns_card_status` 추가 및 `cns status --reopen`(`v2.2.4`):** 동시성 안전 `--auto-id` 잠금, 비공개 아닌 스트림용 프라이버시 전용 핀 해시, 통합 `--epic` 해석, `cns find --stream` v3 인덱스, `20`개 도구 `core` MCP 내 `cns_card_status`, 원커맨드 `cns status <ID> todo --reopen`([`CHANGELOG.md#224--2026-12-14`](../../CHANGELOG.md#224--2026-12-14)).
 - **앰비언트 교차 채팅 탐색 및 거버넌스 OpenAPI 3.x 브리지(`v2.2.3`):** 단독 작업 무소음, 다중 IDE 편집 겹침 자동 협상(`cns_edit_guard.py`), 단일 대변인 에스컬레이션(`cns ambient`), 14개 언어 대시보드 해결기, 기본 dry-run REST 브리지(`cns openapi`)([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
@@ -201,7 +202,7 @@ cns digest --strategy
 
 SwarmCNS는 Cursor, Claude Code, Codex, Antigravity를 넘나들며 약 **1,500만 줄의 에이전트 코드**를 작성한 실전 경험에서 태어났으며, 이후 SwarmCNS 자체로 멀티 IDE Metaswarm을 조율하며 개발되었습니다. **Nova Spivack**이 창시하고 유지보수하며 다음 에이전트들과 함께 구축되었습니다:
 
-1. **Antigravity** — `v0.1`부터 `v2.3.0`까지 코어 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈, 형식 검증 스위트를 주도한 주 구축자 겸 Metaswarm 오케스트레이터.
+1. **Antigravity** — `v0.1`부터 `v2.3.1`까지 코어 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈, 형식 검증 스위트를 주도한 주 구축자 겸 Metaswarm 오케스트레이터.
 2. **Claude Code** — 크로스 IDE 공동 개발, Theory & Reasoning 모듈 기여 및 멀티 세션 테스트.
 3. **Codex** — 크로스 IDE 조율 테스트, CLI 개선 및 코드 리뷰.
 4. **Grok Build (구 Cursor)** — 크로스 IDE 조율 테스트, 워크스페이스 통합 및 UI 반복 개선.

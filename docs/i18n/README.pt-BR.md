@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: abb3f08a4ea045e5cf4c0720d2c9dbf835547c4d2d45e2291ba633483a1e99ce -->
+<!-- cns-i18n-source-sha256: b70eaea801472b12c0a973eae9c26f3b74b84af21146ac9ed4b97ff85e2c1ca6 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — O Sistema Nervoso Central para Agentes de Código IA](../../docs/images/swarmcns-cover.png)
 
@@ -150,8 +150,9 @@ Ou cole o **[Prompt Inicial](../../instructions/GET_STARTED_PROMPT.md)** em qual
 
 ---
 
-## Novidades na `v2.3.0`
+## Novidades na `v2.3.1`
 
+- **Clareza Ocioso/Planejado vs. Em Execução, Coletor Mecânico de Follow-Ons e Polimento Mobile (`v2.3.1`):** Classifica pares ambientais como `[running:<card>]`, `[editing:<paths>]` ou `[idle]` com contagens `(R running, E editing)`, exibe o `execution_state` derivado de cada épico (`planned | idle | running | blocked | complete`) no CLI, `cns top` e Dashboard em 14 idiomas, coleta mecanicamente `## Follow-on tasks` via hook `Stop` `$0` + varredura `PreInvocation` `<50ms` + `cns release --followon` e adiciona espaço inferior mobile para o FAB de chat em `#boardChainsFollowonsPanel` ([`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)).
 - **Cadeias em Segundo Plano de Orquestrador Único, Registro de Follow-Ons e GraphRAG Hebbiano (`v2.3.0`):** Execute cadeias declarativas multi-stream a partir de um único chat de Orquestrador (`cns chain`), acompanhe registros `cns followon` sem perdas no Chat, Dashboard em 14 idiomas e Autopilot v2, reforce caminhos GraphRAG frequentes com aprendizado hebbiano particionado por privacidade + piso de decaimento `0.20` (`cns recall`), inicie repositórios não técnicos com `5` blueprints verticais, gere resumos estratégicos locais `$0` (`cns digest --strategy`) e verifique com `70` módulos Lean 4 / `13` modelos TLA+ ([`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)).
 - **Robustez em Uso Real, Auto-ID Atômico, `cns_card_status` no MCP `core` e `cns status --reopen` (`v2.2.4`):** Bloqueio `--auto-id` concorrente, hash de pin apenas de privacidade para streams não privados, resolução unificada de `--epic` curto, índice `cns find --stream` v3, `cns_card_status` no MCP `core` de `20` ferramentas e reabertura `cns status <ID> todo --reopen` ([`CHANGELOG.md#224--2026-12-14`](../../CHANGELOG.md#224--2026-12-14)).
 - **Descoberta Ambiental entre Chats e Ponte OpenAPI 3.x Governada (`v2.2.3`):** Zero ruído no modo solo, negociação automática de sobreposições (`cns_edit_guard.py`), porta-voz único (`cns ambient`), painel em 14 idiomas e ponte REST dry-run por padrão (`cns openapi`) ([`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)).
@@ -201,7 +202,7 @@ Veja todos os subcomandos, quadro Metaswarm, sandbox e flags MCP na **[Referênc
 
 O SwarmCNS surgiu da escrita de cerca de **15 milhões de linhas de código agêntico** entre Cursor, Claude Code, Codex e Antigravity — evoluindo depois com o próprio SwarmCNS coordenando Metaswarms multi-IDE em seu código-fonte. Criado e mantido por **Nova Spivack**, construído em colaboração entre:
 
-1. **Antigravity** — Construtor principal e orquestrador Metaswarm de `v0.1` a `v2.3.0`, conduzindo o CLI em Git, servidor MCP, Dashboard local, módulos opcionais e verificação formal.
+1. **Antigravity** — Construtor principal e orquestrador Metaswarm de `v0.1` a `v2.3.1`, conduzindo o CLI em Git, servidor MCP, Dashboard local, módulos opcionais e verificação formal.
 2. **Claude Code** — Codesenvolvimento multi-IDE, contribuições no módulo Theory & Reasoning e testes multisessão.
 3. **Codex** — Testes de coordenação multi-IDE, refinamento de CLI e revisões de código.
 4. **Grok Build (ex-Cursor)** — Testes de coordenação, integração de workspace e iteração de UI.

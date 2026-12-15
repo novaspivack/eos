@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.0 capabilities."""
-    assert CNS_VERSION == "2.3.0"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.1 capabilities."""
+    assert CNS_VERSION == "2.3.1"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -116,7 +116,10 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,605",
+        "2,608",
+        "cns_followon_harvest.py",
+        "execution_state",
+        "release --followon",
         "epic.py find",
         "GET /api/doctor/notice",
         "repo_scan_scope",
@@ -351,7 +354,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "cns_yaml_fallback.py",
-        "2,605",
+        "2,608",
+        "cns_followon_harvest.py",
+        "execution_state",
+        "release --followon",
         "v1.10.3",
         "v1.10.4",
         "design-direction-sprint",

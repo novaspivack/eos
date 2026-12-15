@@ -2,7 +2,7 @@
 
 > SwarmCNS™ (CNS) is a Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge), Git-native Central Nervous System for AI coding agents and swarms (`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`, MCP: `cns-mcp`). It connects coding agents across chats, IDEs, and machines in plain Git-versioned Markdown/YAML files with zero cloud server, zero database, and zero mandatory API keys.
 
-- **Version:** `v2.3.0`
+- **Version:** `v2.3.1`
 - **Repository:** https://github.com/swarmcns/swarmcns
 - **PyPI:** `swarmcns` (`cns`, `cns-mcp`)
 - **Official MCP Registry ID:** `ai.swarmcns/swarmcns` ([server.json](server.json))
@@ -40,7 +40,7 @@
 - [docs/VERIFICATION.md](docs/VERIFICATION.md): Formal verification inventory (70 Lean 4 modules, 13 TLA+ models, AST ratchets, chaos sims)
 - [SECURITY.md](SECURITY.md): Threat model, zero-trust joiner sandboxing, privacy postures, and vulnerability reporting
 - [docs/LICENSING.md](docs/LICENSING.md): Plain-English Fair Source (`FSL-1.1-Apache-2.0`) and `Apache-2.0` Edge licensing guide
-- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.3.0`)
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.3.1`)
 
 ## Operational Handbooks & Examples
 

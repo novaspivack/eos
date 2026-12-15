@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.1 — 2026-12-15
+
+**SwarmCNS™ (CNS) `v2.3.1` — Idle/Planned vs. Running Operational Clarity, Mechanical Interactive-Chat Follow-On Harvester (`Stop` Hook + `<50ms` `PreInvocation` Sweeper + `cns release --followon`) & Mobile FAB Padding Polish.**
+
+Ships **SwarmCNS v2.3.1** (eliminating false "running sibling swarm" warnings from idle planning chats or newly scaffolded epics, mechanically capturing interactive-chat follow-ons with zero dropped balls, and polishing mobile Dashboard FAB clearance):
+
+### Added & Improved
+- **Idle/Planned Epic & Idle Peer vs. Running Swarm Distinction (`framework/cns_ambient.py`, `framework/epic.py`, `framework/cns_top.py`, `framework/cns_site.py`, `plugins/antigravity-swarmcns/hooks/cns_board_poll.py`, `framework/site_assets/app.js`):**
+  - Classifies every ambient peer in `.cns-board/ambient.json` as **`running`** (holds an active non-expired claim in `.cns-board/presence.json`), **`editing`** (holds an active non-expired path lease), or **`idle`** (open/recent read-only or planning chat with zero leases and zero active claims), emitting `[running:<card>]` / `[editing:<paths>]` / `[idle]` tags and `(R running, E editing)` counts in `[CNS AMBIENT] Peers(N): ...` radar output so idle chats are never mistaken for active swarms.
+  - Adds derived `execution_state` (`planned | idle | running | blocked | complete`) across `cns status --epic <dir> [--json]`, `cns top`, `cns_site.py` snapshots, and 14-locale Dashboard pills (`status.exec_planned`, `status.exec_idle`, `status.exec_running`; `2,608` UI keys × `14` locales) while keeping `EPIC.md` charter `status:` backward-compatible.
+- **Mechanical Interactive-Chat Follow-On Harvester (`framework/cns_followon.py`, `plugins/antigravity-swarmcns/hooks/cns_followon_harvest.py`, `plugins/antigravity-swarmcns/hooks/cns_board_poll.py`, `plugins/antigravity-swarmcns/hooks.json`, `framework/epic.py`, `framework/cns_mcp.py`):**
+  - Adds `extract_followons_from_text()` and `harvest_followons_from_text()` parsing both fenced ```` ```cns-followons ```` blocks and Markdown `## Follow-on tasks` sections (skipping explicit no-ops and already-filed IDs) with deterministic 24-hex SHA-256 `harvest_key` deduplication into `0o600` `.cns-board/followons.json`.
+  - Ships pure-stdlib `$0` `Stop` hook `plugins/antigravity-swarmcns/hooks/cns_followon_harvest.py` (wired in `hooks.json`; default zero-friction `auto_harvest`, optional `CNS_FOLLOWON_STRICT=1` single-shot stop reminder respecting `stop_hook_active`) plus a `<50ms` incremental byte-offset transcript sweeper and `[CNS FOLLOW-ONS] open=N (high=H)` radar (omitted when `0`) inside `PreInvocation` `cns_board_poll.py`.
+  - Adds repeatable `--followon` on `cns release` CLI and optional `followons` array on `cns_release` MCP (`CORE_PROFILE_TOOLS` remains `20`; `83` total tools unchanged).
+
+### Fixed
+- **Mobile Chat FAB Clearance (`framework/site_assets/styles.css`):** Added responsive `5.5rem` bottom padding on `#boardChainsFollowonsPanel` / `.board-chains-followons-panel` at `@media (max-width: 640px)` so the floating bottom-right SwarmCNS Chat FAB never overlaps the last follow-on card's `Drop` button on `390×844` mobile viewports.
+- **Release Broadcast Policy (`docs/RELEASE_PLAYBOOK.md`):** Codified Atom feed on every release, subscriber email blasts for major releases (optional on patch/minor `.` releases), and mandatory automatic pinned Discussion `#8` title updates via `CNS_DISCUSSION_PAT`.
+
 ## 2.3.0 — 2026-12-14
 
 **SwarmCNS™ (CNS) `v2.3.0` — Single-Orchestrator Background Swarm Chains (`cns chain`), Durable Structured Follow-On Ledger (`cns followon`) with 14-Locale Dashboard & Autopilot v2 Parity, Privacy-Partitioned Hebbian GraphRAG + `0.20` Decay Floor, 5 Non-Engineering Vertical Starter Blueprints, Local-Only Strategy Digest (`cns digest --strategy`) & `70` Lean 4 / `13` TLA+ Formal Proofs.**

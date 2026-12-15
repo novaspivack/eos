@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: abb3f08a4ea045e5cf4c0720d2c9dbf835547c4d2d45e2291ba633483a1e99ce -->
+<!-- cns-i18n-source-sha256: b70eaea801472b12c0a973eae9c26f3b74b84af21146ac9ed4b97ff85e2c1ca6 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -150,8 +150,9 @@ cns ui
 
 ---
 
-## `v2.3.0` の新機能
+## `v2.3.1` の新機能
 
+- **待機・計画中 vs 実行中の明確化、自動フォローオン収集＆モバイル改善（`v2.3.1`）：** アンビエントピアを `[running:<card>]` / `[editing:<paths>]` / `[idle]` と `(R running, E editing)` 件数で分類し、CLI・`cns top`・14 言語ダッシュボードにエピックの `execution_state`（`planned | idle | running | blocked | complete`）を表示。`$0` の `Stop` フック＋`<50ms` `PreInvocation` スイーパー＋`cns release --followon` で対話チャットのフォローオンを機械収集し、モバイル表示時の `#boardChainsFollowonsPanel` 下部余白を調整（[`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)）。
 - **単一オーケストレーター・バックグラウンド・スウォームチェーン、永続フォローオン台帳＆Hebbian GraphRAG（`v2.3.0`）：** 単一オーケストレーターチャットから宣言型マルチストリーム・チェーン（`cns chain`）を実行し、チャット・14 言語ダッシュボード・Autopilot v2 全体で取りこぼしゼロの `cns followon` 記録を追跡。プライバシー分離された Hebbian 学習と `0.20` 減衰下限により頻繁に辿る GraphRAG 経路を強化（`cns recall`）し、`5` 種の業種別ブループリントで非エンジニアリング・リポジトリを立ち上げ、ローカル専用 `$0` 戦略ブリーフ（`cns digest --strategy`）を取得し、`70` Lean 4 モジュール / `13` TLA+ モデルで検証（[`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)）。
 - **ドッグフーディング強化・アトミック自動 ID・`core` MCP への `cns_card_status` 追加・`cns status --reopen`（`v2.2.4`）：** 同時実行対応 `--auto-id` ロック、非プライベートストリーム向けのプライバシー専用ピンハッシュ、統一 `--epic` 解決、`cns find --stream` v3 インデックス、`20` ツール `core` MCP への `cns_card_status` 追加、1 コマンド再開 `cns status <ID> todo --reopen`（[`CHANGELOG.md#224--2026-12-14`](../../CHANGELOG.md#224--2026-12-14)）。
 - **アンビエント横断発見＆ガバナンス付き OpenAPI 3.x ブリッジ（`v2.2.3`）：** ソロ時は無音、複数 IDE 間の重複編集調停（`cns_edit_guard.py`）、単一スポークスパーソン選出（`cns ambient`）、14 言語ダッシュボード回答 UI、標準ドライラン REST 連携（`cns openapi`）（[`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)）。
@@ -201,7 +202,7 @@ cns digest --strategy
 
 SwarmCNS は Cursor、Claude Code、Codex、Antigravity を横断して約 **1,500 万行のエージェントコード**を書いた実践から生まれ、その後 SwarmCNS 自身を用いたマルチ IDE Metaswarm で開発されています。**Nova Spivack** によって創設・維持され、以下のエージェントと協働して構築されました：
 
-1. **Antigravity** — `v0.1` から `v2.3.0` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
+1. **Antigravity** — `v0.1` から `v2.3.1` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
 2. **Claude Code** — IDE 横断共同開発、Theory & Reasoning モジュール、マルチセッション検証。
 3. **Codex** — IDE 横断協調テスト、CLI 洗練、コードレビュー。
 4. **Grok Build（旧 Cursor）** — IDE 横断協調テスト、ワークスペース統合、UI 改善。

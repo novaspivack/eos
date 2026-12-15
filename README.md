@@ -148,8 +148,9 @@ Or paste the **[Get Started Prompt](instructions/GET_STARTED_PROMPT.md)** into a
 
 ---
 
-## What's New in `v2.3.0`
+## What's New in `v2.3.1`
 
+- **Idle/Planned vs. Running Clarity, Mechanical Follow-On Harvester & Mobile Polish (`v2.3.1`):** Tags ambient peers as `[running:<card>]`, `[editing:<paths>]`, or `[idle]` with `(R running, E editing)` counts, surfaces derived epic `execution_state` (`planned | idle | running | blocked | complete`) across CLI, `cns top`, and the 14-locale Dashboard, mechanically harvests interactive-chat `## Follow-on tasks` via a `$0` `Stop` hook + `<50ms` `PreInvocation` transcript sweeper + `cns release --followon`, and adds mobile Chat FAB bottom clearance on `#boardChainsFollowonsPanel` ([`CHANGELOG.md#231--2026-12-15`](CHANGELOG.md#231--2026-12-15)).
 - **Single-Orchestrator Background Swarm Chains, Durable Follow-On Ledger & Hebbian GraphRAG (`v2.3.0`):** Run declarative multi-stream chains from one Orchestrator chat (`cns chain`), track zero-drop `cns followon` records across Chat, 14-locale Dashboard, and Autopilot v2, strengthen frequently traversed GraphRAG pathways with privacy-partitioned Hebbian learning + `0.20` decay floor (`cns recall`), start non-engineering repos with `5` vertical blueprints, pull local-only `$0` strategy briefs (`cns digest --strategy`), and verify with `70` Lean 4 modules / `13` TLA+ models ([`CHANGELOG.md#230--2026-12-14`](CHANGELOG.md#230--2026-12-14)).
 - **Dogfooding Hardening, Atomic Auto-IDs, `cns_card_status` in `core` MCP & `cns status --reopen` (`v2.2.4`):** Concurrent `--auto-id` locking, privacy-only pin hashing for non-private streams, unified bare `--epic` resolution, `cns find --stream` v3 index, `cns_card_status` in `20`-tool `core` MCP, and `cns status <ID> todo --reopen` ([`CHANGELOG.md#224--2026-12-14`](CHANGELOG.md#224--2026-12-14)).
 - **Ambient Cross-Chat Discovery & Governed OpenAPI 3.x Bridge (`v2.2.3`):** Zero-noise solo, automatic peer-overlap negotiation (`cns_edit_guard.py`), single-spokesperson escalation (`cns ambient`), 14-locale Dashboard conflict resolver, and dry-run-by-default REST spec bridge (`cns openapi`) ([`CHANGELOG.md#223--2026-12-14`](CHANGELOG.md#223--2026-12-14)).
@@ -199,7 +200,7 @@ See every subcommand, Metaswarm board operation, sandbox check, and MCP server f
 
 SwarmCNS grew out of writing roughly **15 million lines of agentic code** across Cursor, Claude Code, Codex, and Antigravity — then dogfooding SwarmCNS itself to coordinate multi-IDE Metaswarms on its own codebase. Created and maintained by **Nova Spivack**, SwarmCNS has been built collaboratively across:
 
-1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.3.0`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
+1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.3.1`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

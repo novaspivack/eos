@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: abb3f08a4ea045e5cf4c0720d2c9dbf835547c4d2d45e2291ba633483a1e99ce -->
+<!-- cns-i18n-source-sha256: b70eaea801472b12c0a973eae9c26f3b74b84af21146ac9ed4b97ff85e2c1ca6 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -150,8 +150,9 @@ cns ui
 
 ---
 
-## `v2.3.0` 更新亮点
+## `v2.3.1` 更新亮点
 
+- **空闲/已规划与运行中状态区分、机械式后续采集器与移动端优化（`v2.3.1`）：** 将环境会话标记为 `[running:<card>]`、`[editing:<paths>]` 或 `[idle]` 并附带 `(R running, E editing)` 计数；在 CLI、`cns top` 与 14 语言仪表盘中展示史诗派生状态 `execution_state`（`planned | idle | running | blocked | complete`）；通过 `$0` `Stop` 钩子 + `<50ms` `PreInvocation` 增量扫描 + `cns release --followon` 自动采集交互式对话后续事项；并为移动端 `#boardChainsFollowonsPanel` 增加底部悬浮按钮留白（[`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)）。
 - **单编排器后台集群链、持久后续台账与 Hebbian GraphRAG（`v2.3.0`）：** 从单一编排器对话运行声明式多流任务链（`cns chain`），跨对话、14 语言仪表盘与 Autopilot v2 追踪零遗漏 `cns followon` 记录，通过按隐私分区隔离的 Hebbian 学习与 `0.20` 衰减下限强化高频访问的 GraphRAG 路径（`cns recall`），借助 `5` 套垂直蓝图快速启动非工程类仓库，拉取纯本地 `$0` 策略简报（`cns digest --strategy`），并通过 `70` 个 Lean 4 模块 / `13` 个 TLA+ 模型验证（[`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)）。
 - **实战打磨加固、原子自动编号、`core` MCP 新增 `cns_card_status` 与 `cns status --reopen`（`v2.2.4`）：** 并发 `--auto-id` 互斥锁、非私有流不误触的隐私哈希校验、统一裸 `--epic` 解析、`cns find --stream` v3 索引、`20` 工具 `core` MCP 新增 `cns_card_status`，以及 `cns status <ID> todo --reopen`（[`CHANGELOG.md#224--2026-12-14`](../../CHANGELOG.md#224--2026-12-14)）。
 - **环境跨聊天发现与受治理 OpenAPI 3.x 工具桥（`v2.2.3`）：** 单人零噪音、跨 IDE 编辑重叠自动协商（`cns_edit_guard.py`）、单发言人仲裁（`cns ambient`）、14 语言仪表盘解决面板与默认试运行 REST 规范桥（`cns openapi`）（[`CHANGELOG.md#223--2026-12-14`](../../CHANGELOG.md#223--2026-12-14)）。
@@ -201,7 +202,7 @@ cns digest --strategy
 
 SwarmCNS 诞生于跨越 Cursor、Claude Code、Codex 与 Antigravity 编写约 **1500 万行智能体代码**的实战经验，并随后用 SwarmCNS 自身驱动多 IDE Metaswarm 持续迭代本仓库。本项目由 **Nova Spivack** 创建并维护，由以下智能体协同构建：
 
-1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.3.0` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
+1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.3.1` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献与多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build（原 Cursor）** — 跨 IDE 协同测试、工作区集成与 UI 迭代。
