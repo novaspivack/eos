@@ -378,6 +378,7 @@ def _compute_top_stat_signature(root: Path, epic_dirs: list[Path]) -> tuple[Any,
         local_dir / "pricing.json",
         local_dir / "owner_inbox.md",
         local_dir / "device_profile.json",
+        local_dir / "chains",
         root / "cns" / "cns_repo_config.yaml",
         root / "eos" / "cns_repo_config.yaml",
         root / "framework" / "cns_repo_config.yaml",
@@ -627,6 +628,15 @@ def _build_snapshot_uncached(
 
     wt_by_path, wt_by_branch = _safe_worktree_index(root)
 
+    chains_list: list[dict[str, Any]] = []
+    try:
+        import cns_chain as _cns_chain_mod  # noqa: PLC0415
+
+        chains_res = _cns_chain_mod.get_chain_status(root, exclude_private=exclude_private)
+        chains_list = [ch for ch in (chains_res.get("chains") or []) if isinstance(ch, dict)]
+    except Exception:  # noqa: BLE001
+        chains_list = []
+
     queue_counts: dict[str, int] = {
         "todo": 0,
         "ready": 0,
@@ -636,6 +646,7 @@ def _build_snapshot_uncached(
         "deferred": 0,
         "total": 0,
     }
+    epics_out: list[dict[str, Any]] = []
     stage_buckets: dict[str, dict[str, Any]] = {}
     active_fleet: list[dict[str, Any]] = []
     ready_queue_items: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
@@ -669,7 +680,7 @@ def _build_snapshot_uncached(
         work_map = epic_mod.work_cards({k: c for k, c in cards_map.items() if not c.error})
         if exclude_private:
             work_map = {k: c for k, c in work_map.items() if not _is_card_private(c, ep_obj.name)}
-        if not work_map and epic_filter is None:
+        if not work_map and cards_map and epic_filter is None:
             # Skip pure ledger epics from queue counts when scanning all epics
             continue
 
@@ -684,6 +695,17 @@ def _build_snapshot_uncached(
             ready_list = [c for c in ready_list if not _is_card_private(c, ep_obj.name)]
 
         ready_ids = {c.id for c in ready_list}
+        ep_counts: dict[str, int] = {
+            "todo": 0,
+            "ready": len(ready_ids),
+            "in_progress": 0,
+            "blocked": 0,
+            "done": 0,
+            "deferred": 0,
+            "moved": 0,
+            "dropped": 0,
+            "total": len(work_map),
+        }
         for c in ready_list:
             sort_k = epic_mod.card_queue_sort_key(c)
             ready_queue_items.append(
@@ -706,6 +728,8 @@ def _build_snapshot_uncached(
             queue_counts["total"] += 1
             if st in queue_counts:
                 queue_counts[st] += 1
+            if st in ep_counts:
+                ep_counts[st] += 1
             if card.id in ready_ids:
                 queue_counts["ready"] += 1
 
@@ -857,6 +881,53 @@ def _build_snapshot_uncached(
                     },
                 }
             )
+
+        ep_charter_status = epic_mod._epic_declared_status(ep_obj) or "active"
+        work_card_ids = set(work_map.keys())
+        ep_pres_n = 0
+        for p_rec in active_presence:
+            if not isinstance(p_rec, dict):
+                continue
+            if str(p_rec.get("status") or "").strip().lower() != "active":
+                continue
+            p_ep = str(p_rec.get("epic") or "").strip()
+            p_card = str(p_rec.get("card") or "").strip()
+            if p_ep == ep_obj.name or (not p_ep and p_card and p_card in work_card_ids):
+                ep_pres_n += 1
+        ep_chain_n = 0
+        for ch in chains_list:
+            if str(ch.get("status") or "").strip().lower() != "running":
+                continue
+            matched_ch = str(ch.get("epic") or "").strip() == ep_obj.name
+            if not matched_ch and isinstance(ch.get("streams"), dict):
+                for sr in ch["streams"].values():
+                    if (
+                        isinstance(sr, dict)
+                        and str(sr.get("epic") or "").strip() == ep_obj.name
+                        and str(sr.get("status") or "").strip().lower()
+                        in ("", "running", "active", "dispatched", "in_progress")
+                    ):
+                        matched_ch = True
+                        break
+            if matched_ch:
+                ep_chain_n += 1
+        ep_exec_state = epic_mod.compute_epic_execution_state(
+            ep_charter_status,
+            ep_counts,
+            active_presence_count=ep_pres_n,
+            running_chain_count=ep_chain_n,
+        )
+        epics_out.append(
+            {
+                "id": ep_obj.name,
+                "charter_status": ep_charter_status,
+                "status": ep_charter_status,
+                "execution_state": ep_exec_state,
+                "active_presence_count": ep_pres_n,
+                "running_chain_count": ep_chain_n,
+                "counts": ep_counts,
+            }
+        )
 
         try:
             inbox_entries = epic_mod.load_effective_owner_inbox(ep_obj, repo_root=root, cfg=repo_cfg)
@@ -1048,6 +1119,10 @@ def _build_snapshot_uncached(
         "usage_24h": usage_24h,
         "pricing_status": pricing_status,
         "queue_counts": queue_counts,
+        "epics": epics_out,
+        "running_epics_count": sum(1 for e in epics_out if e["execution_state"] == "running"),
+        "planned_epics_count": sum(1 for e in epics_out if e["execution_state"] == "planned"),
+        "idle_epics_count": sum(1 for e in epics_out if e["execution_state"] == "idle"),
         "stage_progress": stage_progress,
         "active_fleet": active_fleet,
         "idle_fallback": {
@@ -1989,8 +2064,12 @@ def render_plain_snapshot(
     if pricing_st.get("is_stale"):
         pricing_src += "!"
 
-    state_label = "METASWARM PAUSED" if paused else "RUNNING"
-    state_colored = _colorize(state_label, "1;31" if paused else "1;32", no_color=no_color)
+    fleet_now = [r for r in (snapshot.get("active_fleet") or []) if isinstance(r, dict)]
+    running_ep_n = int(snapshot.get("running_epics_count") or 0)
+    planned_ep_n = int(snapshot.get("planned_epics_count") or 0)
+    idle_ep_n = int(snapshot.get("idle_epics_count") or 0)
+    state_label = "METASWARM PAUSED" if paused else ("RUNNING" if (fleet_now or running_ep_n > 0) else "IDLE")
+    state_colored = _colorize(state_label, "1;31" if paused else ("1;32" if state_label == "RUNNING" else "36"), no_color=no_color)
 
     lines: list[str] = []
     if cols < COMPACT_BREAKPOINT:
@@ -2021,6 +2100,9 @@ def render_plain_snapshot(
             f"done={int(qc.get('done') or 0)}/{int(qc.get('total') or 0)}"
         )
         lines.append(q_line[:cols])
+        if snapshot.get("epics"):
+            ep_line = f"Epics: running={running_ep_n} planned={planned_ep_n} idle={idle_ep_n}"
+            lines.append(ep_line[:cols])
 
         stages = [s for s in (snapshot.get("stage_progress") or []) if isinstance(s, dict)]
         if stages:

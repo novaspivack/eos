@@ -1065,15 +1065,19 @@ def _enrich_snapshot_execution_metadata(
 
     cards_by_uid: dict[str, dict[str, Any]] = {}
     cards_by_id: dict[str, dict[str, Any]] = {}
+    card_ids_by_epic: dict[str, set[str]] = {}
     for raw_it in items:
         if not isinstance(raw_it, dict) or raw_it.get("item_kind") != "card":
             continue
         r_uid = str(raw_it.get("uid") or "").strip()
         r_id = str(raw_it.get("id") or "").strip()
+        r_ep = str(raw_it.get("epic_id") or "").strip()
         if r_uid:
             cards_by_uid[r_uid] = raw_it
         if r_id and r_id not in cards_by_id:
             cards_by_id[r_id] = raw_it
+        if r_ep and r_id:
+            card_ids_by_epic.setdefault(r_ep, set()).add(r_id)
 
     resolved_root = Path(repo_root).expanduser().resolve() if repo_root else None
     repo_cfg = None
@@ -1229,6 +1233,73 @@ def _enrich_snapshot_execution_metadata(
                         node["completed_by"] = extra["completed_by"]
                     if extra["display_agent"]:
                         node["actor"] = extra["display_agent"]
+
+    epics_list = snapshot.get("epics") if isinstance(snapshot.get("epics"), list) else []
+    if epics_list:
+        board_obj = snapshot.get("board") if isinstance(snapshot.get("board"), dict) else {}
+        pres_rows = [p for p in (board_obj.get("presence") or []) if isinstance(p, dict)]
+        snap_meta = snapshot.get("meta") if isinstance(snapshot.get("meta"), dict) else {}
+        snap_exclude_private = bool(snap_meta.get("exclude_private", False))
+        chains_list: list[dict[str, Any]] = []
+        if resolved_root is not None:
+            try:
+                import cns_chain as _cns_chain_mod  # noqa: PLC0415
+
+                ch_res = _cns_chain_mod.get_chain_status(resolved_root, exclude_private=snap_exclude_private)
+                chains_list = [ch for ch in (ch_res.get("chains") or []) if isinstance(ch, dict)]
+            except Exception:  # noqa: BLE001
+                chains_list = []
+
+        for ep in epics_list:
+            if not isinstance(ep, dict):
+                continue
+            ep_id = str(ep.get("id") or "").strip()
+            ep_counts = ep.get("status_summary") if isinstance(ep.get("status_summary"), dict) else {}
+            charter_status = str(ep.get("charter_status") or ep.get("status") or "").strip().lower()
+            if not charter_status and ep.get("path"):
+                try:
+                    ep_loaded = epic_mod.load_epic(Path(str(ep["path"])))
+                    charter_status = epic_mod._epic_declared_status(ep_loaded)
+                except Exception:  # noqa: BLE001
+                    charter_status = ""
+            if not charter_status:
+                charter_status = "complete" if str(ep.get("health") or "").strip().lower() == "complete" else "active"
+
+            ep_cids = card_ids_by_epic.get(ep_id, set())
+            ep_pres_n = 0
+            for p_rec in pres_rows:
+                if str(p_rec.get("status") or "").strip().lower() != "active":
+                    continue
+                p_ep = str(p_rec.get("epic") or "").strip()
+                p_card = str(p_rec.get("card") or "").strip()
+                if p_ep == ep_id or (not p_ep and p_card and p_card in ep_cids):
+                    ep_pres_n += 1
+
+            ep_chain_n = 0
+            for ch in chains_list:
+                if str(ch.get("status") or "").strip().lower() != "running":
+                    continue
+                matched_ch = str(ch.get("epic") or "").strip() == ep_id
+                if not matched_ch and isinstance(ch.get("streams"), dict):
+                    for sr in ch["streams"].values():
+                        if (
+                            isinstance(sr, dict)
+                            and str(sr.get("epic") or "").strip() == ep_id
+                            and str(sr.get("status") or "").strip().lower()
+                            in ("", "running", "active", "dispatched", "in_progress")
+                        ):
+                            matched_ch = True
+                            break
+                if matched_ch:
+                    ep_chain_n += 1
+
+            ep["charter_status"] = charter_status
+            ep["execution_state"] = epic_mod.compute_epic_execution_state(
+                charter_status,
+                ep_counts,
+                active_presence_count=ep_pres_n,
+                running_chain_count=ep_chain_n,
+            )
 
     return snapshot
 
@@ -2067,6 +2138,18 @@ def export_public_progress(
                 "epic_num": int(ep.get("epic_num") or 0),
                 "stream_id": str(ep.get("stream_id") or ""),
                 "status": ep_status,
+                "execution_state": str(
+                    ep.get("execution_state")
+                    or (
+                        "complete"
+                        if ep_status == "done"
+                        else (
+                            "running"
+                            if ec["in_progress"] > 0
+                            else ("blocked" if ec["blocked"] > 0 else ("planned" if ec["done"] == 0 else "idle"))
+                        )
+                    )
+                ),
                 "counts": ec,
                 "stage_counts": epic_stage_counts[ep_id],
                 "completion_pct": ep_pct,

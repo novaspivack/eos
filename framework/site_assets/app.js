@@ -2003,6 +2003,24 @@
     return known.includes(st) ? `pill-${st}` : "";
   }
 
+  function epicExecutionStatePillHtml(epic, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    if (!epic || typeof epic !== "object") return "";
+    const execState = String(epic.execution_state || "").trim().toLowerCase();
+    if (!execState || execState === "complete" || execState === "blocked") return "";
+    if (execState === "running") {
+      if (o.skipWhenLiveSwarm && o.isLiveSwarm) return "";
+      return `<span class="pill pill-in_progress" data-epic-exec-state="running">${esc(t("status.exec_running"))}</span>`;
+    }
+    if (execState === "planned") {
+      return `<span class="pill pill-tracked" data-epic-exec-state="planned">${esc(t("status.exec_planned"))}</span>`;
+    }
+    if (execState === "idle") {
+      return `<span class="pill pill-moved" data-epic-exec-state="idle">${esc(t("status.exec_idle"))}</span>`;
+    }
+    return "";
+  }
+
   function itemByUid(uid) {
     if (SNAP_IDX.itemsByUid.has(uid)) return SNAP_IDX.itemsByUid.get(uid);
     return (SNAP.items || []).find((it) => it.uid === uid) || null;
@@ -14610,6 +14628,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <div class="k-card-meta" style="margin-bottom:4px">
               <span class="pill pill-mono" dir="ltr">${esc(row.id)}</span>
               ${row.isLiveSwarm ? `<span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>` : ""}
+              ${epicExecutionStatePillHtml(row.epic, { isLiveSwarm: row.isLiveSwarm, skipWhenLiveSwarm: true })}
               ${waitingCount > 0 ? `<span class="pill pill-waiting">${esc(t("gov.cards_waiting_badge", { count: waitingCount }))}</span>` : ""}
               ${row.openBugs ? `<span class="pill pill-bug">${esc(t("overview.bugs_count", { count: row.openBugs }))}</span>` : ""}
             </div>
@@ -15015,6 +15034,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       <span class="k-card-meta">
                         <span class="pill pill-mono" dir="ltr">${esc(e.id)}</span>
                         ${isSwarm ? `<span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>` : (hasClaimed ? `<span class="pill pill-claimed">${esc(t("board.active_count", { count: st.in_progress }))}</span>` : `<span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>`)}
+                        ${epicExecutionStatePillHtml(e, { isLiveSwarm: isSwarm || hasClaimed, skipWhenLiveSwarm: true })}
                         ${st.open_bugs ? `<span class="pill pill-bug">${esc(t("overview.bugs_count", { count: st.open_bugs }))}</span>` : ""}
                       </span>
                       <span style="font-size:11.5px;font-weight:700;color:var(--text-secondary)">${done}/${tot} (${pct}%)</span>
@@ -16402,6 +16422,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                         <span class="pill pill-mono" dir="ltr">${esc(e.id)}</span>
                         <span style="display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap">
                           ${isLiveSwarmEp ? `<span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>` : ""}
+                          ${epicExecutionStatePillHtml(e, { isLiveSwarm: isLiveSwarmEp, skipWhenLiveSwarm: true })}
                           <span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>
                         </span>
                       </div>
@@ -16432,6 +16453,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     <div class="k-card-meta" style="margin-bottom:6px">
                       <span class="pill pill-mono">${esc(active.id)}</span>
                       <span class="pill ${pillClass(active.health)}">${esc(statusLabel(active.health))}</span>
+                      ${epicExecutionStatePillHtml(active)}
                       <span class="pill">${esc(active.stream_title)}</span>
                       ${renderPrivacyBadgeHtml(Boolean(active.private), { short: true })}
                       ${active.last_checkpoint ? `<span class="pill">${esc(t("epics.checkpoint_prefix"))} ${esc(active.last_checkpoint)}</span>` : ""}
@@ -27913,6 +27935,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderChat,
       renderEpics,
       renderOverview,
+      epicExecutionStatePillHtml,
       openRollbackPreviewModal,
       collectDesktopAlertCandidates,
       getEnabledModules,

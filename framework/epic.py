@@ -17226,6 +17226,143 @@ def _epic_declared_status(epic: Epic) -> str:
     return str(meta.get("status") or "").strip().lower() if isinstance(meta, dict) else ""
 
 
+def compute_epic_execution_state(
+    epic_status: str,
+    counts: dict[str, int] | None = None,
+    *,
+    active_presence_count: int = 0,
+    running_chain_count: int = 0,
+) -> str:
+    """Derive execution state (``complete | running | blocked | planned | idle``) from charter + runtime signals."""
+    norm_status = str(epic_status or "").strip().lower()
+    if norm_status in ("complete", "superseded", "investigation-record"):
+        return "complete"
+    c = counts if isinstance(counts, dict) else {}
+    if (
+        int(c.get("in_progress") or 0) > 0
+        or int(active_presence_count or 0) > 0
+        or int(running_chain_count or 0) > 0
+    ):
+        return "running"
+    if int(c.get("blocked") or 0) > 0:
+        return "blocked"
+    if int(c.get("done") or 0) == 0:
+        return "planned"
+    return "idle"
+
+
+def _count_active_presence_for_epic(
+    repo_root: Path,
+    epic_name: str,
+    card_ids: set[str] | frozenset[str] = frozenset(),
+) -> int:
+    try:
+        import cns_board as _cns_board_mod  # noqa: PLC0415
+
+        rows = _cns_board_mod.list_presence(repo_root, include_inactive=False)
+    except Exception:  # noqa: BLE001
+        return 0
+    count = 0
+    for rec in rows:
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get("status") or "").strip().lower() != "active":
+            continue
+        p_epic = str(rec.get("epic") or "").strip()
+        p_card = str(rec.get("card") or "").strip()
+        if p_epic == epic_name or (not p_epic and p_card and p_card in card_ids):
+            count += 1
+    return count
+
+
+def _count_running_chains_for_epic(repo_root: Path, epic_name: str) -> int:
+    try:
+        import cns_chain as _cns_chain_mod  # noqa: PLC0415
+
+        res = _cns_chain_mod.get_chain_status(repo_root)
+    except Exception:  # noqa: BLE001
+        return 0
+    count = 0
+    for ch in res.get("chains") or []:
+        if not isinstance(ch, dict):
+            continue
+        if str(ch.get("status") or "").strip().lower() != "running":
+            continue
+        matched = str(ch.get("epic") or "").strip() == epic_name
+        if not matched and isinstance(ch.get("streams"), dict):
+            for srec in ch["streams"].values():
+                if not isinstance(srec, dict):
+                    continue
+                if str(srec.get("epic") or "").strip() != epic_name:
+                    continue
+                s_st = str(srec.get("status") or "").strip().lower()
+                if s_st in ("", "running", "active", "dispatched", "in_progress"):
+                    matched = True
+                    break
+        if matched:
+            count += 1
+    return count
+
+
+def get_epic_status_summary(epic: Epic, *, repo_root: Path | None = None) -> dict[str, Any]:
+    """Compute read-only epic charter status, card counts, live runtime signals, and derived ``execution_state``."""
+    resolved_root = (repo_root or epic.repo_root or find_repo_root(epic.root) or epic.root).resolve()
+    charter_status = _epic_declared_status(epic) or "active"
+    cards, errs = load_cards(epic)
+    valid_cards = work_cards({k: c for k, c in cards.items() if not c.error})
+    counts: dict[str, int] = {st: sum(1 for c in valid_cards.values() if c.status == st) for st in STATUSES}
+    counts["total"] = len(valid_cards)
+    try:
+        ready_list = ready_cards(valid_cards, repo_root=resolved_root)
+        counts["ready"] = len(ready_list)
+    except Exception:  # noqa: BLE001
+        counts["ready"] = sum(1 for c in valid_cards.values() if c.status == "todo")
+    active_presence_count = _count_active_presence_for_epic(resolved_root, epic.name, set(valid_cards.keys()))
+    running_chain_count = _count_running_chains_for_epic(resolved_root, epic.name)
+    execution_state = compute_epic_execution_state(
+        charter_status,
+        counts,
+        active_presence_count=active_presence_count,
+        running_chain_count=running_chain_count,
+    )
+    return {
+        "ok": True,
+        "epic_id": epic.name,
+        "epic_dir": epic.display(epic.root),
+        "charter_status": charter_status,
+        "status": charter_status,
+        "execution_state": execution_state,
+        "active_presence_count": active_presence_count,
+        "running_chain_count": running_chain_count,
+        "counts": counts,
+        "parse_errors": len(errs),
+    }
+
+
+def cmd_status(args: argparse.Namespace, *, epic: Epic | None = None) -> int:
+    """Inspect epic charter + derived ``execution_state`` summary (``--json`` or human text)."""
+    target_epic = epic
+    if target_epic is None:
+        repo_hint = _resolve_cli_repo_root(getattr(args, "repo", None)) if getattr(args, "repo", None) is not None else None
+        target_epic = resolve_shared_epic(load_epic(args.epic, repo_root=repo_hint))
+    summary = get_epic_status_summary(target_epic)
+    if getattr(args, "as_json", False):
+        print(json.dumps(summary, indent=2))
+        return 0
+    cnt = summary["counts"]
+    running_n = int(cnt.get("in_progress") or 0) + int(summary["active_presence_count"]) + int(summary["running_chain_count"])
+    print(
+        f"epic: {summary['epic_id']} | charter: {summary['charter_status']} | "
+        f"execution: {summary['execution_state']} ({running_n} running)"
+    )
+    print(
+        f"cards: todo={cnt.get('todo', 0)} ready={cnt.get('ready', 0)} "
+        f"in_progress={cnt.get('in_progress', 0)} blocked={cnt.get('blocked', 0)} "
+        f"done={cnt.get('done', 0)}/{cnt.get('total', 0)}"
+    )
+    return 0
+
+
 def _auto_route_active_epic(repo_root: Path) -> Epic | None:
     """Pick the public epic a fast-filed card/bug lands in when ``--epic`` is omitted.
 
@@ -19470,10 +19607,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tg.add_argument("--note", default="", help="optional History note")
     tg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    s = sub.add_parser("status", aliases=["update"], parents=[common], help="set a card's status and append a history line")
-    s.add_argument("id")
-    s.add_argument("status", choices=STATUSES)
-    s.add_argument("--note", required=True)
+    s = sub.add_parser("status", aliases=["update"], parents=[common], help="inspect epic execution status (`--epic ...`) or set a card's status (`<id> <status> --note ...`)")
+    s.add_argument("id", nargs="?", default=None)
+    s.add_argument("status", nargs="?", default=None, choices=STATUSES)
+    s.add_argument("--note", default=None)
     s.add_argument("--moved-to", help="required for status moved: <EPIC_ID>/<card id> of the card in the other epic")
     s.add_argument("--agent", help="agent id working the card (shown by `state`; stamps `started`)")
     s.add_argument("--session-tool", help="optional AI tool name (auto-detected from environment when omitted: antigravity, cursor, claude-code, codex)")
@@ -27556,6 +27693,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 0
         if args.cmd in ("status", "update"):
+            if args.id is None and args.status is None:
+                return cmd_status(args, epic=shared_epic)
+            if args.id is None or args.status is None:
+                raise CnsError("card status update requires <id> and <status> (or omit both to inspect epic status)")
+            if not args.note:
+                raise CnsError("--note is required when updating card status")
             if not getattr(args, "as_json", False):
                 for banner in _format_active_banners(shared_epic):
                     print(banner)

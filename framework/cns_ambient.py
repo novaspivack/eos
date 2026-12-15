@@ -1124,6 +1124,23 @@ def _record_ambient_decision(
     return dec_id
 
 
+def classify_peer_activity(
+    peer_session: dict[str, Any] | None = None,
+    *,
+    has_active_lease: bool = False,
+    active_presence_cards: list[str] | tuple[str, ...] = (),
+    has_active_presence: bool = False,
+) -> str:
+    """Pure deterministic peer activity classifier returning ``'running' | 'editing' | 'idle'``."""
+    _ = peer_session
+    clean_cards = [str(c).strip() for c in (active_presence_cards or ()) if str(c).strip()]
+    if bool(has_active_presence) or bool(clean_cards):
+        return "running"
+    if bool(has_active_lease):
+        return "editing"
+    return "idle"
+
+
 def format_ambient_radar(
     status: dict[str, Any],
     *,
@@ -1143,22 +1160,66 @@ def format_ambient_radar(
     parts: list[str] = []
     if peers:
         peer_bits: list[str] = []
+        running_n = 0
+        editing_n = 0
+        for p in peers:
+            act = str(p.get("activity") or "").strip().lower()
+            if act not in ("running", "editing", "idle"):
+                act = classify_peer_activity(
+                    p,
+                    has_active_lease=bool(p.get("has_active_lease")),
+                    active_presence_cards=list(p.get("active_cards") or ()),
+                    has_active_presence=False,
+                )
+            if act == "running":
+                running_n += 1
+            elif act == "editing":
+                editing_n += 1
+
         for p in peers[:3]:
             label = str(p.get("agent") or p.get("session_id") or "peer")
             tool = str(p.get("tool") or "").strip()
             tag = f"{label}({tool})" if tool else label
-            p_paths = [str(x) for x in (p.get("paths") or [])]
-            if p_paths:
-                shown = ",".join(p_paths[:2])
-                if len(p_paths) > 2:
-                    shown += f"+{len(p_paths) - 2}"
-                peer_bits.append(f"{tag}:[{shown}]")
-            elif p.get("has_private_paths"):
-                peer_bits.append(f"{tag}:[private]")
+            act = str(p.get("activity") or "").strip().lower()
+            if act not in ("running", "editing", "idle"):
+                act = classify_peer_activity(
+                    p,
+                    has_active_lease=bool(p.get("has_active_lease")),
+                    active_presence_cards=list(p.get("active_cards") or ()),
+                    has_active_presence=False,
+                )
+            if act == "running":
+                cards = [str(c).strip() for c in (p.get("active_cards") or ()) if str(c).strip()]
+                if cards:
+                    shown_c = ",".join(cards[:2])
+                    if len(cards) > 2:
+                        shown_c += f"+{len(cards) - 2}"
+                    peer_bits.append(f"{tag}[running:{shown_c}]")
+                else:
+                    peer_bits.append(f"{tag}[running]")
+            elif act == "editing":
+                p_paths = [str(x) for x in (p.get("paths") or [])]
+                if p.get("has_private_paths") and not p_paths:
+                    peer_bits.append(f"{tag}[editing:private]")
+                elif p_paths:
+                    shown = ",".join(p_paths[:2])
+                    if len(p_paths) > 2:
+                        shown += f"+{len(p_paths) - 2}"
+                    if p.get("has_private_paths"):
+                        shown += ",private"
+                    peer_bits.append(f"{tag}[editing:{shown}]")
+                elif p.get("has_private_paths"):
+                    peer_bits.append(f"{tag}[editing:private]")
+                else:
+                    peer_bits.append(f"{tag}[editing]")
             else:
-                peer_bits.append(tag)
+                if p.get("has_private_paths"):
+                    peer_bits.append(f"{tag}[idle]:[private]")
+                else:
+                    peer_bits.append(f"{tag}[idle]")
         extra_peers = f" +{len(peers) - 3} more" if len(peers) > 3 else ""
-        parts.append(f"Peers({len(peers)}): {'; '.join(peer_bits)}{extra_peers}")
+        counts_tail = f" ({running_n} running, {editing_n} editing)"
+        parts.append(f"Peers({len(peers)}): {'; '.join(peer_bits)}{extra_peers}{counts_tail}")
 
     for c in escalated[:2]:
         cid = str(c.get("conflict_id") or "CONFLICT")
@@ -1205,13 +1266,72 @@ def get_ambient_status(
     doc = _load_ambient_unlocked(root, bdir, now)
     _prune_expired_unlocked(doc, now)
 
+    try:
+        active_presence = cns_board.list_presence(
+            root,
+            include_inactive=False,
+            exclude_private=exclude_private,
+        )
+    except Exception:  # noqa: BLE001
+        active_presence = []
+
+    active_leases_by_sid = doc.get("leases") if isinstance(doc.get("leases"), dict) else {}
+
     sessions_out: list[dict[str, Any]] = []
     for _, rec in sorted((doc.get("sessions") or {}).items(), key=lambda kv: _session_sort_key(kv[1])):
         item = copy.deepcopy(rec)
+        sid = str(item.get("session_id") or "").strip()
+        agent = str(item.get("agent") or "").strip()
         raw_paths = list(item.get("paths") or [])
         filtered = _filter_paths(raw_paths, exclude_private=exclude_private)
-        item["has_private_paths"] = exclude_private and len(filtered) < len(raw_paths)
+
+        lease_rec = active_leases_by_sid.get(sid)
+        lease_raw_paths = (
+            cns_board.normalize_owned_paths(list(lease_rec.get("paths") or ()))
+            if isinstance(lease_rec, dict)
+            else []
+        )
+        lease_filtered = _filter_paths(lease_raw_paths, exclude_private=exclude_private)
+        has_active_lease = bool(lease_raw_paths)
+
+        item["has_private_paths"] = exclude_private and (
+            len(filtered) < len(raw_paths) or len(lease_filtered) < len(lease_raw_paths)
+        )
         item["paths"] = filtered
+
+        has_active_presence = False
+        active_cards: list[str] = []
+        seen_cards: set[str] = set()
+        for p_rec in active_presence:
+            if not isinstance(p_rec, dict):
+                continue
+            if str(p_rec.get("status") or "").strip().lower() != "active":
+                continue
+            p_sid = str(p_rec.get("session_id") or "").strip()
+            p_agent = str(p_rec.get("agent") or "").strip()
+            if (sid and p_sid and p_sid == sid) or (agent and p_agent and p_agent == agent):
+                has_active_presence = True
+                card_tok = str(p_rec.get("card") or "").strip()
+                if card_tok and card_tok not in seen_cards:
+                    seen_cards.add(card_tok)
+                    active_cards.append(card_tok)
+
+        try:
+            last_seen_val = float(item.get("last_seen_ts") or now)
+        except (TypeError, ValueError):
+            last_seen_val = now
+        idle_seconds = max(0, int(now - last_seen_val))
+
+        activity = classify_peer_activity(
+            item,
+            has_active_lease=has_active_lease,
+            active_presence_cards=active_cards,
+            has_active_presence=has_active_presence,
+        )
+        item["activity"] = activity
+        item["active_cards"] = active_cards
+        item["has_active_lease"] = has_active_lease
+        item["idle_seconds"] = idle_seconds
         sessions_out.append(item)
 
     leases_out: list[dict[str, Any]] = []
@@ -1250,10 +1370,16 @@ def get_ambient_status(
 
     sid_filter = str(session_id or "").strip() or None
     peers_out = [s for s in sessions_out if not sid_filter or s.get("session_id") != sid_filter]
+    running_peer_count = sum(1 for p in peers_out if p.get("activity") == "running")
+    editing_peer_count = sum(1 for p in peers_out if p.get("activity") == "editing")
+    idle_peer_count = sum(1 for p in peers_out if p.get("activity") == "idle")
     status_payload: dict[str, Any] = {
         "repo_root": str(root),
         "sessions": sessions_out,
         "peers": peers_out,
+        "running_peer_count": running_peer_count,
+        "editing_peer_count": editing_peer_count,
+        "idle_peer_count": idle_peer_count,
         "leases": leases_out,
         "conflicts": all_conflicts,
         "open_conflicts": open_conflicts,
@@ -1273,6 +1399,7 @@ __all__ = [
     "DEFAULT_SESSION_TTL_SECONDS",
     "MAX_RADAR_CHARS",
     "acquire_ambient_lease",
+    "classify_peer_activity",
     "escalate_ambient_conflict",
     "evaluate_ambient_conflict_gate",
     "format_ambient_radar",
