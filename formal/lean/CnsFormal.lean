@@ -65,3 +65,5 @@ import CnsFormal.IntakeRoutingGateMatrix
 import CnsFormal.HousekeepActionGateMatrix
 import CnsFormal.AmbientConflictGateMatrix
 import CnsFormal.OpenApiCallGateMatrix
+import CnsFormal.ChainLaunchGateMatrix
+import CnsFormal.FollowOnTriageGateMatrix

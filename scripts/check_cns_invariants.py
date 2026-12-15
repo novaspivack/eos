@@ -509,6 +509,8 @@ def check_lock_ordering(
         "_skill_waivers_lock": "skill_waivers_lock",
         "_local_file_lock": "local_file_lock",
         "housekeep_lock": "housekeep_lock",
+        "chain_lock": "chain_lock",
+        "followon_lock": "followon_lock",
     }
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
@@ -3667,6 +3669,10 @@ _V190_REQUIRED_POST_ROUTES: tuple[str, ...] = (
 _V190_NEVER_TRACKED_DIR_PARTS: tuple[tuple[str, ...], ...] = (
     (".cns-local", "private", "policies"),
     (".eos-local", "private", "policies"),
+    (".cns-local", "chains"),
+    (".cns-board", "chains"),
+    (".eos-local", "chains"),
+    (".eos-board", "chains"),
     ("policy_snapshots",),
     ("rollback_sagas",),
 )
@@ -3686,6 +3692,9 @@ _V190_NEVER_TRACKED_FILES: frozenset[str] = frozenset({
     "models.json",
     "plan_qa_receipts.json",
     "related_repos.yaml",
+    "followons.json",
+    "followons_archive.jsonl",
+    "STRATEGY_BRIEF.md",
 })
 
 
@@ -4237,6 +4246,8 @@ _V191_NO_SILENT_EXCEPT_MODULES: tuple[str, ...] = (
     "framework/cns_device.py",
     "framework/cns_rules_lint.py",
     "framework/_atomic.py",
+    "framework/cns_chain.py",
+    "framework/cns_followon.py",
 )
 
 _V191_NO_SILENT_EXCEPT_GUARD_FUNCS: dict[str, tuple[str, ...]] = {
@@ -5130,6 +5141,218 @@ def check_v223_ambient_post_guards(
             errors.append(f"v2.2.3 ambient POST-guard violation: missing POST route {req_route!r} in {rel}")
 
 
+_V230_REQUIRED_POST_ROUTES: tuple[str, ...] = (
+    "/api/chains/control",
+    "/api/followons/add",
+    "/api/followons/resolve",
+    "/api/followons/promote",
+)
+_V230_REQUIRED_HUMAN_ONLY_TOOLS: tuple[str, ...] = (
+    "cns_chain_approve",
+    "cns_chain_start",
+    "cns_followon_resolve_decision_human",
+)
+_V230_BANNED_NET_ROOTS: frozenset[str] = frozenset({
+    "urllib",
+    "http",
+    "socket",
+    "requests",
+    "httpx",
+    "aiohttp",
+    "ssl",
+})
+
+
+def check_v230_chain_followon_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+    tracked_files: list[str] | None = None,
+) -> None:
+    """Ratchet: v2.3.0 chains, follow-on ledger, MCP human-only walls, service PGID, persona slugs, and STRATEGY_BRIEF privacy."""
+    modules_dir = repo_root / "modules"
+    mod_dirs: set[str] = set()
+    if modules_dir.is_dir():
+        mod_dirs = {sub.name for sub in modules_dir.iterdir() if sub.is_dir() and not sub.name.startswith(".")}
+
+    # 1. Zero network imports, zero shell=True / os.system / osascript, zero framework->modules in cns_chain.py & cns_followon.py
+    for rel in ("framework/cns_chain.py", "framework/cns_followon.py"):
+        mod_path = repo_root / rel
+        if not mod_path.is_file():
+            continue
+        tree = _parsed_ast(mod_path, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    if top in _V230_BANNED_NET_ROOTS:
+                        errors.append(f"v2.3.0 offline violation: {rel}:{node.lineno} imports {alias.name!r}")
+                    if top == "modules" or top in mod_dirs:
+                        errors.append(f"v2.3.0 framework-boundary violation: {rel}:{node.lineno} imports {alias.name!r}")
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                top = node.module.split(".", 1)[0]
+                if top in _V230_BANNED_NET_ROOTS:
+                    errors.append(f"v2.3.0 offline violation: {rel}:{node.lineno} from-imports {node.module!r}")
+                if top == "modules" or top in mod_dirs:
+                    errors.append(f"v2.3.0 framework-boundary violation: {rel}:{node.lineno} from-imports {node.module!r}")
+            elif isinstance(node, ast.Call):
+                cname = _ast_call_target_name(node.func)
+                if cname == "system" and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id == "os":
+                    errors.append(f"v2.3.0 dangerous API violation: {rel}:{node.lineno} calls os.system()")
+                elif isinstance(node.func, ast.Attribute) and node.func.attr in ("run", "Popen", "call", "check_call", "check_output"):
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                            errors.append(f"v2.3.0 dangerous API violation: {rel}:{node.lineno} sets shell=True")
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if "osascript" in node.value.lower():
+                    errors.append(f"v2.3.0 AppleScript ban violation: {rel}:{node.lineno} references osascript")
+
+    # 2. HTTP POST guards (_check_host, _check_csrf, ctx.writable) on /api/chains/control & /api/followons/*
+    site_path = repo_root / "framework" / "cns_site.py"
+    if site_path.is_file():
+        site_rel = _rel(site_path, repo_root) if site_path.is_relative_to(repo_root) else str(site_path)
+        site_tree = _parsed_ast(site_path, ast_cache)
+        handle_post_fn: ast.FunctionDef | None = None
+        for node in ast.walk(site_tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_handle_post":
+                handle_post_fn = node
+                break
+        if handle_post_fn is None:
+            errors.append(f"v2.3.0 POST-guard violation: missing _handle_post() in {site_rel}")
+        else:
+            body = handle_post_fn.body
+            host_idx = next((i for i, s in enumerate(body) if _is_early_self_check_guard(s, "_check_host")), None)
+            if host_idx is None:
+                errors.append(f"v2.3.0 POST-guard violation: _handle_post() missing top-level _check_host() in {site_rel}")
+            else:
+                seen_v230_routes: set[str] = set()
+                req_set = set(_V230_REQUIRED_POST_ROUTES)
+
+                def _scan_v230_routes(stmts: list[ast.stmt], *, top_level: bool) -> None:
+                    for idx, stmt in enumerate(stmts):
+                        if not isinstance(stmt, ast.If):
+                            continue
+                        routes = _extract_route_literals(stmt.test)
+                        if routes is not None:
+                            after_host = (not top_level) or (idx > host_idx)
+                            has_csrf = any(_is_early_self_check_guard(s, "_check_csrf") for s in stmt.body)
+                            has_writable = any(_is_early_writable_guard(s) for s in stmt.body)
+                            for r in routes:
+                                seen_v230_routes.add(r)
+                                if r in req_set:
+                                    if not after_host:
+                                        errors.append(f"v2.3.0 POST-guard violation: {r} precedes _check_host() in {site_rel}:{stmt.lineno}")
+                                    if not has_csrf:
+                                        errors.append(f"v2.3.0 POST-guard violation: {r} missing _check_csrf() in {site_rel}:{stmt.lineno}")
+                                    if not has_writable:
+                                        errors.append(f"v2.3.0 POST-guard violation: {r} missing ctx.writable guard in {site_rel}:{stmt.lineno}")
+                            if stmt.orelse:
+                                _scan_v230_routes(stmt.orelse, top_level=False)
+                        else:
+                            if stmt.body:
+                                _scan_v230_routes([s for s in stmt.body if isinstance(s, ast.If)], top_level=False)
+                            if stmt.orelse:
+                                _scan_v230_routes(stmt.orelse, top_level=False)
+
+                _scan_v230_routes(body, top_level=True)
+                for req_route in _V230_REQUIRED_POST_ROUTES:
+                    if req_route not in seen_v230_routes:
+                        errors.append(f"v2.3.0 POST-guard violation: missing POST route {req_route!r} in {site_rel}")
+
+    # 3. MCP CORE_PROFILE_TOOLS == 20 and required human-only escape tools in both cns_mcp & cns_extensions
+    mcp_path = repo_root / "framework" / "cns_mcp.py"
+    ext_path = repo_root / "framework" / "cns_extensions.py"
+    if mcp_path.is_file():
+        mcp_tree = _parsed_ast(mcp_path, ast_cache)
+        core_tools = _extract_top_level_str_set(mcp_tree, "CORE_PROFILE_TOOLS")
+        if core_tools is None:
+            errors.append("v2.3.0 MCP core-profile violation: missing CORE_PROFILE_TOOLS in framework/cns_mcp.py")
+        elif len(core_tools) != 20:
+            errors.append(
+                f"v2.3.0 MCP core-profile violation: CORE_PROFILE_TOOLS count must stay 20 (got {len(core_tools)})"
+            )
+        mcp_escape = _extract_top_level_str_set(mcp_tree, "HUMAN_ONLY_ESCAPE_TOOLS") or set()
+        missing_mcp = [t for t in _V230_REQUIRED_HUMAN_ONLY_TOOLS if t not in mcp_escape]
+        if missing_mcp:
+            errors.append(
+                f"v2.3.0 MCP escape-wall violation: HUMAN_ONLY_ESCAPE_TOOLS in framework/cns_mcp.py omits {missing_mcp}"
+            )
+    if ext_path.is_file():
+        ext_tree = _parsed_ast(ext_path, ast_cache)
+        ext_escape = _extract_top_level_str_set(ext_tree, "_FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS") or set()
+        missing_ext = [t for t in _V230_REQUIRED_HUMAN_ONLY_TOOLS if t not in ext_escape]
+        if missing_ext:
+            errors.append(
+                f"v2.3.0 MCP escape-wall violation: _FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS in framework/cns_extensions.py omits {missing_ext}"
+            )
+
+    # 4. cns_service.py emits AbandonProcessGroup (macOS) and KillMode=process (Linux) for 'chain'
+    svc_path = repo_root / "framework" / "cns_service.py"
+    if svc_path.is_file():
+        svc_tree = _parsed_ast(svc_path, ast_cache)
+        fn_map = {n.name: n for n in svc_tree.body if isinstance(n, ast.FunctionDef)}
+        mac_fn = fn_map.get("_render_macos_plist")
+        lin_fn = fn_map.get("_render_linux_systemd")
+        if mac_fn is None:
+            errors.append("v2.3.0 service PGID violation: missing _render_macos_plist() in framework/cns_service.py")
+        else:
+            mac_strs = {s.value for s in ast.walk(mac_fn) if isinstance(s, ast.Constant) and isinstance(s.value, str)}
+            if "chain" not in mac_strs or "AbandonProcessGroup" not in mac_strs:
+                errors.append(
+                    "v2.3.0 service PGID violation: _render_macos_plist() must set AbandonProcessGroup for 'chain'"
+                )
+        if lin_fn is None:
+            errors.append("v2.3.0 service PGID violation: missing _render_linux_systemd() in framework/cns_service.py")
+        else:
+            lin_strs = {s.value for s in ast.walk(lin_fn) if isinstance(s, ast.Constant) and isinstance(s.value, str)}
+            if "chain" not in lin_strs or "KillMode=process" not in lin_strs:
+                errors.append(
+                    "v2.3.0 service PGID violation: _render_linux_systemd() must emit KillMode=process for 'chain'"
+                )
+
+    # 5. Every recommended_personas slug across built-in blueprints resolves in framework/cns_templates/personas/
+    bp_dir = repo_root / "framework" / "cns_templates" / "blueprints"
+    pers_dir = repo_root / "framework" / "cns_templates" / "personas"
+    if bp_dir.is_dir():
+        available_personas = {p.stem for p in pers_dir.glob("*.yaml")} if pers_dir.is_dir() else set()
+        for bp_file in sorted(bp_dir.glob("*.yaml")):
+            bp_rel = _rel(bp_file, repo_root) if bp_file.is_relative_to(repo_root) else str(bp_file)
+            try:
+                import cns_config as _cfg_mod
+
+                bp_data = _cfg_mod.yaml_safe_load(bp_file.read_text(encoding="utf-8"))
+            except Exception as exc:
+                errors.append(f"v2.3.0 blueprint YAML parse error in {bp_rel}: {exc}")
+                continue
+            if isinstance(bp_data, dict):
+                rec_personas = bp_data.get("recommended_personas") or []
+                if isinstance(rec_personas, list):
+                    for slug in rec_personas:
+                        slug_str = str(slug or "").strip()
+                        if slug_str and slug_str not in available_personas:
+                            errors.append(
+                                f"v2.3.0 blueprint-persona violation: {bp_rel} references unknown persona slug {slug_str!r}"
+                            )
+
+    # 6. STRATEGY_BRIEF.md must never be tracked in Git and must be ignored in .gitignore
+    files = tracked_files if tracked_files is not None else _git_tracked_files(repo_root)
+    for rel_tracked in files:
+        norm = rel_tracked.replace("\\", "/")
+        parts = pathlib.PurePosixPath(norm).parts
+        if parts and parts[-1] == "STRATEGY_BRIEF.md":
+            errors.append(f"v2.3.0 public-privacy violation: STRATEGY_BRIEF.md must never be tracked in Git ({norm!r})")
+    gi_path = repo_root / ".gitignore"
+    if gi_path.is_file():
+        gi_lines = {
+            ln.strip()
+            for ln in gi_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        }
+        if "STRATEGY_BRIEF.md" not in gi_lines:
+            errors.append("v2.3.0 .gitignore ratchet violation: .gitignore must ignore STRATEGY_BRIEF.md")
+
+
 def check_v1100_release_doc_and_formal_guards(
     errors: list[str],
     *,
@@ -5417,6 +5640,7 @@ def main() -> int:
     check_v194_governance_and_prefix_ratchets(errors, ast_cache=ast_cache)
     check_v210_routing_gc_extension_ratchets(errors, ast_cache=ast_cache)
     check_v223_ambient_post_guards(errors, ast_cache=ast_cache)
+    check_v230_chain_followon_ratchets(errors, ast_cache=ast_cache)
     check_v1100_release_doc_and_formal_guards(errors)
     check_cns_brand_token_ratchet(errors)
     check_legacy_eos_doc_stragglers(errors)

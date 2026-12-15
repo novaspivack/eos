@@ -17,6 +17,7 @@ __pycache__/
 .eos-board/
 .eos-local/
 internal/
+STRATEGY_BRIEF.md
 **/.cns.lock
 **/.eos.lock
 cns/cns_local_streams.yaml
