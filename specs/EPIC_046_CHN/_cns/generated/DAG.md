@@ -4,7 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-_None._
+### Lane (no lane)
+
+#### Stream (no stream)
+
+- [S2-03](../work/S2-03.md) — Add 0.20 decay floor and privacy-partitioned Hebbian path strengthening to GraphRAG (cns_recall.py)
 
 ## In progress
 
@@ -30,6 +34,9 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
+  subgraph stage_S2 [S2]
+    S2_03["S2-03 · Add 0.20 decay floor and privacy-partitioned Hebbian path s…"]:::todo
+  end
   subgraph stage_S3 [S3]
     S3_02["S3-02 · Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugi…"]:::in_progress
     S3_03["S3-03 · Execute Stranger E2E, Cross-Seam Hunt, Cold @verifier, Live…"]:::todo
