@@ -17,6 +17,7 @@ This guide covers installing **SwarmCNS™ (`CNS`)** into a new or existing Git 
 11. [Optional Modules, Blueprints & Composable Stacks](#optional-modules-blueprints--composable-stacks)
 12. [Optional Automated GitHub Actions CI](#optional-automated-github-actions-ci)
 13. [Optional Worktree Examples](#optional-worktree-examples)
+14. [Optional Background Services & Chain Sidecar](#optional-background-services--chain-sidecar)
 
 ---
 
@@ -309,5 +310,30 @@ cp /path/to/swarmcns/examples/ci/cns-github-bridge.yml .github/workflows/cns-git
 ## Optional Worktree Examples
 
 For linked Git worktree usage across IDEs, see the [Worktree & `cns rewind` Handbook](handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) and [examples/worktrees/README.md](../examples/worktrees/README.md). Keep legacy worktree config flags disabled unless opting into `epic.py claim --worktree` or `epic.py worktree` ([Architecture §2](ARCHITECTURE.md#2-atomic-persistence-concurrency--filesystem-boundaries)).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Optional Background Services & Chain Sidecar
+
+SwarmCNS installs zero background daemons by default. When you want a `$0` local OS service (`launchd` on macOS, `systemd --user` on Linux, or Task Scheduler on Windows) to poll approved Single-Orchestrator Swarm Chains (`cns chain`) or run watchers/reflexes automatically, preview first and then opt in:
+
+```sh
+# Preview the $0 background chain sidecar without writing OS files (default)
+cns chain setup --dry-run --repo /path/to/your-repo
+
+# Install and activate the background chain sidecar
+cns chain setup --apply --repo /path/to/your-repo
+
+# Or manage individual OS services explicitly (watcher, reflex, dashboard, mcp_http, chain)
+cns service install --services chain --repo /path/to/your-repo
+
+# Check active services or uninstall cleanly anytime
+cns service status
+cns service uninstall --services chain
+```
+
+For multi-service setups, linger configuration, and process-group isolation details (`AbandonProcessGroup` / `KillMode=process`), see the **[Background Services & Auto-Start Handbook](handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)**.
 
 [↑ Back to Top](#table-of-contents)
