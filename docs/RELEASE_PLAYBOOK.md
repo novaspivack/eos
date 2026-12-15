@@ -172,8 +172,8 @@ Unit tests and `--dry-run` checks are **NOT sufficient** to push or tag a releas
      git ls-remote --tags origin refs/tags/v2
      ```
 5. **Confirm automated PyPI & Official MCP Registry publishing succeeds:** Verify the release publish workflow uploads `swarmcns==X.Y.Z` to PyPI and registers `ai.swarmcns/swarmcns@X.Y.Z` on the Official MCP Registry.
-6. **Verify Discussion `#8` pin status & Community Catch-Up (`Announcements`):**
-   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/swarmcns/swarmcns/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block), refreshed the idempotent `<!-- cns-latest-release:start/end -->` summary block in the Discussion `#8` body (plus title sync when `CNS_DISCUSSION_PAT` is configured, falling back with a non-fatal warning on `FORBIDDEN` if using default `GITHUB_TOKEN`), and pinned Discussion `#8` (unpinning any superseded release thread).
+6. **Verify Discussion `#8` Title, Pin Status & Community Catch-Up (`Announcements`):**
+   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/swarmcns/swarmcns/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block), refreshed the idempotent `<!-- cns-latest-release:start/end -->` summary block, **automatically updated the Discussion `#8` title to include `vX.Y.Z`** (requires repo secret `CNS_DISCUSSION_PAT` with `Discussions: Read and write` on `swarmcns/swarmcns`; never ask the maintainer whether to bump the title), and kept Discussion `#8` pinned (unpinning any superseded release thread).
    - Audit GitHub Discussions and Releases to verify every release since the previous announcement (including intermediate dot releases) is clearly represented, and check for any unanswered community Discussions or Issues.
 7. **Update Community Tracker & Local Maintainer Workstation:**
    - Close every shipped release-gate card, completed epic (`status: complete`), and linked roadmap/strategy/inbox card immediately after tagging/publishing (zero file deletions):
@@ -187,5 +187,6 @@ Unit tests and `--dry-run` checks are **NOT sufficient** to push or tag a releas
      python3 framework/epic.py doctor --strict
      ```
    - Remind the maintainer to restart any running local SwarmCNS Dashboard server so it serves the newly installed `vX.Y.Z` build.
-8. **Publish Release Announcement to `https://updates.swarmcns.ai` (Automated by Release Agent):**
-   - After `vX.Y.Z` is live on GitHub Releases and PyPI, the release agent publishes the release announcement via `POST https://updates.swarmcns.ai/admin/broadcast` using the local `0o600` admin token at `~/.cns/updates_admin_token.json` (never echoing the token in chat or committing it to Git), updating the Announcements Atom feed (`https://updates.swarmcns.ai/feed.atom`) and triggering Cloudflare Email Sending delivery to opted-in subscribers.
+8. **Publish Release Announcement to `https://updates.swarmcns.ai` (Standing Atom-Always / Email-Major-Only Policy):**
+   - **Atom feed (`https://updates.swarmcns.ai/feed.atom`):** **ALWAYS** publish **every** release (major, minor, and patch `.` releases) via `POST https://updates.swarmcns.ai/admin/broadcast` using the local `0o600` admin token at `~/.cns/updates_admin_token.json` (never echoing the token in chat or committing it to Git).
+   - **Subscriber email delivery:** **ALWAYS** send subscriber email blasts for **major** releases (`v2.0.0`, `v3.0.0`, etc.). For minor and patch (`.` ) releases, keep email blasts **optional / sparing** (Atom-only by default once supported by the worker; do not spam subscribers on every dot release).
