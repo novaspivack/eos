@@ -9,17 +9,17 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **3** | **2** | **0** | **3** | **0** | **0** | **0** | **8** |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S3 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 3 |
+| **Total** | **2** | **1** | **0** | **5** | **0** | **0** | **0** | **8** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS | 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS: 1 of 2 done | — | — | S1-01, S2-01 |
-| 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY | 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY: 1 of 3 done | — | — | S1-02, S2-01, S2-02 |
-| 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST | 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST: 1 of 2 done | — | — | S1-03, S2-01 |
+| 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS | 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS: 2 of 2 done | — | — | S1-01, S2-01 |
+| 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY | 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY: 3 of 3 done | — | — | S1-02, S2-01, S2-02 |
+| 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST | 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST: 2 of 2 done | — | — | S1-03, S2-01 |
 | 046_004_CHN_FORMAL_DOCS_AND_RELEASE_GATE | 046_004_CHN_FORMAL_DOCS_AND_RELEASE_GATE: 0 of 3 done | — | — | S3-01, S3-02, S3-03 |
 
 ## Cards
@@ -36,13 +36,13 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools | in_progress | — | — | — | — | S1-01, S1-02, S1-03 |
-| [S2-02](../work/S2-02.md) | Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity | in_progress | — | — | — | — | S1-01, S1-02 |
+| [S2-01](../work/S2-01.md) | Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools | done | — | — | — | — | S1-01, S1-02, S1-03 |
+| [S2-02](../work/S2-02.md) | Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity | done | — | — | — | — | S1-01, S1-02 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#13), AST ratchets, and chaos fuzzing | todo | — | — | — | — | S2-01, S2-02 |
+| [S3-01](../work/S3-01.md) | Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#13), AST ratchets, and chaos fuzzing | in_progress | — | — | — | — | S2-01, S2-02 |
 | [S3-02](../work/S3-02.md) | Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugins, and 14-file docs/i18n/ | todo | — | — | — | — | S2-01, S2-02, S3-01 |
 | [S3-03](../work/S3-03.md) | Execute Stranger E2E, Cross-Seam Hunt, Cold @verifier, Live Visual QA, and Gate 5B Readiness | todo | — | — | — | — | S3-01, S3-02 |

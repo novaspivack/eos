@@ -8,8 +8,7 @@ _None._
 
 ## In progress
 
-- [S2-01](../work/S2-01.md) — Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools
-- [S2-02](../work/S2-02.md) — Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity
+- [S3-01](../work/S3-01.md) — Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#13), AST ratchets, and chaos fuzzing
 
 ## Blocked
 
@@ -21,7 +20,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-4 cards: S2-01 (in_progress) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+3 cards: S3-01 (in_progress) → S3-02 (todo) → S3-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -31,19 +30,11 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Wire cns chain, cns followon, and cns digest --strategy CLI…"]:::in_progress
-    S2_02["S2-02 · Build 14-locale Web Dashboard Chains & Follow-Ons cockpit w…"]:::in_progress
-  end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#…"]:::todo
+    S3_01["S3-01 · Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#…"]:::in_progress
     S3_02["S3-02 · Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugi…"]:::todo
     S3_03["S3-03 · Execute Stranger E2E, Cross-Seam Hunt, Cold @verifier, Live…"]:::todo
   end
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S2_01 --> S3_02
-  S2_02 --> S3_02
   S3_01 --> S3_02
   S3_01 --> S3_03
   S3_02 --> S3_03
