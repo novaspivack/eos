@@ -300,7 +300,7 @@ In addition to the local `install_plugin.py` installer, SwarmCNS ships ready-to-
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add swarmcns/swarmcns` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/cns-workflow/SKILL.md` | `npx skills add swarmcns/swarmcns` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 40 tools / `owner_readonly` 40 tools / `inbox_only` 2 tools / `core` 20 tools / `cos` 81 tools / `full` 83 tools, `8` `cns://` resources) |
+| **Official MCP Registry** | [server.json](../../server.json) | `ai.swarmcns/swarmcns` (`stdio` transport; `readonly` 41 tools / `owner_readonly` 41 tools / `inbox_only` 2 tools / `core` 20 tools / `cos` 82 tools / `full` 84 tools, `8` `cns://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 
