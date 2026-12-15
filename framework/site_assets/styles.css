@@ -3610,16 +3610,19 @@ dialog.inspector-dialog::backdrop {
   flex-wrap: wrap;
 }
 
+:where(.chain-stream-chip) {
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
 .chain-stream-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 2px 7px;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
   font-size: 11px;
-  color: var(--text-secondary);
 }
 
 .chain-card-actions {

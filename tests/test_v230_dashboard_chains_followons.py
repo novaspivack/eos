@@ -694,7 +694,10 @@ let chainsPayload = {
       status: "halted_blocked",
       approval_digest_status: "approved",
       mode: "background",
-      streams: { s1: { id: "s1", status: "failed", adapter: "codex" } },
+      streams: {
+        s1: { id: "s1", status: "failed", adapter: "codex" },
+        s1b: { id: "s1b", status: "blocked", adapter: "codex" },
+      },
     },
     {
       chain_id: "wave-planned",
@@ -821,7 +824,10 @@ const app = liveSandbox.module.exports;
   const boardHtml = byId.get("panel-board").innerHTML;
   assert(boardHtml.includes('id="boardChainsFollowonsPanel"'));
   assert(boardHtml.includes("wave-halted"));
-  assert(boardHtml.includes("Halted / Blocked"), "blocked stream pill must render Halted / Blocked rather than Planned");
+  assert(
+    boardHtml.includes('<span class="chain-stream-chip pill-danger"><span class="ltr-iso" dir="ltr">s1b</span> · <span class="ltr-iso" dir="ltr">codex</span> · Halted / Blocked</span>'),
+    "blocked stream chip must render pill-danger with s1b, codex, and Halted / Blocked"
+  );
   assert(boardHtml.includes("FO-20261215-001"));
   assert(boardHtml.includes('dir="ltr"'));
   assert(!boardHtml.includes("<img src=x"), "HTML in chain title must be escaped");
