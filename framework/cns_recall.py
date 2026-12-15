@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 import hashlib
 import http.client
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -88,6 +89,8 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_webhooks
 
+_LOGGER = logging.getLogger(__name__)
+
 try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
@@ -103,6 +106,10 @@ SCHEMA_VERSION = 2
 RECALL_SCHEMA_VERSION = SCHEMA_VERSION
 CONTEXTUAL_CHUNK_HEADER_VERSION = "1"
 DEFAULT_HALF_LIFE_DAYS = 45.0
+DEFAULT_DECAY_FLOOR: float = 0.20
+DEFAULT_HEBBIAN_HALF_LIFE_DAYS: float = 90.0
+DEFAULT_HEBBIAN_GAIN: float = 0.25
+DEFAULT_HEBBIAN_MAX_BOOST: float = 2.0
 DEFAULT_BRIDGE_MAX_HOPS = 2
 DEFAULT_BRIDGE_MAX_FANOUT = 24
 DEFAULT_BRIDGE_MAX_RESULTS = 12
@@ -211,6 +218,15 @@ RECALL_EMBEDDING_SSRF_DECISIONS: tuple[str, ...] = (
     "deny_private_doc_non_loopback",
 )
 
+HEBBIAN_REINFORCEMENT_DECISIONS: tuple[str, ...] = (
+    "deny_static_export",
+    "deny_disabled",
+    "deny_readonly_db",
+    "deny_private_under_public_query",
+    "write_private_table",
+    "write_public_table",
+)
+
 
 class RecallError(RuntimeError):
     """Base error for EOS Recall operations."""
@@ -259,6 +275,47 @@ def evaluate_recall_embedding_endpoint_gate(
     if not redirects_disabled:
         return "deny_redirects_enabled"
     return "allow_loopback_embed"
+
+
+def evaluate_hebbian_reinforcement_gate(
+    is_static_export: bool,
+    reinforce_enabled: bool,
+    exclude_private: bool,
+    edge_touches_private: bool,
+    db_writable: bool,
+) -> str:
+    """Pure finite gate for privacy-partitioned Hebbian edge updates (32 states -> 6 decisions)."""
+    if is_static_export:
+        return "deny_static_export"
+    if not reinforce_enabled:
+        return "deny_disabled"
+    if not db_writable:
+        return "deny_readonly_db"
+    if exclude_private and edge_touches_private:
+        return "deny_private_under_public_query"
+    if edge_touches_private:
+        return "write_private_table"
+    return "write_public_table"
+
+
+def compute_hebbian_edge_boost(
+    hits: float,
+    *,
+    last_traversed_epoch: float,
+    now_epoch: float,
+    half_life_days: float = DEFAULT_HEBBIAN_HALF_LIFE_DAYS,
+    gain: float = DEFAULT_HEBBIAN_GAIN,
+    max_boost: float = DEFAULT_HEBBIAN_MAX_BOOST,
+) -> tuple[float, float]:
+    """Compute time-relaxed traversal hits and bounded logarithmic boost in [1.0, max_boost]."""
+    dt_days = max(0.0, (float(now_epoch) - float(last_traversed_epoch)) / 86400.0)
+    eff_hits = max(0.0, float(hits))
+    if float(half_life_days) > 0.0:
+        decayed_hits = eff_hits * math.exp(-math.log(2.0) * dt_days / float(half_life_days))
+    else:
+        decayed_hits = eff_hits
+    boost = min(float(max_boost), 1.0 + float(gain) * math.log1p(decayed_hits))
+    return decayed_hits, boost
 
 
 def _resolve_repo_root(repo_root: Path | str) -> Path:
@@ -560,6 +617,26 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS edge_reinforcement_public (
+            src_id TEXT NOT NULL,
+            dst_id TEXT NOT NULL,
+            rel TEXT NOT NULL,
+            hits REAL NOT NULL,
+            weight_boost REAL NOT NULL,
+            last_traversed_epoch REAL NOT NULL,
+            PRIMARY KEY (src_id, dst_id, rel)
+        );
+
+        CREATE TABLE IF NOT EXISTS edge_reinforcement_private (
+            src_id TEXT NOT NULL,
+            dst_id TEXT NOT NULL,
+            rel TEXT NOT NULL,
+            hits REAL NOT NULL,
+            weight_boost REAL NOT NULL,
+            last_traversed_epoch REAL NOT NULL,
+            PRIMARY KEY (src_id, dst_id, rel)
+        );
         """
     )
     chunk_mode = _create_chunk_tables(conn)
@@ -594,37 +671,58 @@ def _open_recall_db(
     open_flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     if create:
         open_flags |= os.O_CREAT
-    fd = os.open(str(db_path), open_flags, 0o600)
+    opened_readonly = False
+    try:
+        fd = os.open(str(db_path), open_flags, 0o600)
+    except PermissionError:
+        if create:
+            raise
+        ro_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(db_path), ro_flags)
+        opened_readonly = True
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise RecallSecurityError(f"Recall DB path is not a regular file: {db_path}")
-        try:
-            os.fchmod(fd, 0o600)
-        except OSError:
-            pass
+        if not opened_readonly:
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
     finally:
         os.close(fd)
 
     if os.path.islink(str(db_path)) or db_path.is_symlink():
         raise RecallSecurityError(f"Refusing symlinked recall DB path: {db_path}")
 
-    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    if opened_readonly:
+        wal_path = db_path.parent / f"{db_path.name}-wal"
+        has_active_wal = wal_path.exists() and wal_path.stat().st_size > 0
+        ro_params = "mode=ro" if has_active_wal else "mode=ro&immutable=1"
+        uri = f"file:{urllib.parse.quote(str(db_path))}?{ro_params}"
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    else:
+        conn = sqlite3.connect(str(db_path), timeout=5.0)
     conn.row_factory = sqlite3.Row
     if hasattr(conn, "enable_load_extension"):
         conn.enable_load_extension(False)
 
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("PRAGMA busy_timeout=5000;")
+    if opened_readonly:
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA query_only=ON;")
+    else:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA busy_timeout=5000;")
 
     for sc in sidecars:
         if os.path.islink(str(sc)) or sc.is_symlink():
             conn.close()
             raise RecallSecurityError(f"Refusing symlinked recall sidecar file: {sc}")
-        _chmod_0600_safe(sc)
+        if not opened_readonly:
+            _chmod_0600_safe(sc)
 
-    if create and init_schema:
+    if create and init_schema and not opened_readonly:
         _init_recall_schema(conn)
         conn.commit()
     return conn
@@ -2240,6 +2338,38 @@ def _tokenize_fts5_query(query: str) -> str:
     return " OR ".join(tokens)
 
 
+def _ensure_hebbian_tables(conn: sqlite3.Connection) -> bool:
+    """Create additive Hebbian reinforcement tables if absent; return False if DB is read-only."""
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS edge_reinforcement_public (
+                src_id TEXT NOT NULL,
+                dst_id TEXT NOT NULL,
+                rel TEXT NOT NULL,
+                hits REAL NOT NULL,
+                weight_boost REAL NOT NULL,
+                last_traversed_epoch REAL NOT NULL,
+                PRIMARY KEY (src_id, dst_id, rel)
+            );
+
+            CREATE TABLE IF NOT EXISTS edge_reinforcement_private (
+                src_id TEXT NOT NULL,
+                dst_id TEXT NOT NULL,
+                rel TEXT NOT NULL,
+                hits REAL NOT NULL,
+                weight_boost REAL NOT NULL,
+                last_traversed_epoch REAL NOT NULL,
+                PRIMARY KEY (src_id, dst_id, rel)
+            );
+            """
+        )
+        return True
+    except sqlite3.OperationalError as exc:
+        _LOGGER.warning("Unable to initialize Hebbian reinforcement tables: %s", exc)
+        return False
+
+
 def _compute_decay(
     *,
     kind: str,
@@ -2249,6 +2379,7 @@ def _compute_decay(
     now_epoch: float,
     half_life_days: float,
     no_decay: bool,
+    decay_floor: float = DEFAULT_DECAY_FLOOR,
 ) -> float:
     if no_decay:
         return 1.0
@@ -2258,8 +2389,9 @@ def _compute_decay(
         return 1.0
     if half_life_days <= 0.0:
         return 1.0
+    eff_floor = max(0.0, min(1.0, float(decay_floor)))
     age_days = max(0.0, (now_epoch - float(updated_epoch)) / 86400.0)
-    return math.exp(-math.log(2.0) * age_days / float(half_life_days))
+    return max(eff_floor, math.exp(-math.log(2.0) * age_days / float(half_life_days)))
 
 
 def _classify_doc_group(*, kind: str, status: str, standing: int) -> str:
@@ -3023,16 +3155,22 @@ def query_recall(
     is_static_export: bool = False,
     refresh: bool = True,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
+    decay_floor: float = DEFAULT_DECAY_FLOOR,
     graph_weight: float = DEFAULT_GRAPH_WEIGHT,
     ppr_max_iters: int = DEFAULT_PPR_MAX_ITERS,
     ppr_alpha: float = DEFAULT_PPR_ALPHA,
+    reinforce: bool = True,
 ) -> dict[str, Any]:
-    """Query local EOS recall index with dual-table chunk/doc FTS5, pre-redirection privacy, weighted PPR, and salience."""
+    """Query local SwarmCNS recall index with dual-table chunk/doc FTS5, pre-redirection privacy, weighted PPR, Hebbian boost, and salience."""
+    eff_decay_floor = (
+        DEFAULT_DECAY_FLOOR if decay_floor is None else max(0.0, min(1.0, float(decay_floor)))
+    )
     eff_graph_weight = (
         DEFAULT_GRAPH_WEIGHT if graph_weight is None else max(0.0, min(1.0, float(graph_weight)))
     )
     eff_ppr_iters = max(1, min(DEFAULT_PPR_MAX_ITERS, int(ppr_max_iters)))
     eff_ppr_alpha = max(0.0, min(0.99, float(ppr_alpha)))
+    eff_reinforce = bool(reinforce)
     empty_groups: dict[str, list[dict[str, Any]]] = {k: [] for k in _GROUP_KEYS}
     gate_base = evaluate_recall_visibility_gate(
         is_static_export=is_static_export,
@@ -3057,9 +3195,13 @@ def query_recall(
                 "semantic_used": False,
                 "semantic_error": None,
                 "half_life_days": float(half_life_days),
+                "decay_floor": eff_decay_floor,
                 "graph_weight": eff_graph_weight,
                 "ppr_iters": 0,
                 "ppr_alpha": eff_ppr_alpha,
+                "reinforce_enabled": eff_reinforce,
+                "hebbian_edges_boosted": 0,
+                "hebbian_edges_reinforced": 0,
                 "salience_applied": False,
                 "contradictions": [],
                 "refutations": [],
@@ -3122,9 +3264,13 @@ def query_recall(
                     "semantic_used": False,
                     "semantic_error": None,
                     "half_life_days": float(half_life_days),
+                    "decay_floor": eff_decay_floor,
                     "graph_weight": eff_graph_weight,
                     "ppr_iters": 0,
                     "ppr_alpha": eff_ppr_alpha,
+                    "reinforce_enabled": eff_reinforce,
+                    "hebbian_edges_boosted": 0,
+                    "hebbian_edges_reinforced": 0,
                     "salience_applied": False,
                     "contradictions": [],
                     "refutations": [],
@@ -3283,6 +3429,7 @@ def query_recall(
                     now_epoch=now_epoch,
                     half_life_days=float(half_life_days),
                     no_decay=bool(no_decay),
+                    decay_floor=eff_decay_floor,
                 )
                 group_key = _classify_doc_group(
                     kind=str(drow["kind"]),
@@ -3441,7 +3588,29 @@ def query_recall(
                         semantic_error = str(exc)
 
             # Stage 2: Load & strip edges strictly to allowed_nodes BEFORE PPR and BEFORE supersedes
+            # PRIV-06 strict read partitioning: public queries read ONLY edge_reinforcement_public.
+            existing_tables = _get_existing_tables(conn)
+            hebbian_read_tables = (
+                ("edge_reinforcement_public",)
+                if (exclude_private or is_static_export)
+                else ("edge_reinforcement_public", "edge_reinforcement_private")
+            )
+            hebbian_rows: dict[tuple[str, str, str], tuple[float, float]] = {}
+            for rtbl in hebbian_read_tables:
+                if rtbl not in existing_tables:
+                    continue
+                for hrow in conn.execute(
+                    f"SELECT src_id, dst_id, rel, hits, last_traversed_epoch FROM {rtbl}"
+                ).fetchall():
+                    hkey = (str(hrow["src_id"]), str(hrow["dst_id"]), str(hrow["rel"]))
+                    h_hits = float(hrow["hits"])
+                    h_epoch = float(hrow["last_traversed_epoch"])
+                    prev_h = hebbian_rows.get(hkey)
+                    if prev_h is None or h_epoch > prev_h[1]:
+                        hebbian_rows[hkey] = (h_hits, h_epoch)
+
             allowed_edges: list[tuple[str, str, str, float]] = []
+            hebbian_edges_boosted = 0
             superseded_by_map: dict[str, list[str]] = {}
             supersedes_map: dict[str, list[str]] = {}
             contradicts_map: dict[str, set[str]] = {}
@@ -3455,6 +3624,16 @@ def query_recall(
                     continue
                 rel = str(erow["rel"])
                 wt = float(erow["weight"])
+                h_rec = hebbian_rows.get((src, dst, rel))
+                if h_rec is not None:
+                    _dec_hits, boost = compute_hebbian_edge_boost(
+                        h_rec[0],
+                        last_traversed_epoch=h_rec[1],
+                        now_epoch=now_epoch,
+                    )
+                    if boost > 1.0:
+                        wt = wt * boost
+                        hebbian_edges_boosted += 1
                 allowed_edges.append((src, dst, rel, wt))
                 if rel == "supersedes":
                     superseded_by_map.setdefault(dst, []).append(src)
@@ -3614,6 +3793,109 @@ def query_recall(
                 precomputed_edges=allowed_edges,
             )
 
+            # Privacy-partitioned Hebbian path strengthening for traversed bridge edges
+            hebbian_edges_reinforced = 0
+            if bridges and eff_reinforce and not is_static_export:
+                query_touched_private = (not exclude_private) and (
+                    any(bool(private_flags.get(did, False)) for did in bm25_scored)
+                    or any(bool(private_flags.get(a["doc_id"], False)) for a in anchors)
+                    or any(
+                        bool(private_flags.get(r.get("from_doc_id", ""), False))
+                        or bool(private_flags.get(r.get("to_doc_id", ""), False))
+                        for r in superseded_redirects
+                    )
+                )
+                traversed_edge_privacy: dict[tuple[str, str, str], bool] = {}
+                for br in bridges:
+                    br_is_priv = str(br.get("visibility_decision") or "") == "allow_private_local"
+                    for edge_obj in br.get("edges") or ():
+                        u = str(edge_obj.get("src_id") or "")
+                        v = str(edge_obj.get("dst_id") or "")
+                        rel = str(edge_obj.get("rel") or "")
+                        direction = str(edge_obj.get("direction") or "out")
+                        if not u or not v or not rel:
+                            continue
+                        canon_src, canon_dst = (v, u) if direction == "in" else (u, v)
+                        ekey = (canon_src, canon_dst, rel)
+                        endpoint_priv = bool(
+                            private_flags.get(canon_src, False) or private_flags.get(canon_dst, False)
+                        )
+                        edge_priv = endpoint_priv or br_is_priv or query_touched_private
+                        if ekey not in traversed_edge_privacy:
+                            traversed_edge_privacy[ekey] = edge_priv
+                        elif not edge_priv:
+                            traversed_edge_privacy[ekey] = False
+
+                if traversed_edge_privacy:
+                    db_writable = True
+                    try:
+                        qo_row = conn.execute("PRAGMA query_only").fetchone()
+                        if qo_row is not None and int(qo_row[0]) == 1:
+                            db_writable = False
+                    except sqlite3.OperationalError:
+                        db_writable = False
+
+                    if db_writable and not {
+                        "edge_reinforcement_public",
+                        "edge_reinforcement_private",
+                    }.issubset(existing_tables):
+                        db_writable = _ensure_hebbian_tables(conn)
+
+                    if db_writable:
+                        wrote_count = 0
+                        try:
+                            for (canon_src, canon_dst, rel), edge_priv in traversed_edge_privacy.items():
+                                gate_dec = evaluate_hebbian_reinforcement_gate(
+                                    is_static_export=is_static_export,
+                                    reinforce_enabled=eff_reinforce,
+                                    exclude_private=exclude_private,
+                                    edge_touches_private=edge_priv,
+                                    db_writable=db_writable,
+                                )
+                                if gate_dec == "write_private_table":
+                                    target_tbl = "edge_reinforcement_private"
+                                elif gate_dec == "write_public_table":
+                                    target_tbl = "edge_reinforcement_public"
+                                else:
+                                    continue
+
+                                prev_row = conn.execute(
+                                    f"SELECT hits, last_traversed_epoch FROM {target_tbl} "
+                                    "WHERE src_id = ? AND dst_id = ? AND rel = ?",
+                                    (canon_src, canon_dst, rel),
+                                ).fetchone()
+                                if prev_row is not None:
+                                    decayed_hits, _ = compute_hebbian_edge_boost(
+                                        float(prev_row["hits"]),
+                                        last_traversed_epoch=float(prev_row["last_traversed_epoch"]),
+                                        now_epoch=now_epoch,
+                                    )
+                                else:
+                                    decayed_hits = 0.0
+                                new_hits = decayed_hits + 1.0
+                                _dec_after, new_boost = compute_hebbian_edge_boost(
+                                    new_hits,
+                                    last_traversed_epoch=now_epoch,
+                                    now_epoch=now_epoch,
+                                )
+                                conn.execute(
+                                    f"INSERT OR REPLACE INTO {target_tbl}"
+                                    "(src_id, dst_id, rel, hits, weight_boost, last_traversed_epoch) "
+                                    "VALUES (?, ?, ?, ?, ?, ?)",
+                                    (canon_src, canon_dst, rel, new_hits, new_boost, now_epoch),
+                                )
+                                wrote_count += 1
+                            if wrote_count > 0:
+                                conn.commit()
+                            hebbian_edges_reinforced = wrote_count
+                        except sqlite3.OperationalError as exc:
+                            _LOGGER.warning("Hebbian reinforcement skipped on read-only recall DB: %s", exc)
+                            try:
+                                conn.rollback()
+                            except sqlite3.Error:
+                                pass
+                            hebbian_edges_reinforced = 0
+
             fenced_hits = [
                 _build_fenced_hit(
                     doc=a,
@@ -3685,9 +3967,13 @@ def query_recall(
             "semantic_used": semantic_used,
             "semantic_error": semantic_error,
             "half_life_days": float(half_life_days),
+            "decay_floor": eff_decay_floor,
             "graph_weight": eff_graph_weight,
             "ppr_iters": ppr_iters_run,
             "ppr_alpha": eff_ppr_alpha,
+            "reinforce_enabled": eff_reinforce,
+            "hebbian_edges_boosted": hebbian_edges_boosted,
+            "hebbian_edges_reinforced": hebbian_edges_reinforced,
             "salience_applied": bool(salience_by_doc),
             "contradictions": meta_contradictions,
             "refutations": meta_refutations,
@@ -5206,11 +5492,16 @@ __all__ = [
     "DEFAULT_BRIDGE_MAX_FANOUT",
     "DEFAULT_BRIDGE_MAX_HOPS",
     "DEFAULT_BRIDGE_MAX_RESULTS",
+    "DEFAULT_DECAY_FLOOR",
     "DEFAULT_GRAPH_WEIGHT",
     "DEFAULT_HALF_LIFE_DAYS",
+    "DEFAULT_HEBBIAN_GAIN",
+    "DEFAULT_HEBBIAN_HALF_LIFE_DAYS",
+    "DEFAULT_HEBBIAN_MAX_BOOST",
     "DEFAULT_PPR_ALPHA",
     "DEFAULT_PPR_MAX_ITERS",
     "DEFAULT_RRF_K",
+    "HEBBIAN_REINFORCEMENT_DECISIONS",
     "MAX_DOC_CHUNKS",
     "MAX_EMBED_RESPONSE_BYTES",
     "MAX_EMBED_TIMEOUT_SECONDS",
@@ -5223,6 +5514,8 @@ __all__ = [
     "RecallSecurityError",
     "SCHEMA_VERSION",
     "build_or_refresh_recall_index",
+    "compute_hebbian_edge_boost",
+    "evaluate_hebbian_reinforcement_gate",
     "evaluate_recall_embedding_endpoint_gate",
     "evaluate_recall_visibility_gate",
     "format_brief_recall_footer",
