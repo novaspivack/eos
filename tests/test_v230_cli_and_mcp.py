@@ -718,7 +718,7 @@ def test_mcp_v230_tools_profiles_overview_privacy_and_human_walls(tmp_path: Path
 
     # 1. Registry counts: CORE stays strictly at 20, total 78 -> 83
     assert len(cns_mcp.CORE_PROFILE_TOOLS) == 20
-    assert len(cns_mcp.TOOL_REGISTRY) == 83
+    assert len(cns_mcp.TOOL_REGISTRY) == 84
 
     expected_counts = {
         "readonly": 40,

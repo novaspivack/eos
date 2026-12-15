@@ -187,7 +187,7 @@ def test_v190_mcp_profile_matrix_exact_counts_and_boundaries(tmp_path: Path) -> 
             assert top != "modules", f"Forbidden framework->modules from-import: {mod}"
             assert top not in forbidden_net, f"Forbidden network from-import: {mod}"
 
-    assert len(cns_mcp.TOOL_REGISTRY) == 83
+    assert len(cns_mcp.TOOL_REGISTRY) == 84
     for spec in cns_mcp.TOOL_REGISTRY.values():
         assert spec.input_schema["type"] == "object"
         assert spec.input_schema["additionalProperties"] is False
