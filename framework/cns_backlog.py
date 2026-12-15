@@ -8,6 +8,7 @@ Zero network imports, zero ``shell=True``, and NEVER nests ``epic_lock`` with
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,14 @@ try:
     import cns_security
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_security
+
+try:
+    import cns_followon
+except ImportError:  # pragma: no cover - optional sibling fallback
+    try:
+        from . import cns_followon  # type: ignore[no-redef]
+    except ImportError:
+        cns_followon = None  # type: ignore[assignment]
 
 
 BACKLOG_PROMOTION_GATE_VERDICTS: tuple[str, ...] = (
@@ -1603,11 +1612,837 @@ def doctor_backlog_findings(
     return out
 
 
+NEXT_BATCH_TIERS: tuple[str, ...] = (
+    "tier1_auto_safe",
+    "tier2_policy_bounded",
+    "tier3_human_approval",
+)
+
+_NEXT_BATCH_BUCKET_ORDER: tuple[str, ...] = (
+    "quarantined_intake",
+    "fast_filed",
+    "open_followons",
+    "closeout_candidates",
+    "needs_review_or_blocked",
+    "ready_quick_wins",
+    "planned_epics",
+)
+
+_NEXT_BATCH_BUCKET_LABELS: dict[str, str] = {
+    "quarantined_intake": "Quarantined Intake (Human Triage Required)",
+    "fast_filed": "Fast-Filed Cards (Needs Triage)",
+    "open_followons": "Open Follow-Ons",
+    "closeout_candidates": "Closeout Candidates (Ready to Complete)",
+    "needs_review_or_blocked": "Needs Review, Blocked, or Awaiting Human",
+    "ready_quick_wins": "Ready Quick Wins",
+    "planned_epics": "Planned Epics (Larger Batches)",
+}
+
+_NEXT_BATCH_SEVERITY_RANK: dict[str, int] = {
+    "P0": 0,
+    "P1": 1,
+    "P2": 2,
+    "P3": 3,
+}
+
+
+def classify_next_batch_tier(
+    *,
+    category: str,
+    is_quarantined: bool,
+    is_private: bool,
+    exclude_private: bool = False,
+    has_decision_gate: bool = False,
+    autopilot_enabled: bool = False,
+    autopilot_tier2_allowed: bool = False,
+) -> dict[str, Any]:
+    """Classify a next-batch triage item using a fail-closed Autopilot policy matrix.
+
+    Mirrors ``CnsFormal.NextBatchPolicyGateMatrix``:
+      1. ``exclude_private and is_private`` -> excluded (``filtered_private`` / ``exclude``).
+      2. ``is_quarantined`` -> ALWAYS ``tier3_human_approval`` / ``escalate_human``.
+      3. ``has_decision_gate`` or ``category`` in ``{"quarantined_intake", "draft_or_blocked",
+         "planned_epic"}`` -> ``tier3_human_approval`` / ``escalate_human``.
+      4. ``category == "closeout_candidate"`` -> ``tier1_auto_safe`` /
+         (``"auto_execute"`` if ``autopilot_enabled`` else ``"suggest"``).
+      5. ``category`` in ``{"ready_quick_win", "open_followon", "fast_filed"}`` ->
+         ``tier2_policy_bounded`` / ``"auto_execute"`` when ``autopilot_enabled and
+         autopilot_tier2_allowed``, else ``tier3_human_approval`` / ``"suggest"``.
+      6. Unknown category fails closed to ``tier3_human_approval`` / ``escalate_human``.
+    """
+    if bool(exclude_private) and bool(is_private):
+        return {
+            "allowed": False,
+            "tier": "filtered_private",
+            "auto_action": "exclude",
+            "reason": "excluded_by_privacy_filter",
+        }
+
+    if bool(is_quarantined):
+        return {
+            "allowed": True,
+            "tier": "tier3_human_approval",
+            "auto_action": "escalate_human",
+            "reason": "quarantined_requires_human_approval",
+        }
+
+    cat = str(category or "").strip().lower()
+
+    if bool(has_decision_gate) or cat in {"quarantined_intake", "draft_or_blocked", "planned_epic"}:
+        reason = "decision_gate_requires_human" if bool(has_decision_gate) else f"{cat}_requires_human"
+        return {
+            "allowed": True,
+            "tier": "tier3_human_approval",
+            "auto_action": "escalate_human",
+            "reason": reason,
+        }
+
+    if cat == "closeout_candidate":
+        ap_on = bool(autopilot_enabled)
+        return {
+            "allowed": True,
+            "tier": "tier1_auto_safe",
+            "auto_action": "auto_execute" if ap_on else "suggest",
+            "reason": "closeout_tier1_auto_safe" if ap_on else "closeout_interactive_suggest",
+        }
+
+    if cat in {"ready_quick_win", "open_followon", "fast_filed"}:
+        if bool(autopilot_enabled) and bool(autopilot_tier2_allowed):
+            return {
+                "allowed": True,
+                "tier": "tier2_policy_bounded",
+                "auto_action": "auto_execute",
+                "reason": "tier2_policy_bounded_auto",
+            }
+        return {
+            "allowed": True,
+            "tier": "tier3_human_approval",
+            "auto_action": "suggest",
+            "reason": "tier2_requires_autopilot_policy",
+        }
+
+    return {
+        "allowed": True,
+        "tier": "tier3_human_approval",
+        "auto_action": "escalate_human",
+        "reason": "unknown_category_fail_closed",
+    }
+
+
+def _read_epic_meta_dict(epic: Any, epic_mod: Any) -> dict[str, Any]:
+    epic_md = epic.eos / "EPIC.md"
+    if not epic_md.is_file() or epic_md.is_symlink():
+        return {}
+    try:
+        fm_text, _body, _n = epic_mod.split_front_matter(epic_md.read_text(encoding="utf-8", errors="replace"))
+        meta = cns_config.yaml_safe_load(fm_text or "") or {}
+        return dict(meta) if isinstance(meta, dict) else {}
+    except Exception:
+        return {}
+
+
+def _extract_epic_title(epic: Any, epic_meta: dict[str, Any], epic_mod: Any) -> str:
+    title = str(epic_meta.get("title") or "").strip()
+    if title:
+        return title
+    epic_md = epic.eos / "EPIC.md"
+    if epic_md.is_file() and not epic_md.is_symlink():
+        try:
+            _fm, body, _n = epic_mod.split_front_matter(epic_md.read_text(encoding="utf-8", errors="replace"))
+            for line in body.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("# "):
+                    return stripped[2:].strip()
+        except Exception:
+            pass
+    return str(epic.name)
+
+
+def _discover_epics_and_streams_for_audit(
+    root: Path,
+    epic_mod: Any,
+    *,
+    configured_streams: list[dict[str, Any]],
+    exclude_private: bool,
+) -> list[Any]:
+    epics_by_root: dict[Path, Any] = {}
+
+    for ep in _discover_all_epics(root, epic_mod):
+        epics_by_root[Path(ep.root).resolve()] = ep
+
+    def _try_register_epic_dir(cand: Path) -> None:
+        try:
+            if cand.is_symlink():
+                return
+            resolved = cand.resolve()
+        except OSError:
+            return
+        if not resolved.is_relative_to(root) or resolved in epics_by_root:
+            return
+        meta_dir = next(
+            (m for m in (resolved / "_cns", resolved / "_eos") if (m / "EPIC.md").is_file() and (m / "work").is_dir()),
+            None,
+        )
+        if meta_dir is None or meta_dir.is_symlink():
+            return
+        try:
+            ep = epic_mod.load_epic(resolved)
+            epics_by_root[Path(ep.root).resolve()] = ep
+        except Exception:
+            pass
+
+    def _walk_stream_base(base: Path, *, max_depth: int = 3) -> None:
+        if not base.is_dir() or base.is_symlink():
+            return
+        try:
+            base_res = base.resolve()
+        except OSError:
+            return
+        if not base_res.is_relative_to(root):
+            return
+        _try_register_epic_dir(base_res)
+        base_depth = len(base_res.parts)
+        for dirpath, dirnames, _files in os.walk(base_res, followlinks=False):
+            cur = Path(dirpath)
+            if cur.is_symlink():
+                dirnames[:] = []
+                continue
+            depth = len(cur.parts) - base_depth
+            if (cur / "_cns" / "EPIC.md").is_file() or (cur / "_eos" / "EPIC.md").is_file():
+                _try_register_epic_dir(cur)
+                dirnames[:] = []
+                continue
+            if depth >= max_depth:
+                dirnames[:] = []
+                continue
+            dirnames[:] = sorted(
+                d
+                for d in dirnames
+                if d not in ("_cns", "_eos", ".git", "node_modules", "__pycache__")
+                and not (cur / d).is_symlink()
+            )
+
+    for st in configured_streams:
+        if not isinstance(st, dict):
+            continue
+        if exclude_private and bool(st.get("private", False)):
+            continue
+        raw_paths: list[str] = []
+        if st.get("path"):
+            raw_paths.append(str(st["path"]))
+        if isinstance(st.get("paths"), (list, tuple)):
+            raw_paths.extend(str(p) for p in st["paths"] if p)
+        for raw_p in raw_paths:
+            clean_p = raw_p.strip().replace("\\", "/")
+            if not clean_p or "\x00" in clean_p or clean_p.startswith("/") or clean_p.startswith("~") or ".." in Path(clean_p).parts:
+                continue
+            _walk_stream_base(root / clean_p, max_depth=3)
+
+    extra_bases: list[str] = ["specs/STREAMS", "specs/streams", "specs/DEFERRED"]
+    if not exclude_private:
+        extra_bases.extend([
+            ".cns-local/streams",
+            ".eos-local/streams",
+            ".cns-local/private",
+            ".eos-local/private",
+            "internal/private",
+            "internal/founder-private",
+        ])
+    for rel_base in extra_bases:
+        _walk_stream_base(root / rel_base, max_depth=3)
+
+    return sorted(epics_by_root.values(), key=lambda e: (e.name, str(e.root)))
+
+
+def _normalize_item_review_status(card: Any) -> str:
+    raw = str(card.opt("review_status") or "").strip().lower()
+    if raw in ("draft", "reviewed", "unreviewed"):
+        return raw
+    if card.status == "done" and (card.lst("evidence") or card.evidence_hashes):
+        return "reviewed"
+    return "unreviewed"
+
+
+def _normalize_item_visibility(
+    *,
+    ep_is_priv: bool,
+    card: Any | None = None,
+    raw_vis: Any = None,
+) -> str:
+    cand = raw_vis if raw_vis is not None else (card.opt("visibility") if card is not None else None)
+    if cand is not None and str(cand).strip():
+        try:
+            norm = cns_privacy.normalize_visibility(cand)
+            if ep_is_priv and norm == "public":
+                return "local_private"
+            return norm
+        except ValueError:
+            pass
+    return "local_private" if ep_is_priv else "public"
+
+
+def _normalize_card_severity(card: Any, epic_mod: Any) -> str:
+    sev = epic_mod.bug_severity(card)
+    if sev in ("P0", "P1", "P2", "P3"):
+        return sev
+    raw = str(card.opt("severity") or "").strip().upper()
+    if raw in ("P0", "P1", "P2", "P3"):
+        return raw
+    return "P2"
+
+
+def _is_card_quarantined_for_audit(
+    card: Any,
+    *,
+    epic_root: Path,
+    repo_root: Path,
+    epic_meta: dict[str, Any],
+    epic_mod: Any,
+    epic_cache: dict[str, tuple[dict[str, Any], bool, bool]],
+) -> bool:
+    if card.meta.get("quarantine") is True:
+        return True
+    ep_kind = str(epic_meta.get("kind") or "").strip().lower()
+    ep_id = str(epic_meta.get("id") or "").strip().lower()
+    is_inbox_card = (
+        str(card.id or "").strip().upper().startswith("INB-")
+        or str(card.stage or "").strip().upper() == "INB"
+        or ep_kind == "triage_inbox"
+        or ep_id == "inbox"
+    )
+    if is_inbox_card and card.meta.get("human_promoted") is not True:
+        return True
+    eval_fn = getattr(epic_mod, "_evaluate_card_quarantine_for_worker", None)
+    if callable(eval_fn):
+        try:
+            q_decision, _q_info = eval_fn(
+                card,
+                epic_root=epic_root,
+                repo_root=repo_root,
+                epic_cache=epic_cache,
+            )
+            if q_decision != "allow_dispatch":
+                return True
+        except Exception:
+            return True
+    return False
+
+
+def _audit_item_sort_key(item: dict[str, Any], priority: int | None = None) -> tuple[int, int, str, str, str]:
+    sev_rank = _NEXT_BATCH_SEVERITY_RANK.get(str(item.get("severity") or "P2").upper(), 2)
+    prio_rank = priority if priority is not None else 999999
+    return (
+        sev_rank,
+        prio_rank,
+        str(item.get("epic") or ""),
+        str(item.get("id") or ""),
+        str(item.get("uid") or ""),
+    )
+
+
+def build_next_batch_audit(
+    repo_root: Path | str,
+    *,
+    limit: int = 20,
+    mode: str = "interactive",
+    exclude_private: bool = False,
+    include_planned_epics: bool = True,
+    autopilot_tier2_allowed: bool = False,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Build a deterministic, offline 6-bucket next-batch triage audit for ``repo_root``.
+
+    Scans all repository epics/streams (respecting ``cns_privacy`` boundaries when
+    ``exclude_private=True``) and open follow-ons (via ``cns_followon.list_followons``),
+    classifies every actionable item through ``classify_next_batch_tier()``, and
+    returns a JSON-serializable summary, bucketed items, and an Autopilot plan.
+    """
+    em = _resolve_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+
+    norm_mode = str(mode or "interactive").strip().lower()
+    if norm_mode not in ("interactive", "autopilot"):
+        raise ValueError(f"Invalid next-batch mode {mode!r}; expected 'interactive' or 'autopilot'")
+    autopilot_enabled = norm_mode == "autopilot"
+    eff_limit = max(0, int(limit))
+
+    policy = cns_privacy.load_privacy_policy(root)
+    configured_streams = cns_privacy._load_all_configured_streams(root)
+    epics = _discover_epics_and_streams_for_audit(
+        root,
+        em,
+        configured_streams=configured_streams,
+        exclude_private=bool(exclude_private),
+    )
+
+    quarantine_epic_cache: dict[str, tuple[dict[str, Any], bool, bool]] = {}
+
+    raw_buckets: dict[str, list[tuple[tuple[int, int, str, str, str], dict[str, Any]]]] = {
+        key: [] for key in _NEXT_BATCH_BUCKET_ORDER
+    }
+
+    def _build_entry(
+        *,
+        item_id: str,
+        uid: str,
+        epic_name: str,
+        title: str,
+        category: str,
+        severity: str,
+        status: str,
+        review_status: str,
+        quarantine: bool,
+        visibility: str,
+        is_private: bool,
+        has_decision_gate: bool,
+        recommended_action: str,
+        recommended_cmd: str,
+        priority: int | None = None,
+    ) -> tuple[tuple[int, int, str, str, str], dict[str, Any]] | None:
+        cls = classify_next_batch_tier(
+            category=category,
+            is_quarantined=quarantine,
+            is_private=is_private,
+            exclude_private=bool(exclude_private),
+            has_decision_gate=has_decision_gate,
+            autopilot_enabled=autopilot_enabled,
+            autopilot_tier2_allowed=bool(autopilot_tier2_allowed),
+        )
+        if not cls["allowed"]:
+            return None
+        entry = {
+            "id": item_id,
+            "uid": uid,
+            "epic": epic_name,
+            "title": title,
+            "category": category,
+            "severity": severity,
+            "status": status,
+            "review_status": review_status,
+            "quarantine": bool(quarantine),
+            "visibility": visibility,
+            "autopilot_tier": cls["tier"],
+            "auto_action": cls["auto_action"],
+            "recommended_action": recommended_action,
+            "recommended_cmd": recommended_cmd,
+        }
+        return _audit_item_sort_key(entry, priority=priority), entry
+
+    for ep in epics:
+        ep_is_priv = _is_epic_in_private_partition(
+            ep,
+            repo_root=root,
+            policy=policy,
+            configured_streams=configured_streams,
+        )
+        if exclude_private and ep_is_priv:
+            continue
+
+        ep_meta = _read_epic_meta_dict(ep, em)
+        ep_status = str(ep_meta.get("status") or "").strip().lower()
+        ep_kind = str(ep_meta.get("kind") or "").strip().lower()
+        ep_stream = str(ep_meta.get("stream") or "").strip().lower()
+        ep_title = _extract_epic_title(ep, ep_meta, em)
+        cards, _errs = em.load_cards(ep)
+        follow_map: dict[str, str | None] | None = None
+        moved_follow_fn = getattr(em, "moved_follow", None)
+        if callable(moved_follow_fn):
+            try:
+                follow_map = moved_follow_fn(ep, cards)
+            except Exception:
+                follow_map = None
+
+        visible_cards: dict[str, Any] = {}
+        for cid, c in cards.items():
+            if c.error:
+                continue
+            if c.meta.get("archived") is True or c.meta.get("trashed") is True:
+                continue
+            c_is_priv = _is_card_in_private_partition(
+                ep_is_priv,
+                c,
+                policy=policy,
+                repo_root=root,
+            )
+            if exclude_private and c_is_priv:
+                continue
+            visible_cards[cid] = (c, c_is_priv)
+
+        open_card_count = sum(
+            1
+            for c, _cp in visible_cards.values()
+            if c.status in ("open", "todo", "in_progress", "blocked")
+        )
+        done_card_count = sum(1 for c, _cp in visible_cards.values() if c.status == "done")
+
+        is_standing_inbox = (
+            ep_kind in ("triage_inbox", "standing_stream")
+            or ep_stream == "inbox"
+            or ep.name.lower() == "inbox"
+        )
+        if ep_status == "active" and not is_standing_inbox and done_card_count >= 1 and open_card_count == 0:
+            ep_vis = _normalize_item_visibility(ep_is_priv=ep_is_priv, raw_vis=ep_meta.get("visibility"))
+            built = _build_entry(
+                item_id=ep.name,
+                uid=ep.name,
+                epic_name=ep.name,
+                title=ep_title,
+                category="closeout_candidate",
+                severity="P2",
+                status=ep_status,
+                review_status="reviewed",
+                quarantine=False,
+                visibility=ep_vis,
+                is_private=ep_is_priv,
+                has_decision_gate=False,
+                recommended_action=f"Close out completed epic {ep.name} ({done_card_count} done, 0 open)",
+                recommended_cmd=f"cns release --epic {ep.name}",
+            )
+            if built is not None:
+                raw_buckets["closeout_candidates"].append(built)
+
+        is_bug_or_inbox_epic = (
+            ep_kind in ("triage_inbox", "inbox", "bugs")
+            or ep_stream in ("inbox", "bugs")
+            or "inbox" in ep.name.lower()
+            or "bug" in ep.name.lower()
+        )
+
+        for cid, (c, c_is_priv) in visible_cards.items():
+            if c.status in ("moved", "dropped"):
+                continue
+            uid = f"{ep.name}/{c.id}"
+            sev = _normalize_card_severity(c, em)
+            prio = em.card_priority(c)
+            rev_status = _normalize_item_review_status(c)
+            vis = _normalize_item_visibility(ep_is_priv=ep_is_priv or c_is_priv, card=c)
+            is_open_status = c.status in em.OPEN_STATUSES or c.status == "open"
+
+            is_quarantined = is_open_status and _is_card_quarantined_for_audit(
+                c,
+                epic_root=ep.root,
+                repo_root=root,
+                epic_meta=ep_meta,
+                epic_mod=em,
+                epic_cache=quarantine_epic_cache,
+            )
+
+            awaiting_val = bool(
+                c.opt("awaiting")
+                or c.opt("awaiting_kind")
+                or c.meta.get("awaiting_human") is True
+            )
+            decision_blocked = False
+            if is_open_status and not is_quarantined:
+                try:
+                    blocking = em._card_blocking_decisions_safe(
+                        c,
+                        repo_root=root,
+                        epic_root=ep.root,
+                        all_cards=cards,
+                    )
+                    decision_blocked = bool(blocking)
+                except Exception:
+                    decision_blocked = True
+
+            if is_quarantined:
+                built = _build_entry(
+                    item_id=c.id,
+                    uid=uid,
+                    epic_name=ep.name,
+                    title=c.title,
+                    category="quarantined_intake",
+                    severity=sev,
+                    status=c.status,
+                    review_status=rev_status,
+                    quarantine=True,
+                    visibility=vis,
+                    is_private=c_is_priv,
+                    has_decision_gate=True,
+                    recommended_action="Review and triage quarantined intake item (promote, route, or drop)",
+                    recommended_cmd=f"cns intake triage {c.id}",
+                    priority=prio,
+                )
+                if built is not None:
+                    raw_buckets["quarantined_intake"].append(built)
+                continue
+
+            is_blocked_or_awaiting = c.status == "blocked" or awaiting_val or decision_blocked
+            is_fast_filed = c.meta.get("fast_filed") is True
+
+            if is_fast_filed and is_open_status and not is_blocked_or_awaiting:
+                built = _build_entry(
+                    item_id=c.id,
+                    uid=uid,
+                    epic_name=ep.name,
+                    title=c.title,
+                    category="fast_filed",
+                    severity=sev,
+                    status=c.status,
+                    review_status=rev_status,
+                    quarantine=False,
+                    visibility=vis,
+                    is_private=c_is_priv,
+                    has_decision_gate=(rev_status == "draft"),
+                    recommended_action="Complete triage (add Acceptance/spec/owns_paths and clear fast_filed)",
+                    recommended_cmd=f"cns triage {c.id} --epic {ep.name}",
+                    priority=prio,
+                )
+                if built is not None:
+                    raw_buckets["fast_filed"].append(built)
+                continue
+
+            if (is_open_status and is_blocked_or_awaiting) or rev_status == "draft":
+                if rev_status == "draft" and not is_blocked_or_awaiting:
+                    rec_action = "Review draft working note/card and mark reviewed"
+                    rec_cmd = f"cns review {c.id} --epic {ep.name}"
+                elif awaiting_val or decision_blocked:
+                    rec_action = "Resolve human wait or pending decision gate"
+                    rec_cmd = f"cns status {c.id} --epic {ep.name}"
+                else:
+                    rec_action = "Unblock card or resolve dependency"
+                    rec_cmd = f"cns status {c.id} --epic {ep.name}"
+                built = _build_entry(
+                    item_id=c.id,
+                    uid=uid,
+                    epic_name=ep.name,
+                    title=c.title,
+                    category="draft_or_blocked",
+                    severity=sev,
+                    status=c.status,
+                    review_status=rev_status,
+                    quarantine=False,
+                    visibility=vis,
+                    is_private=c_is_priv,
+                    has_decision_gate=True,
+                    recommended_action=rec_action,
+                    recommended_cmd=rec_cmd,
+                    priority=prio,
+                )
+                if built is not None:
+                    raw_buckets["needs_review_or_blocked"].append(built)
+                continue
+
+            if c.status != "todo":
+                continue
+            if em.is_ledger_card(c, repo_root=root) or em.is_card_held(c):
+                continue
+            if not all(em.dep_done(cards, d, follow_map) for d in c.deps):
+                continue
+
+            is_quick_win = is_bug_or_inbox_epic or em.is_bug_card(c) or open_card_count <= 3
+            if is_quick_win:
+                built = _build_entry(
+                    item_id=c.id,
+                    uid=uid,
+                    epic_name=ep.name,
+                    title=c.title,
+                    category="ready_quick_win",
+                    severity=sev,
+                    status=c.status,
+                    review_status=rev_status,
+                    quarantine=False,
+                    visibility=vis,
+                    is_private=c_is_priv,
+                    has_decision_gate=False,
+                    recommended_action="Claim and execute ready quick-win card",
+                    recommended_cmd=f"cns claim {c.id} --epic {ep.name}",
+                    priority=prio,
+                )
+                if built is not None:
+                    raw_buckets["ready_quick_wins"].append(built)
+            elif include_planned_epics:
+                built = _build_entry(
+                    item_id=c.id,
+                    uid=uid,
+                    epic_name=ep.name,
+                    title=c.title,
+                    category="planned_epic",
+                    severity=sev,
+                    status=c.status,
+                    review_status=rev_status,
+                    quarantine=False,
+                    visibility=vis,
+                    is_private=c_is_priv,
+                    has_decision_gate=False,
+                    recommended_action="Review or claim card in larger planned epic",
+                    recommended_cmd=f"cns claim {c.id} --epic {ep.name}",
+                    priority=prio,
+                )
+                if built is not None:
+                    raw_buckets["planned_epics"].append(built)
+
+    if cns_followon is not None and hasattr(cns_followon, "list_followons"):
+        try:
+            open_fos = cns_followon.list_followons(
+                root,
+                status="open",
+                exclude_private=bool(exclude_private),
+            )
+        except Exception:
+            open_fos = []
+        for fo in open_fos:
+            fo_id = str(fo.get("id") or "").strip()
+            if not fo_id:
+                continue
+            fo_vis = _normalize_item_visibility(ep_is_priv=False, raw_vis=fo.get("visibility") or "public")
+            fo_is_priv = fo_vis != "public"
+            fo_trust = str(fo.get("trust_tier") or "local_self").strip().lower()
+            fo_quarantine = fo_trust in ("untrusted_external", "untrusted_runner_stdout")
+            fo_kind = str(fo.get("kind") or "implied").strip().lower()
+            fo_has_gate = fo_kind == "decision" or bool(fo.get("touches_protected_path"))
+            fo_sev = str(fo.get("severity") or "P2").strip().upper()
+            if fo_sev not in ("P0", "P1", "P2", "P3"):
+                fo_sev = "P2"
+            fo_epic = str(fo.get("source_epic") or fo.get("unblocks_stream") or "followons").strip() or "followons"
+            if fo_has_gate:
+                rec_action = "Resolve human decision follow-on"
+                rec_cmd = f"cns followons resolve {fo_id}"
+            else:
+                rec_action = "Triage open follow-on (promote to card, answer, or drop)"
+                rec_cmd = f"cns followons promote {fo_id} --to-epic {fo_epic}"
+            built = _build_entry(
+                item_id=fo_id,
+                uid=fo_id,
+                epic_name=fo_epic,
+                title=str(fo.get("title") or fo_id),
+                category="open_followon",
+                severity=fo_sev,
+                status=str(fo.get("status") or "open"),
+                review_status="unreviewed",
+                quarantine=fo_quarantine,
+                visibility=fo_vis,
+                is_private=fo_is_priv,
+                has_decision_gate=fo_has_gate,
+                recommended_action=rec_action,
+                recommended_cmd=rec_cmd,
+            )
+            if built is not None:
+                raw_buckets["open_followons"].append(built)
+
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    full_counts: dict[str, int] = {}
+    tier_counts = {
+        "tier1_auto_safe": 0,
+        "tier2_policy_bounded": 0,
+        "tier3_human_approval": 0,
+    }
+    truncated = False
+
+    for bkey in _NEXT_BATCH_BUCKET_ORDER:
+        sorted_pairs = sorted(raw_buckets[bkey], key=lambda pair: pair[0])
+        full_items = [pair[1] for pair in sorted_pairs]
+        full_counts[bkey] = len(full_items)
+        for item in full_items:
+            t = item["autopilot_tier"]
+            if t in tier_counts:
+                tier_counts[t] += 1
+        if len(full_items) > eff_limit:
+            truncated = True
+        buckets[bkey] = full_items[:eff_limit]
+
+    autopilot_plan: dict[str, list[dict[str, Any]]] = {
+        "auto_safe": [],
+        "policy_bounded": [],
+        "escalate_human": [],
+    }
+    for bkey in _NEXT_BATCH_BUCKET_ORDER:
+        for item in buckets[bkey]:
+            tier = item["autopilot_tier"]
+            if tier == "tier1_auto_safe":
+                autopilot_plan["auto_safe"].append(item)
+            elif tier == "tier2_policy_bounded":
+                autopilot_plan["policy_bounded"].append(item)
+            else:
+                autopilot_plan["escalate_human"].append(item)
+
+    total_actionable = sum(full_counts.values())
+    summary: dict[str, int] = {
+        "quarantined_intake": full_counts["quarantined_intake"],
+        "fast_filed": full_counts["fast_filed"],
+        "open_followons": full_counts["open_followons"],
+        "closeout_candidates": full_counts["closeout_candidates"],
+        "needs_review_or_blocked": full_counts["needs_review_or_blocked"],
+        "ready_quick_wins": full_counts["ready_quick_wins"],
+        "planned_epics": full_counts["planned_epics"],
+        "total_actionable": total_actionable,
+        "tier1_count": tier_counts["tier1_auto_safe"],
+        "tier2_count": tier_counts["tier2_policy_bounded"],
+        "tier3_count": tier_counts["tier3_human_approval"],
+    }
+
+    return {
+        "schema_version": 1,
+        "mode": norm_mode,
+        "exclude_private": bool(exclude_private),
+        "include_planned_epics": bool(include_planned_epics),
+        "autopilot_tier2_allowed": bool(autopilot_tier2_allowed),
+        "limit": eff_limit,
+        "truncated": truncated,
+        "summary": summary,
+        "buckets": buckets,
+        "autopilot_plan": autopilot_plan,
+    }
+
+
+def format_next_batch_audit(audit: dict[str, Any]) -> str:
+    """Render a crisp, plain-English terminal summary from ``build_next_batch_audit()``."""
+    summary = audit.get("summary") if isinstance(audit.get("summary"), dict) else {}
+    buckets = audit.get("buckets") if isinstance(audit.get("buckets"), dict) else {}
+    mode = str(audit.get("mode") or "interactive")
+    exclude_private = bool(audit.get("exclude_private", False))
+    total = int(summary.get("total_actionable", 0) or 0)
+    t1 = int(summary.get("tier1_count", 0) or 0)
+    t2 = int(summary.get("tier2_count", 0) or 0)
+    t3 = int(summary.get("tier3_count", 0) or 0)
+
+    priv_note = " | privacy=public-only" if exclude_private else ""
+    lines: list[str] = [
+        f"Next-Batch Triage Audit ({total} actionable | mode={mode}{priv_note})",
+        f"Policy Tiers: Tier-1 Auto-Safe={t1}, Tier-2 Policy-Bounded={t2}, Tier-3 Human Approval={t3}",
+    ]
+
+    if total == 0:
+        lines.append("Backlog is clear — nothing awaiting triage, closeout, or dispatch.")
+        return "\n".join(lines)
+
+    for bkey in _NEXT_BATCH_BUCKET_ORDER:
+        items = buckets.get(bkey) or []
+        full_count = int(summary.get(bkey, len(items)) or 0)
+        if not items and full_count == 0:
+            continue
+        label = _NEXT_BATCH_BUCKET_LABELS.get(bkey, bkey)
+        lines.append("")
+        shown_note = f" (showing {len(items)} of {full_count})" if full_count > len(items) else ""
+        lines.append(f"## {label} [{full_count}]{shown_note}")
+        for it in items:
+            uid = str(it.get("uid") or it.get("id") or "")
+            title = str(it.get("title") or "").strip()
+            sev = str(it.get("severity") or "P2")
+            tier = str(it.get("autopilot_tier") or "tier3_human_approval")
+            action = str(it.get("auto_action") or "suggest")
+            cmd = str(it.get("recommended_cmd") or "").strip()
+            q_tag = " [QUARANTINED]" if it.get("quarantine") else ""
+            lines.append(f"  - [{sev}] {uid}{q_tag} — {title} ({tier}, {action})")
+            if cmd:
+                lines.append(f"      $ {cmd}")
+
+    if audit.get("truncated"):
+        lines.append("")
+        lines.append(f"Note: some buckets were capped at limit={audit.get('limit')}.")
+
+    return "\n".join(lines)
+
+
 __all__ = [
     "BACKLOG_PROMOTION_GATE_VERDICTS",
+    "NEXT_BATCH_TIERS",
     "audit_backlog_reconciliation",
+    "build_next_batch_audit",
+    "classify_next_batch_tier",
     "doctor_backlog_findings",
     "evaluate_backlog_promotion_gate",
+    "format_next_batch_audit",
     "promote_card",
     "validate_epic_promotion_links",
 ]
