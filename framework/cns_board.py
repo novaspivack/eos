@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import copy
+import errno
 import fnmatch
 import functools
 import getpass
@@ -4596,6 +4597,58 @@ def trigger_kill_switch(
                 "source": "autopilot_journal",
             })
 
+        # Cross-check .cns-local/chains/*.state.json active PGIDs lock-free outside board_lock,
+        # verifying exclusive .pidlock liveness (immune to OS PID reuse).
+        for c_item in _collect_chain_active_targets(root):
+            c_agent = str(c_item.get("agent") or "chain-stream")
+            c_key = str(c_item.get("key") or f"chain:{c_agent}")
+            c_pid = c_item.get("pid")
+            c_pgid = c_item.get("pgid")
+            c_host = str(c_item.get("host") or "").strip().split(".", 1)[0]
+            valid_c_pid = isinstance(c_pid, int) and not isinstance(c_pid, bool)
+            valid_c_pgid = isinstance(c_pgid, int) and not isinstance(c_pgid, bool)
+            c_skip: str | None = None
+            if c_host and c_host != local_host:
+                c_skip = "remote_host_chain"
+            elif not c_item.get("pidlock_held"):
+                c_skip = "pidlock_not_held"
+            elif not valid_c_pid or not valid_c_pgid:
+                c_skip = "missing_pid_or_pgid"
+            elif c_pid <= 1 or c_pgid <= 1:
+                c_skip = "protected_system_pid_or_pgid"
+            elif c_pid == self_pid or c_pid == parent_pid:
+                c_skip = "protected_self_or_parent_pid"
+            elif (self_pgid is not None and c_pgid == self_pgid) or (
+                parent_pgid is not None and c_pgid == parent_pgid
+            ):
+                c_skip = "protected_self_or_parent_pgid"
+            if c_skip is not None:
+                skipped_unmanaged.append({
+                    "key": c_key,
+                    "agent": c_agent,
+                    "chain_id": c_item.get("chain_id"),
+                    "stream_id": c_item.get("stream_id"),
+                    "pid": c_pid if valid_c_pid else None,
+                    "pgid": c_pgid if valid_c_pgid else None,
+                    "managed_by_autopilot": True,
+                    "source": "cns_chain",
+                    "reason": c_skip,
+                })
+                continue
+            pair = (int(c_pgid), int(c_pid))
+            if pair in seen_pgid_pid:
+                continue
+            seen_pgid_pid.add(pair)
+            targets_by_pgid.setdefault(int(c_pgid), []).append({
+                "key": c_key,
+                "agent": c_agent,
+                "chain_id": c_item.get("chain_id"),
+                "stream_id": c_item.get("stream_id"),
+                "pid": int(c_pid),
+                "pgid": int(c_pgid),
+                "source": "cns_chain",
+            })
+
         pending_pgids: dict[int, list[dict[str, Any]]] = {}
         if hasattr(os, "killpg"):
             for pgid, items in targets_by_pgid.items():
@@ -4618,7 +4671,8 @@ def trigger_kill_switch(
                         })
 
         if pending_pgids:
-            deadline = time.monotonic() + eff_grace
+            wait_budget = max(0.05, eff_grace - 0.35) if eff_grace >= 1.0 else eff_grace
+            deadline = min(time.monotonic() + eff_grace, t_start + wait_budget)
             while pending_pgids:
                 for pgid in list(pending_pgids.keys()):
                     items = pending_pgids[pgid]
@@ -4746,6 +4800,129 @@ def _collect_autopilot_journal_active_targets(root: Path) -> list[dict[str, Any]
             "pid": cand_pid,
             "pgid": cand_pgid,
         })
+    return out
+
+
+def _is_chain_pidlock_held(locks_dir: Path, raw_pidlock_path: str, resolved_root: Path) -> bool:
+    """Probe whether a chain stream ``.pidlock`` is currently held by a live trampoline (PID-reuse immune)."""
+    raw = str(raw_pidlock_path or "").strip()
+    if not raw or "\x00" in raw:
+        return False
+    p = Path(raw)
+    if not p.is_absolute():
+        return False
+    try:
+        if p.is_symlink() or not p.is_file():
+            return False
+        resolved_locks = Path(os.path.realpath(str(locks_dir)))
+        resolved_p = Path(os.path.realpath(str(p)))
+        if not resolved_p.is_relative_to(resolved_root) or not resolved_p.is_relative_to(resolved_locks):
+            return False
+    except OSError:
+        return False
+    if _fcntl is None:
+        return True
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(p), flags)
+    except OSError:
+        return False
+    try:
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                return True
+            return False
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return False
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _collect_chain_active_targets(root: Path) -> list[dict[str, Any]]:
+    """Read active ``.cns-local/chains/*.state.json`` PGIDs lock-free via ``O_NOFOLLOW``."""
+    cns_local = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+    if cns_local.is_symlink() or not cns_local.is_dir():
+        return []
+    chains_dir = cns_local / "chains"
+    if chains_dir.is_symlink() or not chains_dir.is_dir():
+        return []
+    locks_dir = chains_dir / "locks"
+    try:
+        resolved_root = Path(os.path.realpath(str(root)))
+        resolved_chains = Path(os.path.realpath(str(chains_dir)))
+        if not resolved_chains.is_relative_to(resolved_root):
+            return []
+    except OSError:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for state_path in sorted(chains_dir.glob("*.state.json")):
+        if state_path.is_symlink() or not state_path.is_file():
+            continue
+        try:
+            resolved_sp = Path(os.path.realpath(str(state_path)))
+            if not resolved_sp.is_relative_to(resolved_chains):
+                continue
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(str(state_path), flags)
+            try:
+                raw = os.read(fd, 4 * 1024 * 1024).decode("utf-8", errors="replace")
+            finally:
+                os.close(fd)
+            doc = json.loads(raw) if raw.strip() else {}
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        chain_id = str(doc.get("chain_id") or state_path.name[: -len(".state.json")]).strip()
+        streams = doc.get("streams")
+        if not isinstance(streams, dict):
+            continue
+        for stream_id, srec in sorted(streams.items()):
+            if not isinstance(srec, dict):
+                continue
+            st = str(srec.get("status") or "").strip().lower()
+            if st not in ("launching", "running"):
+                continue
+            pid = srec.get("pid")
+            pgid = srec.get("pgid")
+            host = str(srec.get("host") or "").strip()
+            pidlock_path = str(srec.get("pidlock_path") or "").strip()
+            run_id = str(srec.get("run_id") or "").strip()
+            cand_pid = pid if (isinstance(pid, int) and not isinstance(pid, bool) and pid > 1) else None
+            cand_pgid = pgid if (isinstance(pgid, int) and not isinstance(pgid, bool) and pgid > 1) else None
+            if cand_pgid is None and cand_pid is not None and hasattr(os, "getpgid"):
+                try:
+                    cand_pgid = os.getpgid(cand_pid)
+                except OSError:
+                    cand_pgid = None
+            pidlock_held = (
+                _is_chain_pidlock_held(locks_dir, pidlock_path, resolved_root)
+                if (pidlock_path and locks_dir.is_dir() and not locks_dir.is_symlink())
+                else False
+            )
+            out.append({
+                "key": f"chain:{chain_id}/{stream_id}",
+                "chain_id": chain_id,
+                "stream_id": str(stream_id),
+                "run_id": run_id,
+                "agent": f"chain:{chain_id}/{stream_id}",
+                "host": host,
+                "pid": cand_pid,
+                "pgid": cand_pgid,
+                "pidlock_path": pidlock_path,
+                "pidlock_held": pidlock_held,
+            })
     return out
 
 

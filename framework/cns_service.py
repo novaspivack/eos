@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 from typing import Any, Callable, Mapping, Sequence
+import warnings
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as _xml_escape
 
@@ -54,10 +55,10 @@ except ImportError:  # pragma: no cover - package-relative fallback
 
 
 VALID_SERVICE_OSES: tuple[str, ...] = ("macos", "linux", "windows")
-VALID_SERVICES: tuple[str, ...] = ("watcher", "reflex", "dashboard", "mcp_http")
+VALID_SERVICES: tuple[str, ...] = ("watcher", "reflex", "dashboard", "mcp_http", "chain")
 DEFAULT_ONBOARD_SERVICES: tuple[str, ...] = ("watcher", "reflex", "dashboard")
 LONG_RUNNING_SERVICES: frozenset[str] = frozenset({"dashboard", "mcp_http"})
-PERIODIC_SERVICES: frozenset[str] = frozenset({"watcher", "reflex"})
+PERIODIC_SERVICES: frozenset[str] = frozenset({"watcher", "reflex", "chain"})
 VALID_MCP_HTTP_PROFILES: tuple[str, ...] = ("readonly", "owner_readonly", "inbox_only", "cos", "full")
 
 SERVICE_ALIASES: dict[str, str] = {
@@ -66,6 +67,9 @@ SERVICE_ALIASES: dict[str, str] = {
     "inbox-watcher": "watcher",
     "waker": "reflex",
     "autopilot-reflex": "reflex",
+    "chains": "chain",
+    "chain-watcher": "chain",
+    "chain_watcher": "chain",
     "mcp-http": "mcp_http",
     "mcp_http": "mcp_http",
     "mcp": "mcp_http",
@@ -74,6 +78,7 @@ SERVICE_ALIASES: dict[str, str] = {
 MACOS_SERVICE_LABELS: dict[str, str] = {
     "watcher": "ai.swarmcns.watcher",
     "reflex": "ai.swarmcns.reflex",
+    "chain": "ai.swarmcns.chain",
     "dashboard": "ai.swarmcns.dashboard",
     "mcp_http": "ai.swarmcns.mcp-http",
 }
@@ -81,6 +86,7 @@ MACOS_SERVICE_LABELS: dict[str, str] = {
 LINUX_UNIT_NAMES: dict[str, str] = {
     "watcher": "cns-watcher",
     "reflex": "cns-reflex",
+    "chain": "cns-chain",
     "dashboard": "cns-dashboard",
     "mcp_http": "cns-mcp-http",
 }
@@ -88,6 +94,7 @@ LINUX_UNIT_NAMES: dict[str, str] = {
 WINDOWS_TASK_NAMES: dict[str, str] = {
     "watcher": "SwarmCNS-Watcher",
     "reflex": "SwarmCNS-Reflex",
+    "chain": "SwarmCNS-Chain",
     "dashboard": "SwarmCNS-Dashboard",
     "mcp_http": "SwarmCNS-MCP-HTTP",
 }
@@ -95,6 +102,7 @@ WINDOWS_TASK_NAMES: dict[str, str] = {
 SERVICE_DESCRIPTIONS: dict[str, str] = {
     "watcher": "SwarmCNS Inbox & Email Bridge Periodic Watcher",
     "reflex": "SwarmCNS $0 Autopilot Reactive Reflex Waker",
+    "chain": "SwarmCNS $0 Background Chain Watcher",
     "dashboard": "SwarmCNS Local Loopback Dashboard Server",
     "mcp_http": "SwarmCNS Loopback Streamable-HTTP MCP Server",
 }
@@ -307,7 +315,11 @@ def _resolve_portable_eos_command(
             if home_dir is not None
             else _is_ephemeral_path(str(global_bin))
         )
-        if global_bin.is_file() and not global_bin.is_symlink() and not is_bad_global:
+        try:
+            is_regular_bin = global_bin.is_file() and not global_bin.is_symlink()
+        except OSError:
+            is_regular_bin = False
+        if is_regular_bin and not is_bad_global:
             return [str(global_bin)]
 
     for exe_name in ("cns", "eos"):
@@ -376,6 +388,8 @@ def _service_subcommand_argv(
         return ["intake", "watch-email", "--once"]
     if service == "reflex":
         return ["reflex", "tick"]
+    if service == "chain":
+        return ["chain", "tick", "--all", "--json"]
     if service == "dashboard":
         clean_port = _validate_port(port, label="dashboard port")
         return ["site", "serve", "--writable", "--port", str(clean_port)]
@@ -446,6 +460,9 @@ def _render_macos_plist(
     else:
         plist_obj["KeepAlive"] = False
         plist_obj["StartInterval"] = int(interval_seconds)
+        if service == "chain":
+            # Detached chain trampolines must survive short-lived periodic tick exits.
+            plist_obj["AbandonProcessGroup"] = True
 
     raw_xml = plistlib.dumps(plist_obj, fmt=plistlib.FMT_XML, sort_keys=True).decode("utf-8")
     # Sanity parse
@@ -454,6 +471,7 @@ def _render_macos_plist(
         "keep_alive": plist_obj["KeepAlive"],
         "start_interval": plist_obj.get("StartInterval"),
         "long_running": is_long_running,
+        "abandon_process_group": bool(plist_obj.get("AbandonProcessGroup", False)),
     }
 
 
@@ -500,6 +518,9 @@ def _render_linux_systemd(
         timer_filename: str | None = None
         timer_content: str | None = None
     else:
+        if service == "chain":
+            # KillMode=process ensures detached chain trampolines survive Type=oneshot tick exit.
+            service_lines.append("KillMode=process")
         service_lines.extend(
             [
                 "",
@@ -533,6 +554,7 @@ def _render_linux_systemd(
             "is_timer": timer_filename is not None,
             "persistent_catchup": timer_filename is not None,
             "long_running": is_long_running,
+            "kill_mode": "process" if service == "chain" else None,
         },
     )
 
@@ -858,6 +880,49 @@ def _run_os_cmd(
         return {"ok": False, "argv": list(argv), "returncode": -1, "stdout": "", "stderr": str(exc)}
 
 
+def _extract_existing_service_repo_root(dest_path: Path, eff_os: str) -> str | None:
+    """Inspect an existing service config file to extract its configured ``CNS_REPO_ROOT`` or working dir."""
+    try:
+        raw_bytes = dest_path.read_bytes()
+    except OSError:
+        return None
+    if eff_os == "macos":
+        try:
+            parsed = plistlib.loads(raw_bytes)
+        except Exception:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        env_map = parsed.get("EnvironmentVariables")
+        if isinstance(env_map, dict) and env_map.get("CNS_REPO_ROOT"):
+            return str(env_map["CNS_REPO_ROOT"]).strip()
+        if parsed.get("WorkingDirectory"):
+            return str(parsed["WorkingDirectory"]).strip()
+        return None
+    if eff_os == "linux":
+        text = raw_bytes.decode("utf-8", errors="replace")
+        work_dir: str | None = None
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("Environment="):
+                val = stripped[len("Environment="):].strip().strip('"')
+                if val.startswith("CNS_REPO_ROOT="):
+                    return val[len("CNS_REPO_ROOT="):].strip()
+            elif stripped.startswith("WorkingDirectory="):
+                work_dir = stripped[len("WorkingDirectory="):].strip().strip('"')
+        return work_dir
+    if eff_os == "windows":
+        try:
+            el = ET.fromstring(raw_bytes)
+        except ET.ParseError:
+            return None
+        for node in el.iter():
+            if node.tag.endswith("WorkingDirectory") and node.text and node.text.strip():
+                return node.text.strip()
+        return None
+    return None
+
+
 def install_services(
     repo_root: Path | str,
     *,
@@ -928,11 +993,21 @@ def install_services(
 
     written_files: list[str] = []
     cmd_results: list[dict[str, Any]] = []
+    service_warnings: list[str] = []
 
     for item in rendered["services"]:
         dest_path = _assert_safe_dir_and_dest(dest_dir, item["filename"])
         if dest_path.exists() and not overwrite:
             raise ServiceManagerError(f"Service file already exists at {dest_path}; pass overwrite=True")
+        if dest_path.is_file() and not dest_path.is_symlink() and item["service"] == "chain":
+            prev_root = _extract_existing_service_repo_root(dest_path, eff_os)
+            if prev_root and os.path.normpath(prev_root) != os.path.normpath(str(root)):
+                warn_msg = (
+                    f"Overwriting existing chain service {dest_path} that previously targeted "
+                    f"CNS_REPO_ROOT={prev_root!r} with {str(root)!r}."
+                )
+                service_warnings.append(warn_msg)
+                warnings.warn(warn_msg, UserWarning, stacklevel=2)
         atomic_write_text(dest_path, item["content"], encoding="utf-8", mode=0o644)
         written_files.append(str(dest_path))
 
@@ -963,6 +1038,7 @@ def install_services(
         "activated": bool(can_exec),
         "written_files": written_files,
         "command_results": cmd_results,
+        "warnings": service_warnings,
     }
 
 

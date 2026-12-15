@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "chain_id": "two-wave-demo",
+  "title": "Synthetic Two-Wave Sequential Demo Chain",
+  "mode": "background",
+  "adapter": "print_only",
+  "max_streams": 8,
+  "max_concurrent": 2,
+  "poll_interval_seconds": 30,
+  "require_ci_green": false,
+  "verify_head": false,
+  "halt_on_blocked": true,
+  "worktree_mode": "isolated",
+  "visibility": "public",
+  "streams": [
+    {
+      "id": "wave-1-build",
+      "title": "Wave 1: Core Synthetic Build",
+      "depends_on": [],
+      "sentinel_slug": null,
+      "emit_sentinel_slug": "demo-wave-1-ready",
+      "adapter": "print_only",
+      "owns_paths": ["src/core/"],
+      "timeout_seconds": 300,
+      "prompt": "Synthetic Wave 1 task: validate core module invariants and emit completion receipt."
+    },
+    {
+      "id": "wave-2-verify",
+      "title": "Wave 2: Downstream Verification",
+      "depends_on": ["wave-1-build"],
+      "base_from_upstream": true,
+      "sentinel_slug": "demo-wave-1-ready",
+      "emit_sentinel_slug": "demo-wave-2-ready",
+      "adapter": "print_only",
+      "owns_paths": ["tests/"],
+      "timeout_seconds": 300,
+      "prompt": "Synthetic Wave 2 task: run downstream integration checks branched from Wave 1."
+    }
+  ]
+}
