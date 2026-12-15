@@ -19700,6 +19700,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rl.add_argument("--override-skeptic", dest="override_skeptic", action="store_true", help="explicitly override Skeptic QA on release --status done (requires --override-reason; human or mandated orchestrator only)")
     rl.add_argument("--override-reason", dest="override_reason", default=None, help="mandatory non-empty audit reason when passing --override-skeptic")
     rl.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true", help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
+    rl.add_argument("--followon", dest="followons", action="append", default=[], help="record structured follow-on item(s) into .cns-board/followons.json (repeatable; optional explicit:/implied:/bug:/decision: prefix)")
     rl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     ib = sub.add_parser("inbox", help="list, append, approve, resolve, or acknowledge Owner Inbox directives (_eos/OWNER_INBOX.md)")
@@ -27650,18 +27651,43 @@ def main(argv: list[str] | None = None) -> int:
                 skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                 session_id=args.session_id,
             )
+            harvested_followons: list[dict[str, Any]] = []
+            raw_followons = list(getattr(args, "followons", None) or [])
+            if raw_followons:
+                try:
+                    import cns_followon as _cns_followon
+
+                    harvested_followons = _cns_followon.ingest_release_followons(
+                        shared_epic.repo_root or shared_epic.root,
+                        raw_followons,
+                        source_epic=epic.name,
+                        source_card=args.id,
+                        source_agent=str(args.agent or "coordinator"),
+                        source_session=str(args.session_id or ""),
+                    )
+                except Exception as _fo_exc:  # noqa: BLE001
+                    raise CnsError(f"Card {args.id} was released, but ingesting --followon failed: {_fo_exc}") from _fo_exc
             if getattr(args, "as_json", False):
                 c_obj = parse_card(path)
-                print(json.dumps({
+                payload_out: dict[str, Any] = {
                     "ok": True,
                     "card_id": args.id,
                     "status": args.status,
                     "agent": args.agent,
                     "claim_epoch": card_claim_epoch(c_obj),
                     "path": shared_epic.display(path),
-                }, indent=2))
+                }
+                if raw_followons:
+                    payload_out["harvested_followons"] = {
+                        "count": len(harvested_followons),
+                        "ids": [str(item.get("id") or "") for item in harvested_followons if item.get("id")],
+                    }
+                print(json.dumps(payload_out, indent=2))
                 return 0
             print(f"released {args.id} → {args.status} ({shared_epic.display(path)})")
+            if harvested_followons:
+                fo_ids = ", ".join(str(item.get("id") or "") for item in harvested_followons if item.get("id"))
+                print(f"recorded {len(harvested_followons)} follow-on(s): {fo_ids}")
             try:
                 import cns_board as _eos_board
 

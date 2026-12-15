@@ -685,3 +685,64 @@ def test_mcp_cns_release_with_followons_and_core_count_unchanged(tmp_path: Path)
     )
     assert bad_resp is not None
     assert bad_resp["result"].get("isError") is True
+
+
+def test_cli_release_followon_flag_ingests_items(tmp_path: Path) -> None:
+    repo = tmp_path / "cli_rel_repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    epic_dir = repo / "specs" / "EPIC_001_COR"
+    epic_dir.mkdir(parents=True)
+
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(FRAMEWORK_DIR)
+
+    def _run_epic(*argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(FRAMEWORK_DIR / "epic.py"), *argv],
+            cwd=str(repo),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert _run_epic("init-epic", "--epic", str(epic_dir), "--id", "EPIC_001_COR", "--title", "Core").returncode == 0
+    assert _run_epic(
+        "new", "S1-01", "--epic", str(epic_dir), "--title", "Release CLI test", "--stage", "S1", "--severity", "P1"
+    ).returncode == 0
+    assert _run_epic(
+        "claim", "S1-01", "--epic", str(epic_dir), "--agent", "worker-1", "--owns", "framework/a.py"
+    ).returncode == 0
+
+    rel = _run_epic(
+        "release",
+        "S1-01",
+        "--epic",
+        str(epic_dir),
+        "--agent",
+        "worker-1",
+        "--status",
+        "done",
+        "--note",
+        "Completed",
+        "--followon",
+        "bug: Check sibling surface after release",
+        "--followon",
+        "explicit: Update handbook examples",
+        "--json",
+    )
+    assert rel.returncode == 0, rel.stderr
+    payload = json.loads(rel.stdout)
+    assert payload["ok"] is True
+    assert payload["harvested_followons"]["count"] == 2
+    assert len(payload["harvested_followons"]["ids"]) == 2
+
+    stored = cns_followon.list_followons(repo)
+    assert len(stored) == 2
+    by_title = {it["title"]: it for it in stored}
+    assert by_title["Check sibling surface after release"]["kind"] == "bug"
+    assert by_title["Update handbook examples"]["kind"] == "explicit"
+    assert by_title["Update handbook examples"]["source_card"] == "S1-01"
+    assert by_title["Update handbook examples"]["source_epic"] == "EPIC_001_COR"
+
