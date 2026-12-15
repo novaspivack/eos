@@ -9,9 +9,9 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S2 | 1 | 0 | 0 | 2 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S3 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 3 |
-| **Total** | **2** | **1** | **0** | **6** | **0** | **0** | **0** | **9** |
+| **Total** | **1** | **1** | **0** | **7** | **0** | **0** | **0** | **9** |
 
 ## Spec coverage
 
@@ -38,7 +38,7 @@
 |---|---|---|---|---|---|---|---|
 | [S2-01](../work/S2-01.md) | Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools | done | — | — | — | — | S1-01, S1-02, S1-03 |
 | [S2-02](../work/S2-02.md) | Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity | done | — | — | — | — | S1-01, S1-02 |
-| [S2-03](../work/S2-03.md) | Add 0.20 decay floor and privacy-partitioned Hebbian path strengthening to GraphRAG (cns_recall.py) | todo | — | — | — | — | — |
+| [S2-03](../work/S2-03.md) | Add 0.20 decay floor and privacy-partitioned Hebbian path strengthening to GraphRAG (cns_recall.py) | done | — | — | — | — | — |
 
 ### S3
 
