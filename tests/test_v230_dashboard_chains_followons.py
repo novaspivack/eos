@@ -821,6 +821,7 @@ const app = liveSandbox.module.exports;
   const boardHtml = byId.get("panel-board").innerHTML;
   assert(boardHtml.includes('id="boardChainsFollowonsPanel"'));
   assert(boardHtml.includes("wave-halted"));
+  assert(boardHtml.includes("Halted / Blocked"), "blocked stream pill must render Halted / Blocked rather than Planned");
   assert(boardHtml.includes("FO-20261215-001"));
   assert(boardHtml.includes('dir="ltr"'));
   assert(!boardHtml.includes("<img src=x"), "HTML in chain title must be escaped");

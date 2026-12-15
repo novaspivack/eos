@@ -11821,7 +11821,7 @@
     if (st === "approved") return t("chains.status_approved");
     if (st === "running" || st === "launching") return t("chains.status_running");
     if (st === "completed") return t("chains.status_completed");
-    if (st === "halted_blocked") return t("chains.status_halted_blocked");
+    if (st === "halted_blocked" || st === "blocked") return t("chains.status_halted_blocked");
     if (st === "awaiting_decision") return t("chains.status_awaiting_decision");
     if (st === "cancelled") return t("chains.status_cancelled");
     if (st === "failed") return t("chains.status_failed");
@@ -11832,7 +11832,7 @@
     const st = String(rawStatus || "planned").trim().toLowerCase();
     if (st === "running" || st === "launching" || st === "approved") return "pill-claimed";
     if (st === "completed") return "pill-ready";
-    if (st === "halted_blocked" || st === "failed") return "pill-danger";
+    if (st === "halted_blocked" || st === "blocked" || st === "failed") return "pill-danger";
     if (st === "awaiting_decision") return "pill-held";
     return "pill-mono";
   }
