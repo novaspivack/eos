@@ -497,6 +497,22 @@
     ambientStatusRepo: null,
     ambientAnswerDrafts: {},
     ambientResolvingId: "",
+    chainsStatusData: null,
+    chainsStatusLoading: false,
+    chainsStatusError: "",
+    chainsStatusRepo: null,
+    chainsActingId: "",
+    chainApproveConfirmId: "",
+    chainApproveShaDrafts: {},
+    followonsData: null,
+    followonsLoading: false,
+    followonsError: "",
+    followonsRepo: null,
+    followonsFilter: "all",
+    followonsActingId: "",
+    followonsAddOpen: false,
+    followonAnswerDrafts: {},
+    followonAddDraft: { kind: "explicit", severity: "P2", title: "", summary: "", recommendation: "", options: "" },
     desktopAlertsEnabled: (() => {
       try {
         return localStorage.getItem("eos-desktop-alerts") === "1";
@@ -843,6 +859,26 @@
     if (activeHumanWaits > 0) {
       effectiveUnread += activeHumanWaits;
     }
+    const foData = state.followonsData || {};
+    const foCounts = foData.counts || {};
+    const foItems = Array.isArray(foData.items) ? foData.items : [];
+    const openDecisionFollowons = typeof foCounts.decisions === "number"
+      ? Number(foCounts.decisions || 0)
+      : foItems.filter((it) => it && String(it.status || "open").toLowerCase() === "open" && String(it.kind || "").toLowerCase() === "decision").length;
+    if (openDecisionFollowons > 0) {
+      effectiveUnread += openDecisionFollowons;
+    }
+    const chData = state.chainsStatusData || {};
+    const chSummary = chData.summary || {};
+    const chList = Array.isArray(chData.chains) ? chData.chains : [];
+    const haltedBlockedChains = typeof chSummary.halted_blocked === "number"
+      ? Number(chSummary.halted_blocked || 0)
+      : (typeof chData.halted_count === "number"
+          ? Number(chData.halted_count || 0)
+          : chList.filter((c) => c && String(c.status || "").toLowerCase() === "halted_blocked").length);
+    if (haltedBlockedChains > 0) {
+      effectiveUnread += haltedBlockedChains;
+    }
     return {
       items,
       unreadCount: effectiveUnread,
@@ -851,6 +887,8 @@
       pendingProposals: pendProps,
       pendingExternalSkillProposals: pendExtProps,
       activeHumanWaits,
+      openDecisionFollowons,
+      haltedBlockedChains,
     };
   }
 
@@ -5860,6 +5898,22 @@
     state.ambientStatusRepo = null;
     state.ambientAnswerDrafts = {};
     state.ambientResolvingId = "";
+    state.chainsStatusData = null;
+    state.chainsStatusLoading = false;
+    state.chainsStatusError = "";
+    state.chainsStatusRepo = null;
+    state.chainsActingId = "";
+    state.chainApproveConfirmId = "";
+    state.chainApproveShaDrafts = {};
+    state.followonsData = null;
+    state.followonsLoading = false;
+    state.followonsError = "";
+    state.followonsRepo = null;
+    state.followonsFilter = "all";
+    state.followonsActingId = "";
+    state.followonsAddOpen = false;
+    state.followonAnswerDrafts = {};
+    state.followonAddDraft = { kind: "explicit", severity: "P2", title: "", summary: "", recommendation: "", options: "" };
   }
 
   function navigateToRepo(slug) {
@@ -6098,7 +6152,9 @@
     const hasSentinels = Array.isArray(SNAP.sentinels) && SNAP.sentinels.length > 0;
     const hasOrch = Boolean(SNAP.orchestrator && SNAP.orchestrator.enabled);
     const hasCommunity = Boolean(SNAP.community && SNAP.community.applications_enabled);
-    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || comp.length > 0 || msgs.length > 0 || res.length > 0 || arcs.length > 0 || paused || hasSentinels || hasOrch || hasCommunity || RUNTIME.board_post_api);
+    const chList = state.chainsStatusData && Array.isArray(state.chainsStatusData.chains) ? state.chainsStatusData.chains : [];
+    const foItems = state.followonsData && Array.isArray(state.followonsData.items) ? state.followonsData.items : [];
+    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || comp.length > 0 || msgs.length > 0 || res.length > 0 || arcs.length > 0 || paused || hasSentinels || hasOrch || hasCommunity || chList.length > 0 || foItems.length > 0 || RUNTIME.board_post_api);
   }
 
   function setTab(tabName, updateHash) {
@@ -10189,7 +10245,7 @@
           state.humanAttentionCollapsed = false;
           setTab("board", true);
           requestAnimationFrame(() => {
-            const panel = document.getElementById("boardHumanAttentionPanel");
+            const panel = document.getElementById("boardHumanAttentionPanel") || document.getElementById("boardChainsFollowonsPanel") || document.getElementById("boardAmbientConflictsPanel");
             if (panel) {
               panel.scrollIntoView({ behavior: "smooth", block: "center" });
               panel.classList.add("inbox-focus-pulse");
@@ -11700,6 +11756,332 @@
     }
   }
 
+  function getChainsStatusApiUrl() {
+    if (RUNTIME && RUNTIME.chains_status_api) return RUNTIME.chains_status_api;
+    if (RUNTIME && RUNTIME.chains_status_api === null) return null;
+    if (LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/chains/status`;
+    }
+    return null;
+  }
+
+  function getChainsControlApiUrl() {
+    if (RUNTIME && RUNTIME.chains_control_api) return RUNTIME.chains_control_api;
+    if (RUNTIME && RUNTIME.chains_control_api === null) return null;
+    if (RUNTIME && RUNTIME.writable && LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/chains/control`;
+    }
+    return null;
+  }
+
+  function getFollowonsApiUrl() {
+    if (RUNTIME && RUNTIME.followons_api) return RUNTIME.followons_api;
+    if (RUNTIME && RUNTIME.followons_api === null) return null;
+    if (LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/followons`;
+    }
+    return null;
+  }
+
+  function getFollowonsAddApiUrl() {
+    if (RUNTIME && RUNTIME.followons_add_api) return RUNTIME.followons_add_api;
+    if (RUNTIME && RUNTIME.followons_add_api === null) return null;
+    if (RUNTIME && RUNTIME.writable && LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/followons/add`;
+    }
+    return null;
+  }
+
+  function getFollowonsResolveApiUrl() {
+    if (RUNTIME && RUNTIME.followons_resolve_api) return RUNTIME.followons_resolve_api;
+    if (RUNTIME && RUNTIME.followons_resolve_api === null) return null;
+    if (RUNTIME && RUNTIME.writable && LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/followons/resolve`;
+    }
+    return null;
+  }
+
+  function getFollowonsPromoteApiUrl() {
+    if (RUNTIME && RUNTIME.followons_promote_api) return RUNTIME.followons_promote_api;
+    if (RUNTIME && RUNTIME.followons_promote_api === null) return null;
+    if (RUNTIME && RUNTIME.writable && LIVE_API) {
+      const base = String((RUNTIME && RUNTIME.api_base) || "/api").replace(/\/+$/, "");
+      return `${base}/followons/promote`;
+    }
+    return null;
+  }
+
+  function chainStatusLabel(rawStatus) {
+    const st = String(rawStatus || "planned").trim().toLowerCase();
+    if (st === "approved") return t("chains.status_approved");
+    if (st === "running" || st === "launching") return t("chains.status_running");
+    if (st === "completed") return t("chains.status_completed");
+    if (st === "halted_blocked") return t("chains.status_halted_blocked");
+    if (st === "awaiting_decision") return t("chains.status_awaiting_decision");
+    if (st === "cancelled") return t("chains.status_cancelled");
+    if (st === "failed") return t("chains.status_failed");
+    return t("chains.status_planned");
+  }
+
+  function chainStatusPillClass(rawStatus) {
+    const st = String(rawStatus || "planned").trim().toLowerCase();
+    if (st === "running" || st === "launching" || st === "approved") return "pill-claimed";
+    if (st === "completed") return "pill-ready";
+    if (st === "halted_blocked" || st === "failed") return "pill-danger";
+    if (st === "awaiting_decision") return "pill-held";
+    return "pill-mono";
+  }
+
+  function followonKindLabel(rawKind) {
+    const k = String(rawKind || "explicit").trim().toLowerCase();
+    if (k === "decision") return t("followons.kind_decision");
+    if (k === "bug") return t("followons.kind_bug");
+    if (k === "implied") return t("followons.kind_implied");
+    return t("followons.kind_explicit");
+  }
+
+  function followonKindPillClass(rawKind) {
+    const k = String(rawKind || "explicit").trim().toLowerCase();
+    if (k === "decision") return "pill-held";
+    if (k === "bug") return "pill-bug";
+    if (k === "explicit") return "pill-prio";
+    return "pill-mono";
+  }
+
+  async function fetchChainsStatus(force) {
+    const url = getChainsStatusApiUrl();
+    if (!url || state.chainsStatusLoading) return null;
+    const activeRepo = getActiveRepoId();
+    if (!force && state.chainsStatusData && state.chainsStatusRepo === activeRepo) {
+      return state.chainsStatusData;
+    }
+    state.chainsStatusLoading = true;
+    state.chainsStatusError = "";
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json();
+      state.chainsStatusRepo = activeRepo;
+      if (res.ok && data && typeof data === "object" && data.ok !== false) {
+        state.chainsStatusData = data;
+      } else {
+        state.chainsStatusError = (data && (data.message || data.error)) || t("chains.load_failed");
+      }
+      return state.chainsStatusData;
+    } catch (_err) {
+      state.chainsStatusRepo = activeRepo;
+      state.chainsStatusError = t("chains.load_failed");
+      return null;
+    } finally {
+      state.chainsStatusLoading = false;
+      updateHeader();
+      if (state.tab === "board") renderBoard();
+      else if (state.tab === "overview") renderOverview();
+    }
+  }
+
+  async function fetchFollowons(force) {
+    const url = getFollowonsApiUrl();
+    if (!url || state.followonsLoading) return null;
+    const activeRepo = getActiveRepoId();
+    if (!force && state.followonsData && state.followonsRepo === activeRepo) {
+      return state.followonsData;
+    }
+    state.followonsLoading = true;
+    state.followonsError = "";
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json();
+      state.followonsRepo = activeRepo;
+      if (res.ok && data && typeof data === "object" && data.ok !== false) {
+        state.followonsData = data;
+      } else {
+        state.followonsError = (data && (data.message || data.error)) || t("followons.load_failed");
+      }
+      return state.followonsData;
+    } catch (_err) {
+      state.followonsRepo = activeRepo;
+      state.followonsError = t("followons.load_failed");
+      return null;
+    } finally {
+      state.followonsLoading = false;
+      updateHeader();
+      if (state.tab === "board") renderBoard();
+      else if (state.tab === "overview") renderOverview();
+    }
+  }
+
+  async function submitChainControl(chainId, action, opts) {
+    const controlUrl = getChainsControlApiUrl();
+    const cid = String(chainId || "").trim();
+    const act = String(action || "").trim().toLowerCase();
+    const options = opts && typeof opts === "object" ? opts : {};
+    if (!controlUrl || !act || state.chainsActingId) return null;
+    if ((act === "cancel" || act === "approve") && !cid) return null;
+    const ident = getLocalIdentity();
+    const body = { action: act, chain_id: cid, actor: ident.handle || "owner" };
+    if (act === "approve") {
+      const sha = String(
+        options.expected_sha256 ||
+        (state.chainApproveShaDrafts && state.chainApproveShaDrafts[cid]) ||
+        ""
+      ).trim();
+      body.expected_sha256 = sha;
+    } else if (act === "cancel" && options.reason) {
+      body.reason = String(options.reason).trim();
+    }
+    state.chainsActingId = cid || act;
+    if (state.tab === "board") renderBoard();
+    try {
+      const { res, data } = await apiPostJson(controlUrl, body);
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("chains.control_failed"), "error");
+        return null;
+      }
+      if (act === "approve") {
+        state.chainApproveConfirmId = "";
+        if (state.chainApproveShaDrafts && cid) delete state.chainApproveShaDrafts[cid];
+        showToast(t("chains.approved_toast", { id: cid }), "ok");
+      } else if (act === "cancel") {
+        showToast(t("chains.cancelled_toast", { id: cid }), "ok");
+      } else {
+        showToast(t("chains.ticked_toast", { id: cid || "all" }), "ok");
+      }
+      state.chainsStatusRepo = null;
+      state.followonsRepo = null;
+      await fetchChainsStatus(true);
+      await fetchFollowons(true);
+      return data;
+    } catch (_err) {
+      showToast(t("chains.control_failed"), "error");
+      return null;
+    } finally {
+      state.chainsActingId = "";
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
+  async function submitFollowonAdd(payload) {
+    const addUrl = getFollowonsAddApiUrl();
+    const body = payload && typeof payload === "object" ? { ...payload } : {};
+    if (!addUrl || !String(body.title || "").trim() || state.followonsActingId) return null;
+    state.followonsActingId = "add";
+    if (state.tab === "board") renderBoard();
+    try {
+      const { res, data } = await apiPostJson(addUrl, body);
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("followons.add_failed"), "error");
+        return null;
+      }
+      const createdId = (data.followon && data.followon.id) || "";
+      state.followonsAddOpen = false;
+      state.followonAddDraft = { kind: "explicit", severity: "P2", title: "", summary: "", recommendation: "", options: "" };
+      state.followonsRepo = null;
+      await fetchFollowons(true);
+      showToast(t("followons.added_toast", { id: createdId || "FO" }), "ok");
+      return data;
+    } catch (_err) {
+      showToast(t("followons.add_failed"), "error");
+      return null;
+    } finally {
+      state.followonsActingId = "";
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
+  async function submitFollowonResolve(followonId, action, opts) {
+    const resolveUrl = getFollowonsResolveApiUrl();
+    const fid = String(followonId || "").trim();
+    const act = String(action || "answer").trim().toLowerCase();
+    const options = opts && typeof opts === "object" ? opts : {};
+    if (!resolveUrl || !fid || state.followonsActingId) return null;
+    const ident = getLocalIdentity();
+    const payload = {
+      followon_id: fid,
+      action: act,
+      actor: ident.handle || "owner",
+      record_decision: Boolean(options.record_decision),
+    };
+    if (options.answer !== undefined) payload.answer = String(options.answer);
+    if (options.resolution !== undefined) payload.resolution = String(options.resolution);
+    if (options.reason !== undefined) payload.reason = String(options.reason);
+    if (act === "defer" && !payload.reason) payload.reason = t("followons.defer_default_reason");
+    if (act === "drop" && !payload.reason) payload.reason = t("followons.drop_default_reason");
+
+    state.followonsActingId = fid;
+    if (state.tab === "board") renderBoard();
+    try {
+      const { res, data } = await apiPostJson(resolveUrl, payload);
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("followons.resolve_failed"), "error");
+        return null;
+      }
+      if (state.followonAnswerDrafts && typeof state.followonAnswerDrafts === "object") {
+        delete state.followonAnswerDrafts[fid];
+      }
+      state.followonsRepo = null;
+      state.chainsStatusRepo = null;
+      await fetchFollowons(true);
+      await fetchChainsStatus(true);
+      if (typeof refreshSnapshot === "function") {
+        await refreshSnapshot(true);
+      }
+      if (act === "done") showToast(t("followons.done_toast", { id: fid }), "ok");
+      else if (act === "defer") showToast(t("followons.deferred_toast", { id: fid }), "ok");
+      else if (act === "drop") showToast(t("followons.dropped_toast", { id: fid }), "ok");
+      else showToast(t("followons.resolved_toast", { id: fid }), "ok");
+      return data;
+    } catch (_err) {
+      showToast(t("followons.resolve_failed"), "error");
+      return null;
+    } finally {
+      state.followonsActingId = "";
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
+  async function submitFollowonPromote(followonId, opts) {
+    const promoteUrl = getFollowonsPromoteApiUrl();
+    const fid = String(followonId || "").trim();
+    const options = opts && typeof opts === "object" ? opts : {};
+    if (!promoteUrl || !fid || state.followonsActingId) return null;
+    const ident = getLocalIdentity();
+    const payload = {
+      followon_id: fid,
+      actor: ident.handle || "owner",
+    };
+    if (options.epic) payload.epic = String(options.epic);
+    if (options.stage) payload.stage = String(options.stage);
+    if (options.private !== undefined) payload.private = Boolean(options.private);
+
+    state.followonsActingId = fid;
+    if (state.tab === "board") renderBoard();
+    try {
+      const { res, data } = await apiPostJson(promoteUrl, payload);
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("followons.promote_failed"), "error");
+        return null;
+      }
+      state.followonsRepo = null;
+      await fetchFollowons(true);
+      if (typeof refreshSnapshot === "function") {
+        await refreshSnapshot(true);
+      }
+      showToast(t("followons.promoted_toast", { id: fid, card: data.card_ref || "" }), "ok");
+      return data;
+    } catch (_err) {
+      showToast(t("followons.promote_failed"), "error");
+      return null;
+    } finally {
+      state.followonsActingId = "";
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
   function openApplicationInspector(app) {
     if (!app) return;
     const st = String(app.status || "pending").toLowerCase();
@@ -11946,6 +12328,62 @@
         focusedAmbientCid = cid;
         focusedAmbientSelStart = inp.selectionStart;
         focusedAmbientSelEnd = inp.selectionEnd;
+      }
+    });
+    let focusedFollowonId = "";
+    let focusedFollowonSelStart = null;
+    let focusedFollowonSelEnd = null;
+    el.querySelectorAll("[data-followon-answer-input]").forEach((inp) => {
+      const fid = String(inp.getAttribute("data-followon-answer-input") || "").trim();
+      if (!fid) return;
+      if (!state.followonAnswerDrafts || typeof state.followonAnswerDrafts !== "object") {
+        state.followonAnswerDrafts = {};
+      }
+      state.followonAnswerDrafts[fid] = inp.value;
+      if (document.activeElement === inp) {
+        focusedFollowonId = fid;
+        focusedFollowonSelStart = typeof inp.selectionStart === "number" ? inp.selectionStart : null;
+        focusedFollowonSelEnd = typeof inp.selectionEnd === "number" ? inp.selectionEnd : null;
+      }
+    });
+    let focusedChainShaId = "";
+    let focusedChainShaSelStart = null;
+    let focusedChainShaSelEnd = null;
+    el.querySelectorAll("[data-chain-sha-input]").forEach((inp) => {
+      const cid = String(inp.getAttribute("data-chain-sha-input") || "").trim();
+      if (!cid) return;
+      if (!state.chainApproveShaDrafts || typeof state.chainApproveShaDrafts !== "object") {
+        state.chainApproveShaDrafts = {};
+      }
+      state.chainApproveShaDrafts[cid] = inp.value;
+      if (document.activeElement === inp) {
+        focusedChainShaId = cid;
+        focusedChainShaSelStart = typeof inp.selectionStart === "number" ? inp.selectionStart : null;
+        focusedChainShaSelEnd = typeof inp.selectionEnd === "number" ? inp.selectionEnd : null;
+      }
+    });
+    let focusedFollowonAddFieldId = "";
+    let focusedFollowonAddSelStart = null;
+    let focusedFollowonAddSelEnd = null;
+    const foAddFieldMap = [
+      ["followonAddKind", "kind"],
+      ["followonAddSeverity", "severity"],
+      ["followonAddTitle", "title"],
+      ["followonAddSummary", "summary"],
+      ["followonAddRecommendation", "recommendation"],
+      ["followonAddOptions", "options"],
+    ];
+    foAddFieldMap.forEach(([domId, key]) => {
+      const fld = el.querySelector(`#${domId}`);
+      if (!fld) return;
+      if (!state.followonAddDraft || typeof state.followonAddDraft !== "object") {
+        state.followonAddDraft = { kind: "explicit", severity: "P2", title: "", summary: "", recommendation: "", options: "" };
+      }
+      state.followonAddDraft[key] = fld.value;
+      if (document.activeElement === fld) {
+        focusedFollowonAddFieldId = domId;
+        focusedFollowonAddSelStart = typeof fld.selectionStart === "number" ? fld.selectionStart : null;
+        focusedFollowonAddSelEnd = typeof fld.selectionEnd === "number" ? fld.selectionEnd : null;
       }
     });
 
@@ -12442,6 +12880,257 @@
               </div>`;
             })
             .join("")}
+        </div>
+      </div>`;
+    }
+
+    const chainsStatusApi = getChainsStatusApiUrl();
+    const chainsControlApi = getChainsControlApiUrl();
+    const followonsApi = getFollowonsApiUrl();
+    const followonsAddApi = getFollowonsAddApiUrl();
+    const followonsResolveApi = getFollowonsResolveApiUrl();
+    const followonsPromoteApi = getFollowonsPromoteApiUrl();
+    const activeChainsRepo = getActiveRepoId();
+    if (chainsStatusApi && !state.chainsStatusLoading && state.chainsStatusRepo !== activeChainsRepo) {
+      void fetchChainsStatus(false);
+    }
+    if (followonsApi && !state.followonsLoading && state.followonsRepo !== activeChainsRepo) {
+      void fetchFollowons(false);
+    }
+    const chPayload = state.chainsStatusData || {};
+    const chainsList = Array.isArray(chPayload.chains) ? chPayload.chains.filter((c) => c && c.chain_id) : [];
+    const sidecarHealth = chPayload.sidecar_health && typeof chPayload.sidecar_health === "object" ? chPayload.sidecar_health : null;
+    const foPayload = state.followonsData || {};
+    const foAllItems = Array.isArray(foPayload.items) ? foPayload.items.filter((it) => it && it.id) : [];
+    const foOpenItems = foAllItems.filter((it) => String(it.status || "open").toLowerCase() === "open");
+    const foCounts = foPayload.counts && typeof foPayload.counts === "object" ? foPayload.counts : {};
+    const foFilterKey = String(state.followonsFilter || "all").toLowerCase();
+    const foFiltered = foFilterKey === "all"
+      ? foOpenItems
+      : foOpenItems.filter((it) => String(it.kind || "").toLowerCase() === foFilterKey);
+    const foOpenTotal = typeof foCounts.total === "number" ? Number(foCounts.total || 0) : foOpenItems.length;
+    const foFilterDefs = [
+      { key: "all", label: t("followons.filter_all"), count: foOpenTotal },
+      { key: "decision", label: t("followons.filter_decision"), count: Number(foCounts.decisions != null ? foCounts.decisions : foOpenItems.filter((x) => x.kind === "decision").length) },
+      { key: "bug", label: t("followons.filter_bug"), count: Number(foCounts.bugs != null ? foCounts.bugs : foOpenItems.filter((x) => x.kind === "bug").length) },
+      { key: "explicit", label: t("followons.filter_explicit"), count: Number(foCounts.explicit != null ? foCounts.explicit : foOpenItems.filter((x) => x.kind === "explicit").length) },
+      { key: "implied", label: t("followons.filter_implied"), count: Number(foCounts.implied != null ? foCounts.implied : foOpenItems.filter((x) => x.kind === "implied").length) },
+    ];
+    let chainsFollowonsHtml = "";
+    if (chainsStatusApi || followonsApi || chainsList.length > 0 || foOpenItems.length > 0) {
+      const canWriteChain = Boolean(RUNTIME.writable && chainsControlApi);
+      const canAddFo = Boolean(RUNTIME.writable && followonsAddApi);
+      const canResolveFo = Boolean(RUNTIME.writable && followonsResolveApi);
+      const canPromoteFo = Boolean(RUNTIME.writable && followonsPromoteApi);
+      const sidecarPillHtml = sidecarHealth
+        ? `<span class="pill ${sidecarHealth.runtime_active ? "pill-ready" : "pill-mono"}">${esc(sidecarHealth.runtime_active ? t("chains.sidecar_healthy") : t("chains.sidecar_off"))}</span>`
+        : "";
+      const chainsHtml = chainsList.length
+        ? `<div class="chains-strip-list">
+            ${chainsList
+              .map((ch) => {
+                const cid = String(ch.chain_id || "").trim();
+                const chSt = String(ch.status || "planned").toLowerCase();
+                const isHalted = chSt === "halted_blocked" || chSt === "failed";
+                const isAwaiting = chSt === "awaiting_decision";
+                const isDone = chSt === "completed";
+                const isTerminal = isDone || chSt === "cancelled";
+                const cardCls = isHalted ? "is-halted" : isAwaiting ? "is-awaiting" : isDone ? "is-completed" : "";
+                const chBusy = state.chainsActingId === cid;
+                const streamsMap = ch.streams && typeof ch.streams === "object" ? Object.values(ch.streams) : [];
+                const digestSha = String(ch.draft_sha256 || ch.manifest_sha256 || "").trim();
+                const needsApprove = String(ch.approval_digest_status || "") !== "approved" && Boolean(ch.draft_sha256);
+                const confirmingApprove = state.chainApproveConfirmId === cid;
+                const shaDraftVal = (state.chainApproveShaDrafts && state.chainApproveShaDrafts[cid]) || String(ch.draft_sha256 || "");
+                return `<div class="chain-status-card ${cardCls}" data-chain-card-id="${esc(cid)}">
+                  <div class="chain-card-head">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <span class="chain-card-title">${esc(ch.title || cid)}</span>
+                      <span class="pill pill-mono ltr-iso" dir="ltr">${esc(cid)}</span>
+                      <span class="pill pill-mono ltr-iso" dir="ltr">${esc(ch.mode || "background")}</span>
+                    </div>
+                    <span class="pill ${chainStatusPillClass(chSt)}">${esc(chainStatusLabel(chSt))}</span>
+                  </div>
+                  ${digestSha ? `<div style="font-size:11px;color:var(--text-muted)"><code class="ltr-iso" dir="ltr">${esc(digestSha.slice(0, 16))}…</code></div>` : ""}
+                  ${
+                    streamsMap.length
+                      ? `<div class="chain-streams-row">
+                          ${streamsMap
+                            .map((sr) => {
+                              const sid = String((sr && sr.id) || "");
+                              const sst = String((sr && sr.status) || "planned").toLowerCase();
+                              const sad = String((sr && sr.adapter) || "");
+                              return `<span class="chain-stream-chip ${chainStatusPillClass(sst)}"><span class="ltr-iso" dir="ltr">${esc(sid)}</span>${sad ? ` · <span class="ltr-iso" dir="ltr">${esc(sad)}</span>` : ""} · ${esc(chainStatusLabel(sst))}</span>`;
+                            })
+                            .join("")}
+                        </div>`
+                      : ""
+                  }
+                  ${
+                    canWriteChain && !isTerminal
+                      ? `<div class="chain-card-actions">
+                          <button type="button" class="btn btn-sm" data-chain-action="tick" data-chain-id="${esc(cid)}" ${chBusy ? "disabled" : ""}>${esc(t("chains.action_tick"))}</button>
+                          ${
+                            needsApprove
+                              ? `<button type="button" class="btn btn-primary btn-sm" data-chain-approve-toggle="${esc(cid)}" ${chBusy ? "disabled" : ""}>${esc(t("chains.action_approve"))}</button>`
+                              : ""
+                          }
+                          <button type="button" class="btn btn-danger btn-sm" data-chain-action="cancel" data-chain-id="${esc(cid)}" ${chBusy ? "disabled" : ""}>${esc(t("chains.action_cancel"))}</button>
+                        </div>`
+                      : ""
+                  }
+                  ${
+                    canWriteChain && confirmingApprove
+                      ? `<div class="chain-approve-confirm">
+                          <label style="font-size:11.5px;font-weight:600">${esc(t("chains.sha_label"))}</label>
+                          <input type="text" class="chain-sha-input ltr-iso" dir="ltr" data-chain-sha-input="${esc(cid)}" value="${esc(shaDraftVal)}" ${chBusy ? "disabled" : ""}>
+                          <div class="chain-card-actions">
+                            <button type="button" class="btn btn-primary btn-sm" data-chain-approve-confirm="${esc(cid)}" ${chBusy ? "disabled" : ""}>${esc(t("chains.action_confirm_approve"))}</button>
+                            <button type="button" class="btn btn-sm" data-chain-approve-cancel="${esc(cid)}" ${chBusy ? "disabled" : ""}>${esc(t("common.cancel"))}</button>
+                          </div>
+                        </div>`
+                      : ""
+                  }
+                </div>`;
+              })
+              .join("")}
+          </div>`
+        : `<div class="empty-state" style="margin-bottom:10px">${esc(t("chains.empty"))}</div>`;
+
+      const addDraft = state.followonAddDraft || { kind: "explicit", severity: "P2", title: "", summary: "", recommendation: "", options: "" };
+      const addFormHtml = canAddFo && state.followonsAddOpen
+        ? `<form id="followonAddForm" class="followon-add-form">
+            <div class="followon-add-grid">
+              <label>
+                <div class="meta-cell-label">${esc(t("followons.field_kind"))}</div>
+                <select id="followonAddKind" name="kind">
+                  <option value="explicit" ${addDraft.kind === "explicit" ? "selected" : ""}>${esc(t("followons.kind_explicit"))}</option>
+                  <option value="implied" ${addDraft.kind === "implied" ? "selected" : ""}>${esc(t("followons.kind_implied"))}</option>
+                  <option value="bug" ${addDraft.kind === "bug" ? "selected" : ""}>${esc(t("followons.kind_bug"))}</option>
+                  <option value="decision" ${addDraft.kind === "decision" ? "selected" : ""}>${esc(t("followons.kind_decision"))}</option>
+                </select>
+              </label>
+              <label>
+                <div class="meta-cell-label">${esc(t("followons.field_severity"))}</div>
+                <select id="followonAddSeverity" name="severity">
+                  <option value="P0" ${addDraft.severity === "P0" ? "selected" : ""}>P0</option>
+                  <option value="P1" ${addDraft.severity === "P1" ? "selected" : ""}>P1</option>
+                  <option value="P2" ${addDraft.severity === "P2" ? "selected" : ""}>P2</option>
+                  <option value="P3" ${addDraft.severity === "P3" ? "selected" : ""}>P3</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              <div class="meta-cell-label">${esc(t("followons.field_title"))}</div>
+              <input id="followonAddTitle" name="title" type="text" value="${esc(addDraft.title || "")}" placeholder="${esc(t("followons.title_placeholder"))}" required>
+            </label>
+            <label>
+              <div class="meta-cell-label">${esc(t("followons.field_summary"))}</div>
+              <textarea id="followonAddSummary" name="summary" rows="2">${esc(addDraft.summary || "")}</textarea>
+            </label>
+            <label>
+              <div class="meta-cell-label">${esc(t("followons.field_rec"))}</div>
+              <input id="followonAddRecommendation" name="recommendation" type="text" value="${esc(addDraft.recommendation || "")}">
+            </label>
+            <label>
+              <div class="meta-cell-label">${esc(t("followons.field_options"))}</div>
+              <input id="followonAddOptions" name="options" type="text" value="${esc(addDraft.options || "")}">
+            </label>
+            <div class="followon-item-actions">
+              <button type="submit" class="btn btn-primary btn-sm" ${state.followonsActingId === "add" ? "disabled" : ""}>${esc(t("followons.add_submit"))}</button>
+              <button type="button" class="btn btn-sm" id="followonAddCancelBtn">${esc(t("common.cancel"))}</button>
+            </div>
+          </form>`
+        : "";
+
+      const foListHtml = foFiltered.length
+        ? `<div class="list-stack" style="max-height:340px;overflow-y:auto">
+            ${foFiltered
+              .map((fo) => {
+                const fid = String(fo.id || "").trim();
+                const fkind = String(fo.kind || "explicit").toLowerCase();
+                const fsev = String(fo.severity || "P2").toUpperCase();
+                const fvis = String(fo.visibility || "public").toLowerCase();
+                const fopts = Array.isArray(fo.options) ? fo.options.filter((o) => String(o || "").trim()) : [];
+                const unbTarget = [fo.unblocks_chain, fo.unblocks_stream].filter(Boolean).join("/");
+                const draftVal = (state.followonAnswerDrafts && state.followonAnswerDrafts[fid]) || "";
+                const foBusy = state.followonsActingId === fid;
+                const itemCls = fkind === "decision" ? "is-decision" : fkind === "bug" ? "is-bug" : "";
+                return `<div class="followon-item ${itemCls}" data-followon-id="${esc(fid)}">
+                  <div class="attention-item-head">
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                      <span class="pill pill-mono ltr-iso" dir="ltr">${esc(fid)}</span>
+                      <span class="pill ${followonKindPillClass(fkind)}">${esc(followonKindLabel(fkind))}</span>
+                      <span class="pill pill-mono ltr-iso" dir="ltr">${esc(fsev)}</span>
+                      ${fvis !== "public" ? `<span class="pill pill-private">${esc(t("followons.private_badge"))}</span>` : ""}
+                      ${unbTarget ? `<span class="pill pill-held ltr-iso" dir="ltr">${esc(t("followons.unblocks_label", { target: unbTarget }))}</span>` : ""}
+                    </div>
+                  </div>
+                  <div class="followon-item-title">${esc(fo.title || fid)}</div>
+                  ${fo.summary ? `<div class="followon-item-summary">${esc(fo.summary)}</div>` : ""}
+                  ${fo.recommendation ? `<div class="followon-item-summary"><em>${esc(fo.recommendation)}</em></div>` : ""}
+                  ${
+                    canResolveFo && fkind === "decision"
+                      ? `${
+                          fopts.length
+                            ? `<div class="ambient-conflict-options">
+                                ${fopts
+                                  .map(
+                                    (opt) => `<button type="button" class="btn btn-sm" data-followon-option-btn="${esc(fid)}" data-followon-option-value="${esc(opt)}" ${foBusy ? "disabled" : ""}>${esc(opt)}</button>`
+                                  )
+                                  .join("")}
+                              </div>`
+                            : ""
+                        }
+                        <form class="followon-answer-form" data-followon-resolve-form="${esc(fid)}">
+                          <input type="text" class="followon-answer-input" data-followon-answer-input="${esc(fid)}" value="${esc(draftVal)}" placeholder="${esc(t("followons.answer_placeholder"))}" ${foBusy ? "disabled" : ""} required>
+                          <button type="submit" class="btn btn-primary btn-sm" ${foBusy ? "disabled" : ""}>${esc(t("followons.answer_btn"))}</button>
+                        </form>`
+                      : ""
+                  }
+                  ${
+                    canResolveFo || canPromoteFo
+                      ? `<div class="followon-item-actions">
+                          ${canResolveFo && fkind !== "decision" ? `<button type="button" class="btn btn-ok btn-sm" data-followon-action="done" data-followon-id="${esc(fid)}" ${foBusy ? "disabled" : ""}>${esc(t("followons.done_btn"))}</button>` : ""}
+                          ${canPromoteFo ? `<button type="button" class="btn btn-sm" data-followon-promote="${esc(fid)}" ${foBusy ? "disabled" : ""}>${esc(t("followons.promote_btn"))}</button>` : ""}
+                          ${canResolveFo ? `<button type="button" class="btn btn-sm" data-followon-action="defer" data-followon-id="${esc(fid)}" ${foBusy ? "disabled" : ""}>${esc(t("followons.defer_btn"))}</button>` : ""}
+                          ${canResolveFo ? `<button type="button" class="btn btn-danger btn-sm" data-followon-action="drop" data-followon-id="${esc(fid)}" ${foBusy ? "disabled" : ""}>${esc(t("followons.drop_btn"))}</button>` : ""}
+                        </div>`
+                      : ""
+                  }
+                </div>`;
+              })
+              .join("")}
+          </div>`
+        : `<div class="empty-state">${esc(t("followons.empty"))}</div>`;
+
+      chainsFollowonsHtml = `<div class="panel board-chains-followons-panel" id="boardChainsFollowonsPanel" style="margin-bottom:16px">
+        <h2 class="section-heading">
+          <span>⛓ ${esc(t("chains.heading"))}</span>
+          <span class="toolbar-group">
+            ${sidecarPillHtml}
+            <span class="pill pill-mono">${esc(t("chains.summary_badge", { chains: chainsList.length, open: foOpenTotal }))}</span>
+          </span>
+        </h2>
+        ${state.chainsStatusError ? `<div class="dirty-diff-banner is-danger" style="margin-bottom:8px">${esc(state.chainsStatusError)}</div>` : ""}
+        ${state.followonsError ? `<div class="dirty-diff-banner is-danger" style="margin-bottom:8px">${esc(state.followonsError)}</div>` : ""}
+        ${chainsHtml}
+        <div class="followons-ledger-section">
+          <div class="followons-subhead">
+            <h3>${esc(t("followons.heading"))}</h3>
+            ${canAddFo ? `<button type="button" class="btn btn-sm" id="followonAddToggleBtn">${esc(t("followons.add_btn"))}</button>` : ""}
+          </div>
+          ${foPayload.overflow_alert ? `<div class="dirty-diff-banner is-warn">${esc(t("followons.overflow_banner"))}</div>` : ""}
+          <div class="followons-filter-bar" role="tablist" aria-label="${esc(t("followons.heading"))}">
+            ${foFilterDefs
+              .map(
+                (f) => `<button type="button" class="filter-chip" data-followon-filter="${esc(f.key)}" aria-pressed="${f.key === foFilterKey ? "true" : "false"}">${esc(f.label)} <span class="tab-count">${f.count}</span></button>`
+              )
+              .join("")}
+          </div>
+          ${addFormHtml}
+          ${foListHtml}
+          ${!RUNTIME.writable ? `<div style="font-size:11.5px;color:var(--text-muted)">${esc(t("chains.readonly_hint"))}</div>` : ""}
         </div>
       </div>`;
     }
@@ -12999,6 +13688,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
         <div class="board-human-rail">
           ${ambientConflictsHtml}
+          ${chainsFollowonsHtml}
           ${humanAttentionHtml}
           ${applicationsSectionHtml}
           ${moderationHtml}
@@ -13570,6 +14260,162 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
       }
     }
+    el.querySelectorAll("[data-chain-action]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cid = String(btn.getAttribute("data-chain-id") || "").trim();
+        const act = String(btn.getAttribute("data-chain-action") || "").trim();
+        await submitChainControl(cid, act);
+      });
+    });
+    el.querySelectorAll("[data-chain-approve-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = String(btn.getAttribute("data-chain-approve-toggle") || "").trim();
+        state.chainApproveConfirmId = state.chainApproveConfirmId === cid ? "" : cid;
+        renderBoard();
+      });
+    });
+    el.querySelectorAll("[data-chain-approve-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.chainApproveConfirmId = "";
+        renderBoard();
+      });
+    });
+    el.querySelectorAll("[data-chain-sha-input]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const cid = String(inp.getAttribute("data-chain-sha-input") || "").trim();
+        if (!cid) return;
+        if (!state.chainApproveShaDrafts || typeof state.chainApproveShaDrafts !== "object") {
+          state.chainApproveShaDrafts = {};
+        }
+        state.chainApproveShaDrafts[cid] = inp.value;
+      });
+    });
+    el.querySelectorAll("[data-chain-approve-confirm]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cid = String(btn.getAttribute("data-chain-approve-confirm") || "").trim();
+        const shaInp = el.querySelector(`[data-chain-sha-input="${cid.replace(/["\\]/g, "\\$&")}"]`);
+        const sha = shaInp ? shaInp.value : (state.chainApproveShaDrafts && state.chainApproveShaDrafts[cid]) || "";
+        await submitChainControl(cid, "approve", { expected_sha256: sha });
+      });
+    });
+    const foAddToggle = el.querySelector("#followonAddToggleBtn");
+    if (foAddToggle) {
+      foAddToggle.addEventListener("click", () => {
+        state.followonsAddOpen = !state.followonsAddOpen;
+        renderBoard();
+      });
+    }
+    const foAddCancel = el.querySelector("#followonAddCancelBtn");
+    if (foAddCancel) {
+      foAddCancel.addEventListener("click", () => {
+        state.followonsAddOpen = false;
+        renderBoard();
+      });
+    }
+    const foAddForm = el.querySelector("#followonAddForm");
+    if (foAddForm) {
+      foAddForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const kindEl = el.querySelector("#followonAddKind");
+        const sevEl = el.querySelector("#followonAddSeverity");
+        const titleEl = el.querySelector("#followonAddTitle");
+        const sumEl = el.querySelector("#followonAddSummary");
+        const recEl = el.querySelector("#followonAddRecommendation");
+        const optEl = el.querySelector("#followonAddOptions");
+        await submitFollowonAdd({
+          kind: kindEl ? kindEl.value : "explicit",
+          severity: sevEl ? sevEl.value : "P2",
+          title: titleEl ? titleEl.value : "",
+          summary: sumEl ? sumEl.value : "",
+          recommendation: recEl ? recEl.value : "",
+          options: optEl ? optEl.value : "",
+        });
+      });
+    }
+    el.querySelectorAll("[data-followon-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.followonsFilter = String(btn.getAttribute("data-followon-filter") || "all");
+        renderBoard();
+      });
+    });
+    el.querySelectorAll("[data-followon-answer-input]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const fid = String(inp.getAttribute("data-followon-answer-input") || "").trim();
+        if (!fid) return;
+        if (!state.followonAnswerDrafts || typeof state.followonAnswerDrafts !== "object") {
+          state.followonAnswerDrafts = {};
+        }
+        state.followonAnswerDrafts[fid] = inp.value;
+      });
+    });
+    el.querySelectorAll("[data-followon-resolve-form]").forEach((form) => {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fid = String(form.getAttribute("data-followon-resolve-form") || "").trim();
+        const inp = form.querySelector("[data-followon-answer-input]");
+        const answer = inp ? inp.value : (state.followonAnswerDrafts && state.followonAnswerDrafts[fid]) || "";
+        await submitFollowonResolve(fid, "answer", { answer, record_decision: true });
+      });
+    });
+    el.querySelectorAll("[data-followon-option-btn]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const fid = String(btn.getAttribute("data-followon-option-btn") || "").trim();
+        const val = String(btn.getAttribute("data-followon-option-value") || "").trim();
+        await submitFollowonResolve(fid, "answer", { answer: val, record_decision: true });
+      });
+    });
+    el.querySelectorAll("[data-followon-action]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const fid = String(btn.getAttribute("data-followon-id") || "").trim();
+        const act = String(btn.getAttribute("data-followon-action") || "").trim();
+        await submitFollowonResolve(fid, act);
+      });
+    });
+    el.querySelectorAll("[data-followon-promote]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const fid = String(btn.getAttribute("data-followon-promote") || "").trim();
+        await submitFollowonPromote(fid);
+      });
+    });
+    if (focusedFollowonId) {
+      const escapedFid = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+        ? CSS.escape(focusedFollowonId)
+        : focusedFollowonId.replace(/["\\]/g, "\\$&");
+      const nextFoInp = el.querySelector(`[data-followon-answer-input="${escapedFid}"]`);
+      if (nextFoInp) {
+        nextFoInp.focus();
+        if (typeof focusedFollowonSelStart === "number" && typeof focusedFollowonSelEnd === "number") {
+          try {
+            nextFoInp.setSelectionRange(focusedFollowonSelStart, focusedFollowonSelEnd);
+          } catch (e) {}
+        }
+      }
+    }
+    if (focusedChainShaId) {
+      const escapedShaCid = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+        ? CSS.escape(focusedChainShaId)
+        : focusedChainShaId.replace(/["\\]/g, "\\$&");
+      const nextShaInp = el.querySelector(`[data-chain-sha-input="${escapedShaCid}"]`);
+      if (nextShaInp) {
+        nextShaInp.focus();
+        if (typeof focusedChainShaSelStart === "number" && typeof focusedChainShaSelEnd === "number") {
+          try {
+            nextShaInp.setSelectionRange(focusedChainShaSelStart, focusedChainShaSelEnd);
+          } catch (e) {}
+        }
+      }
+    }
+    if (focusedFollowonAddFieldId) {
+      const nextAddEl = el.querySelector(`#${focusedFollowonAddFieldId}`);
+      if (nextAddEl) {
+        nextAddEl.focus();
+        if (typeof focusedFollowonAddSelStart === "number" && typeof focusedFollowonAddSelEnd === "number") {
+          try {
+            nextAddEl.setSelectionRange(focusedFollowonAddSelStart, focusedFollowonAddSelEnd);
+          } catch (e) {}
+        }
+      }
+    }
     applyCollapsiblePanes(el);
   }
 
@@ -13924,6 +14770,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </button>`
       : "";
 
+    const ovAtt = getEffectiveHumanAttentionState();
+    const ovOpenDec = Number(ovAtt.openDecisionFollowons || 0);
+    const ovHaltedCh = Number(ovAtt.haltedBlockedChains || 0);
+    const overviewChainsFollowonsPillHtml = (ovOpenDec > 0 || ovHaltedCh > 0)
+      ? `<button type="button" class="overview-sentinel-alert ${ovHaltedCh > 0 ? "is-blocked" : ""}" id="overviewChainsFollowonsAlert" data-jump-chains-panel="1" title="${esc(t("chains.overview_alert_title"))}">
+          <span>
+            <span class="pill ${ovHaltedCh > 0 ? "pill-sentinel-blocked" : "pill-sentinel-pending"}">${ovHaltedCh > 0 ? esc(t("chains.overview_halted_badge")) : esc(t("chains.overview_decision_badge"))}</span>
+            <strong>${esc(t("chains.overview_alert_summary", { decisions: ovOpenDec, halted: ovHaltedCh }))}</strong>
+          </span>
+          <span class="pill">${esc(t("overview.open_board_arrow"))}</span>
+        </button>`
+      : "";
+
     const postUpgradeNotice =
       (SNAP.meta && SNAP.meta.post_upgrade_notice)
         ? SNAP.meta.post_upgrade_notice
@@ -14009,6 +14868,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           .join("")}
       </div>
       ${overviewSentinelPillHtml}
+      ${overviewChainsFollowonsPillHtml}
       ${postUpgradePillHtml}
       <section id="overviewProgressMapHost"></section>
       <section id="overviewActiveEpicsHost">${activeEpicsProgressHtml}</section>
@@ -22668,6 +23528,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
       return;
     }
+    const jumpChainsPanel = e.target.closest("[data-jump-chains-panel]");
+    if (jumpChainsPanel) {
+      setTab("board", true);
+      requestAnimationFrame(() => {
+        const panel = document.getElementById("boardChainsFollowonsPanel");
+        if (panel) {
+          panel.scrollIntoView({ behavior: "smooth", block: "center" });
+          panel.classList.add("inbox-focus-pulse");
+          setTimeout(() => panel.classList.remove("inbox-focus-pulse"), 1400);
+        }
+      });
+      return;
+    }
     const reportBugFor = e.target.closest("[data-report-bug-for]");
     if (reportBugFor) {
       const src = itemByUid(reportBugFor.dataset.reportBugFor);
@@ -23046,6 +23919,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const prevSnapCopy = { ...SNAP };
         SNAP.board = nextBoard;
         state.ambientStatusRepo = null;
+        state.chainsStatusRepo = null;
+        state.followonsRepo = null;
         checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
         rebuildSnapIndex(SNAP);
         updateHeader();
@@ -23107,6 +23982,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           state.autopilotRepo = null;
           state.autopilotError = "";
           state.ambientStatusRepo = null;
+          state.chainsStatusRepo = null;
+          state.followonsRepo = null;
         }
         SNAP = next;
         if (!force) checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
@@ -23601,6 +24478,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
     }
     syncChatModeBar();
+    if (RUNTIME.chains_status_api) {
+      void fetchChainsStatus(false);
+    }
+    if (RUNTIME.followons_api) {
+      void fetchFollowons(false);
+    }
     if (_HAS_DOCUMENT) {
       document.addEventListener("change", (ev) => {
         if (ev.target && ev.target.id === "govAllTemplatesSel") {
@@ -23629,6 +24512,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         setInterval(() => {
           if (!document.hidden && state.autoRefresh && state.tab === "module" && state.activeModule === "autopilot") {
             void fetchAutopilotStatus(true);
+          }
+        }, 5000);
+      }
+      if (RUNTIME.chains_status_api || RUNTIME.followons_api) {
+        setInterval(() => {
+          if (!document.hidden && state.autoRefresh && (state.tab === "board" || state.tab === "overview")) {
+            if (RUNTIME.chains_status_api) void fetchChainsStatus(true);
+            if (RUNTIME.followons_api) void fetchFollowons(true);
           }
         }, 5000);
       }
@@ -26970,6 +27861,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderBoard,
       fetchAmbientStatus,
       submitAmbientConflictResolve,
+      fetchChainsStatus,
+      fetchFollowons,
+      submitChainControl,
+      submitFollowonAdd,
+      submitFollowonResolve,
+      submitFollowonPromote,
       formatAutopilotBandLabel,
       formatAutopilotActionLabel,
       syncAutopilotControlPill,
