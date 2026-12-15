@@ -1,7 +1,7 @@
 ## Project operating rules
 
 Read AGENTS.md, the epic charter, applicable decisions and bound evidence before acting.
-Work only within the user's authorized scope. No command in EOS grants publication,
+Work only within the user's authorized scope. No command in SwarmCNS grants publication,
 spending, deployment, deletion or push permission. Keep credentials and private project
 state outside shared examples. Card status records work; it does not establish truth.
 

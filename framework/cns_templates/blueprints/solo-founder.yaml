@@ -1,0 +1,66 @@
+name: solo-founder
+category: vertical
+title: "Solo Founder & Indie Builder Operating Loop"
+description: "Project charter -> Weekly inbox triage -> Launch readiness checklist -> Owner decision gate with opt-in roadmap, inbox, launch-ops, and decisions streams."
+recommended_personas:
+  - program_manager
+  - backlog_curator
+stream_presets:
+  - id: roadmap
+    label: "Roadmap"
+    kind: cns_epics
+    path: specs/STREAMS/roadmap
+    stream_kind: delivery_epic
+    custom: true
+  - id: inbox-triage
+    label: "Inbox Triage"
+    kind: markdown_dir
+    path: streams/inbox-triage
+    stream_kind: standing_stream
+    custom: true
+  - id: launch-ops
+    label: "Launch Ops"
+    kind: cns_epics
+    path: specs/STREAMS/launch-ops
+    stream_kind: delivery_epic
+    custom: true
+  - id: decisions
+    label: "Decisions"
+    kind: markdown_dir
+    path: streams/decisions
+    stream_kind: standing_stream
+    custom: true
+vars:
+  initiative: "Core Product Launch"
+  horizon: "This Week"
+cards:
+  - key: charter
+    stage: S1
+    persona: program_manager
+    title: "Define Project Charter & Weekly Priorities: {{initiative}}"
+    tags: [vertical, solo-founder, charter]
+    scope: "Clarify core outcomes, constraints, non-goals, and top-3 priorities for {{initiative}} during {{horizon}} without expanding scope."
+    acceptance: "Project charter lists measurable goals, explicit non-goals, and prioritized milestones for {{horizon}}."
+  - key: inbox_triage
+    stage: S1
+    persona: backlog_curator
+    title: "Weekly Inbox & Backlog Triage: {{initiative}}"
+    depends_on: [charter]
+    tags: [vertical, solo-founder, triage]
+    scope: "Review open notes, requests, and backlog items for {{initiative}}, deduplicate stale entries, and surface priority blockers."
+    acceptance: "All inbox items are triaged into active priorities, deferred backlog, or closed duplicates with clear next actions."
+  - key: launch_checklist
+    stage: S2
+    persona: program_manager
+    title: "Launch Readiness & Distribution Checklist: {{initiative}}"
+    depends_on: [inbox_triage]
+    tags: [vertical, solo-founder, launch]
+    scope: "Verify landing copy, onboarding flow, billing/analytics smoke checks, support fallback, and rollback steps for {{initiative}}."
+    acceptance: "Launch readiness checklist confirms every go-live dependency, owner action, and rollback step is verified."
+  - key: owner_gate
+    template: human-gate
+    stage: S3
+    title: "Owner Go-Live Decision Gate: {{initiative}}"
+    depends_on: [launch_checklist]
+    tags: [vertical, solo-founder, decision]
+    question: "Approve {{initiative}} charter, triaged scope, and launch checklist for {{horizon}} execution?"

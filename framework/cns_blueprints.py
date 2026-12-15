@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 from collections import deque
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,18 @@ HARD_MAX_LOOP_ITERATIONS: int = 10
 HARD_MAX_WORKFLOW_EXPANSION_STEPS: int = 200
 _TOPIC_FALLBACK_KEYS: tuple[str, ...] = ("feature", "product", "problem", "artifact")
 _ALLOWED_INITIAL_BLUEPRINT_STATUSES: frozenset[str] = frozenset({"todo", "blocked"})
+VALID_BLUEPRINT_CATEGORIES: frozenset[str] = frozenset({"engineering", "vertical"})
+_VALID_STREAM_PRESET_KINDS: frozenset[str] = frozenset({
+    "cns_epics",
+    "epics_dir",
+    "epic_stream",
+    "epics_list",
+    "markdown_dir",
+    "markdown_table",
+    "knowledge_index",
+})
+_VALID_STREAM_PRESET_STREAM_KINDS: frozenset[str] = frozenset({"delivery_epic", "standing_stream"})
+_RESERVED_BUILTIN_STREAM_IDS: frozenset[str] = frozenset({"inbox", "epics", "bugs"})
 
 _DEFAULT_WORKFLOW_STAGES: tuple[str, ...] = (
     "S1", "S2", "S3", "REL", "P", "R", "D", "F", "B", "K", "INB", "REV", "DEC", "EVAL",
@@ -166,7 +179,7 @@ def _load_yaml_file(path: Path, *, root_dir: Path) -> dict[str, Any]:
 
 def _discover_entries(subdir: str, *, repo_root: Path | None = None) -> dict[str, dict[str, Any]]:
     entries: dict[str, dict[str, Any]] = {}
-    strict_symlinks = subdir in ("workflows", "teams")
+    strict_symlinks = subdir in ("workflows", "teams", "blueprints")
     if strict_symlinks and repo_root is not None:
         rr = Path(repo_root).expanduser().resolve()
         for rt_name in ("cns", "eos"):
@@ -219,6 +232,101 @@ def _validate_blueprint_data(
 ) -> dict[str, Any]:
     _assert_no_forbidden_exec_keys(data, context=f"Blueprint {slug!r}")
     _scan_repo_yaml_if_applicable(data, kind_label="blueprint", slug=slug, repo_root=repo_root)
+
+    if "category" in data and data["category"] is not None:
+        raw_cat = data["category"]
+        if not isinstance(raw_cat, str) or not raw_cat.strip():
+            raise BlueprintError(f"Blueprint {slug!r} 'category' must be a non-empty string")
+        norm_cat = raw_cat.strip().lower()
+        if norm_cat not in VALID_BLUEPRINT_CATEGORIES:
+            raise BlueprintError(
+                f"Blueprint {slug!r} has invalid category {raw_cat!r}; "
+                f"expected one of {', '.join(sorted(VALID_BLUEPRINT_CATEGORIES))}"
+            )
+
+    if "recommended_personas" in data and data["recommended_personas"] is not None:
+        raw_rp = data["recommended_personas"]
+        if not isinstance(raw_rp, list) or not all(isinstance(p, str) and p.strip() for p in raw_rp):
+            raise BlueprintError(
+                f"Blueprint {slug!r} 'recommended_personas' must be a list of non-empty persona slugs"
+            )
+        for p in raw_rp:
+            _validate_slug(p, kind="persona template")
+
+    if "stream_presets" in data and data["stream_presets"] is not None:
+        raw_sp = data["stream_presets"]
+        if not isinstance(raw_sp, list):
+            raise BlueprintError(f"Blueprint {slug!r} 'stream_presets' must be a list of mappings")
+        seen_preset_ids: set[str] = set()
+        for idx, item in enumerate(raw_sp):
+            if not isinstance(item, dict):
+                raise BlueprintError(f"Blueprint {slug!r} stream_presets[{idx}] must be a mapping")
+            _assert_no_forbidden_exec_keys(item, context=f"Blueprint {slug!r} stream_presets[{idx}]")
+            raw_sid = item.get("id")
+            if not isinstance(raw_sid, str) or not raw_sid.strip():
+                raise BlueprintError(f"Blueprint {slug!r} stream_presets[{idx}] missing non-empty 'id'")
+            sid = _validate_slug(raw_sid, kind="stream preset")
+            if sid in _RESERVED_BUILTIN_STREAM_IDS:
+                raise BlueprintError(
+                    f"Blueprint {slug!r} stream_presets[{idx}] cannot override reserved built-in stream {sid!r}"
+                )
+            if sid in seen_preset_ids:
+                raise BlueprintError(f"Blueprint {slug!r} defines duplicate stream_preset id {sid!r}")
+            seen_preset_ids.add(sid)
+
+            lbl = item.get("label") if item.get("label") is not None else item.get("title")
+            if not isinstance(lbl, str) or not lbl.strip():
+                raise BlueprintError(f"Blueprint {slug!r} stream_presets[{idx}] missing non-empty 'label'")
+
+            kind = str(item.get("kind") or "").strip().lower()
+            if kind not in _VALID_STREAM_PRESET_KINDS:
+                raise BlueprintError(
+                    f"Blueprint {slug!r} stream_presets[{idx}] has invalid kind {item.get('kind')!r}"
+                )
+
+            skind = str(item.get("stream_kind") or "").strip().lower()
+            if skind not in _VALID_STREAM_PRESET_STREAM_KINDS:
+                raise BlueprintError(
+                    f"Blueprint {slug!r} stream_presets[{idx}] has invalid stream_kind {item.get('stream_kind')!r}"
+                )
+
+            if item.get("custom") is not True:
+                raise BlueprintError(
+                    f"Blueprint {slug!r} stream_presets[{idx}] ({sid!r}) must declare custom: true "
+                    f"to preserve specs/ epic auto-discovery"
+                )
+
+            raw_path = item.get("path")
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise BlueprintError(f"Blueprint {slug!r} stream_presets[{idx}] missing non-empty 'path'")
+            try:
+                norm_paths = cns_config._normalized_stream_rel_paths({"path": raw_path})
+            except cns_config.SwarmCNSConfigError as exc:
+                raise BlueprintError(
+                    f"Blueprint {slug!r} stream_presets[{idx}] has unsafe path {raw_path!r}: {exc}"
+                ) from exc
+            if not norm_paths:
+                raise BlueprintError(f"Blueprint {slug!r} stream_presets[{idx}] has empty path {raw_path!r}")
+            if norm_paths[0].lower() == "specs":
+                raise BlueprintError(
+                    f"Blueprint {slug!r} stream_presets[{idx}] path cannot claim root 'specs' directory"
+                )
+
+            vis_raw = item.get("visibility")
+            norm_vis = "public"
+            if vis_raw is not None:
+                try:
+                    norm_vis = cns_privacy.normalize_visibility(vis_raw)
+                except ValueError as exc:
+                    raise BlueprintError(
+                        f"Blueprint {slug!r} stream_presets[{idx}] invalid visibility {vis_raw!r}: {exc}"
+                    ) from exc
+            if (norm_vis == "local_private" or bool(item.get("private"))) and cns_config._paths_overlap_rel(
+                norm_paths[0].lower(), "specs"
+            ):
+                raise BlueprintError(
+                    f"Blueprint {slug!r} local_private stream_preset {sid!r} cannot overlap 'specs/'"
+                )
     return data
 
 
@@ -252,20 +360,34 @@ def load_card_template(name: str, *, repo_root: Path | None = None) -> dict[str,
     return _validate_card_template_data(slug, dict(entries[slug]), repo_root=repo_root)
 
 
-def list_blueprints(*, repo_root: Path | None = None) -> list[dict[str, Any]]:
-    """Return metadata summaries for all available loop blueprints."""
+def list_blueprints(*, repo_root: Path | None = None, category: str | None = None) -> list[dict[str, Any]]:
+    """Return metadata summaries for all available loop blueprints (optionally filtered by ``category``)."""
+    cat_filter: str | None = None
+    if category is not None and str(category).strip():
+        cat_filter = str(category).strip().lower()
+        if cat_filter != "all" and cat_filter not in VALID_BLUEPRINT_CATEGORIES:
+            raise BlueprintError(
+                f"Invalid blueprint category {category!r}; "
+                f"expected one of {', '.join(sorted(VALID_BLUEPRINT_CATEGORIES))}"
+            )
     entries = _discover_entries("blueprints", repo_root=repo_root)
     out: list[dict[str, Any]] = []
     for slug in sorted(entries):
         d = _validate_blueprint_data(slug, dict(entries[slug]), repo_root=repo_root)
+        bp_cat = str(d.get("category") or "engineering").strip().lower() or "engineering"
+        if cat_filter is not None and cat_filter != "all" and bp_cat != cat_filter:
+            continue
         cards_list = d.get("cards") if isinstance(d.get("cards"), list) else []
         out.append({
             "name": slug,
             "title": str(d.get("title") or slug),
             "description": str(d.get("description") or "").strip(),
+            "category": bp_cat,
             "card_count": len(cards_list),
             "required_modules": list(d.get("required_modules") or []),
             "required_vars": list(d.get("required_vars") or []),
+            "recommended_personas": [str(p).strip() for p in (d.get("recommended_personas") or []) if str(p).strip()],
+            "stream_presets": [dict(sp) for sp in (d.get("stream_presets") or []) if isinstance(sp, dict)],
             "vars": dict(d.get("vars") or {}) if isinstance(d.get("vars"), dict) else {},
             "source": str(d.get("_source") or "builtin"),
         })
@@ -1385,6 +1507,7 @@ def _collect_persona_status(
     enable_personas: bool,
     apply_enable: bool,
     eff_cfg: dict[str, Any] | None = None,
+    recommended_personas: Sequence[str] | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
     """Return ``(missing_personas, enabled_personas, warnings)`` for planned cards and referenced teams."""
     cfg = eff_cfg if eff_cfg is not None else cns_config.load_repo_config(repo_root=repo_root)
@@ -1400,6 +1523,10 @@ def _collect_persona_status(
         if str((c.get("extra_meta") or {}).get("persona") or "").strip()
         and not _is_human_team_member(str((c.get("extra_meta") or {}).get("persona") or ""))
     }
+    for raw_rec_p in recommended_personas or ():
+        rec_p = str(raw_rec_p or "").strip()
+        if rec_p and not _is_human_team_member(rec_p):
+            ref_set.add(rec_p)
     ref_teams = sorted({
         str(c.get("team") or (c.get("extra_meta") or {}).get("team") or "").strip().lower()
         for c in plan
@@ -1449,6 +1576,7 @@ def _write_plan_atomically(
     source_name: str,
     kind_label: str,
     enable_personas: bool,
+    recommended_personas: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """Stage, validate, atomically write cards under ``epic_lock``, and resolve personas outside lock."""
     today = epic_mod.today_et()
@@ -1521,6 +1649,7 @@ def _write_plan_atomically(
         enable_personas=enable_personas,
         apply_enable=True,
         eff_cfg=eff_cfg,
+        recommended_personas=recommended_personas,
     )
 
     try:
@@ -1531,6 +1660,175 @@ def _write_plan_atomically(
     return applied_plan, enabled_personas_list, warnings
 
 
+def _plan_stream_presets(
+    repo_root: Path,
+    bp: dict[str, Any],
+    *,
+    blueprint_name: str,
+) -> dict[str, Any]:
+    """Validate config targets (refusing symlinks) and compute stream preset additions without writing."""
+    rr = Path(repo_root).expanduser().resolve()
+    for rt_name in ("cns", "eos", ".cns-local", ".eos-local"):
+        rt_dir = rr / rt_name
+        if rt_dir.is_symlink():
+            raise BlueprintError(f"Refusing symlinked runtime directory: {rt_dir}")
+
+    for cfg_cand in (
+        rr / "cns" / "cns_repo_config.yaml",
+        rr / "eos" / "cns_repo_config.yaml",
+        rr / "eos" / "eos_repo_config.yaml",
+        rr / "cns" / "cns_local_streams.yaml",
+        rr / "eos" / "cns_local_streams.yaml",
+        rr / ".cns-local" / "cns_local_streams.yaml",
+        rr / ".eos-local" / "cns_local_streams.yaml",
+    ):
+        if cfg_cand.is_symlink():
+            raise BlueprintError(f"Refusing symlinked config file: {cfg_cand}")
+
+    shared_cfg, local_cfg = cns_config.resolve_streams_target_files(repo_root=rr)
+    if shared_cfg.is_symlink():
+        raise BlueprintError(f"Refusing symlinked repo config: {shared_cfg}")
+    if local_cfg.is_symlink():
+        raise BlueprintError(f"Refusing symlinked local streams config: {local_cfg}")
+
+    shared_doc: dict[str, Any] = {}
+    if shared_cfg.is_file():
+        loaded_shared = cns_config.yaml_safe_load(shared_cfg.read_text(encoding="utf-8"))
+        if loaded_shared is not None:
+            if not isinstance(loaded_shared, dict):
+                raise BlueprintError(f"Repo config {shared_cfg} must be a YAML mapping")
+            shared_doc = dict(loaded_shared)
+
+    local_doc: dict[str, Any] = {}
+    if local_cfg.is_file():
+        loaded_local = cns_config.yaml_safe_load(local_cfg.read_text(encoding="utf-8"))
+        if loaded_local is not None:
+            if not isinstance(loaded_local, dict):
+                raise BlueprintError(f"Local streams config {local_cfg} must be a YAML mapping")
+            local_doc = dict(loaded_local)
+
+    existing_ids_lower: set[str] = set(_RESERVED_BUILTIN_STREAM_IDS)
+    for src_doc in (shared_doc, local_doc):
+        raw_s = src_doc.get("streams")
+        if isinstance(raw_s, list):
+            for entry in raw_s:
+                if isinstance(entry, dict) and entry.get("id"):
+                    existing_ids_lower.add(str(entry["id"]).strip().lower())
+
+    for lf in cns_config._iter_local_stream_files(repo_root=rr):
+        if lf.is_symlink():
+            raise BlueprintError(f"Refusing symlinked local streams config: {lf}")
+        if lf.is_file():
+            loaded_lf = cns_config.yaml_safe_load(lf.read_text(encoding="utf-8"))
+            if isinstance(loaded_lf, dict) and isinstance(loaded_lf.get("streams"), list):
+                for entry in loaded_lf["streams"]:
+                    if isinstance(entry, dict) and entry.get("id"):
+                        existing_ids_lower.add(str(entry["id"]).strip().lower())
+
+    try:
+        policy = cns_privacy.load_privacy_policy(rr)
+    except cns_privacy.PrivacyPolicyError as exc:
+        raise BlueprintError(f"Privacy policy error prevented stream preset planning: {exc}") from exc
+    force_priv_pats = [str(p).strip().lower() for p in (policy.get("force_private_streams") or []) if str(p).strip()]
+
+    presets = bp.get("stream_presets") or []
+    shared_to_add: list[dict[str, Any]] = []
+    local_to_add: list[dict[str, Any]] = []
+    streams_skipped: list[str] = []
+
+    for preset in presets:
+        if not isinstance(preset, dict):
+            continue
+        sid = str(preset.get("id") or "").strip()
+        if not sid:
+            continue
+        if sid.lower() in existing_ids_lower:
+            streams_skipped.append(sid)
+            continue
+        existing_ids_lower.add(sid.lower())
+
+        vis_raw = preset.get("visibility")
+        if vis_raw is not None:
+            norm_vis = cns_privacy.normalize_visibility(vis_raw)
+        elif preset.get("private") is True:
+            norm_vis = "local_private"
+        else:
+            norm_vis = "public"
+
+        is_local_priv = (
+            norm_vis == "local_private"
+            or bool(preset.get("private"))
+            or any(fnmatch.fnmatchcase(sid.lower(), pat) for pat in force_priv_pats)
+        )
+        if is_local_priv:
+            norm_vis = "local_private"
+
+        label_str = str(preset.get("label") or preset.get("title") or sid).strip()
+        entry: dict[str, Any] = {
+            "id": sid,
+            "title": str(preset.get("title") or label_str).strip(),
+            "label": label_str,
+            "kind": str(preset["kind"]).strip(),
+            "path": str(preset["path"]).strip(),
+            "stream_kind": str(preset["stream_kind"]).strip(),
+            "custom": True,
+            "private": bool(is_local_priv),
+        }
+        if is_local_priv:
+            entry["visibility"] = "local_private"
+            local_to_add.append(entry)
+        else:
+            if norm_vis != "public":
+                entry["visibility"] = norm_vis
+            shared_to_add.append(entry)
+
+    return {
+        "blueprint": blueprint_name,
+        "shared_cfg": shared_cfg,
+        "local_cfg": local_cfg,
+        "shared_doc": shared_doc,
+        "local_doc": local_doc,
+        "shared_to_add": shared_to_add,
+        "local_to_add": local_to_add,
+        "streams_skipped": streams_skipped,
+    }
+
+
+def _commit_stream_presets(plan: dict[str, Any]) -> dict[str, Any]:
+    """Atomically write planned shared and local_private stream presets without mutating privacy.repo_posture."""
+    shared_to_add: list[dict[str, Any]] = list(plan["shared_to_add"])
+    local_to_add: list[dict[str, Any]] = list(plan["local_to_add"])
+
+    if shared_to_add:
+        shared_cfg: Path = plan["shared_cfg"]
+        shared_doc: dict[str, Any] = dict(plan["shared_doc"])
+        if shared_cfg.is_symlink():
+            raise BlueprintError(f"Refusing symlinked repo config: {shared_cfg}")
+        existing = list(shared_doc.get("streams") or []) if isinstance(shared_doc.get("streams"), list) else []
+        shared_doc["streams"] = [*existing, *shared_to_add]
+        cns_config._atomic_write_yaml_mapping(shared_cfg, shared_doc)
+
+    if local_to_add:
+        local_cfg: Path = plan["local_cfg"]
+        local_doc: dict[str, Any] = dict(plan["local_doc"])
+        if local_cfg.is_symlink():
+            raise BlueprintError(f"Refusing symlinked local streams config: {local_cfg}")
+        existing_local = list(local_doc.get("streams") or []) if isinstance(local_doc.get("streams"), list) else []
+        local_doc["streams"] = [*existing_local, *local_to_add]
+        cns_config._atomic_write_yaml_mapping(local_cfg, local_doc, mode=0o600)
+
+    if shared_to_add or local_to_add:
+        cns_config._CONFIG = None
+
+    return {
+        "streams_added": [s["id"] for s in shared_to_add],
+        "local_streams_added": [s["id"] for s in local_to_add],
+        "streams_skipped": list(plan["streams_skipped"]),
+        "shared_config_path": str(plan["shared_cfg"]) if shared_to_add else None,
+        "local_config_path": str(plan["local_cfg"]) if local_to_add else None,
+    }
+
+
 def apply_blueprint(
     epic: Any,
     blueprint_name: str,
@@ -1539,6 +1837,7 @@ def apply_blueprint(
     variables: dict[str, str] | None = None,
     dry_run: bool = False,
     enable_personas: bool = False,
+    apply_streams: bool = False,
 ) -> dict[str, Any]:
     """Validate and atomically apply a loop blueprint to ``epic`` under a single ``epic_lock``."""
     repo_root = epic.repo_root or epic.root
@@ -1546,6 +1845,7 @@ def apply_blueprint(
     req_mods = [str(m).strip() for m in (bp.get("required_modules") or []) if str(m).strip()]
     _check_required_modules(req_mods, repo_root=repo_root)
     resolved_vars = _resolve_variables(bp, variables)
+    stream_plan = _plan_stream_presets(repo_root, bp, blueprint_name=blueprint_name) if apply_streams else None
 
     raw_cards = bp.get("cards")
     if not isinstance(raw_cards, list) or not raw_cards:
@@ -1731,8 +2031,9 @@ def apply_blueprint(
             enable_personas=enable_personas,
             apply_enable=False,
             eff_cfg=eff_cfg_dry,
+            recommended_personas=bp.get("recommended_personas"),
         )
-        return {
+        dry_out: dict[str, Any] = {
             "ok": True,
             "dry_run": True,
             "blueprint": blueprint_name,
@@ -1742,6 +2043,11 @@ def apply_blueprint(
             "personas_to_enable": missing_dry if enable_personas else [],
             "cards": [_format_card_summary(c) for c in plan],
         }
+        if stream_plan is not None:
+            dry_out["streams_to_add"] = [dict(s) for s in stream_plan["shared_to_add"]]
+            dry_out["local_streams_to_add"] = [dict(s) for s in stream_plan["local_to_add"]]
+            dry_out["streams_skipped"] = list(stream_plan["streams_skipped"])
+        return dry_out
 
     applied_plan, enabled_personas_list, warnings = _write_plan_atomically(
         epic,
@@ -1751,9 +2057,10 @@ def apply_blueprint(
         source_name=blueprint_name,
         kind_label="blueprint",
         enable_personas=enable_personas,
+        recommended_personas=bp.get("recommended_personas"),
     )
 
-    return {
+    out_res: dict[str, Any] = {
         "ok": True,
         "dry_run": False,
         "blueprint": blueprint_name,
@@ -1764,6 +2071,10 @@ def apply_blueprint(
         "warnings": warnings,
         "cards": [_format_card_summary(c) for c in applied_plan],
     }
+    if stream_plan is not None:
+        stream_res = _commit_stream_presets(stream_plan)
+        out_res.update(stream_res)
+    return out_res
 
 
 # ---------------------------------------------------------------------------

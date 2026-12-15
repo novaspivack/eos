@@ -1,0 +1,74 @@
+name: research-desk
+category: vertical
+title: "Research Desk & Evidence Synthesis Loop"
+description: "Source scoping -> Claims & evidence ledger -> Independent fact-check/critique gate -> Synthesis brief with literature, evidence, critique, and synthesis streams."
+recommended_personas:
+  - researcher
+  - domain_expert
+stream_presets:
+  - id: literature
+    label: "Literature"
+    kind: markdown_dir
+    path: streams/literature
+    stream_kind: standing_stream
+    custom: true
+  - id: evidence
+    label: "Evidence"
+    kind: markdown_dir
+    path: streams/evidence
+    stream_kind: standing_stream
+    custom: true
+  - id: critique
+    label: "Critique"
+    kind: cns_epics
+    path: specs/STREAMS/critique
+    stream_kind: delivery_epic
+    custom: true
+  - id: synthesis
+    label: "Synthesis"
+    kind: cns_epics
+    path: specs/STREAMS/synthesis
+    stream_kind: delivery_epic
+    custom: true
+vars:
+  topic: "Target Research Question"
+  domain: "Primary Domain"
+cards:
+  - key: source_scoping
+    stage: S1
+    persona: researcher
+    title: "Scope Primary Sources & Research Question: {{topic}}"
+    tags: [vertical, research-desk, scoping]
+    scope: "Frame the core hypothesis, inclusion/exclusion criteria, and primary literature sources for {{topic}} in {{domain}}."
+    acceptance: "Research question, search bounds, and verifiable source bibliography are documented under specs/ or streams/literature."
+  - key: evidence_ledger
+    stage: S1
+    persona: researcher
+    title: "Compile Claims & Evidence Ledger: {{topic}}"
+    depends_on: [source_scoping]
+    tags: [vertical, research-desk, evidence]
+    scope: "Extract verifiable claims, supporting citations, counter-evidence, and confidence levels for {{topic}} while fencing external inputs."
+    acceptance: "Every claim in the evidence ledger maps to a specific primary source, timestamp, and explicit confidence/limitation note."
+  - key: critique_gate
+    stage: S2
+    persona: domain_expert
+    title: "Independent Fact-Check & Critique Gate: {{topic}}"
+    depends_on: [evidence_ledger]
+    tags: [vertical, research-desk, critique]
+    scope: "Audit the {{topic}} evidence ledger for methodology flaws, citation drift, unstated assumptions, and domain-specific edge cases in {{domain}}."
+    acceptance: "Independent critique records all verified claims, refuted assumptions, and open gaps prior to synthesis."
+  - key: synthesis_brief
+    stage: S2
+    persona: domain_expert
+    title: "Author Synthesis Brief: {{topic}}"
+    depends_on: [critique_gate]
+    tags: [vertical, research-desk, synthesis]
+    scope: "Produce an executive synthesis brief for {{topic}} integrating validated findings, dissenting evidence, and next-experiment recommendations."
+    acceptance: "Synthesis brief separates established facts from open hypotheses and cites only verified evidence ledger entries."
+  - key: review_gate
+    template: human-gate
+    stage: S3
+    title: "Principal Review & Publication Gate: {{topic}}"
+    depends_on: [synthesis_brief]
+    tags: [vertical, research-desk, approval]
+    question: "Approve {{topic}} synthesis brief after reviewing the evidence ledger and independent domain critique?"
