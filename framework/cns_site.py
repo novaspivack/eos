@@ -42,6 +42,7 @@ from typing import Any, Mapping
 import yaml
 
 from _atomic import atomic_write_json, atomic_write_text
+import cns_version
 from cns_version import CNS_VERSION
 import cns_board
 import cns_chat_store
@@ -213,6 +214,14 @@ def _load_cns_gc() -> Any | None:
 def _load_cns_extensions() -> Any | None:
     try:
         import cns_extensions as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_cns_backlog() -> Any | None:
+    try:
+        import cns_backlog as _mod
         return _mod
     except ImportError:  # pragma: no cover
         return None
@@ -1198,6 +1207,39 @@ def _enrich_snapshot_execution_metadata(
         elif not include_worktree_paths:
             it.pop("worktree", None)
 
+        raw_rs = str(
+            it.get("review_status")
+            or (parsed_card_obj.opt("review_status") if parsed_card_obj is not None else "")
+            or ""
+        ).strip().lower()
+        has_card_evidence = bool(
+            it.get("evidence")
+            or (parsed_card_obj.lst("evidence") if parsed_card_obj is not None else False)
+        )
+        if raw_rs in ("draft", "reviewed", "unreviewed"):
+            norm_rs = raw_rs
+        elif status in ("done", "moved") and has_card_evidence:
+            norm_rs = "reviewed"
+        else:
+            norm_rs = "unreviewed"
+        raw_rb = str(
+            it.get("reviewed_by")
+            or (parsed_card_obj.opt("reviewed_by") if parsed_card_obj is not None else "")
+            or ""
+        ).strip()
+        raw_ra_obj = (
+            it.get("reviewed_at")
+            or (parsed_card_obj.meta.get("reviewed_at") if parsed_card_obj is not None and isinstance(getattr(parsed_card_obj, "meta", None), dict) else "")
+            or ""
+        )
+        if hasattr(raw_ra_obj, "isoformat") and callable(getattr(raw_ra_obj, "isoformat")):
+            raw_ra = str(raw_ra_obj.isoformat())
+        else:
+            raw_ra = str(raw_ra_obj).strip()
+        it["review_status"] = norm_rs
+        it["reviewed_by"] = raw_rb
+        it["reviewed_at"] = raw_ra
+
         if uid:
             enriched_by_uid[uid] = {
                 "execution_started_at": exec_started,
@@ -1213,6 +1255,9 @@ def _enrich_snapshot_execution_metadata(
                 "claimed": bool(it.get("claimed", False)),
                 "claimed_by": str(it.get("claimed_by") or ""),
                 "session_tool": str(it.get("session_tool") or ""),
+                "review_status": norm_rs,
+                "reviewed_by": raw_rb,
+                "reviewed_at": raw_ra,
             }
 
     for container_key in ("progress_map", "dag"):
@@ -1337,6 +1382,109 @@ def _sanitize_module_snapshots_for_privacy(
     return snapshot
 
 
+def _build_whats_new_payload() -> dict[str, Any]:
+    """Return a defensive JSON-safe copy of ``cns_version.CNS_WHATS_NEW``."""
+    raw = getattr(cns_version, "CNS_WHATS_NEW", None)
+    if not isinstance(raw, Mapping):
+        ver = str(getattr(cns_version, "CNS_VERSION", CNS_VERSION) or CNS_VERSION)
+        return {
+            "version": ver,
+            "headline": "",
+            "highlights": [],
+            "release_url": f"https://github.com/swarmcns/swarmcns/releases/tag/v{ver}",
+        }
+    ver = str(raw.get("version") or getattr(cns_version, "CNS_VERSION", CNS_VERSION) or CNS_VERSION)
+    highlights_raw = raw.get("highlights")
+    highlights = [str(h) for h in highlights_raw if str(h).strip()] if isinstance(highlights_raw, (list, tuple)) else []
+    return {
+        "version": ver,
+        "headline": str(raw.get("headline") or ""),
+        "highlights": highlights,
+        "release_url": str(raw.get("release_url") or f"https://github.com/swarmcns/swarmcns/releases/tag/v{ver}"),
+    }
+
+
+def _extract_audit_bucket_count(sources: tuple[Mapping[str, Any], ...], keys: tuple[str, ...]) -> int | None:
+    for src in sources:
+        for key in keys:
+            if key not in src:
+                continue
+            val = src.get(key)
+            if isinstance(val, bool):
+                continue
+            if isinstance(val, (int, float)):
+                return max(0, int(val))
+            if isinstance(val, (list, tuple)):
+                return len(val)
+    return None
+
+
+def _build_next_batch_summary(repo_root: Path | str, *, exclude_private: bool = False) -> dict[str, Any]:
+    """Return a compact ``next_batch_summary`` dict via ``cns_backlog.build_next_batch_audit`` if available."""
+    backlog_mod = _load_cns_backlog()
+    if backlog_mod is None:
+        return {}
+    audit_fn = getattr(backlog_mod, "build_next_batch_audit", None)
+    if not callable(audit_fn):
+        return {}
+    try:
+        sig = inspect.signature(audit_fn)
+        kwargs: dict[str, Any] = {}
+        if "exclude_private" in sig.parameters:
+            kwargs["exclude_private"] = exclude_private
+        res = audit_fn(repo_root, **kwargs)
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(res, Mapping):
+        return {}
+
+    summary = res.get("summary") if isinstance(res.get("summary"), Mapping) else {}
+    counts = res.get("counts") if isinstance(res.get("counts"), Mapping) else {}
+    buckets = res.get("buckets") if isinstance(res.get("buckets"), Mapping) else {}
+    sources: tuple[Mapping[str, Any], ...] = (summary, counts, buckets, res)
+
+    intake_direct = _extract_audit_bucket_count(sources, ("intake", "intake_count"))
+    quarantined = _extract_audit_bucket_count(sources, ("quarantined_intake", "quarantined_intake_count"))
+    fast_filed = _extract_audit_bucket_count(sources, ("fast_filed", "fast_filed_count", "fast_filed_triage"))
+    if intake_direct is not None:
+        intake_count = intake_direct
+    else:
+        intake_count = (quarantined or 0) + (fast_filed or 0)
+
+    followons_count = _extract_audit_bucket_count(
+        sources, ("followons", "followons_count", "open_followons", "open_followons_count")
+    ) or 0
+    closeouts_count = _extract_audit_bucket_count(
+        sources, ("closeouts", "closeouts_count", "closeout_candidates", "closeout_candidates_count")
+    ) or 0
+    draft_blocked_count = _extract_audit_bucket_count(
+        sources, ("draft_blocked", "draft_blocked_count", "blocked_or_draft", "drafts_and_blocked")
+    ) or 0
+
+    ready_direct = _extract_audit_bucket_count(sources, ("ready", "ready_count", "ready_work", "ready_now"))
+    if ready_direct is not None:
+        ready_count = ready_direct
+    else:
+        qw = _extract_audit_bucket_count(sources, ("ready_quick_wins", "quick_wins")) or 0
+        pl = _extract_audit_bucket_count(sources, ("ready_planned", "planned_epics")) or 0
+        ready_count = qw + pl
+
+    total_explicit = _extract_audit_bucket_count(sources, ("total_actionable", "actionable_total"))
+    total_actionable = (
+        total_explicit
+        if total_explicit is not None
+        else (intake_count + followons_count + closeouts_count + draft_blocked_count + ready_count)
+    )
+    return {
+        "total_actionable": total_actionable,
+        "intake": intake_count,
+        "followons": followons_count,
+        "closeouts": closeouts_count,
+        "draft_blocked": draft_blocked_count,
+        "ready": ready_count,
+    }
+
+
 def site_snapshot(
     repo_root: Path | str,
     *,
@@ -1381,6 +1529,11 @@ def site_snapshot(
         snapshot=snapshot,
         epic_mod=epic_mod,
         config_path=config_path,
+        exclude_private=exclude_private,
+    )
+    snapshot["whats_new"] = _build_whats_new_payload()
+    snapshot["next_batch_summary"] = _build_next_batch_summary(
+        repo_root,
         exclude_private=exclude_private,
     )
     return snapshot

@@ -267,6 +267,30 @@ python3 /path/to/swarmcns/scripts/install.py --destination /path/to/project --up
 
 **No automatic uninstall:** The installer deliberately omits an uninstall flag so removing SwarmCNS tooling can never accidentally delete `_cns/` records, decisions, or evidence (note: `cns init --uninstall` cleanly strips only the reversible `<!-- cns:start -->` client blocks).
 
+### Legacy Layout Migration, Rollback & `EOS_*` Key Compatibility
+
+Repositories initialized prior to `v2.0.0` (`eos/`, `_eos/`, `.eos-*`, `specs/EOS_HOME.md`) continue working immediately via automatic dual-read, or can be upgraded cleanly with `cns migrate`:
+
+- **Dry-run by default:** Running `cns migrate` (or `cns migrate --dry-run`) previews every planned move without touching files, and `--apply` never overwrites an existing canonical target (collisions are preserved and reported).
+- **Legacy `EOS_*` keys preserved:** `cns migrate` preserves legacy `EOS_*` environment variables, config keys, and card/frontmatter keys in place via SwarmCNS dual-read without rewriting them out from under existing scripts.
+- **Standard Git rollback:** Commit or stash local changes before running `--apply`. If you ever want to roll back a layout migration, use standard Git (`git checkout` for uncommitted renames or `git revert` for a committed migration).
+
+```sh
+# 1. Commit or stash existing work before migrating
+git status
+
+# 2. Preview planned legacy -> SwarmCNS layout moves (dry-run by default)
+cns migrate --dry-run
+
+# 3. Apply non-destructive migration when ready
+cns migrate --apply
+```
+
+```sh
+# Roll back an uncommitted migration with standard Git
+git checkout -- .
+```
+
 [↑ Back to Top](#table-of-contents)
 
 ---
