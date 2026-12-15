@@ -1509,6 +1509,17 @@ def _append_followon_decision_to_epic(
             f"Cannot record decision in DECISIONS.md: unknown epic {epic_ref!r}"
         )
     ep = epic_mod.load_epic(ep_dir, repo_root=root)
+    is_priv = str(followon.get("visibility") or "public").strip().lower() != "public"
+    if is_priv:
+        target_is_priv = cns_privacy.is_epic_in_private_stream(root, ep.root)
+        if not target_is_priv:
+            raise FollowOnPrivacyError(
+                f"PRIV-06 blocked recording private follow-on decision into tracked public epic {ep.name!r}; "
+                "use record_decision=False or target a verified .gitignored private stream epic.",
+                decision="block_private_in_tracked_path",
+                details={"epic": ep.name, "epic_root": str(ep.root), "followon_id": str(followon.get("id") or "")},
+            )
+        epic_mod._verify_gitignored_private_epic(root, ep.root)
     dec_path = ep.eos / "DECISIONS.md"
     if not ep.eos.is_dir():
         raise FollowOnValidationError(f"Epic metadata directory missing for {ep.name}: {ep.eos}")
@@ -1604,6 +1615,30 @@ def resolve_followon(
 
     eff_actor = _scrub_text(by or actor or "owner", max_chars=128, single_line=True) or "owner"
     now_iso = _utc_iso()
+
+    # Pre-validate PRIV-06 before mutating ledger if record_decision=True on a private follow-on.
+    if record_decision:
+        pre_ledger = _read_ledger_readonly(root)
+        pre_target = next(
+            (it for it in pre_ledger.get("items", ()) if str(it.get("id") or "") == clean_id),
+            None,
+        )
+        if pre_target is None:
+            raise FollowOnValidationError(f"Unknown follow-on {clean_id!r}")
+        pre_priv = str(pre_target.get("visibility") or "public").strip().lower() != "public"
+        pre_epic_ref = epic or pre_target.get("source_epic") or ""
+        if pre_priv and pre_epic_ref:
+            pre_ep_dir = _resolve_epic_dir_safe(root, pre_epic_ref)
+            if pre_ep_dir is not None:
+                pre_ep = epic_mod.load_epic(pre_ep_dir, repo_root=root)
+                if not cns_privacy.is_epic_in_private_stream(root, pre_ep.root):
+                    raise FollowOnPrivacyError(
+                        f"PRIV-06 blocked recording private follow-on decision into tracked public epic {pre_ep.name!r}; "
+                        "use record_decision=False or target a verified .gitignored private stream epic.",
+                        decision="block_private_in_tracked_path",
+                        details={"epic": pre_ep.name, "epic_root": str(pre_ep.root), "followon_id": clean_id},
+                    )
+                epic_mod._verify_gitignored_private_epic(root, pre_ep.root)
 
     with followon_lock(root):
         ledger = _load_ledger_unlocked(root)
@@ -1701,12 +1736,17 @@ def resolve_followon(
         if isinstance(hw_rec, dict) and bool(hw_rec.get("active")):
             wait_actor = "human" if eff_actor.lower() in ("owner", "human", "leader", "human_owner") else eff_actor
             try:
+                wait_note = (
+                    f"Follow-on {clean_id} resolved (private details omitted)"
+                    if is_private
+                    else f"Follow-on {clean_id} resolved: {clean_res[:240]}"
+                )
                 cns_human_wait.resume_human_wait(
                     root,
                     ep_id_for_wait,
                     linked_card,
                     actor=wait_actor,
-                    note=f"Follow-on {clean_id} resolved: {clean_res[:240]}",
+                    note=wait_note,
                 )
                 human_wait_resumed = True
             except cns_human_wait.HumanWaitError as exc:
@@ -1856,30 +1896,50 @@ def promote_followon(
     card_kind = "bug" if str(snapshot.get("kind") or "") == "bug" else None
     card_vis = "local_private" if eff_card_priv else None
 
+    existing_card_id: str | None = None
+    existing_card_path: Path | None = None
+    origin_marker_re = re.compile(rf"\bfollowon={re.escape(clean_id)}\b")
     with epic_mod.epic_lock(target_epic):
-        card_id, eff_stage = epic_mod._next_auto_card_id(
-            target_epic,
-            stage=req_stage,
-            prefer_inbox=eff_card_priv,
-            repo_root=root,
-        )
-        card_path = epic_mod.new_card(
-            target_epic,
-            card_id,
-            str(snapshot.get("title") or clean_id),
-            eff_stage,
-            target_stream,
-            scope=card_scope,
-            status="todo",
-            tags=card_tags,
-            kind=card_kind,
-            severity=str(snapshot.get("severity") or "P2"),
-            owns_paths=list(snapshot.get("owns_paths") or ()),
-            created_by=eff_actor,
-            visibility=card_vis,
-            allow_redirect=False,
-            _locked=True,
-        )
+        work_dir = target_epic.eos / "work"
+        if work_dir.is_dir():
+            for existing_path in sorted(work_dir.glob("*.md")):
+                if existing_path.is_symlink() or not existing_path.is_file():
+                    continue
+                try:
+                    existing_text = existing_path.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                if origin_marker_re.search(existing_text):
+                    existing_card_id = existing_path.stem
+                    existing_card_path = existing_path
+                    break
+        if existing_card_id is not None and existing_card_path is not None:
+            card_id = existing_card_id
+            card_path = existing_card_path
+        else:
+            card_id, eff_stage = epic_mod._next_auto_card_id(
+                target_epic,
+                stage=req_stage,
+                prefer_inbox=eff_card_priv,
+                repo_root=root,
+            )
+            card_path = epic_mod.new_card(
+                target_epic,
+                card_id,
+                str(snapshot.get("title") or clean_id),
+                eff_stage,
+                target_stream,
+                scope=card_scope,
+                status="todo",
+                tags=card_tags,
+                kind=card_kind,
+                severity=str(snapshot.get("severity") or "P2"),
+                owns_paths=list(snapshot.get("owns_paths") or ()),
+                created_by=eff_actor,
+                visibility=card_vis,
+                allow_redirect=False,
+                _locked=True,
+            )
 
     card_ref = f"{target_epic.name}/{card_id}"
     now_iso = _utc_iso()

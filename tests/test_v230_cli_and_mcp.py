@@ -287,7 +287,8 @@ def test_cli_chain_full_lifecycle_and_subprocess_trampoline(
     assert setup_res["count"] == 1
 
     # 7. Real subprocess call to `epic.py chain _run-stream`
-    proc = subprocess.run(
+    # 7a. P1-4: calling _run-stream on a cancelled chain MUST fail closed.
+    proc_cancelled = subprocess.run(
         [
             sys.executable,
             str(FRAMEWORK / "epic.py"),
@@ -297,6 +298,55 @@ def test_cli_chain_full_lifecycle_and_subprocess_trampoline(
             "cli-smoke",
             "--stream",
             "s1-first",
+            "--run-id",
+            "subproc-run-cancelled",
+            "--repo",
+            str(repo),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc_cancelled.returncode != 0
+    assert "cancelled" in proc_cancelled.stderr.lower()
+
+    # 7b. A fresh approved chain with stream in 'launching' state succeeds via subprocess trampoline.
+    manifest2 = {
+        "schema_version": 1,
+        "chain_id": "cli-tramp-ok",
+        "title": "CLI Trampoline Subprocess OK",
+        "mode": "background",
+        "adapter": "print_only",
+        "worktree_mode": "none",
+        "streams": [
+            {
+                "id": "s1-ok",
+                "title": "OK Stream",
+                "adapter": "print_only",
+                "owns_paths": ["docs/ok.md"],
+                "prompt": "Run ok.",
+            }
+        ],
+    }
+    p2 = cns_chain.plan_chain(repo, manifest2, save=True)
+    cns_chain.approve_chain(repo, "cli-tramp-ok", confirm_sha=p2["manifest_sha256"])
+    with cns_chain.chain_lock(repo):
+        st2 = cns_chain._load_state_unlocked(repo, "cli-tramp-ok")
+        assert st2 is not None
+        st2["streams"]["s1-ok"]["status"] = "launching"
+        st2["streams"]["s1-ok"]["run_id"] = "subproc-run-1"
+        cns_chain._save_state_unlocked(repo, "cli-tramp-ok", st2)
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(FRAMEWORK / "epic.py"),
+            "chain",
+            "_run-stream",
+            "--chain",
+            "cli-tramp-ok",
+            "--stream",
+            "s1-ok",
             "--run-id",
             "subproc-run-1",
             "--repo",
@@ -943,3 +993,31 @@ def test_mcp_multi_user_forces_exclude_private_on_v230_tools(tmp_path: Path) -> 
     )
     assert is_err is True
     assert priv_add["error_type"] == "FollowOnPrivacyError" or priv_add["error_type"] == "PrivacyPolicyError"
+
+    # P1-3: resolving a private decision follow-on with unblocks_chain/stream MUST fail with
+    # PrivacyPolicyError BEFORE HumanOnlyEscapeDenied and MUST NOT leak private chain/stream IDs.
+    priv_dec = cns_followon.add_followon(
+        repo,
+        kind="decision",
+        title="Secret blocker decision",
+        visibility="local_private",
+        unblocks_chain="top-secret-chain-xyz",
+        unblocks_stream="secret-stream-abc",
+    )["followon"]
+    is_err, priv_res = _call_mcp(
+        cos_srv,
+        "cns_followon_resolve",
+        {"followon_id": priv_dec["id"], "action": "answer", "answer": "yes"},
+    )
+    assert is_err is True
+    assert priv_res["error_type"] == "PrivacyPolicyError"
+    err_blob = json.dumps(priv_res)
+    assert "top-secret-chain-xyz" not in err_blob
+    assert "secret-stream-abc" not in err_blob
+
+
+def test_extensions_fallback_escape_tools_include_hyphenated_aliases() -> None:
+    import cns_extensions  # noqa: PLC0415
+
+    for alias in ("chain-approve", "chain-start", "followon-resolve-decision-human"):
+        assert alias in cns_extensions._FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS

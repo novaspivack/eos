@@ -949,6 +949,22 @@ def _is_git_tracked(resolved_root: Path, rel_posix: str) -> bool:
         return False
 
 
+def _is_git_ignored(resolved_root: Path, rel_posix: str) -> bool:
+    if not (resolved_root / ".git").exists():
+        return False
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(resolved_root), "check-ignore", "-q", "--", rel_posix],
+            capture_output=True,
+            text=True,
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _assert_no_symlink_components(resolved_root: Path, candidate: Path) -> None:
     if candidate.is_symlink():
         raise DigestValidationError(f"Refusing symlinked strategy digest target: {candidate}")
@@ -1024,6 +1040,16 @@ def _validate_strategy_out_path(
         raise DigestValidationError(
             f"Refusing strategy digest out_path {rel_posix!r} on {posture!r} repository; "
             f"must reside under .cns-local/, .eos-local/, .cns-board/, or internal/private/"
+        )
+    if (
+        posture in ("public", "private_may_publish")
+        and rel_low.startswith("internal/private/")
+        and (resolved_root / ".git").exists()
+        and (_is_git_tracked(resolved_root, rel_posix) or not _is_git_ignored(resolved_root, rel_posix))
+    ):
+        raise DigestValidationError(
+            f"Refusing strategy digest out_path {rel_posix!r} on {posture!r} Git repository: "
+            "internal/private/ is not ignored by .gitignore"
         )
     if not exclude_private and (not is_local_safe or _is_git_tracked(resolved_root, rel_posix)):
         raise DigestValidationError(
@@ -1134,7 +1160,7 @@ def _collect_open_followons(
         if "exclude_private" in params:
             kwargs["exclude_private"] = bool(exclude_private)
         if "fence_untrusted" in params:
-            kwargs["fence_untrusted"] = True
+            kwargs["fence_untrusted"] = False
     except (TypeError, ValueError):
         pass
 

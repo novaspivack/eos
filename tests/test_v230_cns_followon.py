@@ -674,3 +674,94 @@ def test_worktree_collapses_to_primary_followon_ledger(tmp_path: Path) -> None:
     loaded = cns_followon.get_followon(repo, added["id"])
     assert loaded is not None
     assert loaded["title"] == "Created from linked worktree"
+
+
+def test_priv06_resolve_followon_blocks_private_decision_in_public_epic_and_redacts_human_wait(
+    tmp_path: Path,
+) -> None:
+    repo = _init_git_repo(tmp_path)
+    ep_dir = repo / "specs" / "EPIC_001_COR"
+    dec_path = ep_dir / "_cns" / "DECISIONS.md"
+    before_dec = dec_path.read_text(encoding="utf-8") if dec_path.exists() else ""
+
+    priv_dec = cns_followon.add_followon(
+        repo,
+        kind="decision",
+        title="Confidential pricing tier choice",
+        summary="Private commercial details",
+        source_epic="EPIC_001_COR",
+        visibility="local_private",
+    )["followon"]
+
+    # P1-1: record_decision=True targeting a public tracked epic MUST fail closed (PRIV-06)
+    # without mutating DECISIONS.md or transitioning ledger status.
+    with pytest.raises(cns_followon.FollowOnPrivacyError) as exc_info:
+        cns_followon.resolve_followon(
+            repo,
+            priv_dec["id"],
+            action="answer",
+            answer="TOP_SECRET_PRICE_999",
+            record_decision=True,
+        )
+    assert exc_info.value.decision == "block_private_in_tracked_path"
+    after_dec = dec_path.read_text(encoding="utf-8") if dec_path.exists() else ""
+    assert after_dec == before_dec
+    assert "TOP_SECRET_PRICE_999" not in after_dec
+    still_open = cns_followon.get_followon(repo, priv_dec["id"])
+    assert still_open is not None and still_open["status"] == "open"
+
+    # Resolving with record_decision=False succeeds locally and redacts human_wait resume note.
+    import cns_human_wait  # noqa: PLC0415
+
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(ep, "S1-99", "Wait card", "S1", status="todo")
+    cns_human_wait.request_human_wait(
+        repo, "EPIC_001_COR", "S1-99", awaiting_kind="manual_action", reason="waiting", actor="agent-1"
+    )
+
+    res_ok = cns_followon.resolve_followon(
+        repo,
+        priv_dec["id"],
+        action="answer",
+        answer="TOP_SECRET_PRICE_999",
+        record_decision=False,
+        link_card_id="S1-99",
+    )
+    assert res_ok["ok"] is True
+    assert res_ok["human_wait_resumed"] is True
+    hw_after = cns_human_wait.get_human_wait_record(repo, "EPIC_001_COR", "S1-99")
+    assert hw_after is not None
+    assert "TOP_SECRET_PRICE_999" not in json.dumps(hw_after)
+
+
+def test_concurrent_promote_followon_creates_single_card_file(tmp_path: Path) -> None:
+    repo = _init_git_repo(tmp_path)
+    ep_dir = repo / "specs" / "EPIC_001_COR"
+    fo = cns_followon.add_followon(
+        repo,
+        kind="implied",
+        title="Idempotent single-file promotion",
+        source_epic="EPIC_001_COR",
+    )["followon"]
+
+    # Simulate a racing caller that already wrote the physical card file before the ledger updated:
+    first = cns_followon.promote_followon(repo, fo["id"])
+    assert first["ok"] is True
+    first_ref = first["card_ref"]
+    work_dir = ep_dir / "_cns" / "work"
+    card_files_before = sorted(p.name for p in work_dir.glob("*.md"))
+
+    # Reset ledger status back to open (simulating a concurrent caller that read before ledger save)
+    with cns_followon.followon_lock(repo):
+        led = cns_followon._load_ledger_unlocked(repo)
+        for it in led["items"]:
+            if it["id"] == fo["id"]:
+                it["status"] = "open"
+                it["promoted_card_ref"] = None
+        cns_followon._save_ledger_unlocked(repo, led)
+
+    second = cns_followon.promote_followon(repo, fo["id"])
+    assert second["ok"] is True
+    assert second["card_ref"] == first_ref
+    card_files_after = sorted(p.name for p in work_dir.glob("*.md"))
+    assert card_files_after == card_files_before

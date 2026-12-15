@@ -549,3 +549,52 @@ def test_priv06_strict_anti_side_channel_isolation(tmp_path: Path) -> None:
     after_scores = [(a["card_id"], a["ppr_score"], a["score"]) for a in pub_after["anchors"]]
     assert pub_after["meta"]["hebbian_edges_boosted"] == 0
     assert after_scores == baseline_scores
+
+
+def test_priv06_monotonic_edge_privacy_when_public_and_private_bridges_share_edge(
+    tmp_path: Path,
+) -> None:
+    """P1-2 regression: a local query with a public anchor hitting BOTH a public bridge and a private
+    bridge over a shared public edge MUST NOT downgrade edge privacy or write to edge_reinforcement_public."""
+    repo = tmp_path / "priv06_monotonic_repo"
+    ep = _make_epic(repo, "specs/EPIC_041_MONO")
+
+    _make_card(ep, "S2-01", title="Public Root", body="shared_anchor_mono root")
+    _make_card(ep, "S2-02", title="Public Mid", body="midway hub", depends_on=["S2-01"])
+    _make_card(ep, "S2-03", title="Public Leaf", body="public leaf", depends_on=["S2-02"])
+    _make_card(
+        ep,
+        "S2-04",
+        title="Private Leaf",
+        body="confidential branch",
+        visibility="private",
+        depends_on=["S2-02"],
+    )
+
+    cns_recall.build_or_refresh_recall_index(repo)
+
+    pub_before = cns_recall.query_recall(
+        repo, "shared_anchor_mono", exclude_private=True, graph_weight=0.8, no_decay=True, reinforce=False, refresh=False
+    )
+    baseline = [(a["card_id"], a["ppr_score"], a["score"]) for a in pub_before["anchors"]]
+
+    # Local query with exclude_private=False hits public anchor S2-01, traverses S2-01<->S2-02 into BOTH
+    # public S2-03 and private S2-04. Because a bridge is private, ALL reinforced edges must stay private.
+    local_res = cns_recall.query_recall(
+        repo, "shared_anchor_mono", exclude_private=False, graph_weight=0.8, no_decay=True, reinforce=True, refresh=False
+    )
+    assert any(br.get("visibility_decision") == "allow_private_local" for br in local_res["bridges"])
+    assert local_res["meta"]["hebbian_edges_reinforced"] >= 1
+
+    db_path = cns_recall.recall_index_path(repo)
+    con = sqlite3.connect(str(db_path))
+    pub_rows = con.execute("SELECT COUNT(*) FROM edge_reinforcement_public").fetchone()[0]
+    priv_rows = con.execute("SELECT COUNT(*) FROM edge_reinforcement_private").fetchone()[0]
+    con.close()
+    assert pub_rows == 0
+    assert priv_rows >= 1
+
+    pub_after = cns_recall.query_recall(
+        repo, "shared_anchor_mono", exclude_private=True, graph_weight=0.8, no_decay=True, reinforce=False, refresh=False
+    )
+    assert [(a["card_id"], a["ppr_score"], a["score"]) for a in pub_after["anchors"]] == baseline

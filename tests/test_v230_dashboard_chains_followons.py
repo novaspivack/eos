@@ -849,3 +849,63 @@ const app = liveSandbox.module.exports;
     proc = subprocess.run([node_bin, "-e", node_script], cwd=str(ROOT), capture_output=True, text=True)
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
     assert "CHAINS_FOLLOWONS_UI_DOM_OK" in proc.stdout
+
+
+def test_gate2_http_private_followon_decision_403_and_chains_status_strips_log_paths(
+    tmp_path: Path,
+) -> None:
+    repo = _make_repo(tmp_path, "gate2_http_repo")
+    # Seed a public chain state containing absolute host paths in stdout_log/stderr_log/followons_receipt_path
+    m = _sample_manifest("host-scrub-chain")
+    p = cns_chain.plan_chain(repo, m, save=True)
+    cns_chain.approve_chain(repo, "host-scrub-chain", confirm_sha=p["manifest_sha256"])
+    with cns_chain.chain_lock(repo):
+        st = cns_chain._load_state_unlocked(repo, "host-scrub-chain")
+        assert st is not None
+        st["streams"]["s1-core"]["stdout_log"] = "/Users/fakehost/repo/.cns-local/chains/logs/s1.out.log"
+        st["streams"]["s1-core"]["stderr_log"] = "/Users/fakehost/repo/.cns-local/chains/logs/s1.err.log"
+        st["streams"]["s1-core"]["followons_receipt_path"] = "/Users/fakehost/repo/.cns-local/chains/receipts/s1.fo.json"
+        cns_chain._save_state_unlocked(repo, "host-scrub-chain", st)
+
+    # Seed a local_private decision follow-on referencing public epic EPIC_001_TST
+    priv_fo = cns_followon.add_followon(
+        repo,
+        kind="decision",
+        title="Private decision tied to public epic",
+        source_epic="EPIC_001_TST",
+        visibility="local_private",
+    )["followon"]
+
+    srv = cns_site.create_live_server(
+        repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic
+    )
+    try:
+        # P2-1: /api/chains/status?exclude_private=1 strips stdout_log, stderr_log, followons_receipt_path
+        st_code, payload = _dispatch(srv, "GET", "/api/chains/status?exclude_private=1")
+        assert st_code == 200
+        ch = next(c for c in payload["chains"] if c["chain_id"] == "host-scrub-chain")
+        s1 = ch["streams"]["s1-core"]
+        assert "stdout_log" not in s1
+        assert "stderr_log" not in s1
+        assert "followons_receipt_path" not in s1
+
+        # P1-1: /api/followons/resolve with record_decision=True on private follow-on -> HTTP 403
+        st_html, html_body = _dispatch(srv, "GET", "/")
+        assert st_html == 200
+        csrf = _extract_runtime(html_body)["csrf_token"]
+        r_code, r_body = _dispatch(
+            srv,
+            "POST",
+            "/api/followons/resolve",
+            body_json={
+                "followon_id": priv_fo["id"],
+                "action": "answer",
+                "answer": "SECRET_VAL",
+                "record_decision": True,
+            },
+            headers={"X-SwarmCNS-CSRF": csrf},
+        )
+        assert r_code == 403
+        assert r_body["error"] == "block_private_in_tracked_path"
+    finally:
+        srv.server_close()

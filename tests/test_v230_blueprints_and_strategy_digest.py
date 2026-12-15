@@ -503,7 +503,13 @@ def test_strategy_digest_budget_truncation_and_write_privacy_guards(
         with pytest.raises(cns_digest.DigestValidationError):
             cns_digest.build_strategy_digest(repo, write=True, out_path=bad_out)
 
-    # Local/private safe targets are allowed on public repos
+    # Unignored internal/private/ on a public Git repo MUST be refused (defense-in-depth).
+    with pytest.raises(cns_digest.DigestValidationError, match="not ignored"):
+        cns_digest.build_strategy_digest(repo, write=True, out_path="internal/private/brief.md")
+
+    # Once internal/private/ is ignored by .gitignore, writing there is allowed on public repos.
+    with (repo / ".gitignore").open("a", encoding="utf-8") as fh:
+        fh.write("internal/private/\n")
     safe_priv = cns_digest.build_strategy_digest(repo, write=True, out_path="internal/private/brief.md")
     assert safe_priv["written"] is True
     assert (repo / "internal" / "private" / "brief.md").is_file()
@@ -548,6 +554,24 @@ def test_strategy_digest_budget_truncation_and_write_privacy_guards(
     assert captured["surface"] == "summarizer_and_digest"
     assert captured["prompt"].startswith("<untrusted_external>\n")
     assert captured["prompt"].endswith("\n</untrusted_external>")
+
+    # 7. P2-4 regression: untrusted follow-on title is fenced exactly once (never double-fenced)
+    import cns_followon  # noqa: PLC0415
+
+    cns_followon.add_followon(
+        repo,
+        kind="implied",
+        title="Untrusted single fence check",
+        trust_tier="untrusted_runner_stdout",
+        created_by="runner:codex",
+    )
+    dig_untrusted = cns_digest.build_strategy_digest(repo, days=7, exclude_private=True)
+    matched = [
+        item for item in dig_untrusted["open_followons"] if "Untrusted single fence check" in str(item.get("title") or "")
+    ]
+    assert len(matched) == 1
+    assert matched[0]["fenced_title"].count("<untrusted_followon") == 1
+    assert matched[0]["fenced_title"].count("</untrusted_followon>") == 1
 
 
 # ---------------------------------------------------------------------------

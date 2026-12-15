@@ -549,6 +549,8 @@ print("```cns-followons\\n[]\\n```")
     with cns_chain.chain_lock(repo):
         st = cns_chain._load_state_unlocked(repo, "fakecli")
         assert st is not None
+        st["streams"]["s1"]["status"] = "launching"
+        st["streams"]["s1"]["run_id"] = "run-fake1"
         st["streams"]["s1"]["worktree_path"] = wt["worktree"]
         st["streams"]["s1"]["branch"] = wt["branch"]
         cns_chain._save_state_unlocked(repo, "fakecli", st)
@@ -665,6 +667,12 @@ def test_trampoline_timeout_enforced(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     plan = cns_chain.plan_chain(repo, m, save=True)
     cns_chain.approve_chain(repo, "to-demo", confirm_sha=plan["manifest_sha256"])
+    with cns_chain.chain_lock(repo):
+        st_to = cns_chain._load_state_unlocked(repo, "to-demo")
+        assert st_to is not None
+        st_to["streams"]["s1"]["status"] = "launching"
+        st_to["streams"]["s1"]["run_id"] = "run-to1"
+        cns_chain._save_state_unlocked(repo, "to-demo", st_to)
     rec = cns_chain.run_stream_trampoline(repo, chain_id="to-demo", stream_id="s1", run_id="run-to1")
     assert rec["timed_out"] is True
     assert rec["exit_code"] == 124
@@ -914,3 +922,120 @@ def test_private_chain_board_redaction_and_chats_fallback(
     cres = cns_chain.start_chain(repo, "chats-fallback-demo", approve_sha=cplan["manifest_sha256"])
     assert cres["launched"][0]["mode"] == "chats_fallback_notify_only"
     assert cres["launched"][0]["status"] == "ready_for_handoff"
+
+
+def test_gate2_trampoline_cancel_guard_stale_receipt_grace_chats_and_private_draft_sentinel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_repo(tmp_path, "gate2_chain_repo")
+    m = _make_manifest("g2-chain", worktree_mode="none")
+    plan = cns_chain.plan_chain(repo, m, save=True)
+
+    # P2-2(a): draft manifest saved with 0o600 permissions
+    draft_path = Path(plan["draft_path"])
+    if os.name != "nt":
+        assert stat.S_IMODE(draft_path.stat().st_mode) == 0o600
+
+    cns_chain.approve_chain(repo, "g2-chain", confirm_sha=plan["manifest_sha256"])
+
+    # P1-4: trampoline refuses launch when status != launching, run_id mismatches, chain cancelled, or kill switch active
+    with pytest.raises(cns_chain.ChainExecutionError, match="expected status='launching'"):
+        cns_chain.run_stream_trampoline(repo, chain_id="g2-chain", stream_id="s1", run_id="run-a")
+
+    with cns_chain.chain_lock(repo):
+        st = cns_chain._load_state_unlocked(repo, "g2-chain")
+        assert st is not None
+        st["streams"]["s1"]["status"] = "launching"
+        st["streams"]["s1"]["run_id"] = "run-expected"
+        cns_chain._save_state_unlocked(repo, "g2-chain", st)
+
+    with pytest.raises(cns_chain.ChainExecutionError, match="run_id"):
+        cns_chain.run_stream_trampoline(repo, chain_id="g2-chain", stream_id="s1", run_id="run-wrong")
+
+    cns_board.trigger_kill_switch(repo, actor="owner", reason="test trampoline abort")
+    try:
+        with pytest.raises(cns_chain.ChainExecutionError, match="kill switch"):
+            cns_chain.run_stream_trampoline(repo, chain_id="g2-chain", stream_id="s1", run_id="run-expected")
+    finally:
+        cns_board.clear_kill_switch(repo, actor="owner", unpause_board=True)
+
+    cns_chain.cancel_chain(repo, "g2-chain", reason="cancelled before trampoline", actor="owner")
+    with pytest.raises(cns_chain.ChainExecutionError, match="cancelled"):
+        cns_chain.run_stream_trampoline(repo, chain_id="g2-chain", stream_id="s1", run_id="run-expected")
+
+    # P1-5(a)+(b): stale epoch-1 exit receipt is ignored on epoch-2 AND launching with pid=None within 30s grace stays launching
+    m2 = _make_manifest("g2-reconcile", worktree_mode="none")
+    p2 = cns_chain.plan_chain(repo, m2, save=True)
+    cns_chain.approve_chain(repo, "g2-reconcile", confirm_sha=p2["manifest_sha256"])
+    dirs = cns_chain._resolve_chain_dirs(repo)
+    stale_rcpt = cns_chain._exit_receipt_path(dirs, "g2-reconcile", "s1")
+    stale_rcpt.parent.mkdir(parents=True, exist_ok=True)
+    stale_rcpt.write_text(
+        json.dumps({"chain_id": "g2-reconcile", "stream_id": "s1", "run_id": "run-epoch-1", "exit_code": 0}),
+        encoding="utf-8",
+    )
+    with cns_chain.chain_lock(repo):
+        st2 = cns_chain._load_state_unlocked(repo, "g2-reconcile")
+        assert st2 is not None
+        st2["status"] = "running"
+        st2["streams"]["s1"]["status"] = "launching"
+        st2["streams"]["s1"]["run_id"] = "run-epoch-2"
+        st2["streams"]["s1"]["pid"] = None
+        st2["streams"]["s1"]["started_at"] = cns_chain._utc_iso()
+        cns_chain._save_state_unlocked(repo, "g2-reconcile", st2)
+
+    actions_grace = cns_chain._reconcile_running_streams(repo, "g2-reconcile", p2["manifest"])
+    assert actions_grace == []
+    st2_after = cns_chain.get_chain_status(repo, chain_id="g2-reconcile")["chains"][0]
+    assert st2_after["streams"]["s1"]["status"] == "launching"
+
+    # Once started_at is older than 30s grace with no matching receipt, it transitions cleanly to blocked
+    with cns_chain.chain_lock(repo):
+        st2 = cns_chain._load_state_unlocked(repo, "g2-reconcile")
+        assert st2 is not None
+        st2["streams"]["s1"]["started_at"] = "2020-01-01T00:00:00Z"
+        cns_chain._save_state_unlocked(repo, "g2-reconcile", st2)
+    actions_expired = cns_chain._reconcile_running_streams(repo, "g2-reconcile", p2["manifest"])
+    assert len(actions_expired) == 1 and actions_expired[0]["type"] == "stream_blocked"
+
+    # P1-5(c): mode="chats" running stream is NOT marked blocked on tick 2
+    chats_m = _make_manifest("g2-chats-live", mode="chats", worktree_mode="none")
+    cp = cns_chain.plan_chain(repo, chats_m, save=True)
+    monkeypatch.setattr(
+        cns_chain.cns_control_loops,
+        "invoke_antigravity_conversation_service",
+        lambda *_a, **_kw: {"ok": True, "conversation_id": "conv-123"},
+    )
+    res_chats = cns_chain.start_chain(repo, "g2-chats-live", approve_sha=cp["manifest_sha256"])
+    assert res_chats["launched"][0]["status"] == "running"
+    tick2 = cns_chain.tick_chain(repo, chain_id="g2-chats-live")
+    assert tick2["state"]["streams"]["s1"]["status"] == "running"
+
+    # P2-2(b): private chain sentinel redacts chain_id / stream_id / raw error_summary
+    priv_m = _make_manifest(
+        "secret-sentinel-chain",
+        visibility="local_private",
+        streams=[
+            {
+                "id": "secret-s1",
+                "depends_on": [],
+                "emit_sentinel_slug": "priv-emit-slug",
+                "adapter": "print_only",
+                "owns_paths": ["internal/private/foo.md"],
+                "timeout_seconds": 30,
+                "prompt": "Secret",
+            }
+        ],
+    )
+    priv_p = cns_chain.plan_chain(repo, priv_m, save=True)
+    cns_chain._execute_post_reconcile_actions(
+        repo,
+        "secret-sentinel-chain",
+        priv_p["manifest"],
+        [{"type": "stream_blocked", "stream": priv_p["manifest"]["streams"][0], "run_id": "r1", "error_summary": "LEAK_SECRET_ERR"}],
+    )
+    sent = cns_sentinel.check_sentinel(repo, "priv-emit-slug")
+    assert sent["status"] == "BLOCKED"
+    assert "secret-sentinel-chain" not in str(sent)
+    assert "secret-s1" not in str(sent)
+    assert "LEAK_SECRET_ERR" not in str(sent)

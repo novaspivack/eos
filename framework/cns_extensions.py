@@ -251,10 +251,13 @@ _FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "skill_waiver_decide_human",
         "cns_chain_approve",
         "chain_approve",
+        "chain-approve",
         "cns_chain_start",
         "chain_start",
+        "chain-start",
         "cns_followon_resolve_decision_human",
         "followon_resolve_decision_human",
+        "followon-resolve-decision-human",
     }
 )
 

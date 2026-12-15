@@ -8402,6 +8402,12 @@ def _tool_followon_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict
     if target is None:
         raise cns_followon.FollowOnValidationError(f"Unknown follow-on {followon_id!r}")
 
+    if exclude_private and str(target.get("visibility") or "public") != "public":
+        raise cns_privacy.PrivacyPolicyError(
+            f"Access to private follow-on {followon_id!r} is blocked under MCP profile={server.profile!r}.",
+            decision="block_private_mcp",
+        )
+
     target_kind = str(target.get("kind") or "").strip().lower()
     unblocks_chain = str(target.get("unblocks_chain") or "").strip()
     unblocks_stream = str(target.get("unblocks_stream") or "").strip()
@@ -8409,12 +8415,6 @@ def _tool_followon_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict
         raise HumanOnlyEscapeDenied(
             f"Follow-on {followon_id!r} (kind={target_kind!r}, unblocks_chain={unblocks_chain!r}, "
             f"unblocks_stream={unblocks_stream!r}) requires human owner resolution via CLI or Dashboard."
-        )
-
-    if exclude_private and str(target.get("visibility") or "public") != "public":
-        raise cns_privacy.PrivacyPolicyError(
-            f"Access to private follow-on {followon_id!r} is blocked under MCP profile={server.profile!r}.",
-            decision="block_private_mcp",
         )
 
     res = cns_followon.resolve_followon(

@@ -3654,7 +3654,16 @@ def _collect_chains_status_payload(
                 for sid, srec in item["streams"].items():
                     if isinstance(srec, dict):
                         sc = dict(srec)
-                        for sk in ("pidlock_path", "worktree_path", "host", "pid", "pgid"):
+                        for sk in (
+                            "pidlock_path",
+                            "worktree_path",
+                            "host",
+                            "pid",
+                            "pgid",
+                            "stdout_log",
+                            "stderr_log",
+                            "followons_receipt_path",
+                        ):
                             sc.pop(sk, None)
                         clean_streams[sid] = sc
                     else:
@@ -9750,6 +9759,9 @@ def create_live_server(
                         record_decision=record_decision,
                         epic=epic_arg,
                     )
+                except cns_followon.FollowOnPrivacyError as exc:
+                    self._send_json(403, {"ok": False, "error": exc.decision, "message": str(exc)})
+                    return
                 except cns_followon.FollowOnError as exc:
                     self._send_json(400, {"ok": False, "error": "followon_resolve_failed", "message": str(exc)})
                     return

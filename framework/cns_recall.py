@@ -3804,6 +3804,7 @@ def query_recall(
                         or bool(private_flags.get(r.get("to_doc_id", ""), False))
                         for r in superseded_redirects
                     )
+                    or any(str(br.get("visibility_decision") or "") == "allow_private_local" for br in bridges)
                 )
                 traversed_edge_privacy: dict[tuple[str, str, str], bool] = {}
                 for br in bridges:
@@ -3821,10 +3822,9 @@ def query_recall(
                             private_flags.get(canon_src, False) or private_flags.get(canon_dst, False)
                         )
                         edge_priv = endpoint_priv or br_is_priv or query_touched_private
-                        if ekey not in traversed_edge_privacy:
-                            traversed_edge_privacy[ekey] = edge_priv
-                        elif not edge_priv:
-                            traversed_edge_privacy[ekey] = False
+                        # Monotonic-restrictive privacy aggregation: once any bridge/endpoint/context
+                        # marks an edge private, a second bridge can never downgrade it to public.
+                        traversed_edge_privacy[ekey] = traversed_edge_privacy.get(ekey, False) or edge_priv
 
                 if traversed_edge_privacy:
                     db_writable = True

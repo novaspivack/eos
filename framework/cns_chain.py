@@ -1613,7 +1613,7 @@ def plan_chain(
     if save:
         dirs["draft_chains"].mkdir(parents=True, exist_ok=True)
         _assert_no_symlinks_to(primary, dpath, label="draft_manifest")
-        atomic_write_bytes(dpath, cbytes, mode=0o644)
+        atomic_write_bytes(dpath, cbytes, mode=0o600)
 
     return {
         "ok": True,
@@ -1798,9 +1798,33 @@ def run_stream_trampoline(
         _assert_no_symlinks_to(primary, followons_receipt_path, label="followons_receipt")
         _assert_no_symlinks_to(primary, exit_receipt_path, label="exit_receipt")
 
+        # Re-check global kill switch and autopilot freeze outside chain_lock before transitioning to running.
+        ks_active = bool(cns_board.get_kill_switch_state(primary).get("active"))
+        frozen = bool(cns_mandates.is_autopilot_frozen(primary))
+        if ks_active or frozen:
+            raise ChainExecutionError(
+                f"Refusing trampoline launch for {clean_chain}/{clean_stream}: "
+                + ("kill switch is active" if ks_active else "autopilot is frozen")
+            )
+
         with chain_lock(primary):
-            state = _load_state_unlocked(primary, clean_chain) or {}
+            state = _load_state_unlocked(primary, clean_chain)
+            if state is None:
+                raise ChainExecutionError(f"Chain state not found for {clean_chain!r}")
+            chain_st = str(state.get("status") or "").lower()
+            if chain_st == "cancelled":
+                raise ChainExecutionError(
+                    f"Refusing trampoline launch for {clean_chain}/{clean_stream}: chain is cancelled"
+                )
             srec = (state.get("streams") or {}).get(clean_stream) or {}
+            cur_st = str(srec.get("status") or "").lower()
+            cur_run = str(srec.get("run_id") or "")
+            if cur_st != "launching" or (cur_run and cur_run != clean_run):
+                raise ChainExecutionError(
+                    f"Refusing trampoline launch for {clean_chain}/{clean_stream}: "
+                    f"expected status='launching' and run_id={clean_run!r}, "
+                    f"found status={cur_st!r}, run_id={cur_run!r}"
+                )
             wt_raw = srec.get("worktree_path")
             srec.update(
                 {
@@ -2119,21 +2143,34 @@ def _reconcile_running_streams(
             st = str(srec.get("status") or "").lower()
             if st not in ACTIVE_STREAM_STATUSES:
                 continue
+            smeta_cur = stream_by_id.get(sid) or {}
+            if manifest.get("mode") == "chats" or str(smeta_cur.get("adapter") or "").lower() == "antigravity":
+                # Live IDE chat streams do not run under a trampoline .pidlock or write .exit.json receipts.
+                continue
             plock = srec.get("pidlock_path")
             if plock and _is_pidlock_held(primary, plock):
                 continue
 
             receipt_path = _exit_receipt_path(dirs, chain_id, sid)
-            if not receipt_path.exists():
-                # Guard: if still 'launching' very recently (<2s) without pidlock yet, check process alive.
-                pid = srec.get("pid")
-                if st == "launching" and isinstance(pid, int) and pid > 1:
-                    alive = _is_pgid_alive(int(srec.get("pgid") or pid), pid)
-                    if alive:
-                        continue
+            receipt: dict[str, Any] | None = None
+            receipt_corrupt_err: str | None = None
+            if receipt_path.exists():
+                try:
+                    raw_rec = _read_bytes_nofollow(receipt_path, boundary_root=primary, label="exit_receipt")
+                    parsed_rec = json.loads(raw_rec.decode("utf-8"))
+                    if not isinstance(parsed_rec, dict):
+                        raise json.JSONDecodeError("Expected JSON object", "", 0)
+                    rec_run_id = str(parsed_rec.get("run_id") or "").strip()
+                    cur_run_id = str(srec.get("run_id") or "").strip()
+                    if not cur_run_id or rec_run_id == cur_run_id:
+                        receipt = parsed_rec
+                except (ChainSecurityError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    receipt_corrupt_err = str(exc)
+
+            if receipt_corrupt_err is not None:
                 srec["status"] = "blocked"
                 srec["completed_at"] = _utc_iso()
-                srec["error_summary"] = "Stream trampoline exited before writing exit receipt."
+                srec["error_summary"] = f"Corrupted exit receipt: {receipt_corrupt_err}"
                 changed = True
                 post_actions.append(
                     {
@@ -2145,13 +2182,28 @@ def _reconcile_running_streams(
                 )
                 continue
 
-            try:
-                raw_rec = _read_bytes_nofollow(receipt_path, boundary_root=primary, label="exit_receipt")
-                receipt = json.loads(raw_rec.decode("utf-8"))
-            except (ChainSecurityError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            if receipt is None:
+                # Guard: if still 'launching', allow live pid OR a 30s startup grace window while
+                # worktree creation / detached trampoline spawn finishes on a concurrent tick.
+                if st == "launching":
+                    pid = srec.get("pid")
+                    if isinstance(pid, int) and pid > 1:
+                        alive = _is_pgid_alive(int(srec.get("pgid") or pid), pid)
+                        if alive:
+                            continue
+                    elif pid is None:
+                        started_raw = str(srec.get("started_at") or "").strip()
+                        if started_raw:
+                            try:
+                                started_dt = datetime.fromisoformat(started_raw.replace("Z", "+00:00"))
+                                age_sec = (datetime.now(timezone.utc) - started_dt).total_seconds()
+                                if age_sec < 30.0:
+                                    continue
+                            except ValueError:
+                                pass
                 srec["status"] = "blocked"
                 srec["completed_at"] = _utc_iso()
-                srec["error_summary"] = f"Corrupted exit receipt: {exc}"
+                srec["error_summary"] = "Stream trampoline exited before writing exit receipt."
                 changed = True
                 post_actions.append(
                     {
@@ -2222,14 +2274,20 @@ def _execute_post_reconcile_actions(
         emit_slug = smeta.get("emit_sentinel_slug")
         if act["type"] == "stream_completed":
             if emit_slug:
+                sentinel_agent = "chain:private" if vis != "public" else f"chain:{chain_id}/{sid}"
+                sentinel_notes = (
+                    "Private chain stream completed"
+                    if vis != "public"
+                    else f"Chain stream {chain_id}/{sid} completed"
+                )
                 try:
                     cns_sentinel.set_sentinel(
                         primary,
                         emit_slug,
                         status="READY",
                         ci_verified_green=False,
-                        by_agent=f"chain:{chain_id}/{sid}",
-                        notes=f"Chain stream {chain_id}/{sid} completed",
+                        by_agent=sentinel_agent,
+                        notes=sentinel_notes,
                         broadcast=False,
                     )
                 except Exception as exc:
@@ -2254,13 +2312,19 @@ def _execute_post_reconcile_actions(
         elif act["type"] == "stream_blocked":
             err = str(act.get("error_summary") or "Stream blocked")
             if emit_slug:
+                sentinel_agent = "chain:private" if vis != "public" else f"chain:{chain_id}/{sid}"
+                sentinel_err = (
+                    "Private chain stream blocked (see local logs)"
+                    if vis != "public"
+                    else err[:300]
+                )
                 try:
                     cns_sentinel.set_sentinel(
                         primary,
                         emit_slug,
                         status="BLOCKED",
-                        error_summary=err[:300],
-                        by_agent=f"chain:{chain_id}/{sid}",
+                        error_summary=sentinel_err,
+                        by_agent=sentinel_agent,
                         broadcast=False,
                     )
                 except Exception as exc:

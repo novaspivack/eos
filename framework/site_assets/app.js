@@ -14348,20 +14348,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.followonAnswerDrafts[fid] = inp.value;
       });
     });
+    const _shouldRecordDecisionForFo = (fid) => {
+      const foItems = state.followonsData && Array.isArray(state.followonsData.items) ? state.followonsData.items : [];
+      const item = foItems.find((x) => x && String(x.id || "") === fid);
+      return !item || String(item.visibility || "public").toLowerCase() === "public";
+    };
     el.querySelectorAll("[data-followon-resolve-form]").forEach((form) => {
       form.addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fid = String(form.getAttribute("data-followon-resolve-form") || "").trim();
         const inp = form.querySelector("[data-followon-answer-input]");
         const answer = inp ? inp.value : (state.followonAnswerDrafts && state.followonAnswerDrafts[fid]) || "";
-        await submitFollowonResolve(fid, "answer", { answer, record_decision: true });
+        await submitFollowonResolve(fid, "answer", { answer, record_decision: _shouldRecordDecisionForFo(fid) });
       });
     });
     el.querySelectorAll("[data-followon-option-btn]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const fid = String(btn.getAttribute("data-followon-option-btn") || "").trim();
         const val = String(btn.getAttribute("data-followon-option-value") || "").trim();
-        await submitFollowonResolve(fid, "answer", { answer: val, record_decision: true });
+        await submitFollowonResolve(fid, "answer", { answer: val, record_decision: _shouldRecordDecisionForFo(fid) });
       });
     });
     el.querySelectorAll("[data-followon-action]").forEach((btn) => {
