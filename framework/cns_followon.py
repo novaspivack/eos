@@ -411,6 +411,22 @@ def _empty_ledger() -> dict[str, Any]:
     }
 
 
+def _read_ledger_readonly(root: Path) -> dict[str, Any]:
+    """Read the follow-on ledger without creating ``.cns-board/`` on read-only calls.
+
+    Preserves legacy ``.eos-board/`` resolution on repositories that have not migrated
+    to ``.cns-board/`` yet; uses ``followon_lock`` when ``.cns-board/`` already exists.
+    """
+    path = _followons_read_path(root)
+    if not path.exists():
+        return _empty_ledger()
+    cns_bdir = root / ".cns-board"
+    if cns_bdir.is_dir() and not cns_bdir.is_symlink():
+        with followon_lock(root):
+            return _load_ledger_unlocked(root)
+    return _load_ledger_unlocked(root)
+
+
 def _load_ledger_unlocked(root: Path) -> dict[str, Any]:
     path = _followons_read_path(root)
     if not path.exists():
@@ -1319,9 +1335,8 @@ def list_followons(
     kinds = _to_set(kind)
     severities = _to_set(severity, upper=True)
 
-    with followon_lock(root):
-        ledger = _load_ledger_unlocked(root)
-        items = list(ledger.get("items") or [])
+    ledger = _read_ledger_readonly(root)
+    items = list(ledger.get("items") or [])
 
     matched = [
         copy.deepcopy(it)
@@ -1357,12 +1372,11 @@ def get_followon(
     clean_id = str(followon_id or "").strip()
     if not clean_id:
         return None
-    with followon_lock(root):
-        ledger = _load_ledger_unlocked(root)
-        found = next(
-            (copy.deepcopy(it) for it in (ledger.get("items") or []) if str(it.get("id") or "") == clean_id),
-            None,
-        )
+    ledger = _read_ledger_readonly(root)
+    found = next(
+        (copy.deepcopy(it) for it in (ledger.get("items") or []) if str(it.get("id") or "") == clean_id),
+        None,
+    )
     if found is None:
         return None
     if exclude_private and str(found.get("visibility") or "public") != "public":
@@ -1428,9 +1442,8 @@ def has_open_blocking_decision(
     Lock discipline: acquires only ``followon_lock`` briefly (NEVER called under ``chain_lock``).
     """
     root = _resolve_root(repo_root)
-    with followon_lock(root):
-        ledger = _load_ledger_unlocked(root)
-        items = [copy.deepcopy(it) for it in (ledger.get("items") or [])]
+    ledger = _read_ledger_readonly(root)
+    items = [copy.deepcopy(it) for it in (ledger.get("items") or [])]
 
     want_chain = str(chain_id or "").strip().casefold()
     want_stream = str(stream_id or "").strip().casefold()
@@ -1934,9 +1947,8 @@ def summarize_followons(
 ) -> dict[str, Any]:
     """Build a consolidated, privacy-filtered, fenced summary of follow-ons and open decisions."""
     root = _resolve_root(repo_root)
-    with followon_lock(root):
-        ledger = _load_ledger_unlocked(root)
-        overflow_alert = ledger.get("overflow_alert")
+    ledger = _read_ledger_readonly(root)
+    overflow_alert = ledger.get("overflow_alert")
 
     open_items = list_followons(
         root,
