@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S3-01](../work/S3-01.md) — Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#13), AST ratchets, and chaos fuzzing
+- [S3-02](../work/S3-02.md) — Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugins, and 14-file docs/i18n/
 
 ## Blocked
 
@@ -20,7 +20,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-3 cards: S3-01 (in_progress) → S3-02 (todo) → S3-03 (todo)
+2 cards: S3-02 (in_progress) → S3-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -31,11 +31,8 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#…"]:::in_progress
-    S3_02["S3-02 · Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugi…"]:::todo
+    S3_02["S3-02 · Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugi…"]:::in_progress
     S3_03["S3-03 · Execute Stranger E2E, Cross-Seam Hunt, Cold @verifier, Live…"]:::todo
   end
-  S3_01 --> S3_02
-  S3_01 --> S3_03
   S3_02 --> S3_03
 ```
