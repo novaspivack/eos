@@ -1,7 +1,7 @@
 ---
 id: EPIC_046_CHN
 title: "Single-Orchestrator Chains, Durable Follow-On Ledger & v2.3.0 Core"
-status: active
+status: complete
 scope: "Single-orchestrator background CLI swarm chains (cns chain), durable structured follow-on ledger (cns followon) with Chat/Dashboard/Autopilot parity, 5 non-engineering vertical starter blueprints, read-only strategy digest (cns digest --strategy), and v2.3.0 polish."
 supersedes: []
 superseded_by: []

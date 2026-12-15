@@ -1,6 +1,6 @@
 # Single-Orchestrator Chains, Durable Follow-On Ledger & v2.3.0 Core: live state
 
-Last checkpoint: **2026-12-14 23:13 ET** (`_cns/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-14 23:33 ET** (`_cns/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 

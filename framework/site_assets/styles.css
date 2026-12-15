@@ -4308,6 +4308,9 @@ dialog.inspector-dialog::backdrop {
 
 /* Mobile (390x844) & Responsive Refinements */
 @media (max-width: 640px) {
+  .topbar {
+    position: static;
+  }
   .topbar-inner {
     padding: 10px 12px 0;
   }

@@ -535,6 +535,7 @@ def test_dashboard_chains_followons_node_dom_attention_rtl_and_i18n() -> None:
     assert ".chain-status-card" in css_text
     assert ".followon-item" in css_text
     assert "border-inline-start: 3.5px solid" in css_text
+    assert re.search(r"@media\s*\(max-width:\s*640px\)\s*\{\s*\.topbar\s*\{\s*position:\s*static;", css_text)
 
     widget_text = (FRAMEWORK / "site_assets" / "cns-widget.js").read_text(encoding="utf-8")
     embed_text = (FRAMEWORK / "site_assets" / "embed.html").read_text(encoding="utf-8")
