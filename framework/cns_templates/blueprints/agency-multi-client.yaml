@@ -1,0 +1,61 @@
+name: agency-multi-client
+category: vertical
+title: "Agency & Multi-Client Delivery Loop"
+description: "Client brief intake (local_private) -> Deliverable scoping -> Quality review -> Client approval gate with isolated private client-intake stream."
+recommended_personas:
+  - requirements_analyst
+  - backlog_decomposer
+stream_presets:
+  - id: client-intake
+    label: "Client Intake"
+    kind: markdown_dir
+    path: .cns-local/streams/client-intake
+    stream_kind: standing_stream
+    visibility: local_private
+    custom: true
+  - id: deliverables
+    label: "Deliverables"
+    kind: cns_epics
+    path: specs/STREAMS/deliverables
+    stream_kind: delivery_epic
+    custom: true
+  - id: approvals
+    label: "Approvals"
+    kind: markdown_dir
+    path: streams/approvals
+    stream_kind: standing_stream
+    custom: true
+vars:
+  engagement: "Client Engagement"
+  milestone: "Milestone 1"
+cards:
+  - key: brief_intake
+    stage: S1
+    persona: requirements_analyst
+    title: "Capture & Sanitize Client Brief Intake: {{engagement}}"
+    tags: [vertical, agency, intake]
+    scope: "Elicit client goals, deliverables, timeline, constraints, and non-goals for {{engagement}} ({{milestone}}), keeping confidential client details inside local_private storage."
+    acceptance: "Sanitized functional requirements, acceptance criteria, and non-goals are documented without leaking confidential client data into tracked files."
+  - key: deliverable_scope
+    stage: S1
+    persona: backlog_decomposer
+    title: "Decompose Milestone Deliverables & Work Plan: {{engagement}}"
+    depends_on: [brief_intake]
+    tags: [vertical, agency, scoping]
+    scope: "Break {{milestone}} for {{engagement}} into bounded deliverable tasks with clear ownership, dependencies, and verifiable acceptance checks."
+    acceptance: "Deliverable plan lists atomic milestones, acyclic dependencies, and explicit quality criteria per deliverable."
+  - key: quality_review
+    stage: S2
+    persona: requirements_analyst
+    title: "Internal Quality & Scope-Compliance Review: {{engagement}}"
+    depends_on: [deliverable_scope]
+    tags: [vertical, agency, qa]
+    scope: "Verify completed {{milestone}} deliverables against the client brief acceptance criteria and ensure no unapproved scope drift or sensitive leaks."
+    acceptance: "All client acceptance criteria pass verification with clean audit trail and zero confidential leaks."
+  - key: client_approval_gate
+    template: human-gate
+    stage: S3
+    title: "Client Approval & Handoff Gate: {{engagement}}"
+    depends_on: [quality_review]
+    tags: [vertical, agency, approval]
+    question: "Approve {{engagement}} ({{milestone}}) deliverables for client presentation and sign-off?"

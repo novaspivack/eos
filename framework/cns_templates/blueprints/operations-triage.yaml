@@ -1,0 +1,74 @@
+name: operations-triage
+category: vertical
+title: "Operations, Support & Triage Desk Loop"
+description: "SOP baseline -> Routing & escalation rules -> Recurring triage runbook -> SLA audit gate with sop-library, triage-queue, escalations, and sla-audit streams."
+recommended_personas:
+  - backlog_curator
+  - security_auditor
+stream_presets:
+  - id: sop-library
+    label: "SOP Library"
+    kind: markdown_dir
+    path: streams/sop-library
+    stream_kind: standing_stream
+    custom: true
+  - id: triage-queue
+    label: "Triage Queue"
+    kind: markdown_dir
+    path: streams/triage-queue
+    stream_kind: standing_stream
+    custom: true
+  - id: escalations
+    label: "Escalations"
+    kind: markdown_dir
+    path: streams/escalations
+    stream_kind: standing_stream
+    custom: true
+  - id: sla-audit
+    label: "SLA Audit"
+    kind: cns_epics
+    path: specs/STREAMS/sla-audit
+    stream_kind: delivery_epic
+    custom: true
+vars:
+  desk_name: "Operations Desk"
+  sla_window: "24h"
+cards:
+  - key: sop_baseline
+    stage: S1
+    persona: backlog_curator
+    title: "Establish SOP Baseline & Intake Categories: {{desk_name}}"
+    tags: [vertical, operations, sop]
+    scope: "Catalog standard operating procedures, intake severity tiers, and required evidence fields for {{desk_name}}."
+    acceptance: "SOP baseline documents severity definitions, response targets ({{sla_window}}), and closure criteria for each intake category."
+  - key: routing_escalation
+    stage: S1
+    persona: security_auditor
+    title: "Define Routing, Trust Boundaries & Escalation Rules: {{desk_name}}"
+    depends_on: [sop_baseline]
+    tags: [vertical, operations, escalation]
+    scope: "Specify least-privilege routing, untrusted-input containment, PII handling, and human escalation triggers for {{desk_name}}."
+    acceptance: "Escalation policy defines clear P0/P1/P2 routing rules, PII redaction boundaries, and mandatory human approval triggers."
+  - key: triage_runbook
+    stage: S2
+    persona: backlog_curator
+    title: "Publish Recurring Triage Runbook: {{desk_name}}"
+    depends_on: [routing_escalation]
+    tags: [vertical, operations, runbook]
+    scope: "Consolidate daily/weekly queue sweep checklists, stale-item hygiene rules, and escalation handoff steps for {{desk_name}}."
+    acceptance: "Triage runbook covers queue sweep cadence, backlog hygiene checks, and escalation verification without unguarded automation."
+  - key: sla_audit_gate
+    stage: S2
+    persona: security_auditor
+    title: "Read-Only SLA & Compliance Audit: {{desk_name}}"
+    depends_on: [triage_runbook]
+    tags: [vertical, operations, sla]
+    scope: "Audit {{desk_name}} queue latency against {{sla_window}} targets, verify zero unresolved P0/P1 escalations, and check privacy hygiene."
+    acceptance: "SLA audit report records response metrics, compliance checks, and any remediation actions required."
+  - key: owner_signoff
+    template: human-gate
+    stage: S3
+    title: "Operations Lead SLA & Runbook Sign-Off: {{desk_name}}"
+    depends_on: [sla_audit_gate]
+    tags: [vertical, operations, approval]
+    question: "Approve {{desk_name}} SOP baseline, escalation rules, and SLA audit baseline ({{sla_window}})?"

@@ -1,0 +1,66 @@
+name: growth-and-content
+category: vertical
+title: "Growth, Editorial & Community Content Loop"
+description: "Editorial brief -> Draft & asset creation -> Brand/fact review gate -> Publish sign-off gate with editorial-calendar, campaigns, community, and review streams."
+recommended_personas:
+  - technical_writer
+  - product_designer
+stream_presets:
+  - id: editorial-calendar
+    label: "Editorial Calendar"
+    kind: markdown_dir
+    path: streams/editorial-calendar
+    stream_kind: standing_stream
+    custom: true
+  - id: campaigns
+    label: "Campaigns"
+    kind: cns_epics
+    path: specs/STREAMS/campaigns
+    stream_kind: delivery_epic
+    custom: true
+  - id: community
+    label: "Community"
+    kind: markdown_dir
+    path: streams/community
+    stream_kind: standing_stream
+    custom: true
+  - id: review
+    label: "Review"
+    kind: cns_epics
+    path: specs/STREAMS/review
+    stream_kind: delivery_epic
+    custom: true
+vars:
+  campaign: "Core Narrative Campaign"
+  channel: "Blog & Community"
+cards:
+  - key: editorial_brief
+    stage: S1
+    persona: technical_writer
+    title: "Author Editorial Brief & Audience Positioning: {{campaign}}"
+    tags: [vertical, growth, editorial]
+    scope: "Define target audience, core message, verifiable proof points, and distribution plan for {{campaign}} on {{channel}}."
+    acceptance: "Editorial brief specifies target persona, key claims with source citations, call-to-action, and channel format."
+  - key: draft_assets
+    stage: S1
+    persona: product_designer
+    title: "Create Content Draft & Visual Assets Plan: {{campaign}}"
+    depends_on: [editorial_brief]
+    tags: [vertical, growth, assets]
+    scope: "Draft copy and specify layout/visual assets for {{campaign}} on {{channel}} with accessible contrast, clear hierarchy, and zero internal jargon."
+    acceptance: "Draft copy and visual asset checklist are ready for brand, accuracy, and visual QA review."
+  - key: brand_fact_review
+    stage: S2
+    persona: technical_writer
+    title: "Brand Voice & Fact-Check Review Gate: {{campaign}}"
+    depends_on: [draft_assets]
+    tags: [vertical, growth, review]
+    scope: "Verify every claim, metric, link, and brand term in {{campaign}} against primary sources and ensure plain-English scannability."
+    acceptance: "Fact-check confirms zero unverified claims, broken links, or internal leaks across all {{campaign}} drafts."
+  - key: publish_signoff
+    template: human-gate
+    stage: S3
+    title: "Owner Publish Sign-Off Gate: {{campaign}}"
+    depends_on: [brand_fact_review]
+    tags: [vertical, growth, publish]
+    question: "Approve {{campaign}} content and visual assets for publication on {{channel}}?"

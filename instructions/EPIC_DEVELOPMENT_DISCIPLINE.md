@@ -1,6 +1,6 @@
 # The Spec-First Epic Development Discipline & Agent Rigor Playbook (Recommended / Optional)
 
-> **Optional Reference & Precedence Rule:** This document shares a battle-tested **engineering and spec-first development discipline** designed to get the most out of EOS. **It is not required**—SwarmCNS™ works out of the box with cards alone (`spec: []`) or with your team's existing PRDs, RFCs, ADRs, or design docs. If your repository's `AGENTS.md`, `docs/000.*`, or global agent rules already define a development workflow, **your repository and global rules take precedence**—do not duplicate or override them.
+> **Optional Reference & Precedence Rule:** This document shares a battle-tested **engineering and spec-first development discipline** designed to get the most out of SwarmCNS. **It is not required**—SwarmCNS™ works out of the box with cards alone (`spec: []`) or with your team's existing PRDs, RFCs, ADRs, or design docs. If your repository's `AGENTS.md`, `docs/000.*`, or global agent rules already define a development workflow, **your repository and global rules take precedence**—do not duplicate or override them.
 
 ---
 
@@ -186,7 +186,7 @@ During major architecture reviews or when untangling a coupled codebase:
 
 ## 7. Engineering Rigor & Anti-Brittleness Rules
 
-- **Fix pre-existing bugs in the active repo:** Never leave a broken import, error-level lint, or discovered defect unfixed inside the active repository regardless of origin — fix it immediately if it impacts current work, otherwise fix right after or card it in EOS. *(Never edit sibling repos without explicit approval; report external bugs as a note.)*
+- **Fix pre-existing bugs in the active repo:** Never leave a broken import, error-level lint, or discovered defect unfixed inside the active repository regardless of origin — fix it immediately if it impacts current work, otherwise fix right after or card it in SwarmCNS. *(Never edit sibling repos without explicit approval; report external bugs as a note.)*
 - **No-masking & no silent fallbacks:** Fail loudly with actionable errors. Never swallow exceptions, return silent `null`/`[]`/`{}` defaults, or return `200 OK` with fake empty payloads when a required dependency, table, file, or artifact is missing. Never hardcode mutable external reality without a clearly named `*_FALLBACK` and a logged `WARNING`.
 - **Sweep the entire bug class:** When fixing a defect, inspect all sibling modules and surfaces for the same defect class rather than patching only the reported instance.
 - **Verify counts from source:** Recompute counts (files, tests, modules, LOC) from live source — never copy stale numbers from earlier docs or chat replies.

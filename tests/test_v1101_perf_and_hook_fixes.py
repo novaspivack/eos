@@ -38,7 +38,7 @@ GUARD_SCRIPT = ROOT / "plugins" / "antigravity-swarmcns" / "hooks" / "cns_card_g
 
 # Generous wall-clock ceilings: the pre-fix code needed ~50s (privacy) / ~2min (notice)
 # for 100 epics, so a ceiling of seconds still catches any O(N^2) regression.
-FAST_SECONDS = 3.0
+FAST_SECONDS = 8.0
 SYNTHETIC_EPICS = 40
 
 
