@@ -617,7 +617,7 @@ def _ambient_heartbeat_and_inspect(
                         pres_rec = cand_pres
 
             lease_rec = leases.get(p_sid) if isinstance(leases.get(p_sid), dict) else {}
-            lease_paths = [str(x) for x in (lease_rec.get("paths") or p.get("paths") or []) if str(x)]
+            lease_paths = [str(x) for x in (lease_rec.get("paths") or []) if str(x)]
 
             if pres_rec is not None:
                 running_count += 1
@@ -732,14 +732,15 @@ def _sweep_transcript_incremental(
         cursor_path = _harvest_cursor_path(session_id)
         cursor_doc = _safe_load_json_dict(cursor_path)
         tx_key = str(tx_path)
-        if (
+        has_cursor = (
             cursor_doc.get("path") == tx_key
             and cursor_doc.get("inode") == st.st_ino
             and st.st_size >= int(cursor_doc.get("offset") or 0)
-        ):
+        )
+        if has_cursor:
             offset = int(cursor_doc.get("offset") or 0)
         else:
-            offset = 0
+            offset = max(0, st.st_size - _MAX_SWEEP_BYTES)
 
         if st.st_size <= offset:
             return
@@ -750,12 +751,18 @@ def _sweep_transcript_incremental(
 
         if not chunk:
             return
-        if offset + len(chunk) < st.st_size:
+        advance_offset = offset
+        if not has_cursor and offset > 0:
+            first_nl = chunk.find(b"\n")
+            if first_nl != -1:
+                advance_offset = offset + first_nl + 1
+                chunk = chunk[first_nl + 1 :]
+        if advance_offset + len(chunk) < st.st_size:
             last_nl = chunk.rfind(b"\n")
             if last_nl != -1:
                 chunk = chunk[: last_nl + 1]
 
-        new_offset = offset + len(chunk)
+        new_offset = advance_offset + len(chunk)
         _atomic_write_json(
             cursor_path,
             {

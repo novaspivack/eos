@@ -1309,7 +1309,7 @@ def get_ambient_status(
                 continue
             p_sid = str(p_rec.get("session_id") or "").strip()
             p_agent = str(p_rec.get("agent") or "").strip()
-            if (sid and p_sid and p_sid == sid) or (agent and p_agent and p_agent == agent):
+            if (sid and p_sid and p_sid == sid) or (not p_sid and agent and p_agent and p_agent.lower() == agent.lower()):
                 has_active_presence = True
                 card_tok = str(p_rec.get("card") or "").strip()
                 if card_tok and card_tok not in seen_cards:

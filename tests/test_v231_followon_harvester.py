@@ -746,3 +746,68 @@ def test_cli_release_followon_flag_ingests_items(tmp_path: Path) -> None:
     assert by_title["Update handbook examples"]["source_card"] == "S1-01"
     assert by_title["Update handbook examples"]["source_epic"] == "EPIC_001_COR"
 
+
+def test_board_poll_expired_lease_classified_as_idle_and_cold_start_tail_seeks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P2-1 + P3 regression: expired lease does not stay [editing] and >64KB cold transcript tail-seeks."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("cns_board_poll_p2_reg", str(POLL_HOOK))
+    assert spec is not None and spec.loader is not None
+    poll_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(poll_mod)
+
+    repo = tmp_path / "poll_reg_repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    (repo / ".cns-board").mkdir()
+
+    # P2-1: peerA acquires a 10s lease while session TTL is 900s; after lease expires, peerA is [idle].
+    now = time.time()
+    import cns_ambient
+
+    cns_ambient.acquire_ambient_lease(
+        repo,
+        session_id="peer-expired-lease",
+        agent="peerA",
+        paths=["src/app.py"],
+        tool="antigravity",
+        ttl_seconds=10,
+        now_ts=now - 30,
+    )
+    # Keep session alive, lease already expired (-20s)
+    radar, _ = poll_mod._ambient_heartbeat_and_inspect(
+        repo,
+        session_id="peer-self",
+        agent="self",
+        tool="antigravity",
+        seen_set=set(),
+    )
+    assert "peerA(antigravity):[idle]" in radar
+    assert "(0 running, 0 editing)" in radar
+
+    # P3: Cold-start sweep on >64KB transcript tail-seeks directly to the latest turn
+    tx = tmp_path / "large_transcript.jsonl"
+    padding_line = json.dumps({"role": "assistant", "text": "x" * 1024}) + "\n"
+    final_turn = json.dumps(
+        {
+            "role": "assistant",
+            "text": "## Follow-on tasks (explicit + implied)\n- Capture tail-seek follow-on item cleanly\n",
+        }
+    ) + "\n"
+    tx.write_text(padding_line * 80 + final_turn, encoding="utf-8")
+    assert tx.stat().st_size > 65536
+
+    monkeypatch.setenv("PLUGIN_DATA", str(tmp_path / "plugin_data"))
+    poll_mod._sweep_transcript_incremental(
+        repo,
+        {"transcript_path": str(tx)},
+        session_id="cold-tail-sess",
+        agent="antigravity-cold",
+    )
+    stored = cns_followon.list_followons(repo)
+    titles = [it["title"] for it in stored]
+    assert "Capture tail-seek follow-on item cleanly" in titles
+
+

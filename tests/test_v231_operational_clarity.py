@@ -19,6 +19,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -551,3 +552,50 @@ console.log("EXECUTION_STATE_UI_OK");
     proc = subprocess.run([node_bin, "-e", node_script], cwd=str(ROOT), capture_output=True, text=True)
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
     assert "EXECUTION_STATE_UI_OK" in proc.stdout
+
+
+def test_same_agent_idle_session_not_classified_as_running(tmp_path: Path) -> None:
+    """P2-2 regression: an idle session sharing an agent name with a running session stays idle."""
+    repo = tmp_path / "same_agent_repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    now = time.time()
+
+    cns_ambient.heartbeat_ambient_session(
+        repo,
+        session_id="sess-active",
+        agent="coordinator",
+        tool="antigravity",
+        ttl_seconds=900,
+        now_ts=now,
+    )
+    cns_ambient.heartbeat_ambient_session(
+        repo,
+        session_id="sess-idle",
+        agent="coordinator",
+        tool="antigravity",
+        ttl_seconds=900,
+        now_ts=now,
+    )
+    cns_board.record_presence(
+        repo,
+        agent="coordinator",
+        tool="antigravity",
+        session_id="sess-active",
+        epic="EPIC_047_POL",
+        card="S47-01",
+        status="active",
+    )
+
+    st = cns_ambient.get_ambient_status(repo, session_id="sess-observer", now_ts=now)
+    by_sid = {p["session_id"]: p for p in st["peers"]}
+    assert by_sid["sess-active"]["activity"] == "running"
+    assert by_sid["sess-active"]["active_cards"] == ["S47-01"]
+    assert by_sid["sess-idle"]["activity"] == "idle"
+    assert by_sid["sess-idle"]["active_cards"] == []
+    assert st["running_peer_count"] == 1
+    assert st["idle_peer_count"] == 1
+    assert "(1 running, 0 editing)" in st["radar"]
+    assert "coordinator(antigravity)[running:S47-01]" in st["radar"]
+    assert "coordinator(antigravity)[idle]" in st["radar"]
+
