@@ -1212,7 +1212,8 @@ def _collect_active_chains(
         return []
 
     list_fn = (
-        getattr(_cns_chain, "list_chains", None)
+        getattr(_cns_chain, "get_chain_status", None)
+        or getattr(_cns_chain, "list_chains", None)
         or getattr(_cns_chain, "get_chains_snapshot", None)
     )
     if not callable(list_fn):

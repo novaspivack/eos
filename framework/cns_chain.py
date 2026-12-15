@@ -1098,17 +1098,51 @@ def _ingest_followons_lazily(
     fn = getattr(mod, "ingest_untrusted_runner_followons", None)
     if not callable(fn):
         return {"available": False, "ingested": 0}
+    receipt_items: list[dict[str, Any]] | None = None
+    if receipt_path is not None and receipt_path.is_file() and not receipt_path.is_symlink():
+        try:
+            raw_receipt = receipt_path.read_bytes()[:65536]
+            parsed_receipt = json.loads(raw_receipt.decode("utf-8", errors="replace"))
+            if isinstance(parsed_receipt, list):
+                receipt_items = [x for x in parsed_receipt if isinstance(x, Mapping)]
+            elif isinstance(parsed_receipt, Mapping) and isinstance(parsed_receipt.get("followons"), list):
+                receipt_items = [x for x in parsed_receipt["followons"] if isinstance(x, Mapping)]
+        except (OSError, ValueError):
+            receipt_items = None
+
+    worktree_diff_paths: list[str] = []
+    if worktree_path is not None and worktree_path.is_dir() and not worktree_path.is_symlink():
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(worktree_path), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if proc.returncode == 0:
+                for line in proc.stdout.splitlines():
+                    if len(line) > 3:
+                        rel_p = line[3:].strip().split(" -> ")[-1].strip()
+                        if rel_p:
+                            worktree_diff_paths.append(rel_p)
+        except (OSError, subprocess.SubprocessError):
+            worktree_diff_paths = []
+
     candidate_kwargs: dict[str, Any] = {
         "repo_root": primary,
+        "items": receipt_items,
         "stdout_text": stdout_tail,
         "receipt_path": receipt_path,
-        "source_epic": stream_meta.get("epic"),
-        "source_card": stream_meta.get("card"),
-        "source_stream": stream_meta.get("id"),
+        "source_epic": stream_meta.get("epic") or "",
+        "source_card": stream_meta.get("card") or "",
+        "source_stream": stream_meta.get("id") or "",
         "source_chain": chain_id,
         "source_run_id": run_id,
         "created_by": f"chain:{chain_id}/{stream_meta.get('id')}",
         "stream_owns_paths": list(stream_meta.get("owns_paths") or []),
+        "worktree_diff_paths": worktree_diff_paths,
+        "stream_visibility": visibility,
         "visibility": visibility,
         "worktree_path": worktree_path,
     }
