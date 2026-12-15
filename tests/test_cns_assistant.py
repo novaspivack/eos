@@ -617,7 +617,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do cns chain background swarm chains work in v2.3.0?",
         writable=False,
     )
-    for tok in ("cns_chain.py", "cns chain", "max_rounds", "max_parallel", "chain-sidecar", "cns_chain_status"):
+    for tok in ("cns_chain.py", "cns chain", "max_concurrent", "chain-sidecar", "cns_chain_status"):
         assert tok.lower() in res_chain["reply"].lower(), f"Missing {tok!r}: {res_chain['reply']}"
 
     res_followon = cns_control.handle_chat_message(

@@ -530,6 +530,11 @@ def test_agent_skill_frontmatter_allowed_tools_and_bundled_apache_skills() -> No
         # Portable agent-plugin mirror matches identically
         ap_sf = ROOT / "plugins" / "agent-plugin" / "skills" / sf.parent.name / "SKILL.md"
         assert ap_sf.read_text(encoding="utf-8") == txt
+        # Sibling Claude/Cursor/repo plugin mirrors match identically when present
+        for extra_dir in (ROOT / "plugins" / "claude-swarmcns" / "skills", ROOT / ".agents" / "skills"):
+            extra_sf = extra_dir / sf.parent.name / "SKILL.md"
+            if extra_sf.is_file():
+                assert extra_sf.read_text(encoding="utf-8") == txt, f"Drift in {extra_sf}"
     assert total_fm_chars <= 5_000
 
 
