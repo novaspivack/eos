@@ -107,6 +107,18 @@ try:
     import cns_openapi
 except ImportError:  # pragma: no cover
     cns_openapi = None  # type: ignore[assignment]
+try:
+    import cns_chain
+except ImportError:  # pragma: no cover
+    cns_chain = None  # type: ignore[assignment]
+try:
+    import cns_followon
+except ImportError:  # pragma: no cover
+    cns_followon = None  # type: ignore[assignment]
+try:
+    import cns_service
+except ImportError:  # pragma: no cover
+    cns_service = None  # type: ignore[assignment]
 import streams
 
 
@@ -1463,6 +1475,12 @@ def render_site_html(
         "gc_shipped_apply_api": f"{prefix}/gc/shipped" if is_write else None,
         "ambient_status_api": f"{prefix}/ambient/status" if is_live else None,
         "ambient_resolve_api": f"{prefix}/ambient/resolve" if is_write else None,
+        "chains_status_api": f"{prefix}/chains/status" if is_live else None,
+        "chains_control_api": f"{prefix}/chains/control" if is_write else None,
+        "followons_api": f"{prefix}/followons" if is_live else None,
+        "followons_add_api": f"{prefix}/followons/add" if is_write else None,
+        "followons_resolve_api": f"{prefix}/followons/resolve" if is_write else None,
+        "followons_promote_api": f"{prefix}/followons/promote" if is_write else None,
         "extension_tabs": _collect_extension_tabs_for_repo(meta.get("repo_root") or None) if is_live else [],
         "i18n_api": f"{prefix}/i18n" if is_live else None,
         "registration_banner_dismissed": eff_reg_banner_dismissed,
@@ -1591,6 +1609,11 @@ _FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
         "vip_list",
         "outreach_playbook",
         "crisis_playbook",
+        "chains",
+        "chain_runs",
+        "followons",
+        "followon_ledger",
+        "strategy_digest",
     }
 )
 
@@ -3527,6 +3550,216 @@ def _sanitize_governance_payload_for_privacy(
             out[ks] = _sanitize_governance_payload_for_privacy(v, repo_root, exclude_private=True)
         return out
     return payload
+
+
+def _collect_chains_status_payload(
+    ctx: _RepoContext,
+    *,
+    chain_id: str | None = None,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    if cns_chain is None:
+        return {"ok": False, "error": "chains_unavailable", "chains": [], "summary": {}}
+    base = cns_chain.get_chain_status(
+        ctx.repo_root,
+        chain_id=chain_id,
+        exclude_private=exclude_private,
+    )
+    chains_list: list[dict[str, Any]] = [
+        dict(c) for c in (base.get("chains") or []) if isinstance(c, dict)
+    ]
+    by_id: dict[str, dict[str, Any]] = {
+        str(c.get("chain_id") or ""): c for c in chains_list if c.get("chain_id")
+    }
+
+    primary = cns_worktree.resolve_primary_repo_root(ctx.repo_root) if cns_worktree is not None else ctx.repo_root
+    try:
+        dirs = cns_chain._resolve_chain_dirs(primary)
+        draft_dir = dirs["draft_chains"]
+        if draft_dir.is_dir() and not draft_dir.is_symlink():
+            for mfile in sorted(draft_dir.glob("*.json")):
+                if mfile.is_symlink() or not mfile.is_file():
+                    continue
+                if chain_id and mfile.stem != chain_id:
+                    continue
+                try:
+                    draft_bytes = cns_chain._read_bytes_nofollow(
+                        mfile, boundary_root=primary, label="draft_manifest"
+                    )
+                    raw_sha = cns_chain.compute_sha256_hex(draft_bytes)
+                    parsed = json.loads(draft_bytes.decode("utf-8"))
+                    normalized, _topo, _warns = cns_chain.validate_and_normalize_manifest(primary, parsed)
+                    canon_sha = cns_chain.compute_sha256_hex(
+                        cns_chain.canonical_manifest_bytes(normalized)
+                    )
+                except (cns_chain.ChainError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+                    continue
+                cid = str(normalized.get("chain_id") or "")
+                if not cid or (chain_id and cid != chain_id):
+                    continue
+                vis = str(normalized.get("visibility") or "public")
+                if exclude_private and vis in ("repo_private", "local_private"):
+                    continue
+                if cid in by_id:
+                    existing = by_id[cid]
+                    existing["draft_sha256"] = raw_sha
+                    approved_sha = str(existing.get("manifest_sha256") or "")
+                    if approved_sha and hmac.compare_digest(raw_sha, approved_sha):
+                        existing["approval_digest_status"] = "approved"
+                    else:
+                        existing["approval_digest_status"] = "drifted"
+                else:
+                    planned_streams: dict[str, dict[str, Any]] = {}
+                    for st in normalized.get("streams") or []:
+                        if not isinstance(st, dict) or not st.get("id"):
+                            continue
+                        planned_streams[str(st["id"])] = {
+                            "id": str(st["id"]),
+                            "title": str(st.get("title") or st["id"]),
+                            "status": "planned",
+                            "adapter": str(st.get("adapter") or ""),
+                            "depends_on": list(st.get("depends_on") or ()),
+                            "owns_paths": list(st.get("owns_paths") or ()),
+                        }
+                    planned_rec: dict[str, Any] = {
+                        "schema_version": 1,
+                        "chain_id": cid,
+                        "title": str(normalized.get("title") or cid),
+                        "status": "planned",
+                        "approval_digest_status": "unapproved",
+                        "draft_sha256": raw_sha,
+                        "canonical_sha256": canon_sha,
+                        "mode": str(normalized.get("mode") or "background"),
+                        "visibility": vis,
+                        "max_streams": int(normalized.get("max_streams") or 8),
+                        "max_concurrent": int(normalized.get("max_concurrent") or 2),
+                        "worktree_mode": str(normalized.get("worktree_mode") or "isolated"),
+                        "streams": planned_streams,
+                    }
+                    chains_list.append(planned_rec)
+                    by_id[cid] = planned_rec
+    except Exception:  # noqa: BLE001
+        pass
+
+    sanitized_chains: list[dict[str, Any]] = []
+    for ch in chains_list:
+        item = dict(ch)
+        if "approval_digest_status" not in item:
+            item["approval_digest_status"] = "approved" if item.get("manifest_sha256") else "unapproved"
+        if exclude_private:
+            for k in ("repo_root", "approved_path", "state_path", "draft_path"):
+                item.pop(k, None)
+            if isinstance(item.get("streams"), dict):
+                clean_streams: dict[str, Any] = {}
+                for sid, srec in item["streams"].items():
+                    if isinstance(srec, dict):
+                        sc = dict(srec)
+                        for sk in ("pidlock_path", "worktree_path", "host", "pid", "pgid"):
+                            sc.pop(sk, None)
+                        clean_streams[sid] = sc
+                    else:
+                        clean_streams[sid] = srec
+                item["streams"] = clean_streams
+        sanitized_chains.append(item)
+
+    active_count = sum(1 for c in sanitized_chains if str(c.get("status") or "").lower() in ("approved", "running"))
+    halted_count = sum(1 for c in sanitized_chains if str(c.get("status") or "").lower() == "halted_blocked")
+    awaiting_count = sum(1 for c in sanitized_chains if str(c.get("status") or "").lower() == "awaiting_decision")
+    planned_count = sum(1 for c in sanitized_chains if str(c.get("status") or "").lower() == "planned")
+
+    active_pids: list[dict[str, Any]] = []
+    if not exclude_private:
+        try:
+            active_pids = cns_chain.collect_active_chain_pgids(ctx.repo_root)
+        except Exception:  # noqa: BLE001
+            active_pids = []
+
+    sidecar_health: dict[str, Any] | None = None
+    if cns_service is not None:
+        try:
+            svc_res = cns_service.service_status(ctx.repo_root, services=("chain",))
+            svcs = svc_res.get("services") or []
+            if svcs and isinstance(svcs[0], dict):
+                s0 = svcs[0]
+                sidecar_health = {
+                    "service": s0.get("service"),
+                    "id": s0.get("id"),
+                    "installed": bool(s0.get("installed")),
+                    "runtime_active": s0.get("runtime_active"),
+                }
+                if not exclude_private:
+                    sidecar_health["dest_path"] = s0.get("dest_path")
+                    sidecar_health["log_paths"] = s0.get("log_paths")
+        except Exception:  # noqa: BLE001
+            sidecar_health = None
+
+    return {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "exclude_private": bool(exclude_private),
+        "chains": sanitized_chains,
+        "count": len(sanitized_chains),
+        "summary": {
+            "total": len(sanitized_chains),
+            "active": active_count,
+            "halted_blocked": halted_count,
+            "awaiting_decision": awaiting_count,
+            "planned": planned_count,
+        },
+        "active_count": active_count,
+        "halted_count": halted_count,
+        "awaiting_decision_count": awaiting_count,
+        "planned_count": planned_count,
+        "active_pids": active_pids,
+        "sidecar_health": sidecar_health,
+    }
+
+
+def _collect_followons_payload(
+    ctx: _RepoContext,
+    *,
+    status: str = "open",
+    kind: str = "all",
+    epic: str | None = None,
+    chain: str | None = None,
+    exclude_private: bool = False,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    if cns_followon is None:
+        return {"ok": False, "error": "followons_unavailable", "items": [], "counts": {}}
+    summary = cns_followon.summarize_followons(
+        ctx.repo_root,
+        chain=chain,
+        epic=epic,
+        exclude_private=exclude_private,
+        fence_untrusted=False,
+    )
+    if status == "open" and kind in ("", "all") and limit is None:
+        items = list(summary.get("items") or [])
+    else:
+        items = cns_followon.list_followons(
+            ctx.repo_root,
+            status=None if status == "all" else status,
+            kind=None if kind in ("", "all") else kind,
+            epic=epic,
+            chain=chain,
+            exclude_private=exclude_private,
+            fence_untrusted=False,
+            limit=limit,
+        )
+    return {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "exclude_private": bool(exclude_private),
+        "status_filter": status,
+        "kind_filter": kind,
+        "items": items,
+        "counts": dict(summary.get("counts") or {}),
+        "open_count": int(summary.get("open_count") or 0),
+        "open_decisions_count": int(summary.get("open_decisions_count") or 0),
+        "unblocked_chains": list(summary.get("unblocked_chains") or []),
+        "overflow_alert": summary.get("overflow_alert"),
+    }
 
 
 def _collect_privacy_posture_payload(ctx: _RepoContext) -> dict[str, Any]:
@@ -8416,6 +8649,73 @@ def create_live_server(
                 payload["exclude_private"] = eff_exclude_private
                 self._send_json(200, payload, head_only=head_only)
                 return
+            if route_path == "/api/chains/status":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if cns_chain is None:
+                    self._send_json(503, {"ok": False, "error": "chains_unavailable"}, head_only=head_only)
+                    return
+                raw_ep = (qs.get("exclude_private") or [""])[0].strip().lower()
+                eff_exclude_private = bool(target_ctx.exclude_private or raw_ep in ("1", "true", "yes", "on"))
+                chain_id_arg = (qs.get("chain_id") or [""])[0].strip() or None
+                try:
+                    payload = _collect_chains_status_payload(
+                        target_ctx,
+                        chain_id=chain_id_arg,
+                        exclude_private=eff_exclude_private,
+                    )
+                except cns_chain.ChainError as exc:
+                    self._send_json(400, {"ok": False, "error": "invalid_chain_query", "message": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(200, payload, head_only=head_only)
+                return
+            if route_path == "/api/followons":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if cns_followon is None:
+                    self._send_json(503, {"ok": False, "error": "followons_unavailable"}, head_only=head_only)
+                    return
+                raw_ep = (qs.get("exclude_private") or [""])[0].strip().lower()
+                eff_exclude_private = bool(target_ctx.exclude_private or raw_ep in ("1", "true", "yes", "on"))
+                status_arg = (qs.get("status") or ["open"])[0].strip().lower() or "open"
+                kind_arg = (qs.get("kind") or ["all"])[0].strip().lower() or "all"
+                epic_arg = (qs.get("epic") or [""])[0].strip() or None
+                chain_arg = (qs.get("chain") or [""])[0].strip() or None
+                raw_lim = (qs.get("limit") or [""])[0].strip()
+                limit_val: int | None = None
+                if raw_lim:
+                    try:
+                        limit_val = max(1, min(500, int(raw_lim)))
+                    except ValueError:
+                        self._send_json(400, {"ok": False, "error": "invalid_limit", "message": "limit must be an integer 1..500"}, head_only=head_only)
+                        return
+                try:
+                    payload = _collect_followons_payload(
+                        target_ctx,
+                        status=status_arg,
+                        kind=kind_arg,
+                        epic=epic_arg,
+                        chain=chain_arg,
+                        exclude_private=eff_exclude_private,
+                        limit=limit_val,
+                    )
+                except cns_followon.FollowOnError as exc:
+                    self._send_json(400, {"ok": False, "error": "invalid_followon_query", "message": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(200, payload, head_only=head_only)
+                return
             if route_path == "/api/openapi/specs":
                 req_repo = (qs.get("repo") or [""])[0].strip()
                 target_ctx = ctx
@@ -9267,6 +9567,233 @@ def create_live_server(
                     )
                 except ValueError as exc:
                     self._send_json(400, {"ok": False, "error": "invalid_ambient_resolve", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, res)
+                return
+
+            if route_path == "/api/chains/control":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "control swarm chains")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if cns_chain is None:
+                    self._send_json(503, {"ok": False, "error": "chains_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                action = str(body.get("action") or "").strip().lower()
+                chain_id = str(body.get("chain_id") or "").strip()
+                actor = str(body.get("actor") or "owner").strip() or "owner"
+                if action not in ("cancel", "tick", "approve"):
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "invalid_chain_action",
+                            "message": "Provide action as 'cancel', 'tick', or 'approve'.",
+                        },
+                    )
+                    return
+                if action in ("cancel", "approve") and not chain_id:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "missing_chain_id",
+                            "message": f"chain_id is required for action {action!r}.",
+                        },
+                    )
+                    return
+                try:
+                    if action == "approve":
+                        expected_sha = str(body.get("expected_sha256") or "").strip().lower()
+                        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+                            self._send_json(
+                                400,
+                                {
+                                    "ok": False,
+                                    "error": "invalid_expected_sha256",
+                                    "message": "Chain approval requires a full 64-character hex expected_sha256.",
+                                },
+                            )
+                            return
+                        res = cns_chain.approve_chain(
+                            ctx.repo_root,
+                            chain_id,
+                            confirm_sha=expected_sha,
+                            actor=actor,
+                        )
+                    elif action == "cancel":
+                        reason = str(body.get("reason") or "Cancelled via Dashboard").strip() or "Cancelled via Dashboard"
+                        res = cns_chain.cancel_chain(
+                            ctx.repo_root,
+                            chain_id,
+                            reason=reason,
+                            actor=actor,
+                        )
+                    else:
+                        if chain_id:
+                            res = cns_chain.tick_chain(ctx.repo_root, chain_id=chain_id)
+                        else:
+                            res = cns_chain.tick_chain(ctx.repo_root, all_chains=True)
+                except cns_chain.ChainError as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "chain_control_failed",
+                            "message": str(exc),
+                        },
+                    )
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, res)
+                return
+
+            if route_path == "/api/followons/add":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "add follow-on")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if cns_followon is None:
+                    self._send_json(503, {"ok": False, "error": "followons_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                raw_opts = body.get("options")
+                if isinstance(raw_opts, str):
+                    opts_seq: list[str] = [o.strip() for o in re.split(r"[\n,]+", raw_opts) if o.strip()]
+                elif isinstance(raw_opts, (list, tuple)):
+                    opts_seq = [str(o).strip() for o in raw_opts if str(o).strip()]
+                else:
+                    opts_seq = []
+                raw_owns = body.get("owns_paths")
+                if isinstance(raw_owns, str):
+                    owns_seq: list[str] = [p.strip() for p in re.split(r"[\n,]+", raw_owns) if p.strip()]
+                elif isinstance(raw_owns, (list, tuple)):
+                    owns_seq = [str(p).strip() for p in raw_owns if str(p).strip()]
+                else:
+                    owns_seq = []
+                raw_tags = body.get("tags")
+                if isinstance(raw_tags, str):
+                    tags_seq: list[str] = [tg.strip() for tg in re.split(r"[\n,]+", raw_tags) if tg.strip()]
+                elif isinstance(raw_tags, (list, tuple)):
+                    tags_seq = [str(tg).strip() for tg in raw_tags if str(tg).strip()]
+                else:
+                    tags_seq = []
+                try:
+                    res = cns_followon.add_followon(
+                        ctx.repo_root,
+                        kind=str(body.get("kind") or "explicit").strip().lower(),
+                        title=str(body.get("title") or "").strip(),
+                        summary=str(body.get("summary") or "").strip(),
+                        severity=str(body.get("severity") or "P2").strip().upper(),
+                        recommendation=str(body.get("recommendation") or "").strip(),
+                        options=opts_seq,
+                        source_epic=str(body.get("source_epic") or "").strip(),
+                        source_card=str(body.get("source_card") or "").strip(),
+                        source_stream=str(body.get("source_stream") or "").strip(),
+                        source_swarm=str(body.get("source_swarm") or "").strip(),
+                        source_chain=str(body.get("source_chain") or "").strip(),
+                        created_by="owner",
+                        visibility=(str(body.get("visibility")).strip() if body.get("visibility") is not None else None),
+                        owns_paths=owns_seq,
+                        tags=tags_seq,
+                        unblocks_chain=str(body.get("unblocks_chain") or "").strip(),
+                        unblocks_stream=str(body.get("unblocks_stream") or "").strip(),
+                    )
+                except cns_followon.FollowOnError as exc:
+                    self._send_json(400, {"ok": False, "error": "followon_add_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, res)
+                return
+
+            if route_path == "/api/followons/resolve":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "resolve follow-on")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if cns_followon is None:
+                    self._send_json(503, {"ok": False, "error": "followons_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                followon_id = str(body.get("followon_id") or body.get("id") or "").strip()
+                if not followon_id:
+                    self._send_json(400, {"ok": False, "error": "missing_followon_id", "message": "Provide followon_id."})
+                    return
+                action = str(body.get("action") or "answer").strip().lower()
+                answer = str(body.get("answer") or "").strip()
+                resolution = str(body.get("resolution") or "").strip()
+                reason = str(body.get("reason") or "").strip()
+                actor = str(body.get("actor") or body.get("by") or "owner").strip() or "owner"
+                record_decision = bool(body.get("record_decision", False))
+                epic_arg = str(body.get("epic") or "").strip() or None
+                try:
+                    res = cns_followon.resolve_followon(
+                        ctx.repo_root,
+                        followon_id,
+                        action=action,
+                        resolution=resolution,
+                        answer=answer,
+                        reason=reason,
+                        by=actor,
+                        via="dashboard",
+                        record_decision=record_decision,
+                        epic=epic_arg,
+                    )
+                except cns_followon.FollowOnError as exc:
+                    self._send_json(400, {"ok": False, "error": "followon_resolve_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, res)
+                return
+
+            if route_path == "/api/followons/promote":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "promote follow-on")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if cns_followon is None:
+                    self._send_json(503, {"ok": False, "error": "followons_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                followon_id = str(body.get("followon_id") or body.get("id") or "").strip()
+                if not followon_id:
+                    self._send_json(400, {"ok": False, "error": "missing_followon_id", "message": "Provide followon_id."})
+                    return
+                epic_arg = str(body.get("epic") or "").strip() or None
+                stage_arg = str(body.get("stage") or "").strip() or None
+                priv_arg = body.get("private")
+                priv_bool: bool | None = bool(priv_arg) if priv_arg is not None else None
+                actor = str(body.get("actor") or body.get("created_by") or "owner").strip() or "owner"
+                try:
+                    res = cns_followon.promote_followon(
+                        ctx.repo_root,
+                        followon_id,
+                        epic=epic_arg,
+                        stage=stage_arg,
+                        private=priv_bool,
+                        created_by=actor,
+                        via="dashboard",
+                        post_to_board=True,
+                    )
+                except cns_followon.FollowOnPrivacyError as exc:
+                    self._send_json(403, {"ok": False, "error": exc.decision, "message": str(exc)})
+                    return
+                except (cns_followon.FollowOnError, ValueError) as exc:
+                    self._send_json(400, {"ok": False, "error": "followon_promote_failed", "message": str(exc)})
                     return
                 ctx.invalidate_cache()
                 self._send_json(200, res)
