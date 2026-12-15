@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.1 capabilities."""
-    assert CNS_VERSION == "2.3.1"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.2 capabilities."""
+    assert CNS_VERSION == "2.3.2"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,7 +46,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "70 Lean 4 modules with `609` public theorems",
+        "72 Lean 4 modules with `628` public theorems",
         "AmbientConflictGateMatrix.lean",
         "OpenApiCallGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
@@ -74,7 +74,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "cns_followon_add",
         "cns_followon_resolve",
         "cns_strategy_digest",
-        "40/40/2/20/81/83",
+        "cns_next_batch",
+        "41/41/2/20/82/84",
+        "cns next",
+        "cns review",
+        "framework/cns_review.py",
+        "ReviewStatusGateMatrix.lean",
+        "NextBatchPolicyGateMatrix.lean",
         "cns_card_status",
         "cns status <ID> todo --epic <E> --reopen",
         "CnsAmbientConflictArbiter.tla",
@@ -116,7 +122,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,608",
+        "2,634",
         "cns_followon_harvest.py",
         "execution_state",
         "release --followon",
@@ -125,7 +131,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "repo_scan_scope",
         "fast_filed",
         "unclaimed_watchdog_anchor",
-        "109` Q&A",
+        "110` Q&A",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
         "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md",
@@ -316,9 +322,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`40` readonly / `40` owner_readonly / `2` inbox_only / `20` core / `81` cos / `83` full",
-        "70 Lean 4",
-        "609",
+        "`41` readonly / `41` owner_readonly / `2` inbox_only / `20` core / `82` cos / `84` full",
+        "72 Lean 4",
+        "628",
         "13 TLA+",
         "cns autopilot unquarantine",
         "antigravity-swarm",
@@ -354,7 +360,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "cns_yaml_fallback.py",
-        "2,608",
+        "2,634",
         "cns_followon_harvest.py",
         "execution_state",
         "release --followon",
@@ -368,7 +374,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "record_usage_events_batch",
         "v1.10.1",
         "epic.py find",
-        "109 FAQs",
+        "110 FAQs",
         "24` blueprints",
         "28` card templates",
         "13` optional specialist personas",
@@ -579,7 +585,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "40/40/2/20/81/83", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "41/41/2/20/82/84", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
 
     res_housekeep = cns_control.handle_chat_message(
@@ -594,7 +600,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "576",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "40/40/2/20/81/83",
+        "41/41/2/20/82/84",
     ):
         assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"
 

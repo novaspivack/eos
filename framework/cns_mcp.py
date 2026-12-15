@@ -2505,6 +2505,7 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         "semantic": semantic,
         "limit": limit,
         "exclude_private": exclude_private,
+        "reviewed_only": bool(args.get("reviewed_only", False)),
         "is_static_export": False,
         "refresh": True,
     }
@@ -7738,6 +7739,22 @@ def _tool_card_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
         clear_agent=clear_agent,
         reopen=reopen,
     )
+    req_review_status = str(args.get("review_status") or "").strip().lower()
+    if req_review_status:
+        import cns_review as _cns_review  # noqa: PLC0415
+
+        reviewer = str(args.get("reviewed_by") or server.agent or "").strip()
+        try:
+            with epic_mod.epic_lock(ep):
+                _cns_review.mark_card_review_status(
+                    updated_path,
+                    review_status=req_review_status,
+                    reviewer=reviewer,
+                    owner_override=bool(args.get("owner_override", False)) and server.profile in ("cos", "full"),
+                    note=note,
+                )
+        except _cns_review.ReviewError as exc:
+            raise epic_mod.CnsError(str(exc)) from exc
     updated_card = epic_mod.parse_card(updated_path)
     out: dict[str, Any] = {
         "ok": True,
@@ -7748,6 +7765,10 @@ def _tool_card_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
         "path": ep.display(updated_path),
         "outcome_state": "applied",
     }
+    if updated_card.opt("review_status"):
+        out["review_status"] = updated_card.opt("review_status")
+    if updated_card.opt("reviewed_by"):
+        out["reviewed_by"] = updated_card.opt("reviewed_by")
     if updated_card.opt("agent"):
         out["agent"] = updated_card.opt("agent")
     if updated_card.opt("awaiting"):
@@ -8006,6 +8027,35 @@ def _tool_backlog_hygiene(server: "EosMcpServer", args: dict[str, Any]) -> dict[
         check_gherkin=bool(args.get("check_gherkin", False)),
         exclude_private=exclude_private,
         include_private=bool(args.get("include_private", False)) and (not exclude_private),
+        epic_mod=epic_mod,
+    )
+    out = _scrub_host_paths_obj(dict(rep), server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_next_batch(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import cns_backlog as _cns_backlog  # noqa: PLC0415
+
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    mode = str(args.get("mode") or "interactive").strip().lower()
+    if mode not in ("interactive", "autopilot"):
+        raise ValueError(f"mode must be 'interactive' or 'autopilot', got {mode!r}")
+    limit = int(args.get("limit") or 20)
+    include_planned_epics = bool(args.get("include_planned_epics", True))
+    autopilot_tier2_allowed = bool(args.get("autopilot_tier2_allowed", False)) and (
+        server.profile in ("cos", "full")
+    )
+    rep = _cns_backlog.build_next_batch_audit(
+        server.repo_root,
+        limit=limit,
+        mode=mode,
+        exclude_private=exclude_private,
+        include_planned_epics=include_planned_epics,
+        autopilot_tier2_allowed=autopilot_tier2_allowed,
         epic_mod=epic_mod,
     )
     out = _scrub_host_paths_obj(dict(rep), server.repo_root)
@@ -8772,6 +8822,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "semantic": {"type": "boolean", "description": "Enable optional Tier-2 local embeddings configured in .eos-local/recall.yaml (default: false)."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum anchor results to return (default: 12)."},
                     "graph_weight": {"type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Optional GraphRAG PPR blend weight (0.0..1.0)."},
+                    "reviewed_only": {"type": "boolean", "description": "Exclude draft and unreviewed entries; return only reviewed hits (default: false)."},
                     "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards (enforced true in readonly and multi_user modes)."},
                 },
                 required=["query"],
@@ -8994,6 +9045,26 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_backlog_hygiene,
+        ),
+        McpToolSpec(
+            name="cns_next_batch",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Run $0 offline unified repo-wide triage and next-batch audit across quarantined intake, "
+                "fast-filed cards, open follow-ons, closeout candidates, unreviewed drafts/blockers, and "
+                "ranked ready-to-work batches with fail-closed Tier-1/2/3 Autopilot classification."
+            ),
+            input_schema=_schema(
+                {
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum items per bucket (default: 20)."},
+                    "mode": {"type": "string", "enum": ["interactive", "autopilot"], "description": "Triage mode: interactive (default) or autopilot."},
+                    "include_planned_epics": {"type": "boolean", "description": "Include larger planned multi-card epics (default: true)."},
+                    "autopilot_tier2_allowed": {"type": "boolean", "description": "In autopilot mode (cos/full profiles only), allow tier2_policy_bounded classification for non-quarantined items."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards/follow-ons (enforced true in readonly and multi_user modes)."},
+                }
+            ),
+            handler=_tool_next_batch,
         ),
         McpToolSpec(
             name="cns_bulk_preview",
@@ -9804,6 +9875,15 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "clear_awaiting": {
                         "type": "boolean",
                         "description": "Clear awaiting and question fields (default: false).",
+                    },
+                    "review_status": {
+                        "type": "string",
+                        "enum": ["draft", "reviewed"],
+                        "description": "Optional review provenance status (enforces self-review guard when marking reviewed).",
+                    },
+                    "reviewed_by": {
+                        "type": "string",
+                        "description": "Optional reviewer handle when updating review_status (defaults to MCP agent).",
                     },
                     "exclude_private": {
                         "type": "boolean",

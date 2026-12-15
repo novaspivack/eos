@@ -1902,6 +1902,11 @@ def _is_card_quarantined_for_audit(
 ) -> bool:
     if card.meta.get("quarantine") is True:
         return True
+    hold_reason = str(card.opt("hold_reason") or "").strip().lower()
+    if hold_reason.startswith("quarantine:"):
+        return True
+    if str(card.opt("trust_tier") or "").strip().lower() == "untrusted_external":
+        return True
     ep_kind = str(epic_meta.get("kind") or "").strip().lower()
     ep_id = str(epic_meta.get("id") or "").strip().lower()
     is_inbox_card = (
@@ -1910,10 +1915,11 @@ def _is_card_quarantined_for_audit(
         or ep_kind == "triage_inbox"
         or ep_id == "inbox"
     )
-    if is_inbox_card and card.meta.get("human_promoted") is not True:
+    created_by = str(card.opt("created_by") or "").strip().lower()
+    if is_inbox_card and card.meta.get("human_promoted") is not True and created_by != "owner":
         return True
     eval_fn = getattr(epic_mod, "_evaluate_card_quarantine_for_worker", None)
-    if callable(eval_fn):
+    if callable(eval_fn) and created_by != "owner":
         try:
             q_decision, _q_info = eval_fn(
                 card,
@@ -1921,7 +1927,7 @@ def _is_card_quarantined_for_audit(
                 repo_root=repo_root,
                 epic_cache=epic_cache,
             )
-            if q_decision != "allow_dispatch":
+            if q_decision == "deny_quarantine":
                 return True
         except Exception:
             return True
@@ -2160,7 +2166,7 @@ def build_next_batch_audit(
                     is_private=c_is_priv,
                     has_decision_gate=True,
                     recommended_action="Review and triage quarantined intake item (promote, route, or drop)",
-                    recommended_cmd=f"cns intake triage {c.id}",
+                    recommended_cmd=f"cns triage {c.id} --epic {ep.name}",
                     priority=prio,
                 )
                 if built is not None:
@@ -2297,10 +2303,14 @@ def build_next_batch_audit(
             fo_epic = str(fo.get("source_epic") or fo.get("unblocks_stream") or "followons").strip() or "followons"
             if fo_has_gate:
                 rec_action = "Resolve human decision follow-on"
-                rec_cmd = f"cns followons resolve {fo_id}"
+                rec_cmd = f"cns followon resolve {fo_id} --resolution \"<decision>\""
             else:
                 rec_action = "Triage open follow-on (promote to card, answer, or drop)"
-                rec_cmd = f"cns followons promote {fo_id} --to-epic {fo_epic}"
+                rec_cmd = (
+                    f"cns followon promote {fo_id} --epic {fo_epic}"
+                    if fo_epic and fo_epic != "followons"
+                    else f"cns followon promote {fo_id}"
+                )
             built = _build_entry(
                 item_id=fo_id,
                 uid=fo_id,

@@ -17753,6 +17753,9 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             eff_extra_meta["persona"] = str(eff_persona).strip()
         if eff_ac_format_clean:
             eff_extra_meta["ac_format"] = eff_ac_format_clean
+        raw_rev_st = str(raw_item.get("review_status") or "").strip().lower()
+        if bool(raw_item.get("draft", False)) or bool(getattr(args, "draft", False)) or raw_rev_st == "draft":
+            eff_extra_meta["review_status"] = "draft"
         eff_extra_meta.update(fast_stamps)
 
         ep_key = target_epic.root.resolve()
@@ -19568,6 +19571,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     n.add_argument("--handle-suffix", dest="handle_suffix", nargs="?", const=True, default=None, help="append contributor handle suffix to card ID (e.g. S1-05-alice)")
     n.add_argument("--scope", default="", help="initial Scope text")
     n.add_argument("--acceptance", default="", help="initial Acceptance text")
+    n.add_argument("--draft", action="store_true", help="mark card or agent working note as review_status: draft until reviewed")
     n.add_argument("--render-validate", dest="render_validate", action="store_true", default=True, help="auto-render and validate the touched epic (default: on)")
     n.add_argument("--no-render-validate", dest="render_validate", action="store_false", help="skip auto-render and validate after card creation")
     n.add_argument("--json", dest="as_json", action="store_true", help="emit structured JSON output")
@@ -20767,6 +20771,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rc_p.add_argument("--semantic", action="store_true", help="enable opt-in Tier-2 local loopback embeddings (from .eos-local/recall.yaml)")
     rc_p.add_argument("--limit", type=int, default=12, help="maximum anchor hits to return (default: 12)")
     rc_p.add_argument("--graph-weight", dest="graph_weight", type=float, default=None, help="graph PPR blend weight in [0.0, 1.0]")
+    rc_p.add_argument("--reviewed-only", dest="reviewed_only", action="store_true", help="exclude draft and unreviewed entries; return only reviewed hits")
     rc_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams and private-policy cards")
     rc_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     rc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -21441,6 +21446,33 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bkl_hyg.add_argument("--strict", action="store_true", help="exit non-zero if any error-level hygiene issues are found")
     bkl_hyg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     bkl_hyg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bkl_nxt = bkl_sub.add_parser("next", help="$0 unified repo-wide triage & next-batch audit (intake, fast-filed, follow-ons, closeouts, drafts, ready queue)")
+    bkl_nxt.add_argument("--limit", type=int, default=20, help="maximum items per bucket (default: 20)")
+    bkl_nxt.add_argument("--mode", choices=("interactive", "autopilot"), default="interactive", help="output/policy mode: interactive (default) or autopilot")
+    bkl_nxt.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams, cards, and follow-ons")
+    bkl_nxt.add_argument("--no-planned-epics", dest="no_planned_epics", action="store_true", help="omit larger planned multi-card epics from output")
+    bkl_nxt.add_argument("--tier2-allowed", dest="tier2_allowed", action="store_true", help="in autopilot mode, allow tier2_policy_bounded classification for non-quarantined items")
+    bkl_nxt.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    bkl_nxt.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    nxt_p = sub.add_parser("next", help="shortcut for `cns backlog next`: $0 unified triage & next-batch audit across intake, follow-ons, closeouts, drafts & ready work")
+    nxt_p.add_argument("--limit", type=int, default=20, help="maximum items per bucket (default: 20)")
+    nxt_p.add_argument("--mode", choices=("interactive", "autopilot"), default="interactive", help="output/policy mode: interactive (default) or autopilot")
+    nxt_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams, cards, and follow-ons")
+    nxt_p.add_argument("--no-planned-epics", dest="no_planned_epics", action="store_true", help="omit larger planned multi-card epics from output")
+    nxt_p.add_argument("--tier2-allowed", dest="tier2_allowed", action="store_true", help="in autopilot mode, allow tier2_policy_bounded classification for non-quarantined items")
+    nxt_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    nxt_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rev_p = sub.add_parser("review", help="mark an agent working note or card as reviewed (with self-review guard) or demote back to draft")
+    rev_p.add_argument("id", help="card ID (or EPIC_ID/CARD_ID)")
+    rev_p.add_argument("--epic", default=None, help="epic folder or ID")
+    rev_p.add_argument("--by", dest="reviewer", default=None, help="reviewer handle (defaults to local identity)")
+    rev_p.add_argument("--draft", action="store_true", help="mark or demote the card back to review_status: draft")
+    rev_p.add_argument("--owner", dest="owner_override", action="store_true", help="assert explicit project-owner review authority")
+    rev_p.add_argument("--note", default="", help="optional review note appended to History")
+    rev_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rev_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     blk = sub.add_parser("bulk", help="safe dry-run-by-default single-epic or recursive bulk card operations (tag/release shifts, fields, safe text retargeting)")
     blk.add_argument("--epic", action="append", default=[], help="target epic path or ID (repeatable)")
@@ -24359,6 +24391,7 @@ def main(argv: list[str] | None = None) -> int:
                     "semantic": bool(getattr(args, "semantic", False)),
                     "limit": int(getattr(args, "limit", 12) or 12),
                     "exclude_private": bool(getattr(args, "exclude_private", False)),
+                    "reviewed_only": bool(getattr(args, "reviewed_only", False)),
                 }
                 if getattr(args, "graph_weight", None) is not None:
                     rc_kwargs["graph_weight"] = float(args.graph_weight)
@@ -25545,10 +25578,86 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  adhoc_members: {', '.join(res['adhoc_members'])}")
                 return 0
             return 2
+        if args.cmd == "next":
+            import cns_backlog as _cns_backlog  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            rep = _cns_backlog.build_next_batch_audit(
+                repo_root,
+                limit=int(getattr(args, "limit", 20) or 20),
+                mode=str(getattr(args, "mode", "interactive") or "interactive"),
+                exclude_private=bool(getattr(args, "exclude_private", False)),
+                include_planned_epics=not bool(getattr(args, "no_planned_epics", False)),
+                autopilot_tier2_allowed=bool(getattr(args, "tier2_allowed", False)),
+                epic_mod=sys.modules[__name__],
+            )
+            if args.as_json:
+                print(json.dumps(rep, indent=2))
+            else:
+                print(_cns_backlog.format_next_batch_audit(rep))
+            return 0
+        if args.cmd == "review":
+            import cns_review as _cns_review  # noqa: PLC0415
+
+            rev_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            raw_rid = str(args.id or "").strip()
+            rev_epic_arg = getattr(args, "epic", None)
+            if "/" in raw_rid:
+                ep_pfx, tail_cid = raw_rid.split("/", 1)
+                rev_epic_arg = rev_epic_arg or ep_pfx.strip()
+                raw_rid = tail_cid.strip()
+            if not rev_epic_arg:
+                raise CnsError("--epic is required (or pass EPIC_ID/CARD_ID)")
+            rev_ep = load_epic(_resolve_epic_dir_unified(rev_repo, str(rev_epic_arg)), repo_root=rev_repo)
+            shared_rev_ep = resolve_shared_epic(rev_ep)
+            if not cns_config.is_safe_existing_card_id(raw_rid, work_dir=shared_rev_ep.work, require_on_disk=True):
+                raise CnsError(f"Card {raw_rid!r} not found in {shared_rev_ep.name}")
+            card_path = shared_rev_ep.work / f"{raw_rid}.md"
+            reviewer = str(getattr(args, "reviewer", None) or "").strip()
+            if not reviewer:
+                eff_cfg = _effective_repo_config(rev_repo)
+                reviewer = str(cns_config.resolve_local_identity(rev_repo, eff_cfg).get("handle") or "").strip()
+            target_rev = "draft" if bool(getattr(args, "draft", False)) else "reviewed"
+            try:
+                with epic_lock(shared_rev_ep):
+                    rev_res = _cns_review.mark_card_review_status(
+                        card_path,
+                        review_status=target_rev,
+                        reviewer=reviewer,
+                        owner_override=bool(getattr(args, "owner_override", False)),
+                        note=str(getattr(args, "note", "") or ""),
+                    )
+            except _cns_review.ReviewError as exc:
+                raise CnsError(str(exc)) from exc
+            if args.as_json:
+                print(json.dumps({**rev_res, "epic": shared_rev_ep.name, "card_id": raw_rid}, indent=2))
+            else:
+                print(
+                    f"review {shared_rev_ep.name}/{raw_rid}: {rev_res.get('previous_status')} -> "
+                    f"{rev_res.get('review_status')} (by={rev_res.get('reviewed_by') or reviewer})"
+                )
+            return 0
         if args.cmd == "backlog":
             import cns_hygiene as _eos_hygiene  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.backlog_cmd == "next":
+                import cns_backlog as _cns_backlog  # noqa: PLC0415
+
+                rep = _cns_backlog.build_next_batch_audit(
+                    repo_root,
+                    limit=int(getattr(args, "limit", 20) or 20),
+                    mode=str(getattr(args, "mode", "interactive") or "interactive"),
+                    exclude_private=bool(getattr(args, "exclude_private", False)),
+                    include_planned_epics=not bool(getattr(args, "no_planned_epics", False)),
+                    autopilot_tier2_allowed=bool(getattr(args, "tier2_allowed", False)),
+                    epic_mod=sys.modules[__name__],
+                )
+                if args.as_json:
+                    print(json.dumps(rep, indent=2))
+                else:
+                    print(_cns_backlog.format_next_batch_audit(rep))
+                return 0
             if args.backlog_cmd == "hygiene":
                 inc_priv = bool(getattr(args, "include_private", False))
                 rep = _eos_hygiene.audit_backlog_hygiene(

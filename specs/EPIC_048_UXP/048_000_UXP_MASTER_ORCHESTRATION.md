@@ -17,11 +17,11 @@ Ship a tight, high-impact **`v2.3.2`** operational UX & governance release closi
 
 | Card | Scope | Key Outputs | Depends On |
 |---|---|---|---|
-| `S48-01-01` | Unified Next-Batch Triage Audit (`cns next` / `cns backlog next`, Autopilot policy tiers, MCP, Lean 4 `#72`) | `framework/cns_backlog.py`, `formal/lean/SwarmCNS/NextBatchPolicyGateMatrix.lean`, `tests/test_next_batch_audit_v232.py` | — |
-| `S48-02-01` | Explicit `review_status` (`draft` vs `reviewed`) for working notes, cards & `cns recall` (Lean 4 `#71`) | `framework/cns_review.py`, `framework/cns_recall.py`, `formal/lean/SwarmCNS/ReviewStatusGateMatrix.lean`, `tests/test_review_status_v232.py` | — |
+| `S48-01-01` | Unified Next-Batch Triage Audit (`cns next` / `cns backlog next`, Autopilot policy tiers, MCP, Lean 4 `#72`) | `framework/cns_backlog.py`, `formal/lean/CnsFormal/NextBatchPolicyGateMatrix.lean`, `tests/test_next_batch_audit_v232.py` | — |
+| `S48-02-01` | Explicit `review_status` (`draft` vs `reviewed`) for working notes, cards & `cns recall` (Lean 4 `#71`) | `framework/cns_review.py`, `framework/cns_recall.py`, `formal/lean/CnsFormal/ReviewStatusGateMatrix.lean`, `tests/test_review_status_v232.py` | — |
 | `S48-03-01` | Offline dismissible Dashboard "What's New" post-upgrade banner (`CNS_WHATS_NEW`, 14 locales + RTL) | `framework/cns_version.py`, `framework/cns_site.py`, `framework/site_assets/*` | — |
 | `S48-04-01` | Dashboard Experiments hardware platform column/filter (14 locales), `EXPERIMENTS_RULES.md` & `cns migrate` rollback docs | `framework/site_assets/app.js`, `framework/site_assets/i18n/*.json`, `modules/experiments/EXPERIMENTS_RULES.md`, `docs/INSTALLATION.md`, `docs/FAQ.md`, `tests/test_dashboard_v232_ui.py` | — |
-| `S48-05-01` | CLI/MCP/Lean hub integration, `v2.3.2` manifest/docs/14-lang `docs/i18n/`/Assistant sync & Gates 0–6 verification | `framework/epic.py`, `framework/cns_mcp.py`, `formal/lean/SwarmCNS.lean`, manifests, docs, Gate 5B Browser QA, Cold `@verifier` | `S48-01-01`, `S48-02-01`, `S48-03-01`, `S48-04-01` |
+| `S48-05-01` | CLI/MCP/Lean hub integration, `v2.3.2` manifest/docs/14-lang `docs/i18n/`/Assistant sync & Gates 0–6 verification | `framework/epic.py`, `framework/cns_mcp.py`, `formal/lean/CnsFormal.lean`, manifests, docs, Gate 5B Browser QA, Cold `@verifier` | `S48-01-01`, `S48-02-01`, `S48-03-01`, `S48-04-01` |
 
 ## 3. Standing Invariants
 

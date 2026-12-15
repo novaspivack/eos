@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.3.2 — 2026-12-15
+
+**SwarmCNS™ (CNS) `v2.3.2` — Unified Next-Batch Triage Audit (`cns next`), Explicit `draft` vs. `reviewed` Working-Note Provenance (`cns review` + `cns recall --reviewed-only`), Offline Dismissible Dashboard "What's New" Banner, Experiments Hardware Platform Filter & `cns migrate` Rollback Docs.**
+
+Ships **SwarmCNS v2.3.2** (one-command repo-wide triage for humans and Autopilot orchestrators, explicit draft-vs-reviewed working-note provenance, offline upgrade highlights in the Dashboard, and community-requested Experiments & migration polish):
+
+### Added & Improved
+- **Unified Next-Batch Triage Audit (`framework/cns_backlog.py`, `framework/epic.py`, `framework/cns_mcp.py`, `formal/lean/CnsFormal/NextBatchPolicyGateMatrix.lean` `#72`):**
+  - Adds `$0` offline **`cns next`** (alias **`cns backlog next`**) and read-only MCP tool **`cns_next_batch`** (`84` total MCP tools across `6` profiles: `41/41/2/20/82/84`; default compact `core` stays `20`) scanning the entire repository into 6 actionable buckets: **Quarantined Intake**, **Fast-Filed Cards**, **Open Follow-Ons**, **Closeout Candidates**, **Needs Review / Blocked / Awaiting Human**, and ranked **Ready Quick Wins** separated from larger **Planned Epics** — complete with copy-pasteable `cns` commands and an Overview Dashboard summary strip.
+  - Classifies every item deterministically for Autopilot / Orchestrator workflows (`--mode interactive | autopilot`, `--tier2-allowed`) into `tier1_auto_safe`, `tier2_policy_bounded`, or `tier3_human_approval`, backed by `NextBatchPolicyGateMatrix.lean` (`0 sorry`, `0 axiom`) proving quarantined external intake and decision gates never auto-execute and `exclude_private` never leaks private items.
+- **Explicit `draft` vs. `reviewed` Working-Note Provenance (`framework/cns_review.py`, `framework/cns_recall.py`, `framework/epic.py`, `framework/cns_mcp.py`, `formal/lean/CnsFormal/ReviewStatusGateMatrix.lean` `#71`):**
+  - Adds optional `review_status` (`draft | reviewed | unreviewed`), `reviewed_by`, and `reviewed_at` frontmatter tracking, **`cns new --draft`**, and **`cns review <ID> --epic <E> [--by <reviewer>] [--draft] [--owner]`** (plus additive `review_status`/`reviewed_by` on `cns_card_status` MCP) with a fail-closed non-owner self-review guard and automatic post-edit drift demotion (`reviewed -> draft`), formally proved in `ReviewStatusGateMatrix.lean` (`0 sorry`, `0 axiom`).
+  - Surfaces `[REVIEWED]` / `[DRAFT — unreviewed]` tags in `cns recall` (CLI, JSON, and `cns_recall_related` MCP), applies deterministic provenance ranking (`reviewed` `1.15×` > `unreviewed` `1.0×` > `draft` `0.75×`), adds **`cns recall --reviewed-only`** (`reviewed_only: true` in MCP) so downstream agents can exclude unreviewed drafts completely, and displays 14-locale `Draft` / `Reviewed` badges on Dashboard cards.
+- **Offline Dismissible Dashboard "What's New" Post-Upgrade Banner (`framework/cns_version.py`, `framework/cns_site.py`, `framework/site_assets/`):**
+  - Bundles `CNS_WHATS_NEW` directly inside `framework/cns_version.py` (shipped into every consuming repo on upgrade with zero network calls and never reading the consuming repo's own `CHANGELOG.md`).
+  - Displays a slim, RTL-safe top banner once per version upgrade (`localStorage` key `cns_whats_new_dismissed_version`) with release highlights, a clickable GitHub Release link, 1-click Dismiss, and a Settings **Show What's New** re-open button across all 14 UI locales (`2,634` keys × `14` locales).
+- **Dashboard Experiments Hardware Platform Column & Filter Pill (`framework/site_assets/app.js`, `modules/experiments/EXPERIMENTS_RULES.md`):**
+  - Adds a sortable **Platform** column and hardware platform filter pill bar to the Dashboard Experiments module view (hidden automatically when `platforms_present` is empty for zero clutter, natively localized across all 14 locales) and documents optional `platform` metadata / `--platform` flags in `modules/experiments/EXPERIMENTS_RULES.md`.
+- **Docs, Migration Rollback Clarity & CI Fast Lane (`docs/INSTALLATION.md`, `docs/FAQ.md`, `.github/workflows/ci.yml`):**
+  - Documents `cns migrate` dry-run/non-overwrite guarantees, legacy `EOS_*` dual-read key preservation, and standard `git` rollback in `docs/INSTALLATION.md` and `docs/FAQ.md` (Q110; `110` Q&A total).
+  - Adds a fail-closed Docs-Only CI Fast Lane in `.github/workflows/ci.yml` (~30s on pure docs commits, keeping `Verified by SwarmCNS` mandatory on every push/PR).
+
 ## 2.3.1 — 2026-12-15
 
 **SwarmCNS™ (CNS) `v2.3.1` — Idle/Planned vs. Running Operational Clarity, Mechanical Interactive-Chat Follow-On Harvester (`Stop` Hook + `<50ms` `PreInvocation` Sweeper + `cns release --followon`) & Mobile FAB Padding Polish.**

@@ -8683,6 +8683,8 @@ def generate_lean_files() -> dict[str, str]:
         "CnsFormal/ChainLaunchGateMatrix.lean": render_chain_launch_gate_matrix_lean(),
         "CnsFormal/FollowOnTriageGateMatrix.lean": render_followon_triage_gate_matrix_lean(),
         "CnsFormal/HebbianRecallGateMatrix.lean": render_hebbian_recall_gate_matrix_lean(),
+        "CnsFormal/ReviewStatusGateMatrix.lean": render_review_status_gate_matrix_lean(),
+        "CnsFormal/NextBatchPolicyGateMatrix.lean": render_next_batch_policy_gate_matrix_lean(),
     }
 
 
@@ -10408,6 +10410,91 @@ def render_hebbian_recall_gate_matrix_lean() -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def render_review_status_gate_matrix_lean() -> str:
+    """Verify live ``cns_review.evaluate_review_transition`` across all 192 finite states and emit Lean 4 proofs."""
+    import cns_review  # noqa: PLC0415
+
+    # Verify live Python parity across all 192 states before emitting Lean model.
+    for cur in ("draft", "reviewed", "unreviewed"):
+        for act in ("mark_reviewed", "edit_content", "mark_draft", "unknown_action"):
+            for actor_ne in (False, True):
+                for same_auth in (False, True):
+                    for is_owner in (False, True):
+                        for has_edit in (False, True):
+                            actor = "alice" if actor_ne else ""
+                            author = "alice" if same_auth else "bob"
+                            res = cns_review.evaluate_review_transition(
+                                current_status=cur,
+                                action=act,
+                                actor=actor,
+                                author=author,
+                                actor_is_owner=is_owner,
+                                has_content_edit=has_edit,
+                            )
+                            if act == "mark_reviewed":
+                                if not actor_ne:
+                                    assert res["allowed"] is False and res["reason"] == "empty_reviewer"
+                                elif (not is_owner) and same_auth:
+                                    assert res["allowed"] is False and res["reason"] == "self_review_denied"
+                                else:
+                                    assert res["allowed"] is True and res["next_status"] == "reviewed"
+                            elif act == "edit_content":
+                                if cur == "reviewed" and has_edit:
+                                    assert res["allowed"] is True and res["next_status"] == "draft" and res["drift_demoted"] is True
+                                else:
+                                    assert res["allowed"] is True and res["next_status"] == cur and res["drift_demoted"] is False
+                            elif act == "mark_draft":
+                                assert res["allowed"] is True and res["next_status"] == "draft"
+                            else:
+                                assert res["allowed"] is False and res["next_status"] == cur
+    return (DEFAULT_LEAN_DIR / "CnsFormal" / "ReviewStatusGateMatrix.lean").read_text(encoding="utf-8")
+
+
+def render_next_batch_policy_gate_matrix_lean() -> str:
+    """Verify live ``cns_backlog.classify_next_batch_tier`` across all 512 finite states and emit Lean 4 proofs."""
+    import cns_backlog  # noqa: PLC0415
+
+    cats = (
+        "quarantined_intake",
+        "fast_filed",
+        "open_followon",
+        "closeout_candidate",
+        "draft_or_blocked",
+        "ready_quick_win",
+        "planned_epic",
+        "unknown",
+    )
+    for cat in cats:
+        for is_q in (False, True):
+            for is_priv in (False, True):
+                for excl_priv in (False, True):
+                    for has_gate in (False, True):
+                        for ap_on in (False, True):
+                            for t2_ok in (False, True):
+                                res = cns_backlog.classify_next_batch_tier(
+                                    category=cat,
+                                    is_quarantined=is_q,
+                                    is_private=is_priv,
+                                    exclude_private=excl_priv,
+                                    has_decision_gate=has_gate,
+                                    autopilot_enabled=ap_on,
+                                    autopilot_tier2_allowed=t2_ok,
+                                )
+                                if excl_priv and is_priv:
+                                    assert res["allowed"] is False and res["tier"] == "filtered_private"
+                                elif is_q or has_gate or cat in ("quarantined_intake", "draft_or_blocked", "planned_epic", "unknown"):
+                                    assert res["tier"] == "tier3_human_approval" and res["auto_action"] == "escalate_human"
+                                elif cat == "closeout_candidate":
+                                    assert res["tier"] == "tier1_auto_safe"
+                                    assert res["auto_action"] == ("auto_execute" if ap_on else "suggest")
+                                else:
+                                    if ap_on and t2_ok:
+                                        assert res["tier"] == "tier2_policy_bounded" and res["auto_action"] == "auto_execute"
+                                    else:
+                                        assert res["tier"] == "tier3_human_approval" and res["auto_action"] == "suggest"
+    return (DEFAULT_LEAN_DIR / "CnsFormal" / "NextBatchPolicyGateMatrix.lean").read_text(encoding="utf-8")
 
 
 def write_lean_files(output_dir: Path = DEFAULT_LEAN_DIR) -> list[Path]:
