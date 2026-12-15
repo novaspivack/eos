@@ -1458,7 +1458,15 @@ def _build_next_batch_summary(repo_root: Path | str, *, exclude_private: bool = 
         sources, ("closeouts", "closeouts_count", "closeout_candidates", "closeout_candidates_count")
     ) or 0
     draft_blocked_count = _extract_audit_bucket_count(
-        sources, ("draft_blocked", "draft_blocked_count", "blocked_or_draft", "drafts_and_blocked")
+        sources,
+        (
+            "draft_blocked",
+            "draft_blocked_count",
+            "needs_review_or_blocked",
+            "needs_review_or_blocked_count",
+            "blocked_or_draft",
+            "drafts_and_blocked",
+        ),
     ) or 0
 
     ready_direct = _extract_audit_bucket_count(sources, ("ready", "ready_count", "ready_work", "ready_now"))
