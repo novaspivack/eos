@@ -1,7 +1,10 @@
 """Tests for v1.6.0 CI supply-chain SHA pinning, checksum verification, and pytest-xdist parallelization."""
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -151,3 +154,120 @@ def test_pytest_xdist_dev_only_and_ci_parallelization() -> None:
     steps = ci_doc["jobs"]["test"]["steps"]
     pytest_step = next(st for st in steps if "pytest" in str(st.get("run") or ""))
     assert "python -m pytest -q -n auto --dist loadfile" in str(pytest_step["run"])
+
+
+def test_ci_docs_only_fast_lane_contract() -> None:
+    ci_raw = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    ci_doc = yaml.safe_load(ci_raw)
+
+    assert "classify" in ci_doc["jobs"]
+    assert "docs-fast-lane" in ci_doc["jobs"]
+    assert "test" in ci_doc["jobs"]
+
+    assert ci_doc["jobs"]["docs-fast-lane"]["needs"] == "classify"
+    assert ci_doc["jobs"]["docs-fast-lane"]["if"] == "needs.classify.outputs.docs_only == 'true'"
+    assert ci_doc["jobs"]["test"]["needs"] == "classify"
+    assert ci_doc["jobs"]["test"]["if"] == "needs.classify.outputs.docs_only != 'true'"
+
+    fast_runs = "\n".join(str(st.get("run") or "") for st in ci_doc["jobs"]["docs-fast-lane"]["steps"])
+    assert "scripts/check_cns_invariants.py" in fast_runs
+    assert "tests/test_readme_and_quickstart.py" in fast_runs
+    assert "validate --strict" in fast_runs
+    assert "stale --strict" in fast_runs
+    assert "check-rules --strict" in fast_runs
+
+    # Verified by SwarmCNS remains unconditional on every push/PR to main
+    proof_raw = (ROOT / ".github" / "workflows" / "cns-pr-proof.yml").read_text(encoding="utf-8")
+    proof_doc = yaml.safe_load(proof_raw)
+    proof_on = proof_doc.get("on") or proof_doc.get(True) or {}
+    assert "push" in proof_on and "paths-ignore" not in (proof_on.get("push") or {})
+
+
+def test_ci_docs_only_classifier_script_behavior(tmp_path: Path) -> None:
+    ci_doc = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    classify_step = next(
+        st for st in ci_doc["jobs"]["classify"]["steps"] if st.get("id") == "scope"
+    )
+    run_text = str(classify_step["run"])
+    marker = "python3 - <<'PY'\n"
+    assert marker in run_text
+    py_body = run_text.split(marker, 1)[1].rsplit("\nPY", 1)[0]
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def _git(*args: str) -> str:
+        res = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+        return res.stdout.strip()
+
+    _git("init", "-b", "main")
+    _git("config", "user.name", "Test")
+    _git("config", "user.email", "test@example.com")
+    (repo / "README.md").write_text("# Init\n", encoding="utf-8")
+    _git("add", "README.md")
+    _git("commit", "-m", "init")
+    sha0 = _git("rev-parse", "HEAD")
+
+    def _commit(rel_path: str, content: str, msg: str) -> str:
+        target = repo / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        _git("add", rel_path)
+        _git("commit", "-m", msg)
+        return _git("rev-parse", "HEAD")
+
+    def _classify(
+        before: str,
+        head: str,
+        *,
+        event: str = "push",
+        force_full: str = "false",
+        commit_msg: str = "",
+        pr_title: str = "",
+    ) -> str:
+        out_file = tmp_path / f"gh_out_{head[:8]}_{event}_{force_full}.txt"
+        out_file.write_text("", encoding="utf-8")
+        env = dict(os.environ)
+        env.update(
+            {
+                "GITHUB_OUTPUT": str(out_file),
+                "EVENT_NAME": event,
+                "BEFORE_SHA": before,
+                "HEAD_SHA": head,
+                "PR_BASE_SHA": before if event == "pull_request" else "",
+                "PR_HEAD_SHA": head if event == "pull_request" else "",
+                "PR_TITLE": pr_title,
+                "FORCE_FULL": force_full,
+                "COMMIT_MSG": commit_msg,
+            }
+        )
+        res = subprocess.run([sys.executable, "-c", py_body], cwd=repo, env=env, capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr
+        return out_file.read_text(encoding="utf-8").strip()
+
+    # 1. Pure docs change -> docs_only=true
+    sha_doc = _commit("docs/INSTALLATION.md", "Install guide\n", "docs: update install guide")
+    assert _classify(sha0, sha_doc) == "docs_only=true"
+
+    # 2. Override via FORCE_FULL=true -> docs_only=false
+    assert _classify(sha0, sha_doc, force_full="true") == "docs_only=false"
+
+    # 3. workflow_dispatch -> fails closed to docs_only=false
+    assert _classify(sha0, sha_doc, event="workflow_dispatch") == "docs_only=false"
+
+    # 4. PR title [full-ci] -> docs_only=false
+    assert _classify(sha0, sha_doc, event="pull_request", pr_title="docs: tweak [full-ci]") == "docs_only=false"
+
+    # 5. Commit message [full-ci] inside range -> docs_only=false
+    sha_full_tag = _commit("README.md", "# Updated\n", "docs: readme [full-ci]")
+    assert _classify(sha_doc, sha_full_tag) == "docs_only=false"
+
+    # 6. Non-doc file under docs/ (e.g. script/JSON) -> docs_only=false
+    sha_doc_py = _commit("docs/helper.py", "print(1)\n", "docs: add helper script")
+    assert _classify(sha_full_tag, sha_doc_py) == "docs_only=false"
+
+    # 7. Code file outside docs/ -> docs_only=false
+    sha_code = _commit("framework/epic.py", "# code\n", "feat: code change")
+    assert _classify(sha_doc_py, sha_code) == "docs_only=false"
+
+
