@@ -51,6 +51,7 @@ import cns_board  # noqa: E402
 import cns_config  # noqa: E402
 import cns_control_loops  # noqa: E402
 import cns_device  # noqa: E402
+import cns_followon  # noqa: E402
 import cns_llm_router  # noqa: E402
 import cns_mandates  # noqa: E402
 import cns_privacy  # noqa: E402
@@ -83,6 +84,7 @@ DEFAULT_HEARTBEAT_SECONDS = watchdog.DEFAULT_HEARTBEAT_SECONDS
 DEFAULT_RUN_RESERVATION_USD = cns_autopilot_kernel.DEFAULT_RUN_RESERVATION_USD
 DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR = cns_autopilot_kernel.DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR
 DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR = cns_autopilot_kernel.DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR
+DEFAULT_MAX_AUTO_PROMOTED_FOLLOWONS_PER_WAVE = 3
 KILL_SWITCH_REL_PATH = ".eos-local/kill_switch.json"
 
 
@@ -128,6 +130,186 @@ def _is_module_enabled(
         return bool(ap_cfg.get("enabled", False))
     except cns_config.SwarmCNSConfigError:
         return False
+
+
+def load_autopilot_followons_config(
+    repo_config: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load opt-in ``autopilot.followons`` settings (default ``enabled: False``) with monotonic clamping."""
+    rc = repo_config if isinstance(repo_config, dict) else {}
+    ap = rc.get("autopilot") if isinstance(rc.get("autopilot"), dict) else {}
+    fo = ap.get("followons") if isinstance(ap.get("followons"), dict) else {}
+
+    mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    mp_ap = cns_autopilot_kernel._extract_master_autopilot_section(mp)
+    mp_fo = mp_ap.get("followons") if isinstance(mp_ap.get("followons"), dict) else {}
+    mp_top_fo = mp.get("followons") if isinstance(mp.get("followons"), dict) else {}
+
+    enabled = bool(fo.get("enabled", False))
+    policy_allows_tier2 = bool(fo.get("policy_allows_tier2", True))
+    raw_cap = fo.get("max_auto_promoted_per_wave", DEFAULT_MAX_AUTO_PROMOTED_FOLLOWONS_PER_WAVE)
+    if isinstance(raw_cap, bool) or not isinstance(raw_cap, int) or raw_cap < 0:
+        max_auto = DEFAULT_MAX_AUTO_PROMOTED_FOLLOWONS_PER_WAVE
+    else:
+        max_auto = min(20, raw_cap)
+
+    for mp_src in (mp_ap, mp):
+        if mp_src.get("enabled") is False:
+            enabled = False
+    for mp_fo_src in (mp_fo, mp_top_fo):
+        if mp_fo_src.get("enabled") is False:
+            enabled = False
+        if mp_fo_src.get("policy_allows_tier2") is False:
+            policy_allows_tier2 = False
+        mp_cap = mp_fo_src.get("max_auto_promoted_per_wave")
+        if not isinstance(mp_cap, bool) and isinstance(mp_cap, int) and mp_cap >= 0:
+            max_auto = min(max_auto, mp_cap)
+
+    return {
+        "enabled": enabled,
+        "policy_allows_tier2": policy_allows_tier2,
+        "max_auto_promoted_per_wave": max_auto,
+    }
+
+
+def consume_autopilot_followons(
+    repo_root: Path | str,
+    *,
+    epic_path: Path | str | None = None,
+    target_epic_name: str | None = None,
+    dry_run: bool = False,
+    exclude_private: bool = False,
+    module_enabled: bool | None = None,
+    master_policy: dict[str, Any] | None = None,
+    repo_config: dict[str, Any] | None = None,
+    budget_state: dict[str, Any] | None = None,
+    topo_info: dict[str, Any] | None = None,
+    active_swarms: Sequence[str | Mapping[str, Any]] | None = None,
+    stream_owns_paths: Sequence[str] = (),
+    worktree_diff_paths: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Opt-in policy-bounded Autopilot follow-on consumer gated by ``cns_control_loops``."""
+    primary_root = _resolve_repo_root(repo_root, epic_path)
+    eff_rc = repo_config if repo_config is not None else cns_config.load_repo_config(repo_root=primary_root)
+    eff_mp = cns_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
+    mod_enabled = _is_module_enabled(
+        primary_root,
+        repo_config=eff_rc,
+        override=module_enabled,
+        master_policy=eff_mp,
+    )
+    fo_cfg = load_autopilot_followons_config(eff_rc, master_policy=eff_mp)
+    if not fo_cfg["enabled"]:
+        return {
+            "enabled": False,
+            "module_enabled": mod_enabled,
+            "authority_allowed": False,
+            "authority_decision": "followons_disabled",
+            "promoted_count": 0,
+            "promoted": [],
+            "escalated_count": 0,
+            "escalated": [],
+            "held": [],
+            "deferred_cap": [],
+            "errors": [],
+        }
+
+    eff_target_epic = target_epic_name
+    if not eff_target_epic and epic_path is not None:
+        eff_target_epic = cns_control_loops._normalize_epic_token(epic_path)
+
+    eff_topo = (
+        topo_info
+        if isinstance(topo_info, dict)
+        else cns_control_loops.detect_active_topology(
+            primary_root,
+            active_swarms=active_swarms,
+            autopilot_enabled=mod_enabled,
+            target_epic=eff_target_epic,
+        )
+    )
+    topology = str(eff_topo.get("topology") or "autopilot_reflex")
+    target_has_active_swarm, autopilot_supervises_target = cns_control_loops.resolve_target_swarm_supervision(
+        eff_topo,
+        target_epic=eff_target_epic,
+        autopilot_enabled=mod_enabled,
+    )
+    target_swarm_post_verify = False
+    if eff_target_epic:
+        te_cf = eff_target_epic.casefold()
+        target_swarm_post_verify = any(
+            str(sw.get("epic") or "").casefold() == te_cf and bool(sw.get("post_verify"))
+            for sw in (eff_topo.get("active_swarms") or ())
+        ) or cns_control_loops._check_epic_post_verify_on_disk(primary_root, eff_target_epic)
+
+    authority_decision = cns_control_loops.evaluate_control_loop_authority_gate(
+        topology=topology,
+        actor="autopilot",
+        item_quarantined=False,
+        target_swarm_post_verify=target_swarm_post_verify,
+        cyclic_loop_detected=False,
+        watcher_active=True,
+        target_has_active_swarm=target_has_active_swarm,
+        autopilot_supervises_target=autopilot_supervises_target,
+    )
+    if authority_decision != "allow_dispatch":
+        return {
+            "enabled": True,
+            "module_enabled": mod_enabled,
+            "authority_allowed": False,
+            "authority_decision": authority_decision,
+            "topology": topology,
+            "target_has_active_swarm": target_has_active_swarm,
+            "autopilot_supervises_target": autopilot_supervises_target,
+            "promoted_count": 0,
+            "promoted": [],
+            "escalated_count": 0,
+            "escalated": [],
+            "held": [],
+            "deferred_cap": [],
+            "errors": [],
+        }
+
+    ks_active = is_kill_switch_active(primary_root)
+    paused = is_board_paused(primary_root)
+    frozen = cns_mandates.is_autopilot_frozen(primary_root)
+    eff_budget = (
+        budget_state
+        if isinstance(budget_state, dict)
+        else evaluate_budget_state(
+            primary_root,
+            master_policy=eff_mp,
+            repo_config=eff_rc,
+            is_new_launch=True,
+            kill_switch_active=ks_active,
+        )
+    )
+    triage_res = cns_followon.triage_open_followons_for_autopilot(
+        primary_root,
+        autopilot_enabled=mod_enabled,
+        kill_switch_active=(ks_active or paused or frozen),
+        policy_allows_tier2=fo_cfg["policy_allows_tier2"],
+        budget_ok=bool(eff_budget.get("allows_launch", True)),
+        max_auto_promoted=fo_cfg["max_auto_promoted_per_wave"],
+        exclude_private=exclude_private,
+        epic=epic_path,
+        stream_owns_paths=stream_owns_paths,
+        worktree_diff_paths=worktree_diff_paths,
+        dry_run=dry_run,
+    )
+    return {
+        "enabled": True,
+        "module_enabled": mod_enabled,
+        "authority_allowed": True,
+        "authority_decision": authority_decision,
+        "topology": topology,
+        "target_has_active_swarm": target_has_active_swarm,
+        "autopilot_supervises_target": autopilot_supervises_target,
+        "max_auto_promoted_per_wave": fo_cfg["max_auto_promoted_per_wave"],
+        **triage_res,
+    }
 
 
 def is_kill_switch_active(repo_root: Path | str) -> bool:
@@ -4006,6 +4188,24 @@ def _dispatch_epic_impl(
     available_slots = max(0, clamped_workers - active_managed)
     within_cap = active_managed < clamped_workers
 
+    followon_triage = consume_autopilot_followons(
+        primary_root,
+        epic_path=epic_path,
+        target_epic_name=epics[0].name if len(epics) == 1 else None,
+        dry_run=dry_run,
+        exclude_private=exclude_private,
+        module_enabled=mod_enabled,
+        master_policy=eff_mp,
+        repo_config=eff_rc,
+        budget_state=budget_state,
+    )
+    if (
+        not dry_run
+        and epic_path is None
+        and int(followon_triage.get("promoted_count") or 0) > 0
+    ):
+        epics = _resolve_target_epics(primary_root, epic_path)
+
     candidates = _select_ready_candidates(
         epics,
         max_count=max(1, available_slots),
@@ -4348,6 +4548,7 @@ def _dispatch_epic_impl(
         "board_pre_sync": pre_sync,
         "wave_number": int(wave_number),
         "candidate_cards": [f"{ep.name}/{c.id}" for ep, c, _ in candidates],
+        "followons": followon_triage,
         "dispatched": [],
         "claim_errors": [],
         "quarantined_cards": active_quarantined_uids,
@@ -6342,6 +6543,17 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
         mw = ap_cfg["max_workers"]
         if isinstance(mw, bool) or not isinstance(mw, int) or mw < 1:
             rep.errors.append("autopilot: autopilot.max_workers must be an integer >= 1")
+    if isinstance(ap_cfg, dict) and "followons" in ap_cfg and ap_cfg["followons"] is not None:
+        fo_cfg = ap_cfg["followons"]
+        if not isinstance(fo_cfg, dict):
+            rep.errors.append("autopilot: autopilot.followons must be a mapping")
+        else:
+            if "enabled" in fo_cfg and fo_cfg["enabled"] is not None and not isinstance(fo_cfg["enabled"], bool):
+                rep.errors.append("autopilot: autopilot.followons.enabled must be a boolean")
+            if "max_auto_promoted_per_wave" in fo_cfg and fo_cfg["max_auto_promoted_per_wave"] is not None:
+                mfo = fo_cfg["max_auto_promoted_per_wave"]
+                if isinstance(mfo, bool) or not isinstance(mfo, int) or mfo < 0:
+                    rep.errors.append("autopilot: autopilot.followons.max_auto_promoted_per_wave must be an integer >= 0")
 
 
 def _site_snapshot_reporting_summary(
@@ -6584,6 +6796,7 @@ __all__ = [
     "EXTRA_STAGES",
     "MODULE_NAME",
     "archive_and_rewind_failed_run",
+    "consume_autopilot_followons",
     "dispatch_epic",
     "dispatch_from_reflex",
     "dispatch_multi_wave",
@@ -6591,6 +6804,7 @@ __all__ = [
     "is_board_paused",
     "is_kill_switch_active",
     "is_rollback_fence_active",
+    "load_autopilot_followons_config",
     "module_metadata",
     "open_guarded_autopilot_pr",
     "reconcile_autopilot_crash_journal",
