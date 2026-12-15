@@ -89,6 +89,20 @@ EXPECTED_MODELS: dict[str, dict[str, object]] = {
             "InvNoNestedLocks",
         ],
     },
+    "CnsChainFollowOnLifecycle": {
+        "models": ["framework/cns_chain.py", "framework/cns_followon.py"],
+        "flag": "BuggyFlag",
+        "invariants": [
+            "NoLaunchAfterKillSwitch",
+            "NoLaunchOnBlockedUpstream",
+            "NoLaunchOnDriftedManifest",
+            "ConcurrencyCapRespected",
+            "DecisionUnblocksOnlyAfterHumanAnswer",
+            "NoAgentDecisionSpoof",
+            "SingleFollowOnResolution",
+            "NoDoublePromote",
+        ],
+    },
 }
 
 
@@ -193,6 +207,8 @@ def test_run_tlc_discover_and_list() -> None:
         "CnsSwarmAutopilotBridge_Fixed.cfg": "pass",
         "CnsAmbientConflictArbiter_Buggy.cfg": "fail",
         "CnsAmbientConflictArbiter_Fixed.cfg": "pass",
+        "CnsChainFollowOnLifecycle_Buggy.cfg": "fail",
+        "CnsChainFollowOnLifecycle_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -205,7 +221,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 24
+    assert len(payload["configs"]) == 26
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -26,8 +26,10 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import cns_board  # noqa: E402
 import cns_ambient  # noqa: E402
+import cns_chain  # noqa: E402
 import cns_community  # noqa: E402
 import cns_config  # noqa: E402
+import cns_followon  # noqa: E402
 import cns_llm_router  # noqa: E402
 import cns_mcp  # noqa: E402
 import cns_openapi  # noqa: E402
@@ -104,6 +106,8 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "HousekeepActionGateMatrix",
         "AmbientConflictGateMatrix",
         "OpenApiCallGateMatrix",
+        "ChainLaunchGateMatrix",
+        "FollowOnTriageGateMatrix",
     )
     matrix_paths = [LEAN_DIR / "CnsFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -797,8 +801,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 67
-    assert len(exporter.generate_lean_files()) == 67
+    assert len(all_mods) == 69
+    assert len(exporter.generate_lean_files()) == 69
     assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "CnsFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
@@ -1085,3 +1089,115 @@ def test_openapi_call_gate_matrix_theorems_and_live_python_parity() -> None:
                                     assert parsed[(reg, host_ok, scheme_ok, eff, exec_req, mut_ok, human_ok, env_ok)] == reason
                                     if eff == "irreversible" and exec_req and not human_ok:
                                         assert (allowed, mode) == (False, "deny")
+
+
+def test_chain_launch_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.ChainLaunchGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "CnsFormal" / "ChainLaunchGateMatrix.lean").read_text(encoding="utf-8")
+    for thm in (
+        "table_matches_model",
+        "kill_switch_supremacy",
+        "unapproved_or_drifted_digest_always_denied",
+        "board_paused_always_denied",
+        "upstream_blocked_halts_cascade",
+        "awaiting_decision_holds_for_human",
+        "stream_limit_and_concurrency_cap_enforced",
+        "worktree_and_adapter_containment_enforced",
+        "allow_launch_iff",
+        "gate_exhaustive_coverage",
+    ):
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*(true|false),\s*(true|false),\s*(true|false),\s*UpstreamState\.(\w+),\s*"
+        r"(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*ChainLaunchDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == len(cns_chain.CHAIN_UPSTREAM_STATES) * 128 == 512
+
+    parsed = {
+        (
+            app_ok == "true",
+            ks == "true",
+            bp == "true",
+            ust,
+            slim == "true",
+            ccap == "true",
+            wt == "true",
+            ad == "true",
+        ): dec
+        for app_ok, ks, bp, ust, slim, ccap, wt, ad, dec in arms
+    }
+    for app_ok in (False, True):
+        for ks in (False, True):
+            for bp in (False, True):
+                for ust in cns_chain.CHAIN_UPSTREAM_STATES:
+                    for slim in (False, True):
+                        for ccap in (False, True):
+                            for wt in (False, True):
+                                for ad in (False, True):
+                                    expected = cns_chain.evaluate_chain_launch_gate(
+                                        app_ok, ks, bp, ust, slim, ccap, wt, ad
+                                    )
+                                    assert parsed[(app_ok, ks, bp, ust, slim, ccap, wt, ad)] == expected
+                                    if ks:
+                                        assert expected == "deny_kill_switch"
+
+
+def test_followon_triage_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.FollowOnTriageGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "CnsFormal" / "FollowOnTriageGateMatrix.lean").read_text(encoding="utf-8")
+    for thm in (
+        "table_matches_model",
+        "kill_switch_supremacy",
+        "decision_kind_always_escalates_to_human",
+        "untrusted_source_never_auto_executes",
+        "protected_path_never_auto_executes",
+        "visibility_private_never_routes_to_public_carding",
+        "autopilot_disabled_or_budget_or_policy_blocks_auto",
+        "gate_exhaustive_coverage",
+    ):
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*FollowOnKind\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*"
+        r"(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*FollowOnTriageDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == len(cns_followon.FOLLOWON_KINDS) * 128 == 512
+
+    parsed = {
+        (
+            k,
+            vis == "true",
+            untr == "true",
+            prot == "true",
+            ap == "true",
+            ks == "true",
+            pol == "true",
+            bud == "true",
+        ): dec
+        for k, vis, untr, prot, ap, ks, pol, bud, dec in arms
+    }
+    for k in cns_followon.FOLLOWON_KINDS:
+        for vis in (False, True):
+            for untr in (False, True):
+                for prot in (False, True):
+                    for ap in (False, True):
+                        for ks in (False, True):
+                            for pol in (False, True):
+                                for bud in (False, True):
+                                    expected = cns_followon.evaluate_followon_triage_gate(
+                                        k, vis, untr, prot, ap, ks, pol, bud
+                                    )
+                                    assert parsed[(k, vis, untr, prot, ap, ks, pol, bud)] == expected
+                                    if vis:
+                                        assert expected != "autopilot_card_and_queue"
+                                    if k == "decision" and not ks:
+                                        assert expected == "escalate_human_decision"
