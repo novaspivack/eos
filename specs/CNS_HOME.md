@@ -4,6 +4,8 @@ Short project handoff for humans and AI agents working on the `swarmcns/swarmcns
 
 ## Active Roadmap
 
+**Current Epic (`EPIC_046_CHN` — `SwarmCNS™ v2.3.0`):** Single-Orchestrator Background Swarm Chains (`cns chain`), Durable Follow-On Ledger (`cns followon`), 5 Non-Engineering Vertical Starter Blueprints (`24` total), and Local-Only Strategy Digest (`cns digest --strategy`), backed by `69` Lean 4 modules (`782` theorems, `0 sorry`) and `13` TLA+ models (`26` configs) (`specs/EPIC_046_CHN/046_000_CHN_MASTER_ORCHESTRATION.md`).
+
 **Current Published Release (`SwarmCNS™ v2.2.4` — `github.com/swarmcns/swarmcns`, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; historical `<= v1.10.x` releases remain `AGPL-3.0-only`):**
 
 _Shipped across `v2.1.0` – `v2.2.4` (5/5 green CI, published on GitHub Releases, floating `v2`, PyPI, Official MCP Registry, Glama, and `https://updates.swarmcns.ai/feed.atom`):_

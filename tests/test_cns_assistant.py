@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.2.4 capabilities."""
-    assert CNS_VERSION == "2.2.4"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.0 capabilities."""
+    assert CNS_VERSION == "2.3.0"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,26 +46,39 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "67 Lean 4 modules with `584` public theorems",
+        "69 Lean 4 modules with `602` public theorems",
         "AmbientConflictGateMatrix.lean",
         "OpenApiCallGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
+        "ChainLaunchGateMatrix.lean",
+        "FollowOnTriageGateMatrix.lean",
         "framework/cns_ambient.py",
         "framework/cns_openapi.py",
         "framework/cns_housekeep.py",
+        "framework/cns_chain.py",
+        "framework/cns_followon.py",
         "cns ambient status",
         "cns openapi list",
         "cns housekeep --dry-run",
+        "cns chain status",
+        "cns followon list",
+        "cns digest --strategy",
         "cns_ambient_status",
         "cns_ambient_conflict_resolve",
         "cns_openapi_list",
         "cns_openapi_call",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "37/37/2/20/76/78",
+        "cns_chain_status",
+        "cns_followon_list",
+        "cns_followon_add",
+        "cns_followon_resolve",
+        "cns_strategy_digest",
+        "40/40/2/20/81/83",
         "cns_card_status",
         "cns status <ID> todo --epic <E> --reopen",
         "CnsAmbientConflictArbiter.tla",
+        "CnsChainFollowOnLifecycle.tla",
         "CnsSwarmAutopilotBridge.tla",
         "cns autopilot unquarantine",
         "antigravity-swarm",
@@ -103,13 +116,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,472",
+        "2,605",
         "epic.py find",
         "GET /api/doctor/notice",
         "repo_scan_scope",
         "fast_filed",
         "unclaimed_watchdog_anchor",
-        "106` Q&A",
+        "109` Q&A",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
         "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md",
@@ -126,7 +139,8 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--kind consult",
         "docs/REPO_MAP.md",
         "28` card templates",
-        "19` loop blueprints",
+        "24` loop blueprints",
+        "solo-founder",
         "4` composable & bounded-recursive starter workflows",
         "5` named agent teams",
         "13` optional specialist personas",
@@ -299,10 +313,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`37` readonly / `37` owner_readonly / `2` inbox_only / `20` core / `76` cos / `78` full",
-        "67 Lean 4",
-        "584",
-        "12 TLA+",
+        "`40` readonly / `40` owner_readonly / `2` inbox_only / `20` core / `81` cos / `83` full",
+        "69 Lean 4",
+        "602",
+        "13 TLA+",
         "cns autopilot unquarantine",
         "antigravity-swarm",
         "16` `--client` presets",
@@ -337,7 +351,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "cns_yaml_fallback.py",
-        "2,393",
+        "2,605",
         "v1.10.3",
         "v1.10.4",
         "design-direction-sprint",
@@ -348,8 +362,8 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "record_usage_events_batch",
         "v1.10.1",
         "epic.py find",
-        "106 FAQs",
-        "19` blueprints",
+        "109 FAQs",
+        "24` blueprints",
         "28` card templates",
         "13` optional specialist personas",
         "5` named teams",
@@ -559,7 +573,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "37/37/2/20/76/78", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "40/40/2/20/81/83", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
 
     res_housekeep = cns_control.handle_chat_message(
@@ -574,7 +588,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "576",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "37/37/2/20/76/78",
+        "40/40/2/20/81/83",
     ):
         assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"
 
@@ -596,3 +610,39 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "OpenApiCallGateMatrix.lean",
     ):
         assert tok.lower() in res_v223["reply"].lower(), f"Missing {tok!r}: {res_v223['reply']}"
+
+    res_chain = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How do cns chain background swarm chains work in v2.3.0?",
+        writable=False,
+    )
+    for tok in ("cns_chain.py", "cns chain", "max_rounds", "max_parallel", "chain-sidecar", "cns_chain_status"):
+        assert tok.lower() in res_chain["reply"].lower(), f"Missing {tok!r}: {res_chain['reply']}"
+
+    res_followon = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How does cns followon durable follow-on tracking work?",
+        writable=False,
+    )
+    for tok in ("cns_followon.py", ".cns-board/followons.json", "cns followon", "cns_followon_add", "cns_followon_resolve"):
+        assert tok.lower() in res_followon["reply"].lower(), f"Missing {tok!r}: {res_followon['reply']}"
+
+    res_vert = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "What are the 5 non-engineering vertical starter blueprints?",
+        writable=False,
+    )
+    for tok in ("solo-founder", "research-desk", "agency-multi-client", "operations-triage", "growth-and-content", "--apply-streams"):
+        assert tok.lower() in res_vert["reply"].lower(), f"Missing {tok!r}: {res_vert['reply']}"
+
+    res_strat = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How does local-only cns digest --strategy work?",
+        writable=False,
+    )
+    for tok in ("cns digest --strategy", "STRATEGY_BRIEF.md", "cns_strategy_digest", "PRIV-06"):
+        assert tok.lower() in res_strat["reply"].lower(), f"Missing {tok!r}: {res_strat['reply']}"

@@ -474,16 +474,16 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
     assert res["provider"] == "local"
     reply = res["reply"]
     for expected in (
-        "37/37/2/20/76/78",
-        "76",
+        "40/40/2/20/81/83",
+        "81",
         "16",
         "gemini-cli",
         "DOC-01`..`DOC-21",
-        "67 Lean 4",
-        "12 TLA+",
+        "69 Lean 4",
+        "13 TLA+",
         "15",
         "28 templates",
-        "19 blueprints",
+        "24 blueprints",
         "/cns-design",
         "/cns-govern",
         "46 operational handbooks",
@@ -495,7 +495,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         assert expected in reply, f"Missing {expected!r} in v1.9.1 chat reply"
 
     focused = [
-        ("How does eos intake and inbox_only work?", ["evaluate_inbox_quarantine_gate", "inbox_only", "37/37/2/20/76/78"]),
+        ("How does eos intake and inbox_only work?", ["evaluate_inbox_quarantine_gate", "inbox_only", "40/40/2/20/81/83"]),
         ("Explain ready --score bands", ["owns_paths", "## Acceptance", "depends_on", "protected_paths"]),
         ("What is Merge Confidence?", ["HIGH", "MEDIUM", "LOW"]),
         ("How does eos factory export work?", ["cns_factory.yaml", "evaluate_factory_apply_gate"]),

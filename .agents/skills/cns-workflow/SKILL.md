@@ -79,6 +79,7 @@ Immediately before every `git push`, release tag, or epic close:
    python3 cns/epic.py check-rules --strict
    ```
 3. **Post-Verification Drift Invalidation & Coordinator Late Add-On Re-Run Audit:** Any code, workflow, config, policy, or UI change added *after* `epic.py verify`, a Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS invalidates prior audit receipts for affected surfaces — analyze completed gates/steps and run full, targeted-delta, or updated re-runs (including `epic.py audit-public` before flipping private repos public) against final `HEAD` without wasting cycles on unaffected steps.
+4. **Chains, Follow-Ons & Local-Only Strategy Digests (`v2.3.0`):** Use `cns chain` for single-orchestrator sequential swarm handoffs (`max_rounds <= 6`, `max_parallel <= 4`, single `chain-sidecar` lease, zero recursive self-spawning), `cns followon` to track durable follow-on items across chats/waves, and `cns digest --strategy` for strictly local `0o600` `.cns-local/STRATEGY_BRIEF.md` strategy briefs (blocked from tracked Git on `public` / `private_may_publish` repos).
 
 ## 5. Optional Interactive Program Orchestrator (`--role program-lead`)
 

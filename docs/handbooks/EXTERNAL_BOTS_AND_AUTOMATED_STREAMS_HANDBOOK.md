@@ -44,6 +44,31 @@ Think of SwarmCNS as a **programmable mailroom with one-way airlocks**:
 - **Read-Only Watchers (`owner_readonly` / `readonly`):** Separate read-only tokens or `$0` local watchers (`cns board watch --watch-inbox`, `cns notify` webhooks) let trusted assistants watch incoming cards and react to them safely.
 - **Human Promotion Airlock:** External items can be routed directly into non-code streams (`notes`, `ideas`, `support`, `customer_inquiries`), but **never** into executable coding epics without explicit human promotion (`cns intake triage --action promote`).
 
+### Step 6: Optional Non-Engineering Vertical Blueprints & Local-Only Strategy Digest
+
+If you are running a solo founder workspace, research desk, agency, support/triage desk, or growth/editorial workflow, you can bootstrap dedicated streams and personas in one opt-in command without adding clutter to coding-only repos:
+
+1. **Apply one of the 5 vertical starter blueprints (`24` blueprints total = `19` engineering + `5` vertical):**
+   - `solo-founder` (`roadmap`, `inbox-triage`, `launch-ops`, `decisions`)
+   - `research-desk` (`literature`, `evidence`, `critique`, `synthesis`)
+   - `agency-multi-client` (`client-intake` strictly `visibility: local_private`, `deliverables`, `approvals`)
+   - `operations-triage` (`sop-library`, `triage-queue`, `escalations`, `sla-audit`)
+   - `growth-and-content` (`editorial-calendar`, `campaigns`, `community`, `review`)
+
+```bash
+cns blueprint list --category vertical
+```
+
+```bash
+cns blueprint apply solo-founder --epic specs/EPIC_001_OPS --apply-streams --enable-personas --dry-run
+```
+
+2. **Generate a strictly local-only `$0` Strategy Digest (`cns digest --strategy`):** Pulls a bounded-token executive rollup (`--days`, `--max-lines`, `--max-tokens`) and writes `0o600` `.cns-local/STRATEGY_BRIEF.md` when `--write` is passed. On `public` and `private_may_publish` repositories, `cns_digest.py` mechanically refuses any tracked `--out` target per `PRIV-06` (read-only over MCP via `cns_strategy_digest`).
+
+```bash
+cns digest --strategy --days 7 --max-lines 120 --max-tokens 1500
+```
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -57,8 +82,34 @@ Think of SwarmCNS as a **programmable mailroom with one-way airlocks**:
 | **Customer Support Operations** | Support emails, bug reports, setup questions, status inquiries | `support`, `inbox` | Multi-address `support@` routing + `$0` Recall draft replies + `cns_intake_resolve` |
 | **Industry, Competitor & News Tracking** | ArXiv papers, competitor launches, RSS/news alerts, social trends | `industry`, `competitors`, `research` | Scheduled external bots dropping tagged cards via `cns_intake_add` (`classify: true`) into private intel streams |
 | **X Bookmarks to Personal Notes Repo** | Bookmarks, saved threads, articles, papers, podcasts | `notes`, `reading`, `research`, `ideas` | Dedicated personal repo (`cns init`) + `cns_routing.yaml` + `inbox_only` MCP (`classify: true` or explicit `route`) |
+| **Non-Engineering Vertical Loops** | Solo founder ops, research desk, client agency, support triage, or growth/editorial workflows | Vertical `custom: true` `stream_presets` (`roadmap`, `literature`, `client-intake`, `triage-queue`, `campaigns`) | `cns blueprint apply <vertical> --apply-streams --enable-personas` + `cns digest --strategy` |
 | **Email-Watching Personal Assistant** | Important emails, receipts, follow-ups, intros (via Gmail or assistant) | `inbox`, `notes`, `customer_inquiries` | `cns intake sync-email`, Cloudflare Email Worker (`cns intake render-worker`), or bot `cns_intake_add` |
 | **Closed-Loop Card Watcher & Cross-Agent Hub** | Incoming cards arriving in `inbox`, `support`, or `ideas` streams | External bots act on cards while coding agents build promoted specs | `owner_readonly` / `core` MCP + `cns board watch --watch-inbox` (exit `13` at `$0`) or `cns notify` webhooks |
+
+### Step 6: Optional Non-Engineering Vertical Blueprints & Local-Only Strategy Digest
+
+If you are running a solo founder workspace, research desk, agency, support/triage desk, or growth/editorial workflow, you can bootstrap dedicated streams and personas in one opt-in command without adding clutter to coding-only repos:
+
+1. **Apply one of the 5 vertical starter blueprints (`24` blueprints total = `19` engineering + `5` vertical):**
+   - `solo-founder` (`roadmap`, `inbox-triage`, `launch-ops`, `decisions`)
+   - `research-desk` (`literature`, `evidence`, `critique`, `synthesis`)
+   - `agency-multi-client` (`client-intake` strictly `visibility: local_private`, `deliverables`, `approvals`)
+   - `operations-triage` (`sop-library`, `triage-queue`, `escalations`, `sla-audit`)
+   - `growth-and-content` (`editorial-calendar`, `campaigns`, `community`, `review`)
+
+```bash
+cns blueprint list --category vertical
+```
+
+```bash
+cns blueprint apply solo-founder --epic specs/EPIC_001_OPS --apply-streams --enable-personas --dry-run
+```
+
+2. **Generate a strictly local-only `$0` Strategy Digest (`cns digest --strategy`):** Pulls a bounded-token executive rollup (`--days`, `--max-lines`, `--max-tokens`) and writes `0o600` `.cns-local/STRATEGY_BRIEF.md` when `--write` is passed. On `public` and `private_may_publish` repositories, `cns_digest.py` mechanically refuses any tracked `--out` target per `PRIV-06` (read-only over MCP via `cns_strategy_digest`).
+
+```bash
+cns digest --strategy --days 7 --max-lines 120 --max-tokens 1500
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -89,6 +140,31 @@ You do not need a software project to use SwarmCNS. Initialize a private persona
 2. Connect your bookmarking bot (or browser/assistant flow) with an `inbox_only` token labeled `bookmark-bot`.
 3. Whenever you bookmark a post on X or save a link, the bot sends `cns_intake_add` with `classify: true` (or `route: "notes"`), optional tags, and `source_ref` pointing to the post URL.
 4. Browse, search (`cns recall` / `cns find`), and review everything cleanly in the local SwarmCNS Dashboard—100% local Markdown files you own forever.
+
+### Step 6: Optional Non-Engineering Vertical Blueprints & Local-Only Strategy Digest
+
+If you are running a solo founder workspace, research desk, agency, support/triage desk, or growth/editorial workflow, you can bootstrap dedicated streams and personas in one opt-in command without adding clutter to coding-only repos:
+
+1. **Apply one of the 5 vertical starter blueprints (`24` blueprints total = `19` engineering + `5` vertical):**
+   - `solo-founder` (`roadmap`, `inbox-triage`, `launch-ops`, `decisions`)
+   - `research-desk` (`literature`, `evidence`, `critique`, `synthesis`)
+   - `agency-multi-client` (`client-intake` strictly `visibility: local_private`, `deliverables`, `approvals`)
+   - `operations-triage` (`sop-library`, `triage-queue`, `escalations`, `sla-audit`)
+   - `growth-and-content` (`editorial-calendar`, `campaigns`, `community`, `review`)
+
+```bash
+cns blueprint list --category vertical
+```
+
+```bash
+cns blueprint apply solo-founder --epic specs/EPIC_001_OPS --apply-streams --enable-personas --dry-run
+```
+
+2. **Generate a strictly local-only `$0` Strategy Digest (`cns digest --strategy`):** Pulls a bounded-token executive rollup (`--days`, `--max-lines`, `--max-tokens`) and writes `0o600` `.cns-local/STRATEGY_BRIEF.md` when `--write` is passed. On `public` and `private_may_publish` repositories, `cns_digest.py` mechanically refuses any tracked `--out` target per `PRIV-06` (read-only over MCP via `cns_strategy_digest`).
+
+```bash
+cns digest --strategy --days 7 --max-lines 120 --max-tokens 1500
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -247,6 +323,31 @@ cns notify status --repo .
 cns intake render-worker --repo . --out-dir ./cf-email-worker
 ```
 
+### Step 6: Optional Non-Engineering Vertical Blueprints & Local-Only Strategy Digest
+
+If you are running a solo founder workspace, research desk, agency, support/triage desk, or growth/editorial workflow, you can bootstrap dedicated streams and personas in one opt-in command without adding clutter to coding-only repos:
+
+1. **Apply one of the 5 vertical starter blueprints (`24` blueprints total = `19` engineering + `5` vertical):**
+   - `solo-founder` (`roadmap`, `inbox-triage`, `launch-ops`, `decisions`)
+   - `research-desk` (`literature`, `evidence`, `critique`, `synthesis`)
+   - `agency-multi-client` (`client-intake` strictly `visibility: local_private`, `deliverables`, `approvals`)
+   - `operations-triage` (`sop-library`, `triage-queue`, `escalations`, `sla-audit`)
+   - `growth-and-content` (`editorial-calendar`, `campaigns`, `community`, `review`)
+
+```bash
+cns blueprint list --category vertical
+```
+
+```bash
+cns blueprint apply solo-founder --epic specs/EPIC_001_OPS --apply-streams --enable-personas --dry-run
+```
+
+2. **Generate a strictly local-only `$0` Strategy Digest (`cns digest --strategy`):** Pulls a bounded-token executive rollup (`--days`, `--max-lines`, `--max-tokens`) and writes `0o600` `.cns-local/STRATEGY_BRIEF.md` when `--write` is passed. On `public` and `private_may_publish` repositories, `cns_digest.py` mechanically refuses any tracked `--out` target per `PRIV-06` (read-only over MCP via `cns_strategy_digest`).
+
+```bash
+cns digest --strategy --days 7 --max-lines 120 --max-tokens 1500
+```
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -262,7 +363,7 @@ cns intake render-worker --repo . --out-dir ./cf-email-worker
 | **`cns intake resolve`** | Local CLI | Marks any quarantined `INB-*` card replied/resolved from your terminal or approved local automation rule | Same quarantine preservation, URL validation, and zero-deletion invariants |
 | **`cns intake routes`** | Local CLI | Lists configured routes and dry-run simulates addresses, routes, or `$0` Reflex rules | Pure offline read/simulation (`$0`) |
 | **`cns intake render-worker`** | Local CLI | Generates `worker.js` + `wrangler.toml` for multi-address Cloudflare Email Routing | Strips executable targets to `inbox`, enforces `32 KiB` body cap and HMAC-SHA256 signing |
-| **`cns_overview` / `cns_search` / `cns_card_read`** | `readonly`, `owner_readonly`, `core`, `cos`, `full` | Lets trusted read-only watchers inspect incoming cards and streams | `readonly` redacts private streams; `owner_readonly` requires owner-authorized token; zero mutations |
+| **`cns_overview` / `cns_search` / `cns_card_read` / `cns_strategy_digest`** | `readonly`, `owner_readonly`, `core`, `cos`, `full` | Lets trusted read-only watchers inspect incoming cards, streams, and bounded local strategy briefs | `readonly` redacts private streams; `owner_readonly` requires owner-authorized token; zero mutations |
 | **`cns board watch --watch-inbox`** | Local CLI | Sleeps at `$0` LLM cost and wakes (`exit 13`) on new intake drops | Metadata-only `<untrusted_intake_notice>` payloads |
 
 ### Non-Bypassable Safety Guarantees
@@ -270,6 +371,31 @@ cns intake render-worker --repo . --out-dir ./cf-email-worker
 - **Per-token isolation:** Give every bot its own token label (for example `social-bot`, `bookmark-bot`, `email-bot`). Under `inbox_only`, Bot B can never close, overwrite, or read Bot A's items—even if Bot B passes `actor: "social-bot"`.
 - **Generic labels fail closed on legacy cards:** Pre-v2.1.0 cards without `created_by_identity` can only be closed under `inbox_only` by a non-generic matching token label (generic labels like `default` or `mcp-http` are denied).
 - **Zero executable promotion:** Neither `cns_intake_add` nor `cns_intake_resolve` can promote an untrusted drop into an active engineering epic. Promotion to code always requires explicit human review via Dashboard Triage or `cns intake triage --action promote --confirm`.
+
+### Step 6: Optional Non-Engineering Vertical Blueprints & Local-Only Strategy Digest
+
+If you are running a solo founder workspace, research desk, agency, support/triage desk, or growth/editorial workflow, you can bootstrap dedicated streams and personas in one opt-in command without adding clutter to coding-only repos:
+
+1. **Apply one of the 5 vertical starter blueprints (`24` blueprints total = `19` engineering + `5` vertical):**
+   - `solo-founder` (`roadmap`, `inbox-triage`, `launch-ops`, `decisions`)
+   - `research-desk` (`literature`, `evidence`, `critique`, `synthesis`)
+   - `agency-multi-client` (`client-intake` strictly `visibility: local_private`, `deliverables`, `approvals`)
+   - `operations-triage` (`sop-library`, `triage-queue`, `escalations`, `sla-audit`)
+   - `growth-and-content` (`editorial-calendar`, `campaigns`, `community`, `review`)
+
+```bash
+cns blueprint list --category vertical
+```
+
+```bash
+cns blueprint apply solo-founder --epic specs/EPIC_001_OPS --apply-streams --enable-personas --dry-run
+```
+
+2. **Generate a strictly local-only `$0` Strategy Digest (`cns digest --strategy`):** Pulls a bounded-token executive rollup (`--days`, `--max-lines`, `--max-tokens`) and writes `0o600` `.cns-local/STRATEGY_BRIEF.md` when `--write` is passed. On `public` and `private_may_publish` repositories, `cns_digest.py` mechanically refuses any tracked `--out` target per `PRIV-06` (read-only over MCP via `cns_strategy_digest`).
+
+```bash
+cns digest --strategy --days 7 --max-lines 120 --max-tokens 1500
+```
 
 [↑ Back to Top](#table-of-contents)
 

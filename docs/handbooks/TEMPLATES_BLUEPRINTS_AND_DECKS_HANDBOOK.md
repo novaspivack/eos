@@ -20,7 +20,7 @@ Instantiate proven single-card engineering or research checklists, atomic multi-
 SwarmCNS separates **durable execution state** (the work cards inside an epic's `_cns/work/` directory) from **reusable engineering and research methodologies**. In lightweight core mode, **none** of these layers are required—solo builders can stick to plain `epic.py new` → `claim` → `verify` → `release`. When you want repeatable structure, SwarmCNS ships declarative opt-in building blocks:
 
 - **28 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, `breakthrough-spike`, `dialectical-panel`, `decision-gate` / Knowledge Factory cards, and the three design-sprint cards (`design-precedent-audit`, `design-direction-portfolio`, `design-pattern-spine`).
-- **19 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, `design-direction-sprint`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
+- **24 Built-In Loop Blueprints (`19` Engineering + `5` Non-Engineering Verticals):** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, `design-direction-sprint`, `knowledge-curator-loop`, and `evaluator-optimizer` to vertical starter packs (`solo-founder`, `research-desk`, `agency-multi-client`, `operations-triage`, `growth-and-content`)—under a single lock.
 - **4 Composable & Bounded-Recursive Starter Workflows:** Pure-YAML workflows (`epic.py workflow list|plan|apply`, `/cns-flow`: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) that compose blueprints, named teams, and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`).
 - **5 Opt-In Named Agent Teams:** Reusable multi-role rosters (`epic.py teams list|show|enable`: `core_delivery`, `product_discovery`, `program_governance`, `research_lab`, `design_studio`) supporting catalog personas and first-class `human` / `human:<handle>` members or leads.
 - **13 Built-In Optional Specialist Personas:** Opt-in SDLC, governance, and discovery personas (`epic.py personas catalog|enable`: `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `product_designer`, `program_manager`, `requirements_analyst`, `researcher`, `scientist`, `security_auditor`, `solutions_architect`, `technical_writer`) with read-only containment where appropriate.
@@ -201,7 +201,7 @@ python3 cns/epic.py showcase build --history --repo . --out .cns-site/showcase-h
 | `breakthrough-spike` | `S1` | *(none)* | `problem="Stalled Problem or Open Question"` | Single-card multi-strategy breakthrough cycle for stalled engineering problems, theoretical roadblocks, or repeated `cns rewind` loops |
 | `dialectical-panel` | `S1` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | `3–10` round multi-persona dialectical panel (`>= 3` members, default `5`) with Moderator chair and preserved Panel Notes |
 
-### All 19 Built-In Loop Blueprints
+### All 24 Built-In Loop Blueprints (`19` Engineering + `5` Vertical)
 
 | Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
 | :--- | :--- | :--- | :--- |
@@ -224,6 +224,11 @@ python3 cns/epic.py showcase build --history --repo . --out .cns-site/showcase-h
 | `product-onramp` | *(none)* | `product="Target Product"`, **`has_existing_code="true"`**, **`include_security_precheck="true"`** | Conditional `codebase_mapper` (`docs/REPO_MAP.md`) → `requirements_analyst` (Gherkin AC) → `solutions_architect` → parallel `backlog_decomposer` + `security_auditor` → `backlog_curator` → `human-gate` |
 | `breakthrough-discovery` | *(none)* | `problem="Hard Problem or Open Research Question"`, `strategy="first_principles_and_blind_generators"`, `blind_workers="3"` | Foundations, Hole & Assumption Ledger → blind parallel `GENERATE` → pre-registered cheap kill tests → ruthless `JUDGE` & `cold-eye-align` → `human-gate` |
 | `dialectical-panel` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | Compose `>= 3` member panel (`default 5`, `genius_team`/`tiger_team`/`user_panel`/`expert_panel`) → `3–10` numbered dialectical rounds → preserve Panel Notes, consensus & dissents → `human-gate` |
+| `solo-founder` *(vertical)* | *(none)* | `venture="Venture Name"`, `week="Week 1"` | Weekly strategy brief (`cns digest --strategy`), priority triage, and customer/investor follow-ons (`cns followon`) → `human-gate` |
+| `research-desk` *(vertical)* | *(none)* | `topic="Research Topic"`, `horizon="30d"` | Source triage, synthesis memo, citation verification, and open questions → `human-gate` |
+| `agency-multi-client` *(vertical)* | *(none)* | `client="Client Name"`, `sprint="Sprint 1"` | Client intake, scoped deliverables, SLA follow-ons, and approval handoff → `human-gate` |
+| `operations-triage` *(vertical)* | *(none)* | `queue="Ops Queue"`, `owner="Ops Lead"` | Inbound alert/ticket triage, escalation routing, runbook sync, and post-shift handoff → `human-gate` |
+| `growth-and-content` *(vertical)* | *(none)* | `campaign="Campaign Name"`, `channel="Primary Channel"` | Editorial calendar, draft production, review/distribution checklist, and performance follow-ons → `human-gate` |
 
 ### When to Pick A vs. B (Overlapping Blueprints & Workflows)
 

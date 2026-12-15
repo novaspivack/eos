@@ -347,7 +347,7 @@ def test_all_40_handbooks_links_anchors_and_counts_clean() -> None:
 
     tbd_hb = (hb_dir / "TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md").read_text(encoding="utf-8")
     assert "All 28 Built-In Card Templates" in tbd_hb
-    assert "All 19 Built-In Loop Blueprints" in tbd_hb
+    assert "All 24 Built-In Loop Blueprints" in tbd_hb
     assert "9 built-in mandate templates" in tbd_hb
     assert "knowledge-curator-loop" in tbd_hb
     assert "evaluator-optimizer" in tbd_hb
@@ -357,7 +357,7 @@ def test_all_40_handbooks_links_anchors_and_counts_clean() -> None:
     assert "decision-gate" in tbd_hb
 
     perf_hb = (hb_dir / "HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md").read_text(encoding="utf-8")
-    assert "`28` templates, `19` loop blueprints, `13` optional specialist personas, and `9` mandate presets" in perf_hb
+    assert "`28` templates, `24` loop blueprints (`19` engineering + `5` vertical), `13` optional specialist personas, and `9` mandate presets" in perf_hb
 
     design_hb = (hb_dir / "RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md").read_text(encoding="utf-8")
     assert "17 `/cns*` slash commands" in design_hb

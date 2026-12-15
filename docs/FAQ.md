@@ -1,6 +1,6 @@
 # SwarmCNS™ — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 106 most common questions about **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.10.0` **lightweight core by default + 100% opt-in 4-Layer Stack (`13` Specialist Personas with read-only containment & `product-onramp`, `5` Named Agent Teams with human participant seats, Hybrid Dialectical Panels `/cns-panel` & `8`-strategy Breakthrough Discovery, and Composable & Bounded-Recursive Workflows `/cns-flow` + `loop evaluate`), `PreToolUse` `cns_card_guard.py` + `stream_settings.<stream>.enrichment` + `$0` `--auto-link`, opt-in symmetric `plan_gate` & `qa_gate` (exit codes `3/4/5`), Remote Git CAS Leases (`epic.py lease`), Approved-Base Monotonic PR Proof + SLSA Build Provenance, GitHub Issues `gh work-issue` & Outside-Contributor Fork Mode (`--fork`), read-only `sandbox reviewer`, `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, `related_repos` & offline-first `deps check`, Autopilot persona/model/methodology routing & bounded `--kind consult`, optional Gherkin AC, optional per-task Model Routing (`cns models` + OpenRouter), opt-in External Skill Catalogs, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), and MCP `2025-06-18` (`71` tools across `6` profiles with `core` 20-tool default and creator-scoped `cns_intake_resolve` + `cns_autopilot_report`, `ToolAnnotations` + `structuredContent`)**, alongside posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `cns audit-public`, fast-path `cns new --private --auto-id`), `46` operational handbooks, `cns guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `cns service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`cns/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@swarmcns.ai` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-21`, customizable Release Playbooks, `/cns-design`, `/cns-govern` & `/cns-autopilot`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `cns_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `cns skills`, `cns acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `cns rewind`, `cns top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `cns replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `cns://` resources, 14-language RTL Dashboard, webhooks, IDE plugins (`17` slash commands / `18` `Apache-2.0` skills), tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 109 most common questions about **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v2.3.0` **Single-Orchestrator Background Swarm Chains (`cns chain`), Durable Structured Follow-On Ledger (`cns followon`) across Chat ↔ 14-locale Dashboard ↔ Autopilot v2, `5` Non-Engineering Vertical Starter Blueprints (`24` blueprints total), Local-Only Strategy Digest (`cns digest --strategy`), and `83` MCP tools (`40/40/2/20/81/83`)**, `v1.10.0` **lightweight core by default + 100% opt-in 4-Layer Stack (`13` Specialist Personas with read-only containment & `product-onramp`, `5` Named Agent Teams with human participant seats, Hybrid Dialectical Panels `/cns-panel` & `8`-strategy Breakthrough Discovery, and Composable & Bounded-Recursive Workflows `/cns-flow` + `loop evaluate`), `PreToolUse` `cns_card_guard.py` + `stream_settings.<stream>.enrichment` + `$0` `--auto-link`, opt-in symmetric `plan_gate` & `qa_gate` (exit codes `3/4/5`), Remote Git CAS Leases (`epic.py lease`), Approved-Base Monotonic PR Proof + SLSA Build Provenance, GitHub Issues `gh work-issue` & Outside-Contributor Fork Mode (`--fork`), read-only `sandbox reviewer`, `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, `related_repos` & offline-first `deps check`, Autopilot persona/model/methodology routing & bounded `--kind consult`, optional Gherkin AC, optional per-task Model Routing (`cns models` + OpenRouter), opt-in External Skill Catalogs, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), and MCP `2025-06-18` (`core` 20-tool default and creator-scoped `cns_intake_resolve` + `cns_autopilot_report`, `ToolAnnotations` + `structuredContent`)**, alongside posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `cns audit-public`, fast-path `cns new --private --auto-id`), `46` operational handbooks, `cns guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `cns service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`cns/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@swarmcns.ai` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-21`, customizable Release Playbooks, `/cns-design`, `/cns-govern` & `/cns-autopilot`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `cns_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `cns skills`, `cns acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `cns rewind`, `cns top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `cns replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `cns://` resources, 14-language RTL Dashboard, webhooks, IDE plugins (`17` slash commands / `18` `Apache-2.0` skills), tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -124,11 +124,14 @@ Practical, code-grounded answers to the 106 most common questions about **SwarmC
   101. [How do `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, and offline-first `deps check` work?](#101-how-do-0-backlog-hygiene-dry-run-bulk-ops-0-digest-and-offline-first-deps-check-work)
   102. [How do Autopilot persona/model/methodology routing, bounded `--kind consult`, and optional Gherkin AC work?](#102-how-do-autopilot-personamodelmethodology-routing-bounded---kind-consult-and-optional-gherkin-ac-work)
 
-- **Multi-Stream Routing, Shipped GC, Compact Core MCP & Extensions**
+- **Multi-Stream Routing, Shipped GC, Compact Core MCP, Extensions, Chains, Follow-Ons & Strategy Digest**
   103. [How do multi-stream intake routing and Cloudflare email workers work?](#103-how-do-multi-stream-intake-routing-and-cloudflare-email-workers-work)
   104. [How do shipped-card garbage collection, DOC-21, and doctor auto-fixes work?](#104-how-do-shipped-card-garbage-collection-doc-21-and-doctor-auto-fixes-work)
   105. [How does the compact 20-tool core MCP profile work?](#105-how-does-the-compact-20-tool-core-mcp-profile-work)
   106. [How does the cns_extensions hook SPI keep Layer-1 security intact?](#106-how-does-the-cns_extensions-hook-spi-keep-layer-1-security-intact)
+  107. [How do Single-Orchestrator Background Swarm Chains (`cns chain`) avoid multi-chat prompt copy-pasting?](#107-how-do-single-orchestrator-background-swarm-chains-cns-chain-avoid-multi-chat-prompt-copy-pasting)
+  108. [How does the Durable Follow-On Ledger (`cns followon`) keep Chat, Dashboard, and Autopilot v2 in sync?](#108-how-does-the-durable-follow-on-ledger-cns-followon-keep-chat-dashboard-and-autopilot-v2-in-sync)
+  109. [How do the 5 vertical starter blueprints and local-only `cns digest --strategy` keep confidential strategy out of public Git?](#109-how-do-the-5-vertical-starter-blueprints-and-local-only-cns-digest---strategy-keep-confidential-strategy-out-of-public-git)
 
 ---
 
@@ -1373,7 +1376,7 @@ python3 cns/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 ### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
 
 - **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `cns purge` remains strictly human-only.
-- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `78` typed tools (`37` `readonly` / `37` `owner_readonly` / `2` `inbox_only` / `20` `core` / `76` `cos` / `78` `full` — `37/37/2/20/76/78`) with complete `ToolAnnotations` (`openWorldHint: false` on `73` offline tools / `true` on `5` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `83` typed tools (`40` `readonly` / `40` `owner_readonly` / `2` `inbox_only` / `20` `core` / `81` `cos` / `83` `full` — `40/40/2/20/81/83`) with complete `ToolAnnotations` (`openWorldHint: false` on `78` offline tools / `true` on `5` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1568,7 +1571,7 @@ cns doctor --fix
 To minimize LLM context-window overhead while keeping full Chief of Staff capabilities available on demand, SwarmCNS now exposes **6 MCP profiles** (`core`, `readonly`, `owner_readonly`, `inbox_only`, `cos`, `full`):
 
 - **Compact `core` Default (20 Tools):** Running the MCP server without `--profile` loads the 20 highest-signal tools (`CORE_PROFILE_TOOLS` in `framework/cns_mcp.py`: `8` read, `2` intake [`cns_intake_add`, `cns_intake_resolve`], `8` CoS write [`cns_card_status`, `cns_card_archive`], `2` claim/release), cutting schema token footprint dramatically for everyday agent sessions.
-- **Full Profile Selection:** Switch to the Chief of Staff surface (`76` tools), unrestricted `full` (`78` tools), blind/creator-scoped `inbox_only` (`2` tools), or read-only modes (`37` tools) when needed:
+- **Full Profile Selection:** Switch to the Chief of Staff surface (`81` tools), unrestricted `full` (`83` tools), blind/creator-scoped `inbox_only` (`2` tools), or read-only modes (`40` tools) when needed:
 
 ```bash
 cns-mcp
@@ -1582,7 +1585,7 @@ cns-mcp --profile cos
 cns-mcp --profile full
 ```
 
-See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 78-tool matrix.
+See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 83-tool matrix.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1600,4 +1603,64 @@ See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) 
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/swarmcns/swarmcns/discussions), email private support at [support@swarmcns.ai](mailto:support@swarmcns.ai), browse the 45 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+### 107. How do Single-Orchestrator Background Swarm Chains (`cns chain`) avoid multi-chat prompt copy-pasting?
+
+Instead of juggling multiple IDE tabs and manually pasting Sentinel prompts, you define a multi-stream / multi-wave DAG manifest and manage it from **one Orchestrator chat** via `cns chain`:
+
+- **Dry-Run & SHA-256 Approval:** `cns chain plan --file <manifest.json> --save` validates acyclicity and disjoint `owns_paths`, then `cns chain approve <id> --confirm-sha <sha>` pins an immutable `0o600` snapshot under `.cns-local/chains/`.
+- **Isolated Background Execution:** Under default `mode: background`, a pure-stdlib Python trampoline (`_run-stream`) holds an exclusive `fcntl.flock` `.pidlock`, runs inside an isolated `cns_worktree` checkout, scrubs credentials, and drives headless runners (`claude`, `codex`, `gemini`, `cursor-agent`, `opencode`, or `print_only`). Separate Antigravity GUI chats (`mode: chats`) are strictly opt-in, and GUI-only IDEs fall back honestly to `notify_only`.
+- **`$0` OS Sidecar & `<= 5s` Halt:** `cns chain setup` registers the `chain` service (`AbandonProcessGroup: True` on macOS, `KillMode=process` on Linux) to poll ticks at `$0`, while `cns chain cancel` and the global kill-switch terminate active PGIDs within `<= 5s`.
+
+```sh
+python3 cns/epic.py chain plan --file examples/chains/two-wave-demo.json --json
+```
+
+```sh
+python3 cns/epic.py chain status --json
+```
+
+See the [Local Metaswarm Handbook](handbooks/LOCAL_METASWARM_HANDBOOK.md) and [Background Services Handbook](handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) for the full setup.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+### 108. How does the Durable Follow-On Ledger (`cns followon`) keep Chat, Dashboard, and Autopilot v2 in sync?
+
+Every stream, swarm, or worker can emit structured follow-ons (`explicit`, `implied`, `bug`, or `decision`) into a single `0o600` ledger at `.cns-board/followons.json` (with `.cns-local/followons_archive.jsonl` FIFO archiving, SHA-256 deduplication, and strict untrusted runner harvester allowlisting):
+
+- **Three Synchronized Consumers:** The **Single Orchestrator Chat** (`cns_overview` Turn-1 counts + `cns followon`), the **14-Locale Web Dashboard** (Chains & Follow-Ons cockpit + topbar Attention badge), and **Autopilot v2** (`modules/autopilot/` bounded Tier-1/Tier-2 consumer) all read and update the same ledger.
+- **Human-Only Decision Walls:** Resolving `decision` items or unblocking halted chains requires human action via CLI or Dashboard — `cns_followon_resolve_decision_human` is blocked across all MCP profiles (`HUMAN_ONLY_ESCAPE_TOOLS`), and `cns followon promote` enforces `PRIV-06` visibility boundaries.
+
+```sh
+python3 cns/epic.py followon list --status open --json
+```
+
+```sh
+python3 cns/epic.py followon summary --json
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+### 109. How do the 5 vertical starter blueprints and local-only `cns digest --strategy` keep confidential strategy out of public Git?
+
+SwarmCNS ships **5 opt-in non-engineering vertical blueprints** (`solo-founder`, `research-desk`, `agency-multi-client`, `operations-triage`, and `growth-and-content`; `24` blueprints total) alongside a pull-based **`$0` Strategy Digest** (`cns digest --strategy`) with mechanical `PRIV-06` enforcement:
+
+- **Safe Vertical Streams:** `cns blueprint apply solo-founder --epic specs/EPIC_001_OPS --apply-streams --enable-personas` creates `custom: true` `stream_presets` without touching `specs/` auto-discovery (`agency-multi-client` pins `client-intake` strictly as `visibility: local_private`).
+- **Strictly Local-Only Strategy Brief:** `cns digest --strategy --write` writes a bounded-token executive rollup exclusively to `0o600` `.cns-local/STRATEGY_BRIEF.md`. On `public` and `private_may_publish` repositories, `cns_digest.py` mechanically refuses any `--out` path outside local-private gitignored directories so strategy notes never leak into tracked Git.
+
+```sh
+python3 cns/epic.py blueprint list --category vertical
+```
+
+```sh
+python3 cns/epic.py digest --strategy --days 7 --max-lines 120 --max-tokens 1500
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/swarmcns/swarmcns/discussions), email private support at [support@swarmcns.ai](mailto:support@swarmcns.ai), browse the 46 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
