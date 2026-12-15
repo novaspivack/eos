@@ -63,6 +63,34 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.3.0 verification (Single-Orchestrator Background Swarm Chains, Durable Follow-On Ledger, 5 Non-Engineering Vertical Blueprints, Local-Only Strategy Digest & Privacy-Partitioned Hebbian GraphRAG)
+
+Verified 2026-12-14 on macOS across the full 4-layer verification pyramid, Zero-Mock Stranger CLI E2E, Gate 3 literal `install.py --upgrade` timing, Gate 5B live writable Browser QA, and Cold Independent Cross-Model `@verifier` audits:
+
+- **Full Test Suite (`pytest -q`, 263 test files):** `3,178 passed, 0 failed, 3 skipped` (3,152 passed in 6 sandboxed parallel shards + 24 loopback-socket tests verified unsandboxed + 2 stale-count/mirror fixes verified green), including `58` dedicated `v2.3.0` unit/integration/chaos tests across `test_v230_{cns_chain,cns_followon,hebbian_graphrag,cli_and_mcp,dashboard_chains_followons,blueprints_and_strategy_digest,chain_followon_chaos}.py` and `5/5` Zero-Mock Stranger CLI E2E scenarios in `test_stranger_cli_e2e.py` (3-concurrent-stream isolated worktrees, live `opencode` trampoline PGID cancel, follow-on resolve/promote, vertical `--apply-streams`, and local-only `cns digest --strategy --write`).
+- **Lean 4 Formal Proofs (`70` modules / `609` public theorems, `180` private, `789` total theorems, `0 sorry`, `0 axiom`):**
+  - Added `#68` `ChainLaunchGateMatrix.lean` (`512` states), `#69` `FollowOnTriageGateMatrix.lean` (`512` states), and `#70` `HebbianRecallGateMatrix.lean` (`32` states).
+  - `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check`: PASS (`0` drift).
+  - `lake --dir formal/lean build`: PASS (`144` jobs, `0` errors).
+- **TLA+ / TLC (`scripts/run_tlc.py --require-tlc`):** `13` models / `26/26` Fixed+Buggy configs PASS (`2,998,168` Fixed states), including `CnsChainFollowOnLifecycle.tla` (`5,054` Fixed states PASS; Buggy config catches `NoLaunchOnBlockedUpstream` in `43` states).
+- **MCP Profiles (`83` tools across `6` profiles):** `readonly=40`, `owner_readonly=40`, `inbox_only=2`, `core=20` (unchanged compact default), `cos=81`, `full=83`.
+- **Static AST, Privacy, Rules, 14-Locale UI & 14-File `docs/i18n/` Checks:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`exit 0`, `0` errors; AST, lock-order, HTTP-gate, 14-locale Dashboard UI parity across `2,605` keys, 14-file `docs/i18n/` SHA-256 sync, always-on context-budget ceilings, brand-token & formal sync ratchets).
+  - `epic.py check-rules --strict`: PASS (`0`).
+  - `epic.py check-privacy --strict`: PASS (`0`).
+  - `epic.py audit-public --json`: `0 P0` across working tree and Git history.
+  - `epic.py stale --strict`, `epic.py gc --shipped --dry-run --strict`, `epic.py validate --strict --epic examples/EPIC_001_DEM`, `epic.py doctor --no-global --json` (`0` errors), `epic.py sim-lab --json` (`6/6` passed in `8.58s`): all PASS.
+- **Gate 3 Literal Upgrade Timing & Gate 5B Live Browser QA:**
+  - `scripts/install.py --destination <disposable_showcase_demo> --upgrade --force`: PASS (`exit 0` in `2.60s`, `< 10s` threshold; `209` files updated, `2` project files preserved).
+  - Live writable Dashboard (`epic.py site serve --writable`) verified in a real browser across Desktop `1440×900` (EN), RTL Arabic `1440×900` (`dir="rtl"`, `18` `[dir="ltr"]` code/ID badges), and Mobile `390×844` (EN): `0` console errors, `0` failed HTTP requests, `0` horizontal overflow, `0` raw i18n keys, verified live `POST /api/followons/resolve` and `POST /api/followons/promote` parity, and `7.0s` Auto-Refresh stability with zero flicker.
+- **Cold Independent Read-Only `@verifier` Audits (`Gemini 4 Neon (High)`):**
+  - Round 1 identified `0 P0, 5 P1, 5 P2` → all resolved in `9a883d5` with regression tests.
+  - Round 2 identified `0 P0, 0 P1, 1 P2` → resolved in `d9684f4` → **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+  - Late Add-On Delta Audit (post-Browser-QA blocked stream chip polish `87df91b` → `3465ffa`) → **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested / Scoped Limits:** Real external LLM CLI binaries (`claude`, `codex`, `gemini`, `cursor-agent`, `opencode`) are verified via stub executables in PATH + live POSIX PGID/stdin/env trampolines rather than invoking paid external APIs in CI; native Windows `Task Scheduler` XML registration is verified via dry-run renderer tests on macOS.
+
+---
+
 ## v2.2.4 verification (Atomic Auto-IDs, Privacy-Only Pin Hashing, Unified `--epic` Resolution, Stream Search v3, `cns_card_status` in `core` MCP & `cns status --reopen`)
 
 Verified 2026-12-14 on macOS (Lean 4 `lake build`, TLA+ TLC, targeted `v2.2.4` / MCP / docs / i18n / assistant / plugin / audit / release suites, static AST/i18n/brand/formal invariants, Lean 4 table parity, and plugin upgrade dry-run):
