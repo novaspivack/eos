@@ -202,12 +202,12 @@ def test_v190_mcp_profile_matrix_exact_counts_and_boundaries(tmp_path: Path) -> 
         listed_by_profile[prof] = {t["name"] for t in tools}
 
     assert counts == {
-        "readonly": 40,
-        "owner_readonly": 40,
+        "readonly": 41,
+        "owner_readonly": 41,
         "inbox_only": 2,
         "core": len(cns_mcp.CORE_PROFILE_TOOLS),
-        "cos": 81,
-        "full": 83,
+        "cos": 82,
+        "full": 84,
     }
     assert listed_by_profile["inbox_only"] == {"cns_intake_add", "cns_intake_resolve"}
 

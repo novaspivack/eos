@@ -7728,6 +7728,31 @@ def _tool_card_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
     reopen = bool(args.get("reopen", False))
     clear_agent = bool(args.get("clear_agent", False))
 
+    req_review_status = str(args.get("review_status") or "").strip().lower()
+    reviewer = str(args.get("reviewed_by") or server.agent or "").strip()
+    if req_review_status:
+        import cns_review as _cns_review  # noqa: PLC0415
+
+        pre_path = ep.work / f"{card_id}.md"
+        if not pre_path.is_file():
+            raise epic_mod.CnsError(f"Card {card_id!r} not found in {ep.name}")
+        pre_card = epic_mod.parse_card(pre_path)
+        pre_cur = _cns_review.normalize_review_status(pre_card.meta)
+        pre_author = _cns_review._resolve_card_author(pre_card.meta, reviewer)
+        pre_action = "mark_reviewed" if req_review_status == "reviewed" else ("mark_draft" if req_review_status == "draft" else "unknown")
+        pre_gate = _cns_review.evaluate_review_transition(
+            current_status=pre_cur,
+            action=pre_action,
+            actor=reviewer,
+            author=pre_author,
+            actor_is_owner=False,
+        )
+        if not pre_gate["allowed"]:
+            raise epic_mod.CnsError(
+                f"Review status transition denied ({pre_gate['reason']}): "
+                f"actor={reviewer!r}, author={pre_author!r}, target={req_review_status!r}"
+            )
+
     updated_path = epic_mod.set_status(
         ep,
         card_id,
@@ -7739,18 +7764,16 @@ def _tool_card_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
         clear_agent=clear_agent,
         reopen=reopen,
     )
-    req_review_status = str(args.get("review_status") or "").strip().lower()
     if req_review_status:
         import cns_review as _cns_review  # noqa: PLC0415
 
-        reviewer = str(args.get("reviewed_by") or server.agent or "").strip()
         try:
             with epic_mod.epic_lock(ep):
                 _cns_review.mark_card_review_status(
                     updated_path,
                     review_status=req_review_status,
                     reviewer=reviewer,
-                    owner_override=bool(args.get("owner_override", False)) and server.profile in ("cos", "full"),
+                    owner_override=False,
                     note=note,
                 )
         except _cns_review.ReviewError as exc:

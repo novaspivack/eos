@@ -2074,6 +2074,13 @@ def build_next_batch_audit(
                 continue
             visible_cards[cid] = (c, c_is_priv)
 
+        total_open_card_count = sum(
+            1
+            for c in cards.values()
+            if c.meta.get("archived") is not True
+            and c.meta.get("trashed") is not True
+            and c.status in ("open", "todo", "in_progress", "blocked")
+        )
         open_card_count = sum(
             1
             for c, _cp in visible_cards.values()
@@ -2086,7 +2093,7 @@ def build_next_batch_audit(
             or ep_stream == "inbox"
             or ep.name.lower() == "inbox"
         )
-        if ep_status == "active" and not is_standing_inbox and done_card_count >= 1 and open_card_count == 0:
+        if ep_status == "active" and not is_standing_inbox and done_card_count >= 1 and total_open_card_count == 0:
             ep_vis = _normalize_item_visibility(ep_is_priv=ep_is_priv, raw_vis=ep_meta.get("visibility"))
             built = _build_entry(
                 item_id=ep.name,
@@ -2102,7 +2109,7 @@ def build_next_batch_audit(
                 is_private=ep_is_priv,
                 has_decision_gate=False,
                 recommended_action=f"Close out completed epic {ep.name} ({done_card_count} done, 0 open)",
-                recommended_cmd=f"cns release --epic {ep.name}",
+                recommended_cmd="cns gc --shipped --dry-run",
             )
             if built is not None:
                 raw_buckets["closeout_candidates"].append(built)
@@ -2166,7 +2173,7 @@ def build_next_batch_audit(
                     is_private=c_is_priv,
                     has_decision_gate=True,
                     recommended_action="Review and triage quarantined intake item (promote, route, or drop)",
-                    recommended_cmd=f"cns triage {c.id} --epic {ep.name}",
+                    recommended_cmd=f"cns intake triage {c.id} --action promote --to-epic <EPIC>",
                     priority=prio,
                 )
                 if built is not None:
@@ -2191,7 +2198,7 @@ def build_next_batch_audit(
                     is_private=c_is_priv,
                     has_decision_gate=(rev_status == "draft"),
                     recommended_action="Complete triage (add Acceptance/spec/owns_paths and clear fast_filed)",
-                    recommended_cmd=f"cns triage {c.id} --epic {ep.name}",
+                    recommended_cmd=f"cns triage {c.id} --epic {ep.name} --mark-triaged",
                     priority=prio,
                 )
                 if built is not None:
@@ -2201,13 +2208,13 @@ def build_next_batch_audit(
             if (is_open_status and is_blocked_or_awaiting) or rev_status == "draft":
                 if rev_status == "draft" and not is_blocked_or_awaiting:
                     rec_action = "Review draft working note/card and mark reviewed"
-                    rec_cmd = f"cns review {c.id} --epic {ep.name}"
+                    rec_cmd = f"cns review {c.id} --epic {ep.name} --by <reviewer>"
                 elif awaiting_val or decision_blocked:
                     rec_action = "Resolve human wait or pending decision gate"
-                    rec_cmd = f"cns status {c.id} --epic {ep.name}"
+                    rec_cmd = f"cns status {c.id} todo --epic {ep.name} --note \"<resolution>\""
                 else:
                     rec_action = "Unblock card or resolve dependency"
-                    rec_cmd = f"cns status {c.id} --epic {ep.name}"
+                    rec_cmd = f"cns status {c.id} todo --epic {ep.name} --note \"<unblocked>\""
                 built = _build_entry(
                     item_id=c.id,
                     uid=uid,
@@ -2252,7 +2259,7 @@ def build_next_batch_audit(
                     is_private=c_is_priv,
                     has_decision_gate=False,
                     recommended_action="Claim and execute ready quick-win card",
-                    recommended_cmd=f"cns claim {c.id} --epic {ep.name}",
+                    recommended_cmd=f"cns claim {c.id} --epic {ep.name} --agent <agent>",
                     priority=prio,
                 )
                 if built is not None:
@@ -2272,7 +2279,7 @@ def build_next_batch_audit(
                     is_private=c_is_priv,
                     has_decision_gate=False,
                     recommended_action="Review or claim card in larger planned epic",
-                    recommended_cmd=f"cns claim {c.id} --epic {ep.name}",
+                    recommended_cmd=f"cns claim {c.id} --epic {ep.name} --agent <agent>",
                     priority=prio,
                 )
                 if built is not None:

@@ -487,11 +487,11 @@ def test_core_profile_default_exposure_gate_and_legacy_parity(tmp_path: Path) ->
         for prof in ("readonly", "owner_readonly", "inbox_only", "cos", "full")
     }
     assert legacy_counts == {
-        "readonly": 40,
-        "owner_readonly": 40,
+        "readonly": 41,
+        "owner_readonly": 41,
         "inbox_only": 2,
-        "cos": 81,
-        "full": 83,
+        "cos": 82,
+        "full": 84,
     }
 
 

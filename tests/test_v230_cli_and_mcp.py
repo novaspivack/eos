@@ -721,12 +721,12 @@ def test_mcp_v230_tools_profiles_overview_privacy_and_human_walls(tmp_path: Path
     assert len(cns_mcp.TOOL_REGISTRY) == 84
 
     expected_counts = {
-        "readonly": 40,
-        "owner_readonly": 40,
+        "readonly": 41,
+        "owner_readonly": 41,
         "inbox_only": 2,
         "core": 20,
-        "cos": 81,
-        "full": 83,
+        "cos": 82,
+        "full": 84,
     }
     listed_by_profile: dict[str, set[str]] = {}
     for prof, expected in expected_counts.items():

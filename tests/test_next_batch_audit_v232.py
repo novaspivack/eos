@@ -487,3 +487,66 @@ def test_limit_cap_and_formatting(tmp_path: Path) -> None:
     assert "Ready Quick Wins [5] (showing 2 of 5)" in rendered
     assert "$ cns claim " in rendered
     assert "limit=2" in rendered
+
+
+def test_all_recommended_cmds_parse_cleanly_in_epic_cli(tmp_path: Path) -> None:
+    import shlex
+
+    repo = _make_repo(tmp_path, "cmd_parse_repo")
+    # Populate every single bucket: quarantined intake, fast_filed, closeout, draft, blocked, quick win, planned, follow-on
+    inb_dir = repo / "specs" / "EPIC_009_INB"
+    epic_mod.init_epic(inb_dir, "EPIC_009_INB", "Triage Inbox", scope="Inbox")
+    inb_ep = epic_mod.load_epic(inb_dir)
+    epic_mod.new_card(
+        inb_ep, "INB-20261215-001", "External drop", "S1", status="todo",
+        extra_meta={"quarantine": True, "trust_tier": "untrusted_external"},
+    )
+    epic_mod.new_card(
+        inb_ep, "S1-02", "Fast filed card", "S1", status="todo",
+        created_by="owner", extra_meta={"fast_filed": True},
+    )
+
+    done_dir = repo / "specs" / "EPIC_001_CLS"
+    epic_mod.init_epic(done_dir, "EPIC_001_CLS", "Completed Epic", scope="Closeout test")
+    done_ep = epic_mod.load_epic(done_dir)
+    epic_mod.new_card(done_ep, "S1-01", "Done item", "S1", status="done")
+
+    work_dir = repo / "specs" / "EPIC_002_WRK"
+    epic_mod.init_epic(work_dir, "EPIC_002_WRK", "Work Epic", scope="Work test")
+    work_ep = epic_mod.load_epic(work_dir)
+    epic_mod.new_card(work_ep, "S1-01", "Draft note", "S1", status="todo", extra_meta={"review_status": "draft"})
+    epic_mod.new_card(work_ep, "S1-02", "Blocked item", "S1", status="blocked")
+    epic_mod.new_card(work_ep, "S1-03", "Ready quick win", "S1", status="todo")
+
+    cns_followon.add_followon(repo, title="Check implied follow-on", kind="implied", severity="P2", visibility="public")
+    cns_followon.add_followon(repo, title="Approve release policy", kind="decision", severity="P1", visibility="public")
+
+    audit = cns_backlog.build_next_batch_audit(repo, limit=50)
+    parser = epic_mod.build_parser(_pre_repo_root=repo)
+    cmds_checked = 0
+    for bucket_name, items in audit["buckets"].items():
+        for item in items:
+            cmd = str(item.get("recommended_cmd") or "").strip()
+            assert cmd.startswith("cns "), f"Unexpected recommended_cmd in {bucket_name}: {cmd!r}"
+            argv = shlex.split(cmd)[1:]
+            parsed = parser.parse_args(argv)
+            assert getattr(parsed, "cmd", None), f"Failed to parse {cmd!r}"
+            cmds_checked += 1
+    assert cmds_checked >= 7
+
+
+def test_mixed_public_private_epic_not_false_closeout_under_exclude_private(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path, "mixed_closeout_repo")
+    ep_dir = repo / "specs" / "EPIC_003_MIX"
+    epic_mod.init_epic(ep_dir, "EPIC_003_MIX", "Mixed Epic", scope="Mixed public/private test")
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(ep, "S1-01", "Public done card", "S1", status="done", visibility="public")
+    # Write an open private card directly into work/ to simulate mixed-visibility epic
+    priv_card = ep.work / "S1-02.md"
+    priv_card.write_text(
+        "---\nid: S1-02\ntitle: Open private card\nstage: S1\nstatus: todo\nvisibility: local_private\n---\n\n# S1-02\n",
+        encoding="utf-8",
+    )
+    audit = cns_backlog.build_next_batch_audit(repo, exclude_private=True)
+    closeout_epics = [it["epic"] for it in audit["buckets"]["closeout_candidates"]]
+    assert "EPIC_003_MIX" not in closeout_epics

@@ -151,7 +151,7 @@ _BASE_OPTIONAL_KEYS = (
     "awaiting", "awaiting_kind", "question", "tags", "issue",
     "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
     "human_wait_reason", "paused_wall_seconds",
-    "review_contract",
+    "review_contract", "review_status", "reviewed_by", "reviewed_at",
     "archived", "archived_at", "archived_by", "archived_reason",
     "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "priority", "hold", "hold_reason", "wake_on",
@@ -169,6 +169,7 @@ LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags"
 NULLABLE_STR_KEYS = (
     "kind", "severity", "visibility",
     "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "skeptic_by", "reviewer_model",
+    "review_status", "reviewed_by", "reviewed_at",
     "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch",
@@ -199,7 +200,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "reclaim_liveness", "owner_pid", "awaiting", "awaiting_kind", "question",
     "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
     "human_wait_reason", "paused_wall_seconds",
-    "review_contract",
+    "review_contract", "review_status", "reviewed_by", "reviewed_at",
     "archived", "archived_at", "archived_by", "archived_reason",
     "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
@@ -12345,6 +12346,16 @@ def triage_card(
         if cleared:
             updates["fast_filed"] = None
             parts.append("fast_filed cleared")
+        drift_demoted = False
+        if clean_acc or spec_in or owns_in:
+            import cns_review as _cns_review  # noqa: PLC0415
+
+            _demoted_meta, drift_demoted = _cns_review.demote_reviewed_on_edit(card.meta)
+            if drift_demoted:
+                updates["review_status"] = "draft"
+                updates["reviewed_by"] = None
+                updates["reviewed_at"] = None
+                parts.append("[REVIEW DRIFT DEMOTED] reviewed -> draft")
         desc = "triaged: " + (", ".join(parts) if parts else "marked triaged")
         if note.strip():
             desc += f". {note.strip()}"

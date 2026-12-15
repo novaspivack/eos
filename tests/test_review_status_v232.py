@@ -632,3 +632,74 @@ def test_cns_review_module_is_pure_stdlib_zero_network_zero_subprocess() -> None
         elif isinstance(node, ast.ImportFrom) and node.module:
             top = node.module.split(".")[0]
             assert top not in forbidden, f"Forbidden import in cns_review.py: {node.module}"
+
+
+def test_mcp_card_status_self_review_denial_is_atomic_no_partial_mutation(tmp_path: Path) -> None:
+    import cns_mcp
+    import epic as epic_mod
+
+    repo = tmp_path / "mcp_atomic_review"
+    repo.mkdir()
+    ep_dir = repo / "specs" / "EPIC_001_REV"
+    epic_mod.init_epic(ep_dir, "EPIC_001_REV", "Review Atomic", scope="Atomic MCP review")
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Draft note by alice",
+        "S1",
+        status="todo",
+        created_by="alice",
+        extra_meta={"review_status": "draft"},
+    )
+    srv = cns_mcp.EosMcpServer(repo, profile="cos", agent="alice")
+    resp = srv.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "cns_card_status",
+                "arguments": {
+                    "epic": "EPIC_001_REV",
+                    "card_id": "S1-01",
+                    "status": "blocked",
+                    "note": "Attempting self-review while changing status",
+                    "review_status": "reviewed",
+                    "reviewed_by": "alice",
+                },
+            },
+        }
+    )
+    assert resp.get("error") is not None or resp.get("result", {}).get("isError") is True
+    # Card status MUST remain untouched ("todo") on disk — zero partial mutation!
+    reloaded = epic_mod.parse_card(ep.work / "S1-01.md")
+    assert reloaded.status == "todo"
+    assert reloaded.opt("review_status") == "draft"
+
+
+def test_triage_card_substantive_edit_demotes_reviewed_to_draft(tmp_path: Path) -> None:
+    import epic as epic_mod
+
+    repo = tmp_path / "triage_drift_repo"
+    repo.mkdir()
+    ep_dir = repo / "specs" / "EPIC_001_DRF"
+    epic_mod.init_epic(ep_dir, "EPIC_001_DRF", "Drift Demotion", scope="Post-edit drift test")
+    ep = epic_mod.load_epic(ep_dir)
+    c_path = epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Reviewed card",
+        "S1",
+        status="todo",
+        created_by="alice",
+        extra_meta={"review_status": "draft"},
+    )
+    cns_review.mark_card_review_status(c_path, review_status="reviewed", reviewer="bob")
+    assert epic_mod.parse_card(c_path).opt("review_status") == "reviewed"
+
+    epic_mod.triage_card(ep, "S1-01", acceptance="Updated acceptance criteria")
+    after = epic_mod.parse_card(c_path)
+    assert after.opt("review_status") == "draft"
+    assert not after.opt("reviewed_by")
+    assert "[REVIEW DRIFT DEMOTED]" in c_path.read_text(encoding="utf-8")

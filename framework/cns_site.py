@@ -1207,35 +1207,34 @@ def _enrich_snapshot_execution_metadata(
         elif not include_worktree_paths:
             it.pop("worktree", None)
 
-        raw_rs = str(
-            it.get("review_status")
-            or (parsed_card_obj.opt("review_status") if parsed_card_obj is not None else "")
-            or ""
-        ).strip().lower()
-        has_card_evidence = bool(
-            it.get("evidence")
-            or (parsed_card_obj.lst("evidence") if parsed_card_obj is not None else False)
-        )
-        if raw_rs in ("draft", "reviewed", "unreviewed"):
-            norm_rs = raw_rs
-        elif status in ("done", "moved") and has_card_evidence:
-            norm_rs = "reviewed"
+        import cns_review as _cns_review  # noqa: PLC0415
+
+        rev_meta: dict[str, Any] = dict(getattr(parsed_card_obj, "meta", None) or {})
+        if it.get("review_status") and not rev_meta.get("review_status"):
+            rev_meta["review_status"] = it.get("review_status")
+        if it.get("status") and not rev_meta.get("status"):
+            rev_meta["status"] = it.get("status")
+        if it.get("evidence") and not rev_meta.get("evidence"):
+            rev_meta["evidence"] = it.get("evidence")
+        norm_rs = _cns_review.normalize_review_status(rev_meta)
+        if norm_rs == "reviewed":
+            raw_rb = str(
+                it.get("reviewed_by")
+                or (parsed_card_obj.opt("reviewed_by") if parsed_card_obj is not None else "")
+                or ""
+            ).strip()
+            raw_ra_obj = (
+                it.get("reviewed_at")
+                or (parsed_card_obj.meta.get("reviewed_at") if parsed_card_obj is not None and isinstance(getattr(parsed_card_obj, "meta", None), dict) else "")
+                or ""
+            )
+            if hasattr(raw_ra_obj, "isoformat") and callable(getattr(raw_ra_obj, "isoformat")):
+                raw_ra = str(raw_ra_obj.isoformat())
+            else:
+                raw_ra = str(raw_ra_obj).strip()
         else:
-            norm_rs = "unreviewed"
-        raw_rb = str(
-            it.get("reviewed_by")
-            or (parsed_card_obj.opt("reviewed_by") if parsed_card_obj is not None else "")
-            or ""
-        ).strip()
-        raw_ra_obj = (
-            it.get("reviewed_at")
-            or (parsed_card_obj.meta.get("reviewed_at") if parsed_card_obj is not None and isinstance(getattr(parsed_card_obj, "meta", None), dict) else "")
-            or ""
-        )
-        if hasattr(raw_ra_obj, "isoformat") and callable(getattr(raw_ra_obj, "isoformat")):
-            raw_ra = str(raw_ra_obj.isoformat())
-        else:
-            raw_ra = str(raw_ra_obj).strip()
+            raw_rb = ""
+            raw_ra = ""
         it["review_status"] = norm_rs
         it["reviewed_by"] = raw_rb
         it["reviewed_at"] = raw_ra
