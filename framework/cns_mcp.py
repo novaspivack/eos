@@ -170,6 +170,21 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_openapi
 
 try:
+    import cns_chain
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_chain
+
+try:
+    import cns_followon
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_followon
+
+try:
+    import cns_digest
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_digest
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -279,6 +294,10 @@ _MCP_REFUSAL_ERROR_TYPES: frozenset[str] = frozenset(
         "PermissionError",
     }
 )
+
+
+class HumanOnlyEscapeDenied(PermissionError):
+    """Raised when an MCP tool call attempts a non-delegable human-only escape action."""
 @dataclass(frozen=True)
 class McpClientSpec:
     """Declarative configuration schema specification for one MCP client."""
@@ -558,6 +577,16 @@ HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "cns_skill_waiver_decide_human",
         "skill_waiver_decide_human",
         "skill-waiver-decide-human",
+        # v2.3.0 Chain approval/start & decision follow-on human-only walls
+        "cns_chain_approve",
+        "chain_approve",
+        "chain-approve",
+        "cns_chain_start",
+        "chain_start",
+        "chain-start",
+        "cns_followon_resolve_decision_human",
+        "followon_resolve_decision_human",
+        "followon-resolve-decision-human",
     }
 )
 _HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = HUMAN_ONLY_ESCAPE_TOOLS
@@ -783,6 +812,7 @@ _IDEMPOTENT_WRITE_TOOLS: frozenset[str] = frozenset({
     "cns_skills_propose_external",
     "cns_housekeep_run",
     "cns_ambient_conflict_resolve",
+    "cns_followon_resolve",
 })
 _OPEN_WORLD_TOOLS: frozenset[str] = frozenset({
     "cns_skills_catalog_search",
@@ -912,6 +942,8 @@ def _validate_tool_arguments(schema: dict[str, Any], arguments: Any) -> list[str
 
 
 def _remediation_hint(exc: BaseException) -> str | None:
+    if isinstance(exc, HumanOnlyEscapeDenied):
+        return "Run the corresponding SwarmCNS CLI command directly in your local terminal (or use the Web Dashboard as owner)."
     if isinstance(exc, cns_trust.SandboxRequiredError):
         return "Run inside `eos sandbox shell` (or explicitly opt out locally via terminal CLI `eos trust allow-unsandboxed --ack-host-risk`)."
     if isinstance(exc, cns_trust.DangerousCardError):
@@ -1764,6 +1796,28 @@ def _tool_overview(
     }
     if not _for_resource and not exclude_private:
         payload["repo_root"] = str(server.repo_root)
+    active_chains_count = 0
+    open_followons_count = 0
+    open_decisions_count = 0
+    try:
+        ch_snap = cns_chain.get_chain_status(server.repo_root, exclude_private=exclude_private)
+        active_chains_count = int(ch_snap.get("active_count") or 0)
+    except Exception:  # noqa: BLE001
+        active_chains_count = 0
+    try:
+        fo_counts = cns_followon.count_open_followons(
+            server.repo_root,
+            epic=epic_filter,
+            exclude_private=exclude_private,
+        )
+        open_followons_count = int(fo_counts.get("total") or 0)
+        open_decisions_count = int(fo_counts.get("decisions") or 0)
+    except Exception:  # noqa: BLE001
+        open_followons_count = 0
+        open_decisions_count = 0
+    payload["active_chains_count"] = active_chains_count
+    payload["open_followons_count"] = open_followons_count
+    payload["open_decisions_count"] = open_decisions_count
     try:
         import cns_doctor as _eos_doctor
 
@@ -8164,6 +8218,230 @@ def _tool_openapi_call(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
     return out
 
 
+def _tool_chain_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    chain_id = str(args.get("chain_id") or "").strip() or None
+    res = cns_chain.get_chain_status(
+        server.repo_root,
+        chain_id=chain_id,
+        exclude_private=exclude_private,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "read_only": True,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done",
+    }
+    if exclude_private:
+        payload.pop("repo_root", None)
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_followon_list(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    status_val = str(args.get("status") or "open").strip().lower()
+    kind_val = str(args.get("kind") or "").strip().lower() or None
+    sev_val = str(args.get("severity") or "").strip().upper() or None
+    epic_val = str(args.get("epic") or "").strip() or None
+    chain_val = str(args.get("chain") or "").strip() or None
+    limit_val = int(args.get("limit") or 50)
+
+    items = cns_followon.list_followons(
+        server.repo_root,
+        status=status_val,
+        kind=kind_val,
+        severity=sev_val,
+        epic=epic_val,
+        chain=chain_val,
+        exclude_private=exclude_private,
+        fence_untrusted=True,
+        limit=limit_val,
+    )
+    counts = cns_followon.count_open_followons(
+        server.repo_root,
+        epic=epic_val,
+        chain=chain_val,
+        exclude_private=exclude_private,
+    )
+    payload: dict[str, Any] = {
+        "ok": True,
+        "count": len(items),
+        "items": items,
+        "open_counts": counts,
+        "read_only": True,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_strategy_digest(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    eff_args = {**args, "exclude_private": bool(args.get("exclude_private", True))}
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, eff_args)
+    days = int(args.get("days") or cns_digest.DEFAULT_STRATEGY_DAYS)
+    max_lines = int(args.get("max_lines") or cns_digest.DEFAULT_STRATEGY_MAX_LINES)
+    max_tokens = int(args.get("max_tokens") or cns_digest.DEFAULT_STRATEGY_MAX_TOKENS)
+
+    res = cns_digest.build_strategy_digest(
+        server.repo_root,
+        days=days,
+        max_lines=max_lines,
+        max_tokens=max_tokens,
+        exclude_private=exclude_private,
+        summarize=False,
+        write=False,
+        out_path=None,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "read_only": True,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done",
+    }
+    if exclude_private:
+        payload.pop("repo_root", None)
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_followon_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    raw_created_by = str(args.get("created_by") or "").strip() or server.agent
+    _reject_reserved_human_handle(raw_created_by, field_name="created_by")
+
+    safe_owns = _validate_repo_relative_paths(args.get("owns_paths"), field_name="owns_paths") or []
+    src_epic = str(args.get("source_epic") or "").strip()
+    req_vis = str(args.get("visibility") or "").strip().lower() or None
+
+    if sec_ctx["multi_user"]:
+        if req_vis in ("repo_private", "local_private"):
+            raise cns_privacy.PrivacyPolicyError(
+                f"Creating private follow-on ({req_vis}) is blocked over multi-user MCP.",
+                decision="block_private_mcp",
+            )
+        if src_epic:
+            priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+            if _is_private_path_or_epic_ref(src_epic, priv_ids, priv_rels):
+                raise cns_privacy.PrivacyPolicyError(
+                    f"Access to private epic {src_epic!r} is blocked over multi-user MCP.",
+                    decision="block_private_mcp",
+                )
+
+    trust_tier = "local_self"
+    if sec_ctx["multi_user"]:
+        p_tier = cns_security.compute_trust_tier(
+            raw_created_by or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+        )
+        if p_tier != "local_self":
+            trust_tier = "untrusted_external"
+
+    res = cns_followon.add_followon(
+        server.repo_root,
+        kind=str(args["kind"]),
+        title=str(args["title"]),
+        summary=str(args.get("summary") or ""),
+        severity=str(args.get("severity") or "P2"),
+        recommendation=str(args.get("recommendation") or ""),
+        options=list(args.get("options") or []),
+        source_epic=src_epic,
+        source_card=str(args.get("source_card") or ""),
+        source_stream=str(args.get("source_stream") or ""),
+        source_swarm=str(args.get("source_swarm") or ""),
+        source_chain=str(args.get("source_chain") or ""),
+        source_run_id=str(args.get("source_run_id") or ""),
+        created_by=raw_created_by,
+        visibility=req_vis,
+        trust_tier=trust_tier,
+        owns_paths=safe_owns,
+        tags=list(args.get("tags") or []),
+        unblocks_chain=str(args.get("unblocks_chain") or ""),
+        unblocks_stream=str(args.get("unblocks_stream") or ""),
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done" if res.get("deduplicated") else "applied",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_followon_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    if args.get("resolved_by") is not None and str(args.get("resolved_by") or "").strip():
+        _reject_reserved_human_handle(str(args["resolved_by"]).strip(), field_name="resolved_by")
+    if args.get("actor") is not None and str(args.get("actor") or "").strip():
+        _reject_reserved_human_handle(str(args["actor"]).strip(), field_name="actor")
+    raw_actor = args.get("resolved_by") if args.get("resolved_by") is not None else args.get("actor")
+    clean_actor = str(raw_actor or "").strip() or server.agent
+    _reject_reserved_human_handle(
+        clean_actor,
+        field_name="resolved_by" if args.get("resolved_by") is not None else "actor",
+    )
+
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    followon_id = str(args.get("followon_id") or "").strip()
+    target = cns_followon.get_followon(server.repo_root, followon_id, exclude_private=False)
+    if target is None:
+        raise cns_followon.FollowOnValidationError(f"Unknown follow-on {followon_id!r}")
+
+    target_kind = str(target.get("kind") or "").strip().lower()
+    unblocks_chain = str(target.get("unblocks_chain") or "").strip()
+    unblocks_stream = str(target.get("unblocks_stream") or "").strip()
+    if target_kind == "decision" or unblocks_chain or unblocks_stream:
+        raise HumanOnlyEscapeDenied(
+            f"Follow-on {followon_id!r} (kind={target_kind!r}, unblocks_chain={unblocks_chain!r}, "
+            f"unblocks_stream={unblocks_stream!r}) requires human owner resolution via CLI or Dashboard."
+        )
+
+    if exclude_private and str(target.get("visibility") or "public") != "public":
+        raise cns_privacy.PrivacyPolicyError(
+            f"Access to private follow-on {followon_id!r} is blocked under MCP profile={server.profile!r}.",
+            decision="block_private_mcp",
+        )
+
+    res = cns_followon.resolve_followon(
+        server.repo_root,
+        followon_id,
+        action=str(args.get("action") or "answer"),
+        resolution=str(args.get("resolution") or ""),
+        answer=str(args.get("answer") or ""),
+        reason=str(args.get("reason") or ""),
+        by=clean_actor,
+        via="mcp",
+        record_decision=bool(args.get("record_decision", False)),
+        epic=str(args.get("epic") or "").strip() or None,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "applied",
+    }
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
         # ---- Tier: read (25 tools) ----
@@ -8780,6 +9058,64 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_openapi_list,
+        ),
+        McpToolSpec(
+            name="cns_chain_status",
+            tier="read",
+            effect_class="read",
+            description="Inspect background SwarmCNS chain statuses, stream progress, and approval digest state (PRIV-06 aware).",
+            input_schema=_schema(
+                {
+                    "chain_id": {"type": "string", "description": "Optional chain ID to inspect."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude repo_private and local_private chains."},
+                }
+            ),
+            handler=_tool_chain_status,
+        ),
+        McpToolSpec(
+            name="cns_followon_list",
+            tier="read",
+            effect_class="read",
+            description="List durable structured follow-ons and open decisions with untrusted-source fencing and PRIV-06 filtering.",
+            input_schema=_schema(
+                {
+                    "status": {
+                        "type": "string",
+                        "enum": ["open", "answered", "carded", "done", "deferred", "dropped", "all"],
+                        "description": "Filter by follow-on status (default: open).",
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["explicit", "implied", "bug", "decision", "all"],
+                        "description": "Filter by follow-on kind.",
+                    },
+                    "severity": {
+                        "type": "string",
+                        "enum": ["P0", "P1", "P2", "P3", "all"],
+                        "description": "Filter by severity.",
+                    },
+                    "epic": {"type": "string", "description": "Filter by source epic ID or path."},
+                    "chain": {"type": "string", "description": "Filter by source or unblocked chain ID."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Max entries to return (default: 50)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude repo_private and local_private follow-ons."},
+                }
+            ),
+            handler=_tool_followon_list,
+        ),
+        McpToolSpec(
+            name="cns_strategy_digest",
+            tier="read",
+            effect_class="read",
+            description="Generate a read-only, bounded-token $0 strategy digest across active epics, blockers, follow-ons, and chains (PRIV-06 safe).",
+            input_schema=_schema(
+                {
+                    "days": {"type": "integer", "minimum": 1, "maximum": 365, "description": "Lookback window in days (default: 1)."},
+                    "max_lines": {"type": "integer", "minimum": 20, "maximum": 500, "description": "Max markdown lines (default: 120)."},
+                    "max_tokens": {"type": "integer", "minimum": 200, "maximum": 8000, "description": "Max estimated tokens (default: 1500)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private epics, streams, chains, and follow-ons (default: true)."},
+                }
+            ),
+            handler=_tool_strategy_digest,
         ),
         # ---- Tier: inbox_intake (2 blind / creator-scoped intake tools) ----
         McpToolSpec(
@@ -9663,6 +9999,64 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["spec", "operation_id"],
             ),
             handler=_tool_openapi_call,
+        ),
+        McpToolSpec(
+            name="cns_followon_add",
+            tier="cos_write",
+            effect_class="change",
+            description="Record or deduplicate a structured follow-on (explicit, implied, bug, or decision) in the durable ledger.",
+            input_schema=_schema(
+                {
+                    "kind": {"type": "string", "enum": ["explicit", "implied", "bug", "decision"]},
+                    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "summary": {"type": "string", "maxLength": 1200},
+                    "severity": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+                    "recommendation": {"type": "string", "maxLength": 1200},
+                    "options": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+                    "source_epic": {"type": "string"},
+                    "source_card": {"type": "string"},
+                    "source_stream": {"type": "string"},
+                    "source_swarm": {"type": "string"},
+                    "source_chain": {"type": "string"},
+                    "source_run_id": {"type": "string"},
+                    "created_by": {"type": "string"},
+                    "visibility": {"type": "string", "enum": ["public", "repo_private", "local_private"]},
+                    "owns_paths": {"type": "array", "items": {"type": "string"}},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "unblocks_chain": {"type": "string"},
+                    "unblocks_stream": {"type": "string"},
+                },
+                required=["kind", "title"],
+            ),
+            handler=_tool_followon_add,
+        ),
+        McpToolSpec(
+            name="cns_followon_resolve",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Resolve, mark done, defer, or drop a non-decision follow-on over MCP. "
+                "Unconditionally refuses kind='decision' or chain/stream-unblocking items (HumanOnlyEscapeDenied)."
+            ),
+            input_schema=_schema(
+                {
+                    "followon_id": {"type": "string", "minLength": 1, "description": "Follow-on ID (e.g. FO-20261214-001)."},
+                    "action": {
+                        "type": "string",
+                        "enum": ["answer", "done", "defer", "drop"],
+                        "description": "Resolution action (default: answer).",
+                    },
+                    "resolution": {"type": "string", "description": "Resolution or reason text."},
+                    "answer": {"type": "string", "description": "Alias for resolution."},
+                    "reason": {"type": "string", "description": "Reason text for defer/drop."},
+                    "actor": {"type": "string", "description": "Resolving agent handle (cannot be a reserved human handle)."},
+                    "resolved_by": {"type": "string", "description": "Alias for actor (cannot be a reserved human handle)."},
+                    "record_decision": {"type": "boolean", "description": "Optionally record decision metadata into DECISIONS.md."},
+                    "epic": {"type": "string", "description": "Optional epic ID or path."},
+                },
+                required=["followon_id"],
+            ),
+            handler=_tool_followon_resolve,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(
@@ -10627,6 +11021,7 @@ __all__ = [
     "DEFAULT_PROTOCOL_VERSION",
     "EosMcpServer",
     "HUMAN_ONLY_ESCAPE_TOOLS",
+    "HumanOnlyEscapeDenied",
     "MCP_CLIENT_SPECS",
     "MCP_RESOURCE_GATE_VERDICTS",
     "McpClientSpec",
