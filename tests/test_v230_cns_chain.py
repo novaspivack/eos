@@ -690,9 +690,17 @@ def test_cancel_and_kill_switch_terminate_stubborn_pgids_and_pidlock_reuse_immun
     repo = _init_repo(tmp_path, "kill_repo")
     fake_bin = tmp_path / "kill_bin"
     fake_bin.mkdir()
+    ready_dir = tmp_path / "stubborn_ready"
+    ready_dir.mkdir()
     stubborn_cli = fake_bin / "opencode"
     stubborn_cli.write_text(
-        f"#!{sys.executable}\nimport signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nwhile True:\n    time.sleep(0.5)\n",
+        f"#!{sys.executable}\n"
+        "import os, pathlib, signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "cid = os.environ.get('CNS_CHAIN_ID', 'unknown')\n"
+        f"pathlib.Path({str(ready_dir)!r}, f'{{cid}}.ready').write_text('ready', encoding='utf-8')\n"
+        "while True:\n"
+        "    time.sleep(0.5)\n",
         encoding="utf-8",
     )
     stubborn_cli.chmod(0o755)
@@ -716,15 +724,16 @@ def test_cancel_and_kill_switch_terminate_stubborn_pgids_and_pidlock_reuse_immun
     start1 = cns_chain.start_chain(repo, "cancel-demo", approve_sha=p1["manifest_sha256"], watch=False)
     pid1 = start1["launched"][0]["pid"]
 
-    # Wait briefly until trampoline acquires .pidlock
-    deadline = time.monotonic() + 3.0
+    # Wait until trampoline holds .pidlock AND stubborn child has installed SIG_IGN (no pre-launch race)
+    deadline = time.monotonic() + 12.0
     active1: list[dict[str, Any]] = []
+    ready1 = ready_dir / "cancel-demo.ready"
     while time.monotonic() < deadline:
         active1 = cns_chain.collect_active_chain_pgids(repo)
-        if active1 and active1[0]["pidlock_held"]:
+        if active1 and active1[0]["pidlock_held"] and ready1.is_file():
             break
         time.sleep(0.03)
-    assert active1 and active1[0]["pidlock_held"] is True
+    assert active1 and active1[0]["pidlock_held"] is True and ready1.is_file()
 
     t0 = time.monotonic()
     cres = cns_chain.cancel_chain(repo, "cancel-demo", reason="User abort", grace_seconds=0.3)
@@ -751,12 +760,15 @@ def test_cancel_and_kill_switch_terminate_stubborn_pgids_and_pidlock_reuse_immun
     start2 = cns_chain.start_chain(repo, "ks-demo", approve_sha=p2["manifest_sha256"], watch=False)
     pid2 = start2["launched"][0]["pid"]
 
-    deadline = time.monotonic() + 3.0
+    deadline = time.monotonic() + 12.0
+    act2: list[dict[str, Any]] = []
+    ready2 = ready_dir / "ks-demo.ready"
     while time.monotonic() < deadline:
         act2 = [a for a in cns_chain.collect_active_chain_pgids(repo) if a["chain_id"] == "ks-demo"]
-        if act2 and act2[0]["pidlock_held"]:
+        if act2 and act2[0]["pidlock_held"] and ready2.is_file():
             break
         time.sleep(0.03)
+    assert act2 and act2[0]["pidlock_held"] is True and ready2.is_file()
 
     t0 = time.monotonic()
     ks = cns_board.trigger_kill_switch(repo, actor="owner", reason="Emergency stop", grace_seconds=0.3)
