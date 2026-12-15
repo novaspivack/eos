@@ -8,18 +8,18 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **8** | **0** | **0** | **0** | **0** | **0** | **0** | **8** |
+| **Total** | **3** | **2** | **0** | **3** | **0** | **0** | **0** | **8** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS | 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS: 0 of 2 done | — | — | S1-01, S2-01 |
-| 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY | 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY: 0 of 3 done | — | — | S1-02, S2-01, S2-02 |
-| 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST | 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST: 0 of 2 done | — | — | S1-03, S2-01 |
+| 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS | 046_001_CHN_SINGLE_ORCHESTRATOR_CHAINS: 1 of 2 done | — | — | S1-01, S2-01 |
+| 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY | 046_002_CHN_FOLLOWON_LEDGER_AND_PARITY: 1 of 3 done | — | — | S1-02, S2-01, S2-02 |
+| 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST | 046_003_CHN_VERTICAL_BLUEPRINTS_AND_STRATEGY_DIGEST: 1 of 2 done | — | — | S1-03, S2-01 |
 | 046_004_CHN_FORMAL_DOCS_AND_RELEASE_GATE | 046_004_CHN_FORMAL_DOCS_AND_RELEASE_GATE: 0 of 3 done | — | — | S3-01, S3-02, S3-03 |
 
 ## Cards
@@ -28,16 +28,16 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Implement single-orchestrator background chain engine and $0 OS sidecar (cns_chain.py + cns_service.py) | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Implement durable structured follow-on ledger and Autopilot v2 bounded consumer (cns_followon.py) | todo | — | — | — | — | — |
-| [S1-03](../work/S1-03.md) | Add 5 vertical starter blueprints, read-only strategy digest (cns digest --strategy), and v2.3.0 polish | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Implement single-orchestrator background chain engine and $0 OS sidecar (cns_chain.py + cns_service.py) | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Implement durable structured follow-on ledger and Autopilot v2 bounded consumer (cns_followon.py) | done | — | — | — | — | — |
+| [S1-03](../work/S1-03.md) | Add 5 vertical starter blueprints, read-only strategy digest (cns digest --strategy), and v2.3.0 polish | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools | todo | — | — | — | — | S1-01, S1-02, S1-03 |
-| [S2-02](../work/S2-02.md) | Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity | todo | — | — | — | — | S1-01, S1-02 |
+| [S2-01](../work/S2-01.md) | Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools | in_progress | — | — | — | — | S1-01, S1-02, S1-03 |
+| [S2-02](../work/S2-02.md) | Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity | in_progress | — | — | — | — | S1-01, S1-02 |
 
 ### S3
 

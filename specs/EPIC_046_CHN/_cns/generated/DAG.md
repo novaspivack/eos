@@ -4,17 +4,12 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Implement single-orchestrator background chain engine and $0 OS sidecar (cns_chain.py + cns_service.py)
-- [S1-02](../work/S1-02.md) — Implement durable structured follow-on ledger and Autopilot v2 bounded consumer (cns_followon.py)
-- [S1-03](../work/S1-03.md) — Add 5 vertical starter blueprints, read-only strategy digest (cns digest --strategy), and v2.3.0 polish
+_None._
 
 ## In progress
 
-_None._
+- [S2-01](../work/S2-01.md) — Wire cns chain, cns followon, and cns digest --strategy CLI subcommands and least-privilege MCP tools
+- [S2-02](../work/S2-02.md) — Build 14-locale Web Dashboard Chains & Follow-Ons cockpit with full Chat/Dashboard parity
 
 ## Blocked
 
@@ -26,7 +21,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+4 cards: S2-01 (in_progress) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -36,25 +31,15 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Implement single-orchestrator background chain engine and $…"]:::todo
-    S1_02["S1-02 · Implement durable structured follow-on ledger and Autopilot…"]:::todo
-    S1_03["S1-03 · Add 5 vertical starter blueprints, read-only strategy diges…"]:::todo
-  end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Wire cns chain, cns followon, and cns digest --strategy CLI…"]:::todo
-    S2_02["S2-02 · Build 14-locale Web Dashboard Chains & Follow-Ons cockpit w…"]:::todo
+    S2_01["S2-01 · Wire cns chain, cns followon, and cns digest --strategy CLI…"]:::in_progress
+    S2_02["S2-02 · Build 14-locale Web Dashboard Chains & Follow-Ons cockpit w…"]:::in_progress
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Add Lean 4 gate proofs (#68/#69), TLA+ concurrency model (#…"]:::todo
     S3_02["S3-02 · Sync v2.3.0 versions, handbooks, Assistant Knowledge, plugi…"]:::todo
     S3_03["S3-03 · Execute Stranger E2E, Cross-Seam Hunt, Cold @verifier, Live…"]:::todo
   end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01
   S2_01 --> S3_02
