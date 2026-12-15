@@ -28,6 +28,16 @@ _MAX_INJECTED_DIRECTIVES = 5
 _MAX_BODY_CHARS = 500
 _MAX_AMBIENT_RADAR_CHARS = 450
 _DEFAULT_AMBIENT_TTL_SECONDS = 900
+_DEFAULT_PRESENCE_TTL_SECONDS = 1800
+_MAX_SWEEP_BYTES = 65536
+
+_HOOKS_DIR = str(Path(__file__).resolve().parent)
+if _HOOKS_DIR not in sys.path:
+    sys.path.insert(0, _HOOKS_DIR)
+try:
+    import cns_followon_harvest as _harvest_mod
+except ImportError:
+    _harvest_mod = None  # type: ignore[assignment]
 
 _SESSION_ENV_KEYS: tuple[str, ...] = (
     "CNS_SESSION_ID",
@@ -437,6 +447,53 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+def _parse_iso_ts(raw_val: Any) -> float:
+    if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+        return float(raw_val)
+    if not isinstance(raw_val, str) or not raw_val.strip():
+        return 0.0
+    txt = raw_val.strip()
+    if txt.endswith("Z"):
+        txt = txt[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(txt)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _load_active_presence(repo_root: Path, bdir: Path, now: float) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    pres_path = bdir / "presence.json"
+    if not pres_path.is_file():
+        legacy_pres = repo_root / ".eos-board" / "presence.json"
+        if legacy_pres.is_file():
+            pres_path = legacy_pres
+    doc = _safe_load_json_dict(pres_path)
+    sessions = doc.get("sessions") if isinstance(doc.get("sessions"), dict) else {}
+    by_sid: dict[str, dict[str, Any]] = {}
+    by_agent: dict[str, dict[str, Any]] = {}
+    for rec in sessions.values():
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get("status") or "").strip().lower() != "active":
+            continue
+        ttl = float(rec.get("ttl_seconds") or _DEFAULT_PRESENCE_TTL_SECONDS)
+        if ttl <= 0:
+            continue
+        last_seen_ts = _parse_iso_ts(rec.get("last_seen"))
+        if last_seen_ts <= 0 or (now - last_seen_ts) > ttl:
+            continue
+        sid = str(rec.get("session_id") or "").strip()
+        agent = str(rec.get("agent") or "").strip()
+        if sid:
+            by_sid[sid] = rec
+        if agent:
+            by_agent[agent.lower()] = rec
+    return by_sid, by_agent
+
+
 def _ambient_heartbeat_and_inspect(
     repo_root: Path,
     *,
@@ -514,6 +571,7 @@ def _ambient_heartbeat_and_inspect(
         doc["conflicts"] = conflicts
         doc["updated_at"] = now_iso
         _atomic_write_json(amb_path, doc)
+        pres_by_sid, pres_by_agent = _load_active_presence(repo_root, bdir, now)
 
     peers = [
         v
@@ -544,21 +602,47 @@ def _ambient_heartbeat_and_inspect(
 
     parts: list[str] = []
     if peers:
+        running_count = 0
+        editing_count = 0
         peer_bits: list[str] = []
-        for p in peers[:3]:
-            label = str(p.get("agent") or p.get("session_id") or "peer")
-            ptool = str(p.get("tool") or "").strip()
-            tag = f"{label}({ptool})" if ptool else label
-            ppaths = [str(x) for x in (p.get("paths") or []) if str(x)]
-            if ppaths:
-                shown = ",".join(ppaths[:2])
-                if len(ppaths) > 2:
-                    shown += f"+{len(ppaths) - 2}"
-                peer_bits.append(f"{tag}:[{shown}]")
+        for idx_p, p in enumerate(peers):
+            p_sid = str(p.get("session_id") or "").strip()
+            p_agent = str(p.get("agent") or "").strip()
+            pres_rec = pres_by_sid.get(p_sid) if p_sid else None
+            if pres_rec is None and p_agent:
+                cand_pres = pres_by_agent.get(p_agent.lower())
+                if cand_pres is not None:
+                    cand_sid = str(cand_pres.get("session_id") or "").strip()
+                    if not cand_sid or cand_sid == p_sid:
+                        pres_rec = cand_pres
+
+            lease_rec = leases.get(p_sid) if isinstance(leases.get(p_sid), dict) else {}
+            lease_paths = [str(x) for x in (lease_rec.get("paths") or p.get("paths") or []) if str(x)]
+
+            if pres_rec is not None:
+                running_count += 1
+                card = str(pres_rec.get("card") or "").strip()
+                state_tag = f"[running:{card}]" if card else "[running]"
+            elif lease_paths:
+                editing_count += 1
+                shown = ",".join(lease_paths[:2])
+                if len(lease_paths) > 2:
+                    shown += f"+{len(lease_paths) - 2}"
+                state_tag = f"[editing:{shown}]"
             else:
-                peer_bits.append(tag)
+                state_tag = "[idle]"
+
+            if idx_p < 3:
+                label = p_agent or p_sid or "peer"
+                ptool = str(p.get("tool") or "").strip()
+                tag = f"{label}({ptool})" if ptool else label
+                peer_bits.append(f"{tag}:{state_tag}")
+
         extra = f" +{len(peers) - 3} more" if len(peers) > 3 else ""
-        parts.append(f"Peers({len(peers)}): {'; '.join(peer_bits)}{extra}")
+        parts.append(
+            f"Peers({len(peers)}): {'; '.join(peer_bits)}{extra} "
+            f"({running_count} running, {editing_count} editing)"
+        )
 
     for c in escalated[:2]:
         cid = str(c.get("conflict_id") or "CONFLICT")
@@ -587,11 +671,149 @@ def _ambient_heartbeat_and_inspect(
     return radar, new_resolved_keys
 
 
-def _state_file_path(conversation_id: str) -> Path:
+def _plugin_state_base_dir() -> Path:
     plugin_data = os.environ.get("PLUGIN_DATA", "").strip()
-    base = Path(plugin_data).expanduser() if plugin_data else (Path(tempfile.gettempdir()) / "cns_board_poll")
-    safe_conv = re.sub(r"[^A-Za-z0-9._-]+", "_", conversation_id).strip("._-")[:64] or "default"
-    return base / f"seen_{safe_conv}.json"
+    return Path(plugin_data).expanduser() if plugin_data else (Path(tempfile.gettempdir()) / "cns_board_poll")
+
+
+def _safe_conv_slug(conversation_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", conversation_id).strip("._-")[:64] or "default"
+
+
+def _state_file_path(conversation_id: str) -> Path:
+    return _plugin_state_base_dir() / f"seen_{_safe_conv_slug(conversation_id)}.json"
+
+
+def _harvest_cursor_path(conversation_id: str) -> Path:
+    return _plugin_state_base_dir() / f"harvest_cursor_{_safe_conv_slug(conversation_id)}.json"
+
+
+def _resolve_transcript_path(payload: dict[str, Any]) -> Path | None:
+    tx_raw = payload.get("transcriptPath") or payload.get("transcript_path")
+    if isinstance(tx_raw, str) and tx_raw.strip():
+        try:
+            cand = Path(tx_raw.strip()).expanduser()
+            if cand.is_file() and not cand.is_symlink():
+                return cand
+        except OSError:
+            return None
+        return None
+
+    conv_id = str(
+        os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+        or payload.get("conversationId")
+        or payload.get("conversation_id")
+        or ""
+    ).strip()
+    if conv_id and conv_id != "default" and "/" not in conv_id and "\\" not in conv_id and ".." not in conv_id:
+        try:
+            cand = Path.home() / ".gemini" / "antigravity" / "brain" / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+            if cand.is_file() and not cand.is_symlink():
+                return cand
+        except OSError:
+            return None
+    return None
+
+
+def _sweep_transcript_incremental(
+    repo_root: Path,
+    payload: dict[str, Any],
+    *,
+    session_id: str,
+    agent: str,
+) -> None:
+    if _harvest_mod is None:
+        return
+    try:
+        tx_path = _resolve_transcript_path(payload)
+        if tx_path is None:
+            return
+        st = tx_path.stat()
+        cursor_path = _harvest_cursor_path(session_id)
+        cursor_doc = _safe_load_json_dict(cursor_path)
+        tx_key = str(tx_path)
+        if (
+            cursor_doc.get("path") == tx_key
+            and cursor_doc.get("inode") == st.st_ino
+            and st.st_size >= int(cursor_doc.get("offset") or 0)
+        ):
+            offset = int(cursor_doc.get("offset") or 0)
+        else:
+            offset = 0
+
+        if st.st_size <= offset:
+            return
+
+        with tx_path.open("rb") as fh:
+            fh.seek(offset)
+            chunk = fh.read(_MAX_SWEEP_BYTES)
+
+        if not chunk:
+            return
+        if offset + len(chunk) < st.st_size:
+            last_nl = chunk.rfind(b"\n")
+            if last_nl != -1:
+                chunk = chunk[: last_nl + 1]
+
+        new_offset = offset + len(chunk)
+        _atomic_write_json(
+            cursor_path,
+            {
+                "path": tx_key,
+                "offset": new_offset,
+                "inode": st.st_ino,
+                "size": st.st_size,
+            },
+        )
+
+        chunk_text = chunk.decode("utf-8", errors="replace")
+        assistant_text = _harvest_mod._extract_assistant_text_from_transcript_chunk(
+            chunk_text,
+            last_only=False,
+        )
+        if not assistant_text.strip():
+            return
+        extracted = _harvest_mod.extract_followons_from_text(assistant_text)
+        if extracted:
+            _harvest_mod._auto_harvest_items(
+                repo_root,
+                extracted,
+                session_id=session_id,
+                agent=agent,
+            )
+    except Exception:
+        return
+
+
+def _inspect_followon_radar(repo_root: Path) -> str:
+    try:
+        fo_path = repo_root / ".cns-board" / "followons.json"
+        if not fo_path.is_file():
+            legacy_fo = repo_root / ".eos-board" / "followons.json"
+            if legacy_fo.is_file():
+                fo_path = legacy_fo
+        if not fo_path.is_file() or fo_path.is_symlink():
+            return ""
+        doc = _safe_load_json_dict(fo_path)
+        items = doc.get("items")
+        if not isinstance(items, list) or not items:
+            return ""
+        open_count = 0
+        high_count = 0
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            if str(it.get("status") or "open").strip().lower() != "open":
+                continue
+            open_count += 1
+            sev = str(it.get("severity") or "P2").strip().upper()
+            if sev in ("P0", "P1", "HIGH", "CRITICAL"):
+                high_count += 1
+        if open_count <= 0:
+            return ""
+        return f"[CNS FOLLOW-ONS] open={open_count} (high={high_count})"
+    except Exception:
+        return ""
 
 
 def _load_seen_ids(path: Path) -> list[str]:
@@ -631,10 +853,13 @@ def _format_system_message(
     *,
     board_dir_name: str = ".cns-board",
     ambient_radars: list[str] | None = None,
+    followon_radars: list[str] | None = None,
 ) -> str:
     sections: list[str] = []
     if ambient_radars:
         sections.extend(ambient_radars)
+    if followon_radars:
+        sections.extend(followon_radars)
 
     if directives:
         shown = directives[-_MAX_INJECTED_DIRECTIVES:]
@@ -720,6 +945,20 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
         except OSError:
             pass
 
+    if cns_roots:
+        _sweep_transcript_incremental(
+            cns_roots[0],
+            payload,
+            session_id=session_id,
+            agent=agent,
+        )
+
+    followon_radars: list[str] = []
+    for cns_root in cns_roots:
+        fo_line = _inspect_followon_radar(cns_root)
+        if fo_line and fo_line not in followon_radars:
+            followon_radars.append(fo_line)
+
     gov_by_root: dict[Path, tuple[bool, list[dict[str, Any]], dict[str, Any]]] = {}
     for rr in repo_roots:
         gov_by_root[rr] = _is_governance_or_decision_active(rr)
@@ -765,7 +1004,7 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
             )
 
     new_directives = [m for m in unread_directives if str(m.get("id") or "") not in seen_set]
-    if not new_directives and not ambient_radars:
+    if not new_directives and not ambient_radars and not followon_radars:
         return {}
 
     updated_seen = list(seen_ids)
@@ -790,6 +1029,7 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
                         new_directives,
                         board_dir_name=board_label,
                         ambient_radars=ambient_radars,
+                        followon_radars=followon_radars,
                     ),
                 }
             }

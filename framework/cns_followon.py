@@ -196,6 +196,62 @@ _FENCE_BLOCK_RE = re.compile(
     r"(?:```|~~~)[ \t]*cns-followons[ \t]*\r?\n(.*?)\r?\n[ \t]*(?:```|~~~)",
     re.DOTALL | re.IGNORECASE,
 )
+_FENCE_LINE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+_HEADING_LINE_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*$")
+_FOLLOWON_SECTION_HEADING_RE = re.compile(
+    r"^follow-?on\s+tasks(?:\s*\([^)]*\))?(?:\s*[:\u2014\u2013-].*)?$",
+    re.IGNORECASE,
+)
+_BULLET_LINE_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+(.*)$")
+_FILED_ID_TOKEN = r"(?:FO-\d{8}-\d+|INB-\d+|BUG-\d+|RDM-\d+|S\d+-\d+)"
+_LEADING_FO_ID_RE = re.compile(
+    r"^(?:[\[(]|\*\*|\([a-z0-9]+\)\s*)*\s*FO-\d{8}-\d+\b",
+    re.IGNORECASE,
+)
+_LEADING_CARD_ID_RE = re.compile(
+    r"^(?:\*\*|\[)?(?:INB-\d+|BUG-\d+|RDM-\d+|S\d+-\d+)(?:\]|\*\*)?\s*[:\u2014\u2013-]",
+    re.IGNORECASE,
+)
+_FILED_REF_RE = re.compile(
+    rf"(?:\([^)]*\b(?:filed|carded|logged|tracked|promoted)\b[^)]*\b{_FILED_ID_TOKEN}\b[^)]*\)"
+    rf"|\b(?:filed|carded|logged|tracked)\s+(?:as|in|under)\s+(?:[A-Za-z0-9_-]+/)?{_FILED_ID_TOKEN}\b"
+    rf"|\bpromoted\s+to\s+(?:[A-Za-z0-9_-]+/)?{_FILED_ID_TOKEN}\b"
+    rf"|\(\s*FO-\d{{8}}-\d+\s*\))",
+    re.IGNORECASE,
+)
+_BOLD_COLON_OUTSIDE_RE = re.compile(r"^\*\*([^*]{1,64}?)\*\*\s*:\s*(.+)$")
+_BOLD_COLON_INSIDE_RE = re.compile(r"^\*\*([^*]{1,64}?):\*\*\s*(.+)$")
+_LABEL_PREFIX_RE = re.compile(
+    r"^(?:optional(?:\b.*)?|explicit(?:\b.*)?|implied(?:\b.*)?|bugs?(?:\b.*)?|"
+    r"pre-existing(?:\s+bug)?(?:\b.*)?|decisions?(?:\b.*)?|open\s+decisions?(?:\b.*)?|"
+    r"follow-?ons?(?:\b.*)?|follow-?ups?(?:\b.*)?|actions?(?:\b.*)?|ripples?(?:\b.*)?|"
+    r"notes?(?:\b.*)?|next(?:\b.*)?|recommended(?:\b.*)?|tier\s*\d(?:\b.*)?|"
+    r"p[0-3]|[a-z]|\([a-z0-9]+\))$",
+    re.IGNORECASE,
+)
+_BRACKET_KIND_RE = re.compile(r"^\[(explicit|implied|bug|decision|p[0-3])\]\s*(.+)$", re.IGNORECASE)
+_PLAIN_KIND_COLON_RE = re.compile(
+    r"^(explicit|implied|bug|pre-existing\s+bug|decision|optional(?:\s+follow-?up)?)\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
+_SEVERITY_TAG_RE = re.compile(r"^[\[(](P[0-3])[\])]\s*(.+)$", re.IGNORECASE)
+_NOOP_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"^none(?:\s*[\u2014\u2013.,:(]|\s+-\s+|\s+(?:checked|found|needed|identified|required|applicable|at this time|yet|so far)\b|$)",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^n/?a(?:\s*[\u2014\u2013.,:(]|\s+-\s+|$)", re.IGNORECASE),
+    re.compile(
+        r"^no\s+(?:explicit\s+|implied\s+|further\s+|remaining\s+|additional\s+|new\s+)?follow-?ons?"
+        r"(?:\s+(?:tasks?|items?|actions?))?(?:\s+(?:found|needed|required|identified|to report))?\.?$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^no\s+(?:further\s+|remaining\s+|additional\s+)?(?:tasks?|items?|actions?)(?:\s+(?:found|needed|required))?\.?$",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^nothing(?:\s+(?:further|remaining|left|to\s+follow\s+up))?\.?$", re.IGNORECASE),
+)
 _HOME_TAIL_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+)(?=/|\b|$)")
 _INPROC_LOCKS_GUARD = threading.Lock()
 _INPROC_LOCKS: dict[str, threading.Lock] = {}
@@ -1078,19 +1134,7 @@ def add_followon(
         }
 
 
-def extract_followons_from_stdout(
-    text: str,
-    max_bytes: int = DEFAULT_EXTRACT_MAX_BYTES,
-) -> list[dict[str, Any]]:
-    """Extract structured follow-on objects from fenced ``cns-followons`` blocks in bounded stdout tail."""
-    if not text:
-        return []
-    raw_str = str(text)
-    cap_bytes = max(1, int(max_bytes))
-    encoded = raw_str.encode("utf-8", errors="ignore")
-    if len(encoded) > cap_bytes:
-        raw_str = encoded[-cap_bytes:].decode("utf-8", errors="ignore")
-
+def _extract_fenced_followons(raw_str: str) -> list[dict[str, Any]]:
     extracted: list[dict[str, Any]] = []
     for match in _FENCE_BLOCK_RE.finditer(raw_str):
         block = match.group(1).strip()
@@ -1113,6 +1157,550 @@ def extract_followons_from_stdout(
             else:
                 extracted.append(dict(parsed))
     return extracted
+
+
+def extract_followons_from_stdout(
+    text: str,
+    max_bytes: int = DEFAULT_EXTRACT_MAX_BYTES,
+) -> list[dict[str, Any]]:
+    """Extract structured follow-on objects from fenced ``cns-followons`` blocks in bounded stdout tail."""
+    if not text:
+        return []
+    raw_str = str(text)
+    cap_bytes = max(1, int(max_bytes))
+    encoded = raw_str.encode("utf-8", errors="ignore")
+    if len(encoded) > cap_bytes:
+        raw_str = encoded[-cap_bytes:].decode("utf-8", errors="ignore")
+    return _extract_fenced_followons(raw_str)
+
+
+def _infer_kind_from_label(label: str) -> str | None:
+    low = label.strip().lower()
+    if not low:
+        return None
+    if any(tok in low for tok in ("bug", "defect", "regression")):
+        return "bug"
+    if "decision" in low:
+        return "decision"
+    if "explicit" in low:
+        return "explicit"
+    if "implied" in low:
+        return "implied"
+    return None
+
+
+def _is_noop_followon_text(text: str) -> bool:
+    clean = " ".join(str(text or "").strip().split())
+    if not clean:
+        return True
+    return any(pat.match(clean) for pat in _NOOP_PATTERNS)
+
+
+def _is_already_filed_bullet(raw: str) -> bool:
+    s = str(raw or "").strip()
+    if not s:
+        return True
+    if _LEADING_FO_ID_RE.match(s) or _LEADING_CARD_ID_RE.match(s):
+        return True
+    return bool(_FILED_REF_RE.search(s))
+
+
+def _parse_markdown_followon_bullet(
+    raw_text: str,
+    extra_lines: Sequence[str] = (),
+    *,
+    section_kind_hint: str | None = None,
+) -> dict[str, Any] | None:
+    text = str(raw_text or "").strip()
+    if not text:
+        return None
+    if re.match(r"^\[[xX]\]\s+", text):
+        return None
+    text = re.sub(r"^\[ \]\s+", "", text).strip()
+    if _is_already_filed_bullet(text):
+        return None
+
+    # Strip leading sub-item markers like (a), (b), (1).
+    text = re.sub(r"^\([a-z0-9]{1,3}\)\s+", "", text, flags=re.IGNORECASE).strip()
+
+    inferred_kind: str | None = section_kind_hint
+    inferred_sev = "P2"
+
+    for _ in range(4):
+        if not text:
+            break
+        m_sub = re.match(r"^\*\*\([a-z0-9]{1,3}\)\*\*\s*(.+)$", text, flags=re.IGNORECASE)
+        if m_sub:
+            text = m_sub.group(1).strip()
+            continue
+
+        m_sev = _SEVERITY_TAG_RE.match(text)
+        if m_sev:
+            inferred_sev = m_sev.group(1).upper()
+            text = m_sev.group(2).strip()
+            continue
+
+        m_brk = _BRACKET_KIND_RE.match(text)
+        if m_brk:
+            tok = m_brk.group(1).lower()
+            if tok.startswith("p"):
+                inferred_sev = tok.upper()
+            else:
+                inferred_kind = tok
+            text = m_brk.group(2).strip()
+            continue
+
+        m_bold = _BOLD_COLON_INSIDE_RE.match(text) or _BOLD_COLON_OUTSIDE_RE.match(text)
+        if m_bold:
+            label = m_bold.group(1).strip()
+            rest = m_bold.group(2).strip()
+            lbl_kind = _infer_kind_from_label(label)
+            if lbl_kind is not None and inferred_kind is None:
+                inferred_kind = lbl_kind
+            if _LABEL_PREFIX_RE.match(label):
+                text = rest
+                continue
+            text = f"{label}: {rest}"
+            break
+
+        m_plain = _PLAIN_KIND_COLON_RE.match(text)
+        if m_plain:
+            lbl_kind = _infer_kind_from_label(m_plain.group(1))
+            if lbl_kind is not None and inferred_kind is None:
+                inferred_kind = lbl_kind
+            text = m_plain.group(2).strip()
+            continue
+
+        break
+
+    # Unwrap pure outer **bold** if entire title was bolded.
+    if text.startswith("**") and text.endswith("**") and text.count("**") == 2:
+        text = text[2:-2].strip()
+
+    if text.endswith(":") and "://" not in text[-6:]:
+        text = text[:-1].strip()
+
+    if _is_already_filed_bullet(text) or _is_noop_followon_text(text):
+        return None
+
+    if inferred_kind is None:
+        low_title = text.lower()
+        if re.search(r"\b(?:pre-existing\s+bug|bug\s+fix)\b", low_title) or re.match(
+            r"^(?:fix\s+bug|bug\b|regression\s*:)", low_title
+        ):
+            inferred_kind = "bug"
+        elif re.match(r"^(?:decide|decision|choose\s+whether)\b", low_title):
+            inferred_kind = "decision"
+        else:
+            inferred_kind = "implied"
+
+    summary_lines = [ln.strip() for ln in extra_lines if ln and ln.strip() and not _is_already_filed_bullet(ln)]
+    summary = "\n".join(summary_lines).strip()
+    return {
+        "kind": inferred_kind,
+        "severity": inferred_sev,
+        "title": text,
+        "summary": summary,
+    }
+
+
+def extract_followons_from_text(text: str) -> list[dict[str, Any]]:
+    """Extract follow-ons from fenced ``cns-followons`` blocks and markdown ``## Follow-on tasks`` sections."""
+    if not text:
+        return []
+    raw_str = str(text)
+    items: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+
+    for entry in _extract_fenced_followons(raw_str):
+        raw_title = str(entry.get("title") or entry.get("text") or "").strip()
+        if not raw_title or _is_noop_followon_text(raw_title):
+            continue
+        raw_kind = str(entry.get("kind") or "implied").strip().lower()
+        norm_kind = raw_kind if raw_kind in FOLLOWON_KINDS else "implied"
+        raw_sev = str(entry.get("severity") or "P2").strip().upper()
+        norm_sev = raw_sev if raw_sev in FOLLOWON_SEVERITIES else "P2"
+        clean_entry = dict(entry)
+        clean_entry["kind"] = norm_kind
+        clean_entry["severity"] = norm_sev
+        clean_entry["title"] = raw_title
+        norm_key = " ".join(raw_title.lower().split())
+        if norm_key not in seen_titles:
+            seen_titles.add(norm_key)
+            items.append(clean_entry)
+
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    in_section = False
+    section_level = 0
+    section_kind_hint: str | None = None
+    base_indent: int | None = None
+    current_bullet: dict[str, Any] | None = None
+
+    def _flush_bullet() -> None:
+        nonlocal current_bullet
+        if current_bullet is None:
+            return
+        parsed = _parse_markdown_followon_bullet(
+            current_bullet["raw"],
+            current_bullet["extra"],
+            section_kind_hint=current_bullet["hint"],
+        )
+        current_bullet = None
+        if parsed is None:
+            return
+        norm_key = " ".join(parsed["title"].lower().split())
+        if norm_key and norm_key not in seen_titles:
+            seen_titles.add(norm_key)
+            items.append(parsed)
+
+    for line in raw_str.splitlines():
+        fm = _FENCE_LINE_RE.match(line)
+        if fm:
+            marker = fm.group(1)
+            trailing = fm.group(2).strip()
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+                continue
+            if marker[0] == fence_char and len(marker) >= fence_len and not trailing:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+                continue
+        if in_fence:
+            continue
+
+        hm = _HEADING_LINE_RE.match(line)
+        if hm:
+            level = len(hm.group(1))
+            htext = hm.group(2).strip()
+            if _FOLLOWON_SECTION_HEADING_RE.match(htext):
+                _flush_bullet()
+                in_section = True
+                section_level = level
+                section_kind_hint = None
+                base_indent = None
+                continue
+            if in_section:
+                _flush_bullet()
+                if level <= section_level:
+                    in_section = False
+                    section_level = 0
+                    section_kind_hint = None
+                    base_indent = None
+                else:
+                    section_kind_hint = _infer_kind_from_label(htext)
+                    base_indent = None
+            continue
+
+        if not in_section:
+            continue
+
+        bm = _BULLET_LINE_RE.match(line)
+        if bm:
+            indent = len(bm.group(1).expandtabs(2))
+            body = bm.group(2)
+            if base_indent is None:
+                base_indent = indent
+            if indent <= base_indent + 1:
+                _flush_bullet()
+                current_bullet = {
+                    "raw": body,
+                    "extra": [],
+                    "hint": section_kind_hint,
+                }
+            elif current_bullet is not None:
+                sub_clean = body.strip()
+                if sub_clean:
+                    current_bullet["extra"].append(sub_clean)
+            continue
+
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        if current_bullet is not None:
+            if line.startswith((" ", "\t")):
+                current_bullet["extra"].append(stripped)
+            else:
+                _flush_bullet()
+
+    _flush_bullet()
+    return items
+
+
+def compute_harvest_key(source_session: str, title: str) -> str:
+    """Return deterministic 24-hex SHA-256 harvest fingerprint for ``(source_session, normalized_title)``."""
+    clean_session = str(source_session or "").strip()
+    norm_title = " ".join(str(title or "").lower().split())
+    return hashlib.sha256(f"{clean_session}|{norm_title}".encode("utf-8")).hexdigest()[:24]
+
+
+def harvest_followons_from_text(
+    repo_root: Path | str,
+    text: str,
+    *,
+    source_session: str = "",
+    source_agent: str = "",
+    source_epic: str | None = None,
+    source_card: str | None = None,
+    source_stream: str | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Extract and idempotently ingest follow-on tasks from interactive chat/transcript text."""
+    extracted = extract_followons_from_text(text)
+    if not extracted:
+        return {"ok": True, "added": 0, "skipped_duplicate": 0, "items": []}
+
+    root = _resolve_root(repo_root)
+    clean_session = _scrub_text(source_session, max_chars=128, single_line=True)
+    clean_agent = _scrub_text(source_agent or "harvester", max_chars=128, single_line=True) or "harvester"
+    clean_src_epic = _scrub_text(source_epic or "", max_chars=128, single_line=True)
+    clean_src_card = _scrub_text(source_card or "", max_chars=64, single_line=True)
+    clean_src_stream = _scrub_text(source_stream or "", max_chars=128, single_line=True)
+
+    now_dt = (
+        datetime.fromtimestamp(float(now_ts), tz=timezone.utc)
+        if now_ts is not None
+        else _utc_now()
+    )
+    now_iso = _utc_iso(now_dt)
+    cfg = _load_repo_cfg_safe(root)
+
+    added_items: list[dict[str, Any]] = []
+    skipped_duplicate = 0
+    overflow_alert: str | None = None
+
+    with followon_lock(root):
+        ledger = _load_ledger_unlocked(root)
+        items = ledger["items"]
+        existing_harvest_keys = {
+            str(it.get("harvest_key") or "").strip()
+            for it in items
+            if str(it.get("harvest_key") or "").strip()
+        }
+        existing_open_fps = {
+            str(it.get("dedup_fingerprint") or "").strip()
+            for it in items
+            if str(it.get("status") or "open") == "open"
+            and str(it.get("dedup_fingerprint") or "").strip()
+        }
+        open_count = sum(1 for it in items if str(it.get("status") or "open") == "open")
+        dirty = False
+
+        for raw in extracted:
+            raw_kind = str(raw.get("kind") or "implied").strip().lower()
+            norm_kind = raw_kind if raw_kind in FOLLOWON_KINDS else "implied"
+            raw_sev = str(raw.get("severity") or "P2").strip().upper()
+            norm_sev = raw_sev if raw_sev in FOLLOWON_SEVERITIES else "P2"
+
+            clean_title = _scrub_text(raw.get("title"), max_chars=MAX_TITLE_CHARS, single_line=True)
+            if not clean_title:
+                continue
+
+            harvest_key = compute_harvest_key(clean_session, clean_title)
+            if harvest_key in existing_harvest_keys:
+                skipped_duplicate += 1
+                continue
+
+            clean_summary = _scrub_text(raw.get("summary"), max_chars=MAX_TEXT_CHARS, single_line=False)
+            clean_rec = _scrub_text(raw.get("recommendation"), max_chars=MAX_TEXT_CHARS, single_line=False)
+            clean_opts = _normalize_str_seq(raw.get("options"), max_items=MAX_OPTIONS, max_chars=MAX_OPTION_CHARS)
+            clean_tags = _normalize_str_seq(raw.get("tags"), max_items=24, max_chars=64)
+            clean_owns = _normalize_owns_paths(raw.get("owns_paths"))
+
+            fingerprint = _compute_dedup_fingerprint(
+                kind=norm_kind,
+                title=clean_title,
+                source_epic=clean_src_epic,
+                source_card=clean_src_card,
+                source_stream=clean_src_stream,
+                source_chain="",
+                unblocks_chain="",
+                unblocks_stream="",
+                owns_paths=clean_owns,
+            )
+            if fingerprint in existing_open_fps:
+                skipped_duplicate += 1
+                continue
+
+            if open_count >= MAX_OPEN_ENTRIES:
+                overflow_alert = (
+                    f"Follow-on ledger open entry cap ({MAX_OPEN_ENTRIES}) reached; "
+                    "resolve, promote, defer, or drop open items before adding new entries."
+                )
+                ledger["overflow_alert"] = {
+                    "code": "max_open_entries_reached",
+                    "cap": MAX_OPEN_ENTRIES,
+                    "open_count": open_count,
+                    "at": now_iso,
+                    "message": overflow_alert,
+                }
+                dirty = True
+                break
+
+            raw_vis = raw.get("visibility")
+            vis_hint: str | None = None
+            if raw_vis is not None:
+                try:
+                    vis_hint = _normalize_visibility(raw_vis)
+                except ValueError:
+                    vis_hint = None
+
+            eff_vis = _compute_monotonic_visibility(
+                root,
+                requested_visibility=vis_hint,
+                source_epic=clean_src_epic,
+                source_stream=clean_src_stream,
+                owns_paths=clean_owns,
+                tags=clean_tags,
+            )
+            touches_protected = _paths_touch_protected(root, clean_owns, cfg)
+            autopilot_tier = _compute_autopilot_tier(
+                kind=norm_kind,
+                trust_tier="local_self",
+                touches_protected_path=touches_protected,
+            )
+            fid = _next_followon_id_unlocked(ledger, now_dt)
+            record: dict[str, Any] = {
+                "id": fid,
+                "schema_version": SCHEMA_VERSION,
+                "kind": norm_kind,
+                "severity": norm_sev,
+                "status": "open",
+                "title": clean_title,
+                "summary": clean_summary,
+                "recommendation": clean_rec,
+                "options": clean_opts,
+                "source_epic": clean_src_epic,
+                "source_card": clean_src_card,
+                "source_stream": clean_src_stream,
+                "source_swarm": "",
+                "source_chain": "",
+                "source_run_id": clean_session,
+                "source_session": clean_session,
+                "created_by": clean_agent,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+                "seen_count": 1,
+                "visibility": eff_vis,
+                "trust_tier": "local_self",
+                "owns_paths": clean_owns,
+                "touches_protected_path": bool(touches_protected),
+                "tags": clean_tags,
+                "autopilot_tier": autopilot_tier,
+                "unblocks_chain": "",
+                "unblocks_stream": "",
+                "resolution": None,
+                "resolved_by": None,
+                "resolved_via": None,
+                "resolved_at": None,
+                "promoted_card_ref": None,
+                "decision_id": None,
+                "dedup_fingerprint": fingerprint,
+                "harvest_key": harvest_key,
+            }
+            items.append(record)
+            existing_harvest_keys.add(harvest_key)
+            existing_open_fps.add(fingerprint)
+            open_count += 1
+            added_items.append(copy.deepcopy(record))
+            ledger["overflow_alert"] = None
+            dirty = True
+
+        if dirty:
+            _save_ledger_unlocked(root, ledger)
+
+    return {
+        "ok": overflow_alert is None,
+        "added": len(added_items),
+        "skipped_duplicate": skipped_duplicate,
+        "overflow_alert": overflow_alert,
+        "items": added_items,
+    }
+
+
+def ingest_release_followons(
+    repo_root: Path | str,
+    raw_followons: str | Sequence[str | Mapping[str, Any]] | None,
+    *,
+    source_epic: str,
+    source_card: str,
+    source_agent: str,
+    source_session: str = "",
+) -> list[dict[str, Any]]:
+    """Ingest follow-on items passed via ``cns release --followon`` CLI or ``cns_release`` MCP."""
+    if raw_followons is None:
+        return []
+    if isinstance(raw_followons, (str, Mapping)):
+        entries: list[Any] = [raw_followons]
+    elif isinstance(raw_followons, Sequence):
+        entries = list(raw_followons)
+    else:
+        raise FollowOnValidationError(
+            f"Invalid followons payload type {type(raw_followons).__name__}; expected list of strings or objects"
+        )
+
+    root = _resolve_root(repo_root)
+    ingested: list[dict[str, Any]] = []
+    for raw in entries:
+        if isinstance(raw, str):
+            text = raw.strip()
+            if not text or _is_noop_followon_text(text):
+                continue
+            kind = "implied"
+            m_kind = re.match(r"^(explicit|implied|bug|decision)\s*:\s*(.+)$", text, flags=re.IGNORECASE)
+            if m_kind:
+                kind = m_kind.group(1).lower()
+                text = m_kind.group(2).strip()
+            if not text:
+                continue
+            res = add_followon(
+                root,
+                kind=kind,
+                title=text,
+                source_epic=source_epic,
+                source_card=source_card,
+                source_run_id=source_session,
+                created_by=source_agent,
+            )
+            ingested.append(res["followon"])
+        elif isinstance(raw, Mapping):
+            raw_title = str(raw.get("title") or raw.get("text") or "").strip()
+            if not raw_title or _is_noop_followon_text(raw_title):
+                continue
+            raw_kind = str(raw.get("kind") or "implied").strip().lower()
+            norm_kind = raw_kind if raw_kind in FOLLOWON_KINDS else "implied"
+            raw_sev = str(raw.get("severity") or "P2").strip().upper()
+            norm_sev = raw_sev if raw_sev in FOLLOWON_SEVERITIES else "P2"
+            res = add_followon(
+                root,
+                kind=norm_kind,
+                title=raw_title,
+                summary=str(raw.get("summary") or ""),
+                severity=norm_sev,
+                recommendation=str(raw.get("recommendation") or ""),
+                options=raw.get("options") or (),
+                source_epic=source_epic,
+                source_card=source_card,
+                source_stream=str(raw.get("source_stream") or ""),
+                source_run_id=source_session,
+                created_by=source_agent,
+                visibility=raw.get("visibility"),
+                owns_paths=raw.get("owns_paths") or (),
+                tags=raw.get("tags") or (),
+                unblocks_chain=str(raw.get("unblocks_chain") or ""),
+                unblocks_stream=str(raw.get("unblocks_stream") or ""),
+            )
+            ingested.append(res["followon"])
+        else:
+            raise FollowOnValidationError(
+                f"Invalid follow-on item type {type(raw).__name__}; expected string or object"
+            )
+    return ingested
 
 
 def ingest_untrusted_runner_followons(
@@ -2216,12 +2804,16 @@ __all__ = [
     "SCHEMA_VERSION",
     "UNTRUSTED_ALLOWLIST_FIELDS",
     "add_followon",
+    "compute_harvest_key",
     "count_open_followons",
     "evaluate_followon_triage_gate",
     "extract_followons_from_stdout",
+    "extract_followons_from_text",
     "followon_lock",
     "get_followon",
+    "harvest_followons_from_text",
     "has_open_blocking_decision",
+    "ingest_release_followons",
     "ingest_untrusted_runner_followons",
     "list_followons",
     "promote_followon",

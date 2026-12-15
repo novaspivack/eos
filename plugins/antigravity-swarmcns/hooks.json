@@ -35,5 +35,14 @@
         ]
       }
     ]
+  },
+  "cns-followon-harvest": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/cns_followon_harvest.py",
+        "timeout": 3
+      }
+    ]
   }
 }

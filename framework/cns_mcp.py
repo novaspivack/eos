@@ -928,6 +928,24 @@ def _validate_tool_arguments(schema: dict[str, Any], arguments: Any) -> list[str
                     if not isinstance(item, dict):
                         errors.append(f"Argument {key!r}[{idx}] must be an object")
                         break
+            elif isinstance(item_spec.get("oneOf") or item_spec.get("anyOf"), list):
+                allowed_types = {
+                    sub.get("type")
+                    for sub in (item_spec.get("oneOf") or item_spec.get("anyOf") or [])
+                    if isinstance(sub, dict) and sub.get("type")
+                }
+                for idx, item in enumerate(val):
+                    ok_item = (
+                        ("string" in allowed_types and isinstance(item, str))
+                        or ("object" in allowed_types and isinstance(item, dict))
+                        or ("integer" in allowed_types and isinstance(item, int) and not isinstance(item, bool))
+                        or ("boolean" in allowed_types and isinstance(item, bool))
+                    )
+                    if not ok_item:
+                        errors.append(
+                            f"Argument {key!r}[{idx}] must be one of {', '.join(sorted(allowed_types))}"
+                        )
+                        break
         elif expected_type == "object":
             if not isinstance(val, dict):
                 errors.append(f"Argument {key!r} must be an object")
@@ -4075,6 +4093,20 @@ def _tool_release(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
         out["auditor_model_family"] = rec_aud_fam
     if rec_aud_tool:
         out["auditor_tool"] = rec_aud_tool
+    raw_followons = args.get("followons")
+    if raw_followons is not None:
+        harvested = cns_followon.ingest_release_followons(
+            server.repo_root,
+            raw_followons,
+            source_epic=ep.name,
+            source_card=released_card.id,
+            source_agent=eff_agent,
+            source_session="",
+        )
+        out["harvested_followons"] = {
+            "count": len(harvested),
+            "ids": [str(item.get("id") or "") for item in harvested if item.get("id")],
+        }
     return out
 
 
@@ -10117,6 +10149,11 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "auditor_tool": {
                         "type": "string",
                         "description": "Optional independent auditor tool/harness identifier (e.g. claude-code, antigravity).",
+                    },
+                    "followons": {
+                        "type": "array",
+                        "items": {"oneOf": [{"type": "string"}, {"type": "object"}]},
+                        "description": "Optional follow-on tasks (strings or structured objects) to ingest into .cns-board/followons.json on release.",
                     },
                 },
                 required=["card_id"],
