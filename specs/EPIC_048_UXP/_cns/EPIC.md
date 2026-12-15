@@ -1,19 +1,19 @@
 ---
 id: EPIC_048_UXP
 title: "SwarmCNS v2.3.2: Unified Next-Batch Triage Audit, Reviewed-vs-Draft Working Notes, Dashboard What's New Banner & Experiments Platform Filter"
-status: active
+status: complete
 scope: "Ship cns next / cns backlog next unified triage audit (CLI/MCP/Autopilot/Dashboard + Lean 4 #72), explicit draft-vs-reviewed working-note provenance (CLI/recall/MCP/Dashboard + Lean 4 #71), offline dismissible Dashboard What's New post-upgrade banner, Experiments hardware platform column & filter pill, and cns migrate rollback docs."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_cns/STATE.md"]
-open_items: ["execution state: see _cns/STATE.md and the cards in _cns/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-15"
 ---
 
 # SwarmCNS v2.3.2: Unified Next-Batch Triage Audit, Reviewed-vs-Draft Working Notes, Dashboard What's New Banner & Experiments Platform Filter — Charter
 
-<!-- Front matter above is the SwarmCNS front-matter contract: `epic.py validate` checks it. status: active | complete | superseded | investigation-record. Keep `tracked_by` pointing at `_cns/STATE.md` (or card ids) while the epic has open work, so the work-tracking map never reports it as a dropped ball. Execution progress lives in the cards, not in `open_items`. -->
+<!-- Front matter above is the SwarmCNS front-matter contract: `epic.py validate` checks it. status: complete | complete | superseded | investigation-record. Keep `tracked_by` pointing at `_cns/STATE.md` (or card ids) while the epic has open work, so the work-tracking map never reports it as a dropped ball. Execution progress lives in the cards, not in `open_items`. -->
 
 ## Goal and north star
 

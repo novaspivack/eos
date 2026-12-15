@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| S2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **5** | **0** | **0** | **0** | **0** | **0** | **0** | **5** |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **5** | **0** | **0** | **0** | **5** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 048_000_UXP_MASTER_ORCHESTRATION | 048_000_UXP_MASTER_ORCHESTRATION: 0 of 5 done | — | — | S48-01-01, S48-02-01, S48-03-01, S48-04-01, S48-05-01 |
+| 048_000_UXP_MASTER_ORCHESTRATION | 048_000_UXP_MASTER_ORCHESTRATION: 5 of 5 done | — | — | S48-01-01, S48-02-01, S48-03-01, S48-04-01, S48-05-01 |
 
 ## Cards
 
@@ -24,13 +24,13 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S48-01-01](../work/S48-01-01.md) | Unified Next-Batch Triage Audit (cns next / cns backlog next, Autopilot tiers, Lean 4 #72) | todo | — | — | — | — | — |
-| [S48-02-01](../work/S48-02-01.md) | Explicit review_status (draft vs reviewed) for Agent Working Notes, Cards & Recall (Lean 4 #71) | todo | — | — | — | — | — |
-| [S48-03-01](../work/S48-03-01.md) | Offline Dismissible Dashboard What's New Post-Upgrade Banner (14 locales + RTL) | todo | — | — | — | — | — |
-| [S48-04-01](../work/S48-04-01.md) | Dashboard Experiments Hardware Platform Column & Filter (14 locales), EXPERIMENTS_RULES.md & cns migrate Rollback Docs | todo | — | — | — | — | — |
+| [S48-01-01](../work/S48-01-01.md) | Unified Next-Batch Triage Audit (cns next / cns backlog next, Autopilot tiers, Lean 4 #72) | done | — | — | — | — | — |
+| [S48-02-01](../work/S48-02-01.md) | Explicit review_status (draft vs reviewed) for Agent Working Notes, Cards & Recall (Lean 4 #71) | done | — | — | — | — | — |
+| [S48-03-01](../work/S48-03-01.md) | Offline Dismissible Dashboard What's New Post-Upgrade Banner (14 locales + RTL) | done | — | — | — | — | — |
+| [S48-04-01](../work/S48-04-01.md) | Dashboard Experiments Hardware Platform Column & Filter (14 locales), EXPERIMENTS_RULES.md & cns migrate Rollback Docs | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S48-05-01](../work/S48-05-01.md) | CLI/MCP/Lean Integration, v2.3.2 Manifest/Docs/14-Lang Sync & Release Playbook Gates 0-6 | todo | — | — | — | — | S48-01-01, S48-02-01, S48-03-01, S48-04-01 |
+| [S48-05-01](../work/S48-05-01.md) | CLI/MCP/Lean Integration, v2.3.2 Manifest/Docs/14-Lang Sync & Release Playbook Gates 0-6 | done | — | — | — | — | S48-01-01, S48-02-01, S48-03-01, S48-04-01 |

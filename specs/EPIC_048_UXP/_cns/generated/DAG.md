@@ -4,14 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S48-01-01](../work/S48-01-01.md) — Unified Next-Batch Triage Audit (cns next / cns backlog next, Autopilot tiers, Lean 4 #72)
-- [S48-02-01](../work/S48-02-01.md) — Explicit review_status (draft vs reviewed) for Agent Working Notes, Cards & Recall (Lean 4 #71)
-- [S48-03-01](../work/S48-03-01.md) — Offline Dismissible Dashboard What's New Post-Upgrade Banner (14 locales + RTL)
-- [S48-04-01](../work/S48-04-01.md) — Dashboard Experiments Hardware Platform Column & Filter (14 locales), EXPERIMENTS_RULES.md & cns migrate Rollback Docs
+_None._
 
 ## In progress
 
@@ -27,27 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: S48-01-01 (todo) → S48-05-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S48_01_01["S48-01-01 · Unified Next-Batch Triage Audit (cns next / cns backlog nex…"]:::todo
-    S48_02_01["S48-02-01 · Explicit review_status (draft vs reviewed) for Agent Workin…"]:::todo
-    S48_03_01["S48-03-01 · Offline Dismissible Dashboard What's New Post-Upgrade Banne…"]:::todo
-    S48_04_01["S48-04-01 · Dashboard Experiments Hardware Platform Column & Filter (14…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S48_05_01["S48-05-01 · CLI/MCP/Lean Integration, v2.3.2 Manifest/Docs/14-Lang Sync…"]:::todo
-  end
-  S48_01_01 --> S48_05_01
-  S48_02_01 --> S48_05_01
-  S48_03_01 --> S48_05_01
-  S48_04_01 --> S48_05_01
-```
+_No open cards._
