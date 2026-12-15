@@ -63,6 +63,29 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.3.1 verification (Idle/Planned vs. Running Operational Clarity, Mechanical Interactive-Chat Follow-On Harvester & Mobile FAB Clearance)
+
+Verified 2026-12-15 on macOS across the full 4-layer verification pyramid, Zero-Mock Stranger CLI E2E, Gate 3 literal `install.py --upgrade` timing, Gate 5B live writable Browser QA, and Cold Independent Cross-Model `@verifier` audits:
+
+- **Full Test Suite (`pytest -q`, 265 test files):** `3,194 passed, 0 failed, 3 skipped` (`3,169` passed in 6 sandboxed parallel shards + `23` loopback-socket tests verified unsandboxed + `2` Gate 2 P2/P3 regression tests verified green), including `16` dedicated `v2.3.1` unit/integration/hook/DOM tests across `test_v231_operational_clarity.py` and `test_v231_followon_harvester.py` and `5/5` Zero-Mock Stranger CLI E2E scenarios in `test_stranger_cli_e2e.py`.
+- **Lean 4 Formal Proofs (`70` modules / `609` public theorems, `180` private, `789` total theorems, `0 sorry`, `0 axiom`):**
+  - `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check`: PASS (`0` drift).
+  - `lake --dir formal/lean build`: PASS (`73` jobs, `0` errors).
+- **TLA+ / TLC (`scripts/run_tlc.py --require-tlc`):** `13` models / `26/26` Fixed+Buggy configs PASS (`2,998,168` Fixed states).
+- **MCP Profiles (`83` tools across `6` profiles):** `readonly=40`, `owner_readonly=40`, `inbox_only=2`, `core=20` (unchanged compact default), `cos=81`, `full=83`; `cns_release` extended with optional `followons` array.
+- **Static AST, Privacy, Rules, 14-Locale UI & 14-File `docs/i18n/` Checks:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`exit 0`, `0` errors; AST, lock-order, HTTP-gate, 14-locale Dashboard UI parity across `2,608` keys, 14-file `docs/i18n/` SHA-256 sync, always-on context-budget ceiling `plugins/antigravity-swarmcns/rules/AGENTS.md` = `2,880 B <= 3,000 B`, 4-way byte-identical `cns-workflow/SKILL.md` mirrors, brand-token & formal sync ratchets).
+  - `epic.py check-rules --strict`, `epic.py check-privacy --strict`, `epic.py audit-public --json` (`0 P0`), `epic.py stale --strict`, `epic.py gc --shipped --dry-run` (`0` unclosed), `epic.py validate --strict --epic examples/EPIC_001_DEM`, and `epic.py doctor --no-global --no-epics --json` (`0` errors, `0` warnings): all PASS.
+- **Gate 3 Literal Upgrade Timing & Gate 5B Live Browser QA:**
+  - `scripts/install.py --upgrade --destination <disposable_repo>`: PASS (`exit 0` in `3.27s`, `< 10s` threshold).
+  - Live writable Dashboard (`epic.py site serve --writable`) verified in a real browser across Desktop `1440×900` (`SwarmCNS v2.3.1`, `Planned` execution pills on unstarted epics, `0` console errors, `0` HTTP 4xx/5xx) and Mobile `390×844` (`#boardChainsFollowonsPanel` `padding-bottom: 5.5rem`, measured `88.84px` clearance, `0` horizontal overflow, and `0` FAB overlap over the last follow-on card's `Drop` button).
+- **Cold Independent Read-Only `@verifier` Audits (`Gemini 4 Neon (High)`):**
+  - Round 1 identified `0 P0, 0 P1, 2 P2` (expired-lease fallback in `cns_board_poll.py` + same-agent idle-session matching in `cns_ambient.py`) plus optional P3 cold-start tail-seek → all resolved in `d847b4c` with regression tests.
+  - Round 2 delta re-audit (`14948f4..d847b4c`) → **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested / Scoped Limits:** Interactive IDE `Stop` hook firing semantics vary by host harness (Antigravity/Claude Code/Cursor); hook contracts are verified via stdin/stdout subprocess tests across inline-message, JSONL transcript tail, auto-harvest, and strict single-shot modes.
+
+---
+
 ## v2.3.0 verification (Single-Orchestrator Background Swarm Chains, Durable Follow-On Ledger, 5 Non-Engineering Vertical Blueprints, Local-Only Strategy Digest & Privacy-Partitioned Hebbian GraphRAG)
 
 Verified 2026-12-14 on macOS across the full 4-layer verification pyramid, Zero-Mock Stranger CLI E2E, Gate 3 literal `install.py --upgrade` timing, Gate 5B live writable Browser QA, and Cold Independent Cross-Model `@verifier` audits:

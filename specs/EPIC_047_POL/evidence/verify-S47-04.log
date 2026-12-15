@@ -1,0 +1,23 @@
+EOS Verification Receipt (v2.3.1)
+Card: S47-04
+Epic: EPIC_047_POL
+Agent: local
+Git HEAD: d847b4cdf74a9b34237241901de45e95ffec01af
+Owned Files SHA-256: sha256:593d74feb8417926ff7203ae75c8f6454d1ddeed0ca329d96d2ca20d23936d28
+Command: /usr/bin/python3 scripts/check_cns_invariants.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-15T14:48:31Z
+Finished (UTC): 2026-12-15T14:48:52Z
+Duration (s): 20.771
+Receipt Schema: v2
+Claim Epoch: 0
+Command Argv JSON: ["/usr/bin/python3", "scripts/check_cns_invariants.py"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=1)
+Holdout Gate: NONE
+
+--- STDOUT ---
+OK: all SwarmCNS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, context-budget, v1.9.3-privacy, brand-token, dashboard-i18n, front-door i18n, and formal sync invariants passed.
+
+--- STDERR ---
+

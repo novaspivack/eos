@@ -8,9 +8,9 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
@@ -22,12 +22,12 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S47-01](../work/S47-01.md) | Distinguish idle/planned epics and idle ambient peers from actively running swarms | todo | — | — | — | — | — |
-| [S47-02](../work/S47-02.md) | Mechanical interactive-chat follow-on harvester (Stop hook, PreInvocation sweeper, release --followon) | todo | — | — | — | — | — |
-| [S47-03](../work/S47-03.md) | Add mobile bottom padding to #boardChainsFollowonsPanel for Chat FAB clearance | todo | — | — | — | — | — |
+| [S47-01](../work/S47-01.md) | Distinguish idle/planned epics and idle ambient peers from actively running swarms | done | — | — | — | — | — |
+| [S47-02](../work/S47-02.md) | Mechanical interactive-chat follow-on harvester (Stop hook, PreInvocation sweeper, release --followon) | done | — | — | — | — | — |
+| [S47-03](../work/S47-03.md) | Add mobile bottom padding to #boardChainsFollowonsPanel for Chat FAB clearance | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S47-04](../work/S47-04.md) | SwarmCNS v2.3.1 version sync, docs, rules, 14-locale parity, and Gates 0-6 release verification | todo | — | — | — | — | S47-01, S47-02, S47-03 |
+| [S47-04](../work/S47-04.md) | SwarmCNS v2.3.1 version sync, docs, rules, 14-locale parity, and Gates 0-6 release verification | done | — | — | — | — | S47-01, S47-02, S47-03 |
