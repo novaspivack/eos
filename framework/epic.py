@@ -13419,6 +13419,49 @@ def _format_unread_directive_banner_lines(epic: Epic) -> list[str]:
         return []
 
 
+def _format_local_strategy_and_chain_hint(repo_root: Path | str | None) -> str | None:
+    """Return a concise 1-line local status hint when Strategy Brief, active chains, or open decisions exist."""
+    if repo_root is None:
+        return None
+    try:
+        root = cns_worktree.resolve_primary_repo_root(Path(repo_root))
+    except Exception:  # noqa: BLE001
+        root = Path(repo_root)
+    parts: list[str] = []
+    try:
+        local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+        brief_path = local_dir / "STRATEGY_BRIEF.md"
+        if brief_path.is_file() and not brief_path.is_symlink():
+            parts.append("strategy_brief=.cns-local/STRATEGY_BRIEF.md")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import cns_chain as _cns_chain  # noqa: PLC0415
+
+        ch_snap = _cns_chain.get_chain_status(root, exclude_private=False)
+        active_ch = int(ch_snap.get("active_count") or 0)
+        halted_ch = int(ch_snap.get("halted_count") or 0)
+        awaiting_ch = int(ch_snap.get("awaiting_decision_count") or 0)
+        if active_ch or halted_ch or awaiting_ch:
+            parts.append(
+                f"chains(active={active_ch}, halted={halted_ch}, awaiting_decision={awaiting_ch})"
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import cns_followon as _cns_followon  # noqa: PLC0415
+
+        fo_counts = _cns_followon.count_open_followons(root, exclude_private=False)
+        open_dec = int(fo_counts.get("decisions") or 0)
+        if open_dec:
+            parts.append(f"open_decisions={open_dec} (`cns followon summary`)")
+    except Exception:  # noqa: BLE001
+        pass
+    if not parts:
+        return None
+    return "Local status hint: " + " | ".join(parts)
+
+
 def build_brief(
     epic: Epic,
     card_id: str,
@@ -16817,7 +16860,7 @@ _EOS_CLI_EPILOG = """Workflow Groups:
   Core Epics & Cards   init, init-epic, status, brief, claim, verify, release, site, loop
   Governance & Rules   govern (mandate + decide), mandate, decide, intake, doctor, check-rules, check-privacy
   Workflows & Panels   workflow, blueprint, template, panel, methodology, personas, teams, backlog, bulk
-  Memory & Swarms      recall, board, orchestrator, reflex, autopilot, worktree, rewind, stale
+  Memory & Swarms      recall, board, chain, followon, orchestrator, reflex, autopilot, worktree, rewind, stale
   Optional Modules     theory, lean, experiments, ops, releases
 
 Common Examples:
@@ -18389,6 +18432,477 @@ def _parse_json_cli_arg(raw: str | None, flag: str, *, require_dict: bool = True
     return parsed
 
 
+def _register_chain_and_followon_subparsers(sub: argparse._SubParsersAction[Any]) -> None:
+    ch_p = sub.add_parser("chain", help="single-orchestrator background swarm chains (plan, approve, tick, watch, status, cancel, setup)")
+    ch_sub = ch_p.add_subparsers(dest="chain_cmd", required=True)
+
+    ch_plan = ch_sub.add_parser("plan", help="validate and preview a chain manifest (dry-run by default; --save writes draft)")
+    ch_plan.add_argument("--file", required=True, type=Path, help="path to chain manifest JSON file")
+    ch_plan.add_argument("--mode", default=None, choices=("background", "chats", "notify_only"), help="override execution mode")
+    ch_plan.add_argument("--save", action="store_true", help="persist validated draft manifest to .cns-board/chains/")
+    ch_plan.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_plan.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_app = ch_sub.add_parser("approve", help="verify exact manifest SHA-256 and write 0o600 approved snapshot")
+    ch_app.add_argument("chain_id", help="chain ID")
+    ch_app.add_argument("--confirm-sha", dest="confirm_sha", required=True, help="8..64 hex prefix or full SHA-256 of draft manifest")
+    ch_app.add_argument("--actor", default="owner", help="approving actor handle (default: owner)")
+    ch_app.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_tk = ch_sub.add_parser("tick", help="run one deterministic $0 poll tick for a chain or all chains")
+    ch_tk_grp = ch_tk.add_mutually_exclusive_group()
+    ch_tk_grp.add_argument("--chain", dest="chain_id", default=None, help="specific chain ID to tick")
+    ch_tk_grp.add_argument("--all", dest="all_chains", action="store_true", help="tick all approved/active chains")
+    ch_tk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_tk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_st = ch_sub.add_parser("start", help="optionally approve SHA-256, run initial tick, and optionally watch")
+    ch_st.add_argument("chain_id", help="chain ID")
+    ch_st.add_argument("--approve-sha", dest="approve_sha", default=None, help="optional 8..64 hex SHA-256 prefix/digest to approve before tick")
+    ch_st.add_argument("--watch", action="store_true", help="poll until chain completes, blocks, or awaits decision")
+    ch_st.add_argument("--interval", type=float, default=15.0, help="watch poll interval in seconds (default: 15)")
+    ch_st.add_argument("--max-ticks", dest="max_ticks", type=int, default=240, help="max watch poll ticks (default: 240)")
+    ch_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_wt = ch_sub.add_parser("watch", help="poll tick until chain completes, blocks, or awaits decision")
+    ch_wt.add_argument("chain_id", help="chain ID")
+    ch_wt.add_argument("--interval", type=float, default=15.0, help="poll interval in seconds (default: 15)")
+    ch_wt.add_argument("--max-ticks", dest="max_ticks", type=int, default=240, help="max poll ticks (default: 240)")
+    ch_wt.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_wt.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_stat = ch_sub.add_parser("status", help="inspect chain status without mutating disk")
+    ch_stat.add_argument("chain_id", nargs="?", default=None, help="optional chain ID")
+    ch_stat.add_argument("--include-private", dest="include_private", action="store_true", help="include repo_private and local_private chains")
+    ch_stat.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_stat.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_can = ch_sub.add_parser("cancel", help="cancel a chain and terminate active trampoline PGIDs within <= 5s")
+    ch_can.add_argument("chain_id", help="chain ID")
+    ch_can.add_argument("--reason", default="Cancelled by operator", help="cancellation reason")
+    ch_can.add_argument("--actor", default="owner", help="cancelling actor handle (default: owner)")
+    ch_can.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_can.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_set = ch_sub.add_parser("setup", help="install (or dry-run preview) the opt-in $0 chain OS sidecar service")
+    ch_set.add_argument("--os", dest="os_name", default=None, choices=("macos", "linux", "windows"), help="target OS (defaults to current host)")
+    ch_set.add_argument("--interval", type=int, default=30, help="poll interval in seconds (default: 30)")
+    ch_set_grp = ch_set.add_mutually_exclusive_group()
+    ch_set_grp.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview service setup without writing files (default)")
+    ch_set_grp.add_argument("--apply", dest="apply", action="store_true", help="write and activate the chain OS sidecar service")
+    ch_set.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ch_set.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ch_run = ch_sub.add_parser("_run-stream", help="internal pure-stdlib stream trampoline entrypoint")
+    ch_run.add_argument("--chain", dest="chain_id", required=True, help="chain ID")
+    ch_run.add_argument("--stream", dest="stream_id", required=True, help="stream ID")
+    ch_run.add_argument("--run-id", dest="run_id", required=True, help="run ID")
+    ch_run.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+
+    fo_p = sub.add_parser("followon", help="durable structured follow-on & decision ledger (add, list, show, summary, resolve, promote, defer, drop)")
+    fo_sub = fo_p.add_subparsers(dest="followon_cmd", required=True)
+
+    fo_add = fo_sub.add_parser("add", help="create or deduplicate a structured follow-on in .cns-board/followons.json")
+    fo_add.add_argument("--kind", required=True, choices=("explicit", "implied", "bug", "decision"), help="follow-on kind")
+    fo_add.add_argument("--title", required=True, help="concise follow-on title")
+    fo_add.add_argument("--summary", default="", help="optional detailed summary")
+    fo_add.add_argument("--severity", default="P2", choices=("P0", "P1", "P2", "P3"), help="severity (default: P2)")
+    fo_add.add_argument("--recommendation", default="", help="optional recommendation")
+    fo_add.add_argument("--option", dest="options", action="append", default=[], help="decision option (repeatable)")
+    fo_add.add_argument("--source-epic", dest="source_epic", default="", help="originating epic ID or path")
+    fo_add.add_argument("--source-card", dest="source_card", default="", help="originating card ID")
+    fo_add.add_argument("--source-stream", dest="source_stream", default="", help="originating stream ID")
+    fo_add.add_argument("--source-swarm", dest="source_swarm", default="", help="originating swarm ID")
+    fo_add.add_argument("--source-chain", dest="source_chain", default="", help="originating chain ID")
+    fo_add.add_argument("--source-run-id", dest="source_run_id", default="", help="originating run ID")
+    fo_add.add_argument("--by", dest="created_by", default="agent", help="creating agent or actor handle")
+    fo_add.add_argument("--visibility", default=None, choices=("public", "repo_private", "local_private"), help="visibility floor (monotonic PRIV-06)")
+    fo_add.add_argument("--owns-paths", dest="owns_paths", nargs="*", default=[], help="optional repo-relative affected paths")
+    fo_add.add_argument("--tags", nargs="*", default=[], help="optional tags")
+    fo_add.add_argument("--unblocks-chain", dest="unblocks_chain", default="", help="chain ID unblocked by resolving this follow-on")
+    fo_add.add_argument("--unblocks-stream", dest="unblocks_stream", default="", help="stream ID unblocked by resolving this follow-on")
+    fo_add.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_add.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_ls = fo_sub.add_parser("list", help="list follow-ons matching filters (PRIV-06 aware)")
+    fo_ls.add_argument("--status", default=None, choices=("open", "answered", "carded", "done", "deferred", "dropped", "all"), help="filter by status")
+    fo_ls.add_argument("--kind", default=None, choices=("explicit", "implied", "bug", "decision", "all"), help="filter by kind")
+    fo_ls.add_argument("--severity", default=None, choices=("P0", "P1", "P2", "P3", "all"), help="filter by severity")
+    fo_ls.add_argument("--epic", default=None, help="filter by source epic ID")
+    fo_ls.add_argument("--chain", default=None, help="filter by source or unblocked chain ID")
+    fo_ls.add_argument("--include-private", dest="include_private", action="store_true", help="include repo_private and local_private follow-ons")
+    fo_ls.add_argument("--limit", type=int, default=None, help="max follow-ons to return")
+    fo_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_sh = fo_sub.add_parser("show", help="inspect a single follow-on record by ID")
+    fo_sh.add_argument("followon_id", help="follow-on ID (e.g. FO-20261214-001)")
+    fo_sh.add_argument("--include-private", dest="include_private", action="store_true", help="allow viewing repo_private/local_private follow-ons")
+    fo_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_sum = fo_sub.add_parser("summary", help="print consolidated summary of open follow-ons and decisions")
+    fo_sum.add_argument("--chain", default=None, help="filter by chain ID")
+    fo_sum.add_argument("--epic", default=None, help="filter by epic ID")
+    fo_sum.add_argument("--include-private", dest="include_private", action="store_true", help="include repo_private and local_private follow-ons")
+    fo_sum.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_sum.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_res = fo_sub.add_parser("resolve", help="resolve, complete, defer, or drop a follow-on")
+    fo_res.add_argument("followon_id", help="follow-on ID")
+    fo_res.add_argument("--answer", default="", help="answer text (for --action answer)")
+    fo_res.add_argument("--resolution", default="", help="resolution text")
+    fo_res.add_argument("--action", default="answer", choices=("answer", "done", "defer", "drop"), help="resolution action (default: answer)")
+    fo_res.add_argument("--reason", default="", help="reason text (for defer/drop)")
+    fo_res.add_argument("--by", default="owner", help="resolving actor handle (default: owner)")
+    fo_res.add_argument("--via", default="cli", choices=("chat", "cli", "dashboard", "mcp", "autopilot"), help="surface recording resolution (default: cli)")
+    fo_res.add_argument("--record-decision", dest="record_decision", action="store_true", help="also append architectural ruling to epic DECISIONS.md")
+    fo_res.add_argument("--epic", default=None, help="optional epic path or ID for DECISIONS.md / human-wait linkage")
+    fo_res.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_pro = fo_sub.add_parser("promote", help="promote an open follow-on into a CNS card (PRIV-06 enforced)")
+    fo_pro.add_argument("followon_id", help="follow-on ID")
+    fo_pro.add_argument("--epic", default=None, help="optional target epic path or ID")
+    fo_pro.add_argument("--stage", default=None, help="optional target card stage")
+    fo_pro.add_argument("--private", action="store_true", help="force promotion into a verified .gitignored private stream epic")
+    fo_pro.add_argument("--by", default="owner", help="actor handle (default: owner)")
+    fo_pro.add_argument("--via", default="cli", choices=("cli", "chat", "dashboard"), help="surface promoting follow-on (default: cli)")
+    fo_pro.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_pro.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_def = fo_sub.add_parser("defer", help="defer an open follow-on with a rationale")
+    fo_def.add_argument("followon_id", help="follow-on ID")
+    fo_def.add_argument("--reason", required=True, help="deferral reason")
+    fo_def.add_argument("--by", default="owner", help="actor handle (default: owner)")
+    fo_def.add_argument("--via", default="cli", choices=("cli", "chat", "dashboard"), help="surface recording deferral (default: cli)")
+    fo_def.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_def.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    fo_drp = fo_sub.add_parser("drop", help="drop an open follow-on with a rationale")
+    fo_drp.add_argument("followon_id", help="follow-on ID")
+    fo_drp.add_argument("--reason", required=True, help="drop rationale")
+    fo_drp.add_argument("--by", default="owner", help="actor handle (default: owner)")
+    fo_drp.add_argument("--via", default="cli", choices=("cli", "chat", "dashboard"), help="surface recording drop (default: cli)")
+    fo_drp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fo_drp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+
+def _handle_chain_cli(args: argparse.Namespace) -> int:
+    import cns_chain as _cns_chain  # noqa: PLC0415
+
+    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+    cmd = str(getattr(args, "chain_cmd", "") or "")
+    as_json = bool(getattr(args, "as_json", False))
+
+    if cmd == "_run-stream":
+        rec = _cns_chain.run_stream_trampoline(
+            repo_root,
+            chain_id=args.chain_id,
+            stream_id=args.stream_id,
+            run_id=args.run_id,
+        )
+        return int(rec.get("exit_code", 0))
+
+    if cmd == "plan":
+        mpath = args.file
+        if not mpath.is_absolute() and not (repo_root / mpath).exists() and (Path.cwd() / mpath).exists():
+            mpath = (Path.cwd() / mpath).resolve()
+        res = _cns_chain.plan_chain(
+            repo_root,
+            manifest_path=mpath,
+            mode=args.mode,
+            save=bool(args.save),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            save_lbl = f"saved -> {res['draft_path']}" if res.get("saved") else "dry-run (pass --save to persist draft)"
+            print(
+                f"chain plan {res['chain_id']}: mode={res['mode']} visibility={res['visibility']} "
+                f"streams={len(res.get('topo_order') or [])} sha256={res['manifest_sha256'][:16]} ({save_lbl})"
+            )
+            for w in res.get("warnings") or []:
+                print(f"  WARN: {w}")
+        return 0
+
+    if cmd == "approve":
+        res = _cns_chain.approve_chain(
+            repo_root,
+            args.chain_id,
+            confirm_sha=args.confirm_sha,
+            actor=args.actor,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(
+                f"chain approved {res['chain_id']}: mode={res['mode']} "
+                f"sha256={res['manifest_sha256'][:16]} -> {res['approved_path']}"
+            )
+        return 0
+
+    if cmd == "tick":
+        res = _cns_chain.tick_chain(
+            repo_root,
+            chain_id=getattr(args, "chain_id", None),
+            all_chains=bool(getattr(args, "all_chains", False)),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            if "results" in res:
+                print(f"chain tick --all: ticked={res.get('ticked_count', 0)}")
+                for item in res.get("results") or []:
+                    print(f"  {item.get('chain_id')}: status={item.get('status')} decision={item.get('decision')}")
+            else:
+                print(
+                    f"chain tick {res.get('chain_id')}: status={res.get('status')} "
+                    f"decision={res.get('decision')} launched={len(res.get('launched') or [])}"
+                )
+        return 0
+
+    if cmd == "start":
+        res = _cns_chain.start_chain(
+            repo_root,
+            args.chain_id,
+            approve_sha=getattr(args, "approve_sha", None),
+            watch=bool(getattr(args, "watch", False)),
+            interval_seconds=float(getattr(args, "interval", 15.0) or 15.0),
+            max_ticks=int(getattr(args, "max_ticks", 240) or 240),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(
+                f"chain start {res.get('chain_id')}: status={res.get('status')} "
+                f"decision={res.get('decision')}"
+            )
+        return 0
+
+    if cmd == "watch":
+        res = _cns_chain.watch_chain(
+            repo_root,
+            args.chain_id,
+            interval_seconds=float(getattr(args, "interval", 15.0) or 15.0),
+            max_ticks=int(getattr(args, "max_ticks", 240) or 240),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(
+                f"chain watch {res.get('chain_id')}: status={res.get('status')} "
+                f"decision={res.get('decision')} ticks={res.get('ticks')}"
+            )
+        return 0
+
+    if cmd == "status":
+        exclude_priv = not bool(getattr(args, "include_private", False))
+        res = _cns_chain.get_chain_status(
+            repo_root,
+            chain_id=getattr(args, "chain_id", None),
+            exclude_private=exclude_priv,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(
+                f"chains: count={res['count']} active={res['active_count']} "
+                f"halted={res['halted_count']} awaiting_decision={res['awaiting_decision_count']}"
+            )
+            for ch in res.get("chains") or []:
+                print(f"  - {ch.get('chain_id')}: status={ch.get('status')} mode={ch.get('mode')}")
+        return 0
+
+    if cmd == "cancel":
+        res = _cns_chain.cancel_chain(
+            repo_root,
+            args.chain_id,
+            reason=args.reason,
+            actor=args.actor,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(
+                f"chain cancelled {res['chain_id']}: terminated={len(res.get('terminated') or [])} "
+                f"sigkill={len(res.get('escalated_sigkill') or [])} elapsed_ms={res.get('elapsed_ms')}"
+            )
+        return 0
+
+    if cmd == "setup":
+        res = _cns_chain.setup_chain_service(
+            repo_root,
+            os_name=getattr(args, "os_name", None),
+            dry_run=not bool(getattr(args, "apply", False)),
+            interval_seconds=int(getattr(args, "interval", 30) or 30),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            mode_lbl = "applied" if not res.get("dry_run", True) else "dry-run"
+            print(f"chain setup ({mode_lbl}): os={res.get('os')} count={res.get('count', 0)}")
+            for w in res.get("warnings") or []:
+                print(f"  WARN: {w}")
+        return 0
+
+    return 2
+
+
+def _handle_followon_cli(args: argparse.Namespace) -> int:
+    import cns_followon as _cns_followon  # noqa: PLC0415
+
+    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+    cmd = str(getattr(args, "followon_cmd", "") or "")
+    as_json = bool(getattr(args, "as_json", False))
+
+    if cmd == "add":
+        res = _cns_followon.add_followon(
+            repo_root,
+            kind=args.kind,
+            title=args.title,
+            summary=args.summary,
+            severity=args.severity,
+            recommendation=args.recommendation,
+            options=args.options,
+            source_epic=args.source_epic,
+            source_card=args.source_card,
+            source_stream=args.source_stream,
+            source_swarm=args.source_swarm,
+            source_chain=args.source_chain,
+            source_run_id=args.source_run_id,
+            created_by=args.created_by,
+            visibility=args.visibility,
+            owns_paths=args.owns_paths,
+            tags=args.tags,
+            unblocks_chain=args.unblocks_chain,
+            unblocks_stream=args.unblocks_stream,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            fo = res["followon"]
+            tag = "deduplicated" if res.get("deduplicated") else "added"
+            print(f"followon {tag}: {fo['id']} [{fo['kind']}/{fo['severity']}] {fo['title']}")
+        return 0
+
+    if cmd == "list":
+        exclude_priv = not bool(getattr(args, "include_private", False))
+        items = _cns_followon.list_followons(
+            repo_root,
+            status=args.status,
+            kind=args.kind,
+            severity=args.severity,
+            epic=args.epic,
+            chain=args.chain,
+            exclude_private=exclude_priv,
+            fence_untrusted=True,
+            limit=args.limit,
+        )
+        if as_json:
+            print(json.dumps({"ok": True, "count": len(items), "exclude_private": exclude_priv, "items": items}, indent=2, default=str))
+        elif not items:
+            print("(no matching follow-ons)")
+        else:
+            for it in items:
+                print(f"{it['id']}\t{it['status']}\t{it['kind']}\t{it['severity']}\t{it['title']}")
+        return 0
+
+    if cmd == "show":
+        exclude_priv = not bool(getattr(args, "include_private", False))
+        rec = _cns_followon.get_followon(
+            repo_root,
+            args.followon_id,
+            exclude_private=exclude_priv,
+            fence_untrusted=True,
+        )
+        if rec is None:
+            raise CnsError(f"Follow-on {args.followon_id!r} not found (or excluded by privacy)")
+        if as_json:
+            print(json.dumps({"ok": True, "followon": rec}, indent=2, default=str))
+        else:
+            print(f"{rec['id']} [{rec['status']}] {rec['kind']}/{rec['severity']}: {rec['title']}")
+            if rec.get("summary"):
+                print(f"  summary: {rec['summary']}")
+            if rec.get("recommendation"):
+                print(f"  recommendation: {rec['recommendation']}")
+            if rec.get("resolution"):
+                print(f"  resolution: {rec['resolution']}")
+        return 0
+
+    if cmd == "summary":
+        exclude_priv = not bool(getattr(args, "include_private", False))
+        res = _cns_followon.summarize_followons(
+            repo_root,
+            chain=args.chain,
+            epic=args.epic,
+            exclude_private=exclude_priv,
+            fence_untrusted=True,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(res.get("summary_text") or "")
+        return 0
+
+    if cmd == "resolve":
+        res = _cns_followon.resolve_followon(
+            repo_root,
+            args.followon_id,
+            action=args.action,
+            resolution=args.resolution,
+            answer=args.answer,
+            reason=args.reason,
+            by=args.by,
+            via=args.via,
+            record_decision=bool(args.record_decision),
+            epic=args.epic,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            fo = res["followon"]
+            print(f"followon resolved {fo['id']} -> {fo['status']} (by={fo['resolved_by']}, via={fo['resolved_via']})")
+        return 0
+
+    if cmd == "promote":
+        res = _cns_followon.promote_followon(
+            repo_root,
+            args.followon_id,
+            epic=args.epic,
+            stage=args.stage,
+            private=True if getattr(args, "private", False) else None,
+            created_by=args.by,
+            via=args.via,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            tag = "already promoted" if res.get("already_promoted") else "promoted"
+            print(f"followon {tag} {args.followon_id} -> {res.get('card_ref')}")
+        return 0
+
+    if cmd in ("defer", "drop"):
+        res = _cns_followon.resolve_followon(
+            repo_root,
+            args.followon_id,
+            action=cmd,
+            reason=args.reason,
+            by=args.by,
+            via=args.via,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            fo = res["followon"]
+            print(f"followon {fo['id']} -> {fo['status']} ({args.reason})")
+        return 0
+
+    return 2
+
+
 def _register_ambient_and_openapi_subparsers(sub: argparse._SubParsersAction[Any]) -> None:
     amb_p = sub.add_parser("ambient", help="cross-chat ambient discovery, path leases, and single-spokesperson conflict arbitration")
     amb_sub = amb_p.add_subparsers(dest="ambient_cmd", required=True)
@@ -18776,7 +19290,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp.add_argument("--allow-non-git", dest="allow_non_git", action="store_true", help="allow repo onboarding outside a Git repository")
         sp.add_argument("--port", type=int, default=8765, help="dashboard port when launching UI (default: 8765)")
         sp.add_argument("--install-services", dest="install_services", action="store_true", help="opt-in install user-level OS background services (macOS launchd / Linux systemd / Windows Task Scheduler)")
-        sp.add_argument("--services", dest="services", nargs="+", default=None, help="background services to install with --install-services (watcher, reflex, dashboard, mcp_http)")
+        sp.add_argument("--services", dest="services", nargs="+", default=None, help="background services to install with --install-services (watcher, reflex, dashboard, mcp_http, chain)")
         sp.add_argument("--service-os", dest="service_os", default=None, choices=("macos", "linux", "windows"), help="override target OS for --install-services")
         sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -19888,6 +20402,12 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bp = sub.add_parser("blueprint", help="list, inspect, or atomically apply multi-card YAML loop blueprints")
     bp_sub = bp.add_subparsers(dest="blueprint_cmd", required=True)
     bp_ls = bp_sub.add_parser("list", help="list available loop blueprints and card templates")
+    bp_ls.add_argument(
+        "--category",
+        choices=("engineering", "vertical", "all"),
+        default=None,
+        help="filter blueprints by category (engineering, vertical, all)",
+    )
     bp_ls.add_argument("--repo", type=Path, default=None, help="repository root")
     bp_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bp_show = bp_sub.add_parser("show", help="inspect a loop blueprint definition")
@@ -19899,6 +20419,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bp_apply.add_argument("--var", dest="bp_vars", action="append", default=[], help="blueprint variable KEY=VALUE (repeatable)")
     bp_apply.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview cards and DAG without writing files")
     bp_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this blueprint in eos/cns_repo_config.yaml")
+    bp_apply.add_argument("--apply-streams", dest="apply_streams", action="store_true", help="opt-in: apply blueprint stream_presets (custom: true) to repo/local stream config")
     bp_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     wf = sub.add_parser("workflow", help="list, inspect, plan, or atomically apply composable YAML workflows")
@@ -20958,10 +21479,16 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     qg_rec.add_argument("--repo", type=Path, default=None, help="repository root")
     qg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    dg_p = sub.add_parser("digest", help="$0 offline weekly maintainer digest & merged-PR lessons extractor")
-    dg_p.add_argument("--weekly", action="store_true", help="emit weekly maintainer digest (default)")
-    dg_p.add_argument("--lessons", action="store_true", help="extract merged-PR & rewind negative-memory lessons only")
-    dg_p.add_argument("--days", type=int, default=7, help="lookback window in days (1..365; default: 7)")
+    dg_p = sub.add_parser("digest", help="$0 offline weekly maintainer digest, strategy brief, & merged-PR lessons extractor")
+    dg_mode = dg_p.add_mutually_exclusive_group()
+    dg_mode.add_argument("--weekly", action="store_true", help="emit weekly maintainer digest (default)")
+    dg_mode.add_argument("--lessons", action="store_true", help="extract merged-PR & rewind negative-memory lessons only")
+    dg_mode.add_argument("--strategy", action="store_true", help="emit pull-based bounded-token daily/weekly strategy brief (PRIV-06 local-only)")
+    dg_p.add_argument("--days", type=int, default=None, help="lookback window in days (1..365; default: 1 for --strategy, 7 otherwise)")
+    dg_p.add_argument("--max-lines", dest="max_lines", type=int, default=120, help="max markdown lines for --strategy (20..500; default: 120)")
+    dg_p.add_argument("--max-tokens", dest="max_tokens", type=int, default=1500, help="max estimated tokens for --strategy (200..8000; default: 1500)")
+    dg_p.add_argument("--write", action="store_true", help="with --strategy, atomically write 0o600 brief to .cns-local/STRATEGY_BRIEF.md (or --out)")
+    dg_p.add_argument("--out", type=Path, default=None, help="optional output path for --strategy (refused outside local-private dirs on public/private_may_publish repos)")
     dg_p.add_argument("--include-private", dest="include_private", action="store_true", help="include private epics/streams (default: excluded per PRIV-06)")
     dg_p.add_argument("--summarize", action="store_true", help="optionally summarize via cns_llm_router summarizer_and_digest if configured")
     dg_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
@@ -21049,6 +21576,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     _cns_gc_cli.register_gc_subparser(sub)
     _cns_hk_cli.register_housekeep_subparser(sub)
     _register_ambient_and_openapi_subparsers(sub)
+    _register_chain_and_followon_subparsers(sub)
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -21530,7 +22058,10 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 if args.blueprint_cmd == "list":
                     repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
-                    bps = _eos_bp.list_blueprints(repo_root=repo_root)
+                    bps = _eos_bp.list_blueprints(
+                        repo_root=repo_root,
+                        category=getattr(args, "category", None),
+                    )
                     tpls = _eos_bp.list_card_templates(repo_root=repo_root)
                     if args.as_json:
                         print(json.dumps({"blueprints": bps, "templates": tpls}, indent=2))
@@ -21567,6 +22098,7 @@ def main(argv: list[str] | None = None) -> int:
                         variables=bp_vars,
                         dry_run=bool(args.dry_run),
                         enable_personas=bool(getattr(args, "enable_personas", False)),
+                        apply_streams=bool(getattr(args, "apply_streams", False)),
                     )
                     if args.as_json:
                         print(json.dumps(res, indent=2))
@@ -25183,16 +25715,31 @@ def main(argv: list[str] | None = None) -> int:
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             exclude_priv = not bool(getattr(args, "include_private", False))
-            if bool(getattr(args, "lessons", False)):
+            is_strategy = bool(getattr(args, "strategy", False))
+            is_lessons = bool(getattr(args, "lessons", False))
+            raw_days = getattr(args, "days", None)
+            eff_days = int(raw_days) if raw_days is not None else (1 if is_strategy else 7)
+            if is_strategy:
+                res = _eos_digest.build_strategy_digest(
+                    repo_root,
+                    days=eff_days,
+                    max_lines=int(getattr(args, "max_lines", 120) or 120),
+                    max_tokens=int(getattr(args, "max_tokens", 1500) or 1500),
+                    exclude_private=exclude_priv,
+                    summarize=bool(getattr(args, "summarize", False)),
+                    write=bool(getattr(args, "write", False)),
+                    out_path=getattr(args, "out", None),
+                )
+            elif is_lessons:
                 res = _eos_digest.extract_merged_pr_lessons(
                     repo_root,
-                    days=int(args.days),
+                    days=eff_days,
                     exclude_private=exclude_priv,
                 )
             else:
                 res = _eos_digest.build_weekly_digest(
                     repo_root,
-                    days=int(args.days),
+                    days=eff_days,
                     exclude_private=exclude_priv,
                     summarize=bool(getattr(args, "summarize", False)),
                 )
@@ -26657,6 +27204,10 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 return 0
             return 2
+        if args.cmd == "chain":
+            return _handle_chain_cli(args)
+        if args.cmd == "followon":
+            return _handle_followon_cli(args)
         if args.cmd == "service":
             import cns_service as _eos_service  # noqa: PLC0415
 
@@ -27025,6 +27576,9 @@ def main(argv: list[str] | None = None) -> int:
                 }, indent=2))
             else:
                 print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
+                hint = _format_local_strategy_and_chain_hint(shared_epic.repo_root or shared_epic.root)
+                if hint:
+                    print(hint)
             return 0
         if args.cmd == "triage":
             tres = triage_card(
@@ -27550,6 +28104,19 @@ def main(argv: list[str] | None = None) -> int:
             "OpenAPISecurityError",
             "OpenAPIGateDeniedError",
             "OpenAPITransportError",
+            "ChainError",
+            "ChainValidationError",
+            "ChainSecurityError",
+            "ChainApprovalError",
+            "ChainExecutionError",
+            "FollowOnError",
+            "FollowOnValidationError",
+            "FollowOnOverflowError",
+            "FollowOnPrivacyError",
+            "DigestError",
+            "DigestValidationError",
+            "ServiceError",
+            "ServiceValidationError",
         ):
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

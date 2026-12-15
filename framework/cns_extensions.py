@@ -249,6 +249,12 @@ _FALLBACK_HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "skill_trusted_catalog_edit",
         "cns_skill_waiver_decide_human",
         "skill_waiver_decide_human",
+        "cns_chain_approve",
+        "chain_approve",
+        "cns_chain_start",
+        "chain_start",
+        "cns_followon_resolve_decision_human",
+        "followon_resolve_decision_human",
     }
 )
 
