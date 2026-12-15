@@ -907,5 +907,65 @@ def test_gate2_http_private_followon_decision_403_and_chains_status_strips_log_p
         )
         assert r_code == 403
         assert r_body["error"] == "block_private_in_tracked_path"
+
+        # P2-R2-1(a): promoting a local_private follow-on when no private stream exists raises
+        # epic.CnsError -> HTTP 400 JSON (never drops the socket).
+        p_code, p_body = _dispatch(
+            srv,
+            "POST",
+            "/api/followons/promote",
+            body_json={"followon_id": priv_fo["id"]},
+            headers={"X-SwarmCNS-CSRF": csrf},
+        )
+        assert p_code == 400
+        assert p_body["ok"] is False
+        assert p_body["error"] == "followon_promote_failed"
+
+        # P2-R2-1(b): unignored private stream epic raises cns_privacy.PrivacyPolicyError -> HTTP 403 JSON
+        # on BOTH /api/followons/resolve (record_decision=True) and /api/followons/promote.
+        (repo / ".cns" / "cns_local_streams.yaml").write_text(
+            "streams:\n"
+            "  - id: priv_unignored\n"
+            "    title: Private Unignored\n"
+            "    kind: epic_stream\n"
+            "    category: inbox\n"
+            "    visibility: local_private\n"
+            "    path: internal/private/EPIC_901_PRV\n",
+            encoding="utf-8",
+        )
+        epic.init_epic(
+            repo / "internal" / "private" / "EPIC_901_PRV",
+            "EPIC_901_PRV",
+            "Unignored Private Epic",
+            light=True,
+        )
+        r2_code, r2_body = _dispatch(
+            srv,
+            "POST",
+            "/api/followons/resolve",
+            body_json={
+                "followon_id": priv_fo["id"],
+                "action": "answer",
+                "answer": "SECRET_VAL",
+                "record_decision": True,
+                "epic": "internal/private/EPIC_901_PRV",
+            },
+            headers={"X-SwarmCNS-CSRF": csrf},
+        )
+        assert r2_code == 403
+        assert r2_body["ok"] is False
+
+        p2_code, p2_body = _dispatch(
+            srv,
+            "POST",
+            "/api/followons/promote",
+            body_json={
+                "followon_id": priv_fo["id"],
+                "epic": "internal/private/EPIC_901_PRV",
+            },
+            headers={"X-SwarmCNS-CSRF": csrf},
+        )
+        assert p2_code == 403
+        assert p2_body["ok"] is False
     finally:
         srv.server_close()

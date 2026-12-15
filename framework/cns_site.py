@@ -9716,7 +9716,10 @@ def create_live_server(
                         unblocks_chain=str(body.get("unblocks_chain") or "").strip(),
                         unblocks_stream=str(body.get("unblocks_stream") or "").strip(),
                     )
-                except cns_followon.FollowOnError as exc:
+                except cns_privacy.PrivacyPolicyError as exc:
+                    self._send_json(403, {"ok": False, "error": exc.decision, "message": str(exc)})
+                    return
+                except (cns_followon.FollowOnError, epic_mod.CnsError, ValueError) as exc:
                     self._send_json(400, {"ok": False, "error": "followon_add_failed", "message": str(exc)})
                     return
                 ctx.invalidate_cache()
@@ -9759,10 +9762,10 @@ def create_live_server(
                         record_decision=record_decision,
                         epic=epic_arg,
                     )
-                except cns_followon.FollowOnPrivacyError as exc:
+                except cns_privacy.PrivacyPolicyError as exc:
                     self._send_json(403, {"ok": False, "error": exc.decision, "message": str(exc)})
                     return
-                except cns_followon.FollowOnError as exc:
+                except (cns_followon.FollowOnError, epic_mod.CnsError, ValueError) as exc:
                     self._send_json(400, {"ok": False, "error": "followon_resolve_failed", "message": str(exc)})
                     return
                 ctx.invalidate_cache()
@@ -9801,10 +9804,10 @@ def create_live_server(
                         via="dashboard",
                         post_to_board=True,
                     )
-                except cns_followon.FollowOnPrivacyError as exc:
+                except cns_privacy.PrivacyPolicyError as exc:
                     self._send_json(403, {"ok": False, "error": exc.decision, "message": str(exc)})
                     return
-                except (cns_followon.FollowOnError, ValueError) as exc:
+                except (cns_followon.FollowOnError, epic_mod.CnsError, ValueError) as exc:
                     self._send_json(400, {"ok": False, "error": "followon_promote_failed", "message": str(exc)})
                     return
                 ctx.invalidate_cache()
