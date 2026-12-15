@@ -20624,6 +20624,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rc_p.add_argument("query", help="search query string")
     rc_p.add_argument("--epic", default=None, help="filter results to a specific epic ID or path")
     rc_p.add_argument("--no-decay", dest="no_decay", action="store_true", help="disable 45-day exponential recency decay")
+    rc_p.add_argument("--decay-floor", dest="decay_floor", type=float, default=None, help="minimum recency decay floor in [0.0, 1.0] (default: 0.20)")
+    rc_p.add_argument("--no-reinforce", dest="no_reinforce", action="store_true", help="disable privacy-partitioned Hebbian edge reinforcement on traversed bridges")
     rc_p.add_argument("--semantic", action="store_true", help="enable opt-in Tier-2 local loopback embeddings (from .eos-local/recall.yaml)")
     rc_p.add_argument("--limit", type=int, default=12, help="maximum anchor hits to return (default: 12)")
     rc_p.add_argument("--graph-weight", dest="graph_weight", type=float, default=None, help="graph PPR blend weight in [0.0, 1.0]")
@@ -24222,6 +24224,10 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 if getattr(args, "graph_weight", None) is not None:
                     rc_kwargs["graph_weight"] = float(args.graph_weight)
+                if getattr(args, "decay_floor", None) is not None:
+                    rc_kwargs["decay_floor"] = float(args.decay_floor)
+                if bool(getattr(args, "no_reinforce", False)):
+                    rc_kwargs["reinforce"] = False
                 rc_res = _eos_recall.query_recall(rc_repo, args.query, **rc_kwargs)
             except _eos_recall.RecallError as exc:
                 raise CnsError(str(exc)) from exc
