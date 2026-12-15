@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: b70eaea801472b12c0a973eae9c26f3b74b84af21146ac9ed4b97ff85e2c1ca6 -->
+<!-- cns-i18n-source-sha256: 602fcbbea8250b3b3d09316994236cf5e5ab1acba3c1085f54269448598ca835 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -142,15 +142,17 @@ cns ui
 
 | 機能領域 | SwarmCNS が提供する価値 | 詳細 |
 | :--- | :--- | :--- |
-| **形式検証とライブテストラボ** | **70 Lean 4 モジュール**（`609` 公開 / `789` 総定理、`0 sorry`）、**13 TLA+ モデル**（`26` 構成、`299万+` 状態）、`<1s` AST ラチェット、`$0` **Autopilot テストラボ**（`8/8` スイート、`36/36` チェック、`cns sim-lab`）、**20–50 エージェント規模テスト**（二重取得 `0`、破損 `0`、欠損 `0`、`p95 <= 36ms`）。 | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [形式検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
-| **ネイティブ MCP & ACP サーバー** | ゼロ依存 `stdio` / ループバック HTTP MCP（**`6` 権限プロファイル・`83` ツール**: 標準 `core` `20`、`readonly` `40`、`owner_readonly` `40`、`inbox_only` `2`、`cos` `81`、`full` `83`）、`16` クライアントプリセット、`cns acp serve`。 | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP プロファイル](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
+| **形式検証とライブテストラボ** | **72 Lean 4 モジュール**（`628` 公開 / `808` 総定理、`0 sorry`）、**13 TLA+ モデル**（`26` 構成、`299万+` 状態）、`<1s` AST ラチェット、`$0` **Autopilot テストラボ**（`8/8` スイート、`36/36` チェック、`cns sim-lab`）、**20–50 エージェント規模テスト**（二重取得 `0`、破損 `0`、欠損 `0`、`p95 <= 36ms`）。 | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [形式検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
+| **ネイティブ MCP & ACP サーバー** | ゼロ依存 `stdio` / ループバック HTTP MCP（**`6` 権限プロファイル・`84` ツール**: 標準 `core` `20`、`readonly` `41`、`owner_readonly` `41`、`inbox_only` `2`、`cos` `82`、`full` `84`）、`16` クライアントプリセット、`cns acp serve`。 | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP プロファイル](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **公式 IDE プラグインと安全アップグレード** | **10 IDE エコシステム**＆**6 マーケットプレイス**対応の非競合 **3 層構成**（`17` `/cns*` コマンド、`18` スキル、常駐コンテキスト消費ゼロ）と `<5s` `--upgrade`。 | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [IDE プラグインハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **ローカル GraphRAG リコール＆高速検索** | `0o600` SQLite FTS5 + 2 ホップグラフ検索（`cns recall`）と `cns find`、`<100ms` 遅延増分更新と `PRIV-06` プライバシー分離。 | [ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [リコールハンドブック](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
 | **モジュール・ブループリント & SPI** | 軽量コア（`PyYAML` + 標準ライブラリのみ）＋ `8` オプトインモジュール、`28` テンプレート、`24` ブループリント（`19` エンジニアリング + `5` 業種別）、`13` ペルソナ、`5` チーム、`4` ワークフロー、`46` 冊の運用ハンドブック。 | [構成図](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [46 ハンドブック](../../docs/handbooks/README.md) |
 
 ---
 
-## `v2.3.1` の新機能
+## `v2.3.2` の新機能
+
+- **統合 Next-Batch 監査、下書き vs レビュー済み作業ノート＆ダッシュボード更新バナー（`v2.3.2`）：** `cns next`（または `cns_next_batch` MCP）を実行し、隔離インテーク・簡易登録カード・未完了フォローオン・クローズアウト・下書き・実行可能タスクを横断する `$0` リポジトリ全体のトリアージバッチ（`tier1`/`tier2`/`tier3` Autopilot ポリシー階層対応）を取得。`cns new --draft`、`cns review`、`cns recall --reviewed-only` で未レビューのエージェント作業ノートを識別し、全 14 言語ダッシュボード（`2,634` キー）でオフライン対応のスリムで非表示可能な **What's New** アップグレードバナーと **Experiments** ハードウェアプラットフォームフィルタを表示。`72` Lean 4 モジュール（`628` 公開 / `808` 総定理、`0 sorry`）で検証済み（[`CHANGELOG.md#232--2026-12-15`](../../CHANGELOG.md#232--2026-12-15)）。
 
 - **待機・計画中 vs 実行中の明確化、自動フォローオン収集＆モバイル改善（`v2.3.1`）：** アンビエントピアを `[running:<card>]` / `[editing:<paths>]` / `[idle]` と `(R running, E editing)` 件数で分類し、CLI・`cns top`・14 言語ダッシュボードにエピックの `execution_state`（`planned | idle | running | blocked | complete`）を表示。`$0` の `Stop` フック＋`<50ms` `PreInvocation` スイーパー＋`cns release --followon` で対話チャットのフォローオンを機械収集し、モバイル表示時の `#boardChainsFollowonsPanel` 下部余白を調整（[`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)）。
 - **単一オーケストレーター・バックグラウンド・スウォームチェーン、永続フォローオン台帳＆Hebbian GraphRAG（`v2.3.0`）：** 単一オーケストレーターチャットから宣言型マルチストリーム・チェーン（`cns chain`）を実行し、チャット・14 言語ダッシュボード・Autopilot v2 全体で取りこぼしゼロの `cns followon` 記録を追跡。プライバシー分離された Hebbian 学習と `0.20` 減衰下限により頻繁に辿る GraphRAG 経路を強化（`cns recall`）し、`5` 種の業種別ブループリントで非エンジニアリング・リポジトリを立ち上げ、ローカル専用 `$0` 戦略ブリーフ（`cns digest --strategy`）を取得し、`70` Lean 4 モジュール / `13` TLA+ モデルで検証（[`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)）。
@@ -202,7 +204,7 @@ cns digest --strategy
 
 SwarmCNS は Cursor、Claude Code、Codex、Antigravity を横断して約 **1,500 万行のエージェントコード**を書いた実践から生まれ、その後 SwarmCNS 自身を用いたマルチ IDE Metaswarm で開発されています。**Nova Spivack** によって創設・維持され、以下のエージェントと協働して構築されました：
 
-1. **Antigravity** — `v0.1` から `v2.3.1` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
+1. **Antigravity** — `v0.1` から `v2.3.2` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
 2. **Claude Code** — IDE 横断共同開発、Theory & Reasoning モジュール、マルチセッション検証。
 3. **Codex** — IDE 横断協調テスト、CLI 洗練、コードレビュー。
 4. **Grok Build（旧 Cursor）** — IDE 横断協調テスト、ワークスペース統合、UI 改善。

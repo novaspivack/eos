@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: b70eaea801472b12c0a973eae9c26f3b74b84af21146ac9ed4b97ff85e2c1ca6 -->
+<!-- cns-i18n-source-sha256: 602fcbbea8250b3b3d09316994236cf5e5ab1acba3c1085f54269448598ca835 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — O Sistema Nervoso Central para Agentes de Código IA](../../docs/images/swarmcns-cover.png)
 
@@ -142,15 +142,17 @@ Ou cole o **[Prompt Inicial](../../instructions/GET_STARTED_PROMPT.md)** em qual
 
 | Capacidade | O Que o SwarmCNS Oferece | Saiba Mais |
 | :--- | :--- | :--- |
-| **Verificação Formal e Test Labs** | **70 módulos Lean 4** (`609` teoremas públicos / `789` totais, `0 sorry`), **13 modelos TLA+** (`26` configs, `2.99M+` estados), catracas AST `<1s`, **Autopilot Test Lab** `$0` (`8/8` suítes, `36/36` checks, `cns sim-lab`) e **Simulação 20–50 Agentes** (`0` claims duplos, `0` corrupção, `0` perdas, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Manual de Verificação Formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
-| **Servidor MCP e ACP Nativo** | MCP `stdio` e HTTP loopback sem dependências (**`83` ferramentas em `6` perfis**: padrão `core` `20`, `readonly` `40`, `owner_readonly` `40`, `inbox_only` `2`, `cos` `81`, `full` `83`), `16` presets de cliente e `cns acp serve`. | [Manual MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Perfis MCP](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
+| **Verificação Formal e Test Labs** | **72 módulos Lean 4** (`628` teoremas públicos / `808` totais, `0 sorry`), **13 modelos TLA+** (`26` configs, `2.99M+` estados), catracas AST `<1s`, **Autopilot Test Lab** `$0` (`8/8` suítes, `36/36` checks, `cns sim-lab`) e **Simulação 20–50 Agentes** (`0` claims duplos, `0` corrupção, `0` perdas, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Manual de Verificação Formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
+| **Servidor MCP e ACP Nativo** | MCP `stdio` e HTTP loopback sem dependências (**`84` ferramentas em `6` perfis**: padrão `core` `20`, `readonly` `41`, `owner_readonly` `41`, `inbox_only` `2`, `cos` `82`, `full` `84`), `16` presets de cliente e `cns acp serve`. | [Manual MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Perfis MCP](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **Plugins IDE Oficiais e Upgrades** | Instalação em **3 camadas sem conflito** para **10 ecossistemas IDE** + **6 marketplaces** (`17` comandos `/cns*`, `18` skills, `0` custo fixo de contexto) e `--upgrade` em `<5s`. | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [Manual Plugins IDE](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **GraphRAG Local e Busca Rápida** | SQLite FTS5 `0o600` + grafo 2-hop (`cns recall`) e `cns find` com atualização incremental `<100ms` e particionamento estrito `PRIV-06`. | [Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Manual de Recall](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
 | **Módulos, Blueprints e `cns_extensions` SPI** | Núcleo leve (`PyYAML` + stdlib), `8` módulos opcionais, `28` templates, `24` blueprints (`19` de engenharia + `5` verticais), `13` personas, `5` times, `4` workflows e `46` Manuais Operacionais. | [Mapa da Plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [46 Manuais](../../docs/handbooks/README.md) |
 
 ---
 
-## Novidades na `v2.3.1`
+## Novidades na `v2.3.2`
+
+- **Auditoria Unificada Next-Batch, Notas de Trabalho Rascunho vs. Revisadas e Banner de Atualização (`v2.3.2`):** Execute `cns next` (ou `cns_next_batch` MCP) para um lote de triagem `$0` em todo o repositório cobrindo entrada em quarentena, cards rápidos, follow-ons abertos, encerramentos, rascunhos e trabalho pronto (níveis de política Autopilot `tier1`/`tier2`/`tier3`), diferencie notas de trabalho de agentes não revisadas com `cns new --draft`, `cns review` e `cns recall --reviewed-only`, exiba um banner offline fino e dispensável **What's New** pós-atualização e filtro de plataforma de hardware em **Experiments** em todos os 14 idiomas do Dashboard (`2,634` chaves), e verifique com `72` módulos Lean 4 (`628` públicos / `808` totais, `0 sorry`) ([`CHANGELOG.md#232--2026-12-15`](../../CHANGELOG.md#232--2026-12-15)).
 
 - **Clareza Ocioso/Planejado vs. Em Execução, Coletor Mecânico de Follow-Ons e Polimento Mobile (`v2.3.1`):** Classifica pares ambientais como `[running:<card>]`, `[editing:<paths>]` ou `[idle]` com contagens `(R running, E editing)`, exibe o `execution_state` derivado de cada épico (`planned | idle | running | blocked | complete`) no CLI, `cns top` e Dashboard em 14 idiomas, coleta mecanicamente `## Follow-on tasks` via hook `Stop` `$0` + varredura `PreInvocation` `<50ms` + `cns release --followon` e adiciona espaço inferior mobile para o FAB de chat em `#boardChainsFollowonsPanel` ([`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)).
 - **Cadeias em Segundo Plano de Orquestrador Único, Registro de Follow-Ons e GraphRAG Hebbiano (`v2.3.0`):** Execute cadeias declarativas multi-stream a partir de um único chat de Orquestrador (`cns chain`), acompanhe registros `cns followon` sem perdas no Chat, Dashboard em 14 idiomas e Autopilot v2, reforce caminhos GraphRAG frequentes com aprendizado hebbiano particionado por privacidade + piso de decaimento `0.20` (`cns recall`), inicie repositórios não técnicos com `5` blueprints verticais, gere resumos estratégicos locais `$0` (`cns digest --strategy`) e verifique com `70` módulos Lean 4 / `13` modelos TLA+ ([`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)).
@@ -202,7 +204,7 @@ Veja todos os subcomandos, quadro Metaswarm, sandbox e flags MCP na **[Referênc
 
 O SwarmCNS surgiu da escrita de cerca de **15 milhões de linhas de código agêntico** entre Cursor, Claude Code, Codex e Antigravity — evoluindo depois com o próprio SwarmCNS coordenando Metaswarms multi-IDE em seu código-fonte. Criado e mantido por **Nova Spivack**, construído em colaboração entre:
 
-1. **Antigravity** — Construtor principal e orquestrador Metaswarm de `v0.1` a `v2.3.1`, conduzindo o CLI em Git, servidor MCP, Dashboard local, módulos opcionais e verificação formal.
+1. **Antigravity** — Construtor principal e orquestrador Metaswarm de `v0.1` a `v2.3.2`, conduzindo o CLI em Git, servidor MCP, Dashboard local, módulos opcionais e verificação formal.
 2. **Claude Code** — Codesenvolvimento multi-IDE, contribuições no módulo Theory & Reasoning e testes multisessão.
 3. **Codex** — Testes de coordenação multi-IDE, refinamento de CLI e revisões de código.
 4. **Grok Build (ex-Cursor)** — Testes de coordenação, integração de workspace e iteração de UI.
