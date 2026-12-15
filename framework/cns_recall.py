@@ -75,6 +75,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_privacy
 
 try:
+    import cns_review
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_review
+
+try:
     import cns_security
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_security
@@ -105,6 +110,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
 SCHEMA_VERSION = 2
 RECALL_SCHEMA_VERSION = SCHEMA_VERSION
 CONTEXTUAL_CHUNK_HEADER_VERSION = "1"
+REVIEW_STATUS_SCHEMA_MARKER = "1"
 DEFAULT_HALF_LIFE_DAYS = 45.0
 DEFAULT_DECAY_FLOOR: float = 0.20
 DEFAULT_HEBBIAN_HALF_LIFE_DAYS: float = 90.0
@@ -471,6 +477,26 @@ def _get_db_schema_version(conn: sqlite3.Connection, existing_objects: set[str] 
         return 1
 
 
+def _docs_has_review_columns(conn: sqlite3.Connection) -> bool:
+    cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(docs)").fetchall()}
+    return {"review_status", "reviewed_by", "reviewed_at"}.issubset(cols)
+
+
+def _ensure_docs_review_columns(conn: sqlite3.Connection) -> bool:
+    """Add review_status provenance columns to existing ``docs`` tables via ``ALTER TABLE``."""
+    cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(docs)").fetchall()}
+    added = False
+    for col_name, col_ddl in (
+        ("review_status", "TEXT NOT NULL DEFAULT 'unreviewed'"),
+        ("reviewed_by", "TEXT NOT NULL DEFAULT ''"),
+        ("reviewed_at", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE docs ADD COLUMN {col_name} {col_ddl}")
+            added = True
+    return added
+
+
 def _db_needs_migration(conn: sqlite3.Connection) -> bool:
     objs = _get_existing_tables(conn)
     if not objs or "docs" not in objs:
@@ -479,7 +505,9 @@ def _db_needs_migration(conn: sqlite3.Connection) -> bool:
     if ver != SCHEMA_VERSION:
         return True
     required = {"doc_chunks", "doc_chunks_private", "idx_edges_src", "idx_edges_dst"}
-    return not required.issubset(objs)
+    if not required.issubset(objs):
+        return True
+    return not _docs_has_review_columns(conn)
 
 
 def _drop_recall_tables_for_migration(conn: sqlite3.Connection) -> None:
@@ -569,7 +597,10 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
             sha256 TEXT NOT NULL,
             title TEXT NOT NULL,
             body TEXT NOT NULL,
-            tokens_meta TEXT NOT NULL
+            tokens_meta TEXT NOT NULL,
+            review_status TEXT NOT NULL DEFAULT 'unreviewed',
+            reviewed_by TEXT NOT NULL DEFAULT '',
+            reviewed_at TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS doc_meta (
@@ -639,6 +670,7 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    _ensure_docs_review_columns(conn)
     chunk_mode = _create_chunk_tables(conn)
     conn.execute(
         "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
@@ -1411,6 +1443,15 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 ]
                 if x
             )
+            card_norm_meta = dict(card.meta)
+            card_norm_meta["status"] = card.status or card_norm_meta.get("status")
+            card_review_status = cns_review.normalize_review_status(card_norm_meta)
+            card_reviewed_by = (
+                str(card.opt("reviewed_by") or "").strip() if card_review_status == "reviewed" else ""
+            )
+            card_reviewed_at = (
+                str(card.opt("reviewed_at") or "").strip() if card_review_status == "reviewed" else ""
+            )
             meta_dict = {
                 "author": str(card.opt("created_by") or card.opt("owner") or "").strip(),
                 "stream": str(card.opt("stream") or "").strip(),
@@ -1429,6 +1470,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 "contradicts": contradicts_refs,
                 "governs": governs_refs,
                 "short_label": card.id,
+                "review_status": card_review_status,
+                "reviewed_by": card_reviewed_by,
+                "reviewed_at": card_reviewed_at,
             }
             docs_by_id[doc_id] = {
                 "doc_id": doc_id,
@@ -1446,6 +1490,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 "title": card.title or card.id,
                 "body": card.body or "",
                 "tokens_meta": meta_tokens,
+                "review_status": card_review_status,
+                "reviewed_by": card_reviewed_by,
+                "reviewed_at": card_reviewed_at,
                 "meta_dict": meta_dict,
             }
             card_lookup[(epic_id, card.id)] = doc_id
@@ -1525,12 +1572,31 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                     ]
                     if x
                 )
+                dec_rs_raw = dec.field_norm("review_status").strip().strip("*_`")
+                dec_rev_by_raw = dec.field_norm("reviewed_by").strip().strip("*_`")
+                dec_rev_at_raw = dec.field_norm("reviewed_at").strip().strip("*_`")
+                if not dec_rs_raw and dec.flag("reviewed_by_owner"):
+                    dec_rs_raw = "reviewed"
+                    if not dec_rev_by_raw:
+                        dec_rev_by_raw = "owner"
+                dec_review_status = cns_review.normalize_review_status(
+                    {
+                        "review_status": dec_rs_raw or None,
+                        "status": status,
+                        "evidence": dec.field_norm("evidence").strip(),
+                    }
+                )
+                dec_reviewed_by = dec_rev_by_raw if dec_review_status == "reviewed" else ""
+                dec_reviewed_at = dec_rev_at_raw if dec_review_status == "reviewed" else ""
                 meta_dict = {
                     "author": author,
                     "stream": dec.field_norm("stream").strip(),
                     "tags": dec_tags,
                     "visibility": vis_raw,
                     "short_label": dec.id,
+                    "review_status": dec_review_status,
+                    "reviewed_by": dec_reviewed_by,
+                    "reviewed_at": dec_reviewed_at,
                 }
                 docs_by_id[doc_id] = {
                     "doc_id": doc_id,
@@ -1548,6 +1614,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                     "title": dec.title or dec.id,
                     "body": dec.text or "",
                     "tokens_meta": meta_tokens,
+                    "review_status": dec_review_status,
+                    "reviewed_by": dec_reviewed_by,
+                    "reviewed_at": dec_reviewed_at,
                     "meta_dict": meta_dict,
                 }
                 decision_lookup[(epic_id, dec.id)] = doc_id
@@ -1666,6 +1735,15 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             for rel_key in CARD_RELATION_FIELDS
         }
         md_owns = cns_board.normalize_owned_paths(_extract_rel_list(fm_meta, "owns_paths"))
+        md_norm_meta = dict(fm_meta)
+        md_norm_meta["status"] = raw_status
+        md_review_status = cns_review.normalize_review_status(md_norm_meta)
+        md_reviewed_by = (
+            str(fm_meta.get("reviewed_by") or "").strip() if md_review_status == "reviewed" else ""
+        )
+        md_reviewed_at = (
+            str(fm_meta.get("reviewed_at") or "").strip() if md_review_status == "reviewed" else ""
+        )
         meta_dict = {
             "author": author,
             "stream": str(fm_meta.get("stream") or "").strip(),
@@ -1673,6 +1751,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             "visibility": vis_raw,
             "owns_paths": md_owns,
             "short_label": path.stem,
+            "review_status": md_review_status,
+            "reviewed_by": md_reviewed_by,
+            "reviewed_at": md_reviewed_at,
             **md_rels,
         }
         meta_tokens = " ".join(
@@ -1694,6 +1775,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             "title": title or path.stem,
             "body": full_text,
             "tokens_meta": meta_tokens,
+            "review_status": md_review_status,
+            "reviewed_by": md_reviewed_by,
+            "reviewed_at": md_reviewed_at,
             "meta_dict": meta_dict,
         }
         if kind == "spec":
@@ -2062,13 +2146,15 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     meta_rows = {
                         str(r[0]): str(r[1])
                         for r in conn.execute(
-                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig', 'contextual_chunk_headers_v')"
+                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig', 'contextual_chunk_headers_v', 'review_status_v')"
                         ).fetchall()
                     }
                     if (
                         meta_rows.get("schema_version") == str(SCHEMA_VERSION)
                         and meta_rows.get("corpus_stat_sig") == stat_sig
                         and meta_rows.get("contextual_chunk_headers_v") == CONTEXTUAL_CHUNK_HEADER_VERSION
+                        and meta_rows.get("review_status_v") == REVIEW_STATUS_SCHEMA_MARKER
+                        and _docs_has_review_columns(conn)
                     ):
                         total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
                         public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
@@ -2118,7 +2204,15 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                 hdr_row = conn.execute(
                     "SELECT value FROM recall_meta WHERE key = 'contextual_chunk_headers_v'"
                 ).fetchone()
-                if hdr_row is None or str(hdr_row[0]) != CONTEXTUAL_CHUNK_HEADER_VERSION:
+                rev_row = conn.execute(
+                    "SELECT value FROM recall_meta WHERE key = 'review_status_v'"
+                ).fetchone()
+                if (
+                    hdr_row is None
+                    or str(hdr_row[0]) != CONTEXTUAL_CHUNK_HEADER_VERSION
+                    or rev_row is None
+                    or str(rev_row[0]) != REVIEW_STATUS_SCHEMA_MARKER
+                ):
                     force = True
             existing_rows = {
                 str(row["doc_id"]): (
@@ -2129,9 +2223,12 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     int(row["standing"]),
                     str(row["rel_path"]),
                     float(row["updated_epoch"]),
+                    str(row["review_status"]),
+                    str(row["reviewed_by"]),
+                    str(row["reviewed_at"]),
                 )
                 for row in conn.execute(
-                    "SELECT doc_id, mtime_ns, sha256, is_private, status, standing, rel_path, updated_epoch FROM docs"
+                    "SELECT doc_id, mtime_ns, sha256, is_private, status, standing, rel_path, updated_epoch, review_status, reviewed_by, reviewed_at FROM docs"
                 ).fetchall()
             }
             desired_ids = {d["doc_id"] for d in docs_list}
@@ -2177,6 +2274,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     int(doc["standing"]),
                     str(doc["rel_path"]),
                     float(doc["updated_epoch"]),
+                    str(doc.get("review_status") or "unreviewed"),
+                    str(doc.get("reviewed_by") or ""),
+                    str(doc.get("reviewed_at") or ""),
                 )
                 prev = existing_rows.get(did)
                 if prev == sig:
@@ -2207,6 +2307,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                         doc["title"],
                         doc["body"],
                         doc["tokens_meta"],
+                        str(doc.get("review_status") or "unreviewed"),
+                        str(doc.get("reviewed_by") or ""),
+                        str(doc.get("reviewed_at") or ""),
                     )
                 )
                 meta_rows.append(
@@ -2238,8 +2341,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     INSERT OR REPLACE INTO docs (
                         doc_id, kind, epic_id, card_id, status, visibility,
                         is_private, standing, updated_epoch, rel_path,
-                        mtime_ns, sha256, title, body, tokens_meta
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        mtime_ns, sha256, title, body, tokens_meta,
+                        review_status, reviewed_by, reviewed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     docs_rows,
                 )
@@ -2282,6 +2386,10 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
             conn.execute(
                 "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
                 ("contextual_chunk_headers_v", CONTEXTUAL_CHUNK_HEADER_VERSION),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
+                ("review_status_v", REVIEW_STATUS_SCHEMA_MARKER),
             )
             conn.commit()
             total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
@@ -2979,6 +3087,9 @@ def _build_fenced_hit(
         "epic_id": doc["epic_id"],
         "trust_tier": trust_tier,
         "author": author,
+        "review_status": str(doc.get("review_status") or "unreviewed"),
+        "reviewed_by": str(doc.get("reviewed_by") or ""),
+        "reviewed_at": str(doc.get("reviewed_at") or ""),
         "fenced_text": fenced,
     }
 
@@ -3143,6 +3254,41 @@ def _search_bridges_pre_bfs_stripped(
     return combined
 
 
+def _row_review_metadata(drow: sqlite3.Row, mdict: dict[str, Any]) -> tuple[str, str, str]:
+    """Read ``(review_status, reviewed_by, reviewed_at)`` safely from ``docs`` row or ``meta_json``."""
+    try:
+        keys = set(drow.keys())
+    except Exception:  # noqa: BLE001
+        keys = set()
+    raw_rs = str(drow["review_status"]).strip().lower() if "review_status" in keys else ""
+    if not raw_rs:
+        raw_rs = str(mdict.get("review_status") or "").strip().lower()
+    if raw_rs in cns_review.VALID_REVIEW_STATUSES:
+        rs = raw_rs
+    else:
+        rs = cns_review.normalize_review_status(
+            {
+                "review_status": raw_rs or None,
+                "status": str(drow["status"]) if "status" in keys else "",
+                "evidence": mdict.get("evidence"),
+                "evidence_hashes": mdict.get("evidence_hashes"),
+            }
+        )
+    rev_by = (
+        str(drow["reviewed_by"] or "").strip()
+        if "reviewed_by" in keys
+        else str(mdict.get("reviewed_by") or "").strip()
+    )
+    rev_at = (
+        str(drow["reviewed_at"] or "").strip()
+        if "reviewed_at" in keys
+        else str(mdict.get("reviewed_at") or "").strip()
+    )
+    if rs != "reviewed":
+        return rs, "", ""
+    return rs, rev_by, rev_at
+
+
 def query_recall(
     repo_root: Path | str,
     query: str,
@@ -3152,6 +3298,7 @@ def query_recall(
     semantic: bool = False,
     limit: int = 12,
     exclude_private: bool = True,
+    reviewed_only: bool = False,
     is_static_export: bool = False,
     refresh: bool = True,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
@@ -3190,6 +3337,7 @@ def query_recall(
                 "total_hits": 0,
                 "bridge_count": 0,
                 "exclude_private": bool(exclude_private),
+                "reviewed_only": bool(reviewed_only),
                 "is_static_export": True,
                 "no_decay": bool(no_decay),
                 "semantic_used": False,
@@ -3259,6 +3407,7 @@ def query_recall(
                     "total_hits": 0,
                     "bridge_count": 0,
                     "exclude_private": bool(exclude_private),
+                    "reviewed_only": bool(reviewed_only),
                     "is_static_export": False,
                     "no_decay": bool(no_decay),
                     "semantic_used": False,
@@ -3293,12 +3442,19 @@ def query_recall(
 
             # Strict pre-redirection is_private = 0 stripping BEFORE chunk FTS, PPR, and supersedes
             private_flags: dict[str, bool] = {}
+            review_meta_by_id: dict[str, tuple[str, str, str]] = {}
             allowed_nodes: set[str] = set()
             for did, drow in doc_records.items():
-                priv = bool(is_doc_live_private(drow, meta_by_id.get(did) or {}, force_disk_check=False))
+                mdict_cur = meta_by_id.get(did) or {}
+                priv = bool(is_doc_live_private(drow, mdict_cur, force_disk_check=False))
                 private_flags[did] = priv
-                if not (exclude_private and priv):
-                    allowed_nodes.add(did)
+                rev_tuple = _row_review_metadata(drow, mdict_cur)
+                review_meta_by_id[did] = rev_tuple
+                if exclude_private and priv:
+                    continue
+                if reviewed_only and rev_tuple[0] != "reviewed":
+                    continue
+                allowed_nodes.add(did)
 
             chunk_mode_row = conn.execute(
                 "SELECT value FROM recall_meta WHERE key = 'doc_chunks_mode'"
@@ -3395,6 +3551,9 @@ def query_recall(
                 if exclude_private and doc_priv:
                     allowed_nodes.discard(did)
                     continue
+                if reviewed_only and review_meta_by_id.get(did, ("unreviewed", "", ""))[0] != "reviewed":
+                    allowed_nodes.discard(did)
+                    continue
                 if not _matches_epic(drow):
                     continue
                 vgate = evaluate_recall_visibility_gate(
@@ -3421,6 +3580,10 @@ def query_recall(
                 drow = doc_records[did]
                 mdict = meta_by_id.get(did) or {}
                 doc_priv = bool(private_flags.get(did, False))
+                rev_status, rev_by, rev_at = review_meta_by_id.get(
+                    did, _row_review_metadata(drow, mdict)
+                )
+                rev_mult = cns_review.provenance_ranking_multiplier(rev_status)
                 decay = _compute_decay(
                     kind=str(drow["kind"]),
                     status=str(drow["status"]),
@@ -3456,7 +3619,11 @@ def query_recall(
                     "salience": 1.0,
                     "tombstoned_by_rollback": False,
                     "decay": decay,
-                    "score": lex_score * decay,
+                    "review_status": rev_status,
+                    "reviewed_by": rev_by,
+                    "reviewed_at": rev_at,
+                    "review_multiplier": rev_mult,
+                    "score": lex_score * decay * rev_mult,
                     "semantic_similarity": sem_sim,
                     "group": group_key,
                     "author": str(mdict.get("author") or ""),
@@ -3754,10 +3921,15 @@ def query_recall(
                 if semantic_used and eff_graph_weight <= 0.0:
                     # Preserve RRF scale when semantic_used & graph_weight == 0
                     pass
+                rev_mult = float(
+                    item.get("review_multiplier")
+                    or cns_review.provenance_ranking_multiplier(item.get("review_status"))
+                )
                 item["ppr_score"] = round(ppr_val, 6)
                 item["salience"] = round(sal_mult, 4)
+                item["review_multiplier"] = round(rev_mult, 4)
                 item["tombstoned_by_rollback"] = bool(sal_info and sal_info["tombstoned"])
-                item["score"] = max(0.0, blended * decay * sal_mult)
+                item["score"] = max(0.0, blended * decay * sal_mult * rev_mult)
 
                 contra_list = sorted(contradicts_map.get(did, ()))
                 refutes_list = sorted(refutes_map.get(did, ()))
@@ -3770,6 +3942,13 @@ def query_recall(
                 item["is_refuted"] = bool(refuted_by_list) or str(item.get("status") or "").lower() == "refuted"
                 item["superseded_by"] = sup_by_list
                 item["redirected_from"] = sorted(set(redirected_from_map.get(did, ())))
+
+            if reviewed_only:
+                bm25_scored = {
+                    did: item
+                    for did, item in bm25_scored.items()
+                    if str(item.get("review_status") or "").strip().lower() == "reviewed"
+                }
 
             anchors = sorted(
                 bm25_scored.values(),
@@ -3962,6 +4141,7 @@ def query_recall(
             "total_hits": len(anchors),
             "bridge_count": len(bridges),
             "exclude_private": bool(exclude_private),
+            "reviewed_only": bool(reviewed_only),
             "is_static_export": bool(is_static_export),
             "no_decay": bool(no_decay),
             "semantic_used": semantic_used,
@@ -4009,7 +4189,13 @@ def format_recall_text(result: dict[str, Any]) -> str:
                 if item.get("tombstoned_by_rollback"):
                     badges.append("rolled_back")
                 badge_txt = f" [{' '.join(badges)}]" if badges else ""
-                lines.append(f"- {cid} ({status}, {score:.3f}){badge_txt}: {title}")
+                rev_status = str(item.get("review_status") or "").strip().lower()
+                rev_badge = ""
+                if rev_status == "reviewed":
+                    rev_badge = " [REVIEWED]"
+                elif rev_status == "draft":
+                    rev_badge = " [DRAFT — unreviewed]"
+                lines.append(f"- {cid} ({status}, {score:.3f}){rev_badge}{badge_txt}: {title}")
         lines.append("")
 
     lines.append("## Bridges")
