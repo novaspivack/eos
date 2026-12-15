@@ -1,4 +1,4 @@
-# EOS Optional Module `experiments`: Eval Ledger & AutoResearch Ratchet
+# SwarmCNS Optional Module `experiments`: Eval Ledger & AutoResearch Ratchet
 
 **Module:** `experiments` · **Status:** optional, opt-in · **Installs to:** `<CNS_DIR>/modules/experiments/`
 (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`) and adds `experiments` to `modules:` in `<CNS_DIR>/cns_repo_config.yaml`.
@@ -17,7 +17,7 @@
 ## 1. Stage, Card Schema, and Ledger
 
 - **Stage:** `EXP` (cards like `EXP-01`, `EXP-02`, ...).
-- **Append-only ledger:** `<EPIC>/_eos/experiments/ledger.jsonl` records every evaluated run (`timestamp`, `epic`, `card_id`, `wave`, `strategy`, `metric_name`, `metric_direction`, `oracle_type`, `oracle_sha256`, `baseline_sha`, `commit_sha`, `baseline_value`, `candidate_value`, `delta`, `wall_time_sec`, `keep_decision`, `parent_exp`, `editable_paths`, `params`, `error`). Negative results and dead ends are preserved permanently so swarms do not repeat failed experiments.
+- **Append-only ledger:** `<EPIC>/_cns/experiments/ledger.jsonl` (with legacy `_eos/` dual-read) records every evaluated run (`timestamp`, `epic`, `card_id`, `wave`, `strategy`, `platform`, `metric_name`, `metric_direction`, `oracle_type`, `oracle_sha256`, `baseline_sha`, `commit_sha`, `baseline_value`, `candidate_value`, `delta`, `wall_time_sec`, `keep_decision`, `parent_exp`, `editable_paths`, `params`, `error`). Negative results and dead ends are preserved permanently so swarms do not repeat failed experiments.
 
 ### Typed `CARD_SCHEMA` fields
 
@@ -38,23 +38,28 @@
 | `keep_decision` | `enum:pending,keep,discard,beam_keep` | Ratchet verdict |
 | `parent_exp` | `str` | Optional parent `EXP-*` card ID |
 | `wave` | `int` | Optimization wave number |
+| `platform` | `str` | Optional hardware platform tag (`<= 64` ASCII chars `[A-Za-z0-9._-]`, e.g. `H100`, `M4-Max`, `4090`) for bucketing and filtering |
 
 ---
 
-## 2. CLI Commands (`epic.py exp ...`)
+## 2. CLI Commands (`cns exp ...`)
 
 ```sh
 # Evaluate all EXP-* cards in wave 1 (greedy ratchet)
-python eos/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy
+python3 cns/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy
+
+# Tag evaluated runs with a hardware platform (e.g. H100, M4-Max, 4090)
+python3 cns/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --platform H100
 
 # Evaluate rugged landscape in beam archive mode (top-3 distinct candidates kept)
-python eos/epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3
+python3 cns/epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3
 
-# Compare two experiment runs
-python eos/epic.py exp compare EXP-01 EXP-02 --epic specs/EPIC_001_EXP
+# Compare two experiment runs (flags platform_mismatch when platforms differ)
+python3 cns/epic.py exp compare EXP-01 EXP-02 --epic specs/EPIC_001_EXP
 
-# View repository or epic leaderboard
-python eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+# View repository or epic leaderboard, optionally filtered by hardware platform
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP --platform H100
 ```
 
 ---

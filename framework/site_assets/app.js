@@ -618,6 +618,14 @@
     dismissedDiskUpgradeSig: "",
     dismissedReloadVersion: "",
     dismissedUpstreamTag: "",
+    dismissedWhatsNewVersion: (() => {
+      try {
+        return localStorage.getItem("cns_whats_new_dismissed_version") || "";
+      } catch (e) {
+        return "";
+      }
+    })(),
+    expPlatformFilter: "",
     serverVersionStatus: null,
     moduleTableSorts: {}, // key -> { col, dir: "asc" | "desc" }
     autoRefresh: (() => {
@@ -1596,6 +1604,145 @@
     actions.appendChild(dismissBtn);
 
     banner.appendChild(left);
+    banner.appendChild(actions);
+    banner.hidden = false;
+  }
+
+  function getWhatsNewDismissedVersion() {
+    try {
+      const stored = localStorage.getItem("cns_whats_new_dismissed_version");
+      if (stored) return stored;
+    } catch (e) {}
+    return String(state.dismissedWhatsNewVersion || "");
+  }
+
+  function dismissWhatsNewBanner(version) {
+    const ver = String(version || "").trim();
+    state.dismissedWhatsNewVersion = ver;
+    try {
+      if (ver) {
+        localStorage.setItem("cns_whats_new_dismissed_version", ver);
+      }
+    } catch (e) {}
+    if (_HAS_DOCUMENT) {
+      const banner = document.getElementById("whatsNewBanner");
+      if (banner) {
+        banner.hidden = true;
+        while (banner.firstChild) banner.removeChild(banner.firstChild);
+      }
+    }
+  }
+
+  function reopenWhatsNewBanner() {
+    state.dismissedWhatsNewVersion = "";
+    try {
+      localStorage.removeItem("cns_whats_new_dismissed_version");
+    } catch (e) {}
+    renderWhatsNewBanner({ forceFallback: true });
+    if (_HAS_DOCUMENT) {
+      const banner = document.getElementById("whatsNewBanner");
+      if (banner && !banner.hidden && typeof banner.scrollIntoView === "function") {
+        try {
+          banner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } catch (e) {}
+      }
+    }
+  }
+
+  function renderWhatsNewBanner(opts) {
+    if (!_HAS_DOCUMENT) return;
+    const banner = document.getElementById("whatsNewBanner");
+    if (!banner) return;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const rawWn = SNAP && SNAP.whats_new && typeof SNAP.whats_new === "object" ? SNAP.whats_new : null;
+    const ver = rawWn && typeof rawWn.version === "string" ? rawWn.version.trim() : "";
+    const effectiveWn = ver
+      ? rawWn
+      : (o.forceFallback && INITIAL_EOS_VERSION
+          ? {
+              version: String(INITIAL_EOS_VERSION),
+              headline: t("whats_new.default_headline", { version: String(INITIAL_EOS_VERSION) }),
+              highlights: [],
+              release_url: `https://github.com/swarmcns/swarmcns/releases/tag/v${String(INITIAL_EOS_VERSION)}`,
+            }
+          : null);
+    const effVer = effectiveWn && typeof effectiveWn.version === "string" ? effectiveWn.version.trim() : "";
+    if (!effVer || Boolean(state.isPopout) || getWhatsNewDismissedVersion() === effVer) {
+      banner.hidden = true;
+      while (banner.firstChild) banner.removeChild(banner.firstChild);
+      return;
+    }
+
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+    banner.setAttribute("aria-label", t("whats_new.banner_aria"));
+
+    const content = document.createElement("div");
+    content.className = "whats-new-content";
+
+    const head = document.createElement("div");
+    head.className = "whats-new-head";
+
+    const badge = document.createElement("span");
+    badge.className = "pill whats-new-badge";
+    badge.textContent = t("whats_new.badge");
+    head.appendChild(badge);
+
+    const verPill = document.createElement("span");
+    verPill.className = "pill pill-mono";
+    verPill.setAttribute("dir", "ltr");
+    verPill.textContent = `v${effVer}`;
+    head.appendChild(verPill);
+
+    const headlineEl = document.createElement("strong");
+    headlineEl.className = "whats-new-headline";
+    const headlineTxt = typeof effectiveWn.headline === "string" ? effectiveWn.headline.trim() : "";
+    headlineEl.textContent = headlineTxt || t("whats_new.default_headline", { version: effVer });
+    head.appendChild(headlineEl);
+
+    content.appendChild(head);
+
+    const rawHighlights = Array.isArray(effectiveWn.highlights) ? effectiveWn.highlights : [];
+    const cleanHighlights = rawHighlights.map((h) => String(h || "").trim()).filter(Boolean);
+    if (cleanHighlights.length) {
+      const list = document.createElement("ul");
+      list.className = "whats-new-highlights";
+      cleanHighlights.forEach((itemText) => {
+        const li = document.createElement("li");
+        li.textContent = itemText;
+        list.appendChild(li);
+      });
+      content.appendChild(list);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "banner-actions";
+
+    const rawRelUrl = typeof effectiveWn.release_url === "string" ? effectiveWn.release_url : "";
+    const safeRelUrl = safeUrl(rawRelUrl, "local_self");
+    if (safeRelUrl && /^https:\/\//i.test(safeRelUrl)) {
+      const link = document.createElement("a");
+      link.id = "whatsNewReleaseLink";
+      link.className = "btn btn-sm";
+      link.href = safeRelUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = t("whats_new.read_release_notes");
+      actions.appendChild(link);
+    }
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.id = "whatsNewDismissBtn";
+    dismissBtn.className = "btn btn-sm btn-quiet";
+    dismissBtn.setAttribute("aria-label", t("whats_new.dismiss_aria"));
+    dismissBtn.title = t("whats_new.dismiss_aria");
+    dismissBtn.textContent = "×";
+    dismissBtn.addEventListener("click", () => {
+      dismissWhatsNewBanner(effVer);
+    });
+    actions.appendChild(dismissBtn);
+
+    banner.appendChild(content);
     banner.appendChild(actions);
     banner.hidden = false;
   }
@@ -3646,6 +3793,10 @@
     if (it.item_kind === "card" && it.source_repo) {
       badges.push(`<span class="pill pill-mono source-repo-chip">${esc(t("inspector.source_repo_chip", { repo: it.source_repo }))}</span>`);
     }
+    if (it.item_kind === "card") {
+      const revBadge = renderCardReviewBadgeHtml(it);
+      if (revBadge) badges.push(revBadge);
+    }
     const cardProofRow = it.item_kind === "card" ? findCardProofReadiness(SNAP, it) : null;
     if (cardProofRow) {
       const prCls = classifyCardProofReadiness(cardProofRow, getProofReadinessData(SNAP).config);
@@ -3690,6 +3841,11 @@
       addCell(t("wake.inspector_label"), esc(wakeDescParts.join(" · ")), true);
     }
     if (it.awaiting) addCell(t("inspector.meta_awaiting"), `${esc(it.awaiting)}${it.question ? " — " + esc(it.question) : ""}`);
+    if (it.item_kind === "card" && (it.review_status === "draft" || it.review_status === "reviewed")) {
+      const revLabel = it.review_status === "draft" ? t("card.review_draft") : t("card.review_reviewed");
+      const revDetails = [revLabel, it.reviewed_by || "", it.reviewed_at || ""].filter(Boolean).join(" · ");
+      addCell(t("inspector.meta_review_status"), esc(revDetails));
+    }
     const cardTel = it.telemetry || (SNAP.telemetry && SNAP.telemetry.by_card && SNAP.telemetry.by_card[it.uid]) || null;
     const cardTelText = formatTelemetrySummary(cardTel);
     if (cardTelText) addCell(t("inspector.meta_telemetry"), esc(cardTelText));
@@ -6154,6 +6310,7 @@
     syncBoardTab();
     syncFinopsTab();
     renderReadonlyModeBanner();
+    renderWhatsNewBanner();
     renderRegistrationBanner();
     if (typeof syncAutopilotControlPill === "function") syncAutopilotControlPill();
     if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
@@ -9572,7 +9729,40 @@
       : "";
 
     const rawBoard = Array.isArray(modData.leaderboard) ? modData.leaderboard : [];
-    const board = sortModTableRows(rawBoard, "experiments:leaderboard");
+    const rawPlatforms = Array.isArray(sum.platforms_present)
+      ? sum.platforms_present
+      : (Array.isArray(modData.platforms_present) ? modData.platforms_present : []);
+    const platformMap = new Map();
+    rawPlatforms.forEach((p) => {
+      const s = String(p || "").trim();
+      if (s && !platformMap.has(s.toLowerCase())) platformMap.set(s.toLowerCase(), s);
+    });
+    if (!platformMap.size) {
+      rawBoard.forEach((r) => {
+        const s = r && r.platform ? String(r.platform).trim() : "";
+        if (s && !platformMap.has(s.toLowerCase())) platformMap.set(s.toLowerCase(), s);
+      });
+    }
+    const platformsPresent = Array.from(platformMap.values());
+    const hasPlatforms = platformsPresent.length >= 1;
+    let activePlatform = hasPlatforms ? String(state.expPlatformFilter || "").trim() : "";
+    if (activePlatform && !platformMap.has(activePlatform.toLowerCase())) {
+      activePlatform = "";
+      state.expPlatformFilter = "";
+    }
+    const filteredBoard = activePlatform
+      ? rawBoard.filter((r) => String((r && r.platform) || "").trim().toLowerCase() === activePlatform.toLowerCase())
+      : rawBoard;
+    const board = sortModTableRows(filteredBoard, "experiments:leaderboard");
+    const platformFilterHtml = hasPlatforms
+      ? `<div class="exp-platform-bar" role="group" aria-label="${esc(t("modules.experiments.platform_filter_aria"))}">
+          <button type="button" class="pill exp-platform-pill${!activePlatform ? " is-active" : ""}" data-exp-platform="" aria-pressed="${!activePlatform ? "true" : "false"}">${esc(t("modules.experiments.platform_all"))}</button>
+          ${platformsPresent.map((plat) => {
+            const isAct = activePlatform.toLowerCase() === plat.toLowerCase();
+            return `<button type="button" class="pill pill-mono exp-platform-pill${isAct ? " is-active" : ""}" dir="ltr" data-exp-platform="${esc(plat)}" aria-pressed="${isAct ? "true" : "false"}">${esc(plat)}</button>`;
+          }).join("")}
+        </div>`
+      : "";
     const keepPill = (kd) => {
       const k = String(kd || "pending").toLowerCase();
       if (k === "keep" || k === "beam_keep") return "pill-done";
@@ -9583,6 +9773,7 @@
       <div class="panel" style="margin-bottom:14px" data-collapse-key="module:experiments:leaderboard">
         <h3 class="section-heading"><span>${esc(t("modules.experiments.leaderboard_title"))}</span><span class="pill">${esc(t("modules.entries_count", { count: board.length }))}</span></h3>
         ${wavesHtml}
+        ${platformFilterHtml}
         ${
           board.length
             ? `<div class="board-table-wrap"><table class="data-table">
@@ -9590,6 +9781,7 @@
                   <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="id">${esc(t("modules.col_card"))}</th>
                   <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="title">${esc(t("common.title"))}</th>
                   <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="wave">${esc(t("modules.experiments.col_wave"))}</th>
+                  ${hasPlatforms ? `<th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="platform">${esc(t("modules.experiments.col_platform"))}</th>` : ""}
                   <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="metric_name">${esc(t("modules.experiments.col_metric"))}</th>
                   <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="baseline_value">${esc(t("modules.experiments.col_baseline"))}</th>
                   <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="candidate_value">${esc(t("modules.experiments.col_candidate"))}</th>
@@ -9607,6 +9799,7 @@
                       <td>${renderModCardLinkBtn(r.epic, r.id)}</td>
                       <td>${esc(r.title || "")}</td>
                       <td>${r.wave != null ? `<span class="pill pill-mono">W${esc(r.wave)}</span>` : "—"}</td>
+                      ${hasPlatforms ? `<td>${r.platform ? `<span class="pill pill-mono" dir="ltr">${esc(r.platform)}</span>` : "—"}</td>` : ""}
                       <td><code>${esc(r.metric_name || "—")}</code> <span style="font-size:11px;color:var(--text-muted)">(${esc(dir)})</span></td>
                       <td>${r.baseline_value != null ? esc(r.baseline_value) : "—"}</td>
                       <td><strong>${r.candidate_value != null ? esc(r.candidate_value) : "—"}</strong></td>
@@ -10053,6 +10246,13 @@
         const nextDir = cur.col === col && cur.dir === "asc" ? "desc" : "asc";
         if (!state.moduleTableSorts) state.moduleTableSorts = {};
         state.moduleTableSorts[key] = { col, dir: nextDir };
+        renderModuleView(mod, el, s, h);
+      });
+    });
+
+    el.querySelectorAll("[data-exp-platform]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.expPlatformFilter = btn.dataset.expPlatform || "";
         renderModuleView(mod, el, s, h);
       });
     });
@@ -14664,6 +14864,35 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     `;
   }
 
+  function renderNextBatchSummaryStripHtml(snap) {
+    const nb = snap && snap.next_batch_summary && typeof snap.next_batch_summary === "object"
+      ? snap.next_batch_summary
+      : null;
+    if (!nb) return "";
+    const total = Number(nb.total_actionable || 0);
+    if (!Number.isFinite(total) || total <= 0) return "";
+    const intake = Number(nb.intake != null ? nb.intake : (nb.intake_count || 0)) || 0;
+    const followons = Number(nb.followons != null ? nb.followons : (nb.followons_count || 0)) || 0;
+    const closeouts = Number(nb.closeouts != null ? nb.closeouts : (nb.closeouts_count || 0)) || 0;
+    const ready = Number(nb.ready != null ? nb.ready : (nb.ready_count || 0)) || 0;
+    return `
+      <div id="overviewNextBatchStrip" class="next-batch-strip" role="region" aria-label="${esc(t("next_batch.strip_aria"))}">
+        <div class="next-batch-strip-left">
+          <span class="pill whats-new-badge">${esc(t("next_batch.badge"))}</span>
+          <strong>${esc(t("next_batch.total_actionable", { count: total }))}</strong>
+          <span class="pill" data-nb-bucket="intake">${esc(t("next_batch.count_intake", { count: intake }))}</span>
+          <span class="pill" data-nb-bucket="followons">${esc(t("next_batch.count_followons", { count: followons }))}</span>
+          <span class="pill" data-nb-bucket="closeouts">${esc(t("next_batch.count_closeouts", { count: closeouts }))}</span>
+          <span class="pill pill-ready" data-nb-bucket="ready">${esc(t("next_batch.count_ready", { count: ready }))}</span>
+        </div>
+        <div class="next-batch-strip-right">
+          <span class="next-batch-cli-hint">${esc(t("next_batch.cli_hint_prefix"))} <code class="banner-cmd-code" dir="ltr">cns next</code></span>
+          <button type="button" class="btn btn-sm" data-copy-text="cns next">${esc(t("next_batch.copy_cmd"))}</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderOverview() {
     const el = document.getElementById("panel-overview");
     const c = (SNAP.meta && SNAP.meta.counts) || {};
@@ -14893,6 +15122,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
       ${overviewSentinelPillHtml}
       ${overviewChainsFollowonsPillHtml}
+      ${renderNextBatchSummaryStripHtml(SNAP)}
       ${postUpgradePillHtml}
       <section id="overviewProgressMapHost"></section>
       <section id="overviewActiveEpicsHost">${activeEpicsProgressHtml}</section>
@@ -15222,6 +15452,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     applyCollapsiblePanes(el);
   }
 
+  function renderCardReviewBadgeHtml(it) {
+    if (!it || typeof it !== "object") return "";
+    const rs = String(it.review_status || "").trim().toLowerCase();
+    if (rs === "draft") {
+      return `<span class="pill pill-review-draft" data-review-status="draft" title="${esc(t("card.review_draft_title"))}">${esc(t("card.review_draft"))}</span>`;
+    }
+    if (rs === "reviewed") {
+      const titleText = it.reviewed_by
+        ? t("card.review_reviewed_by_title", { actor: String(it.reviewed_by) })
+        : t("card.review_reviewed_title");
+      return `<span class="pill pill-review-ok" data-review-status="reviewed" title="${esc(titleText)}">${esc(t("card.review_reviewed"))}</span>`;
+    }
+    return "";
+  }
+
   // --- Tab 2: Kanban ---
   function renderKanbanCard(it, priorityTieSet, opts) {
     const options = opts || {};
@@ -15306,6 +15551,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         ${it.epic_id ? `<span class="pill pill-mono" title="${esc(it.epic_id)}">${esc(it.epic_id)}</span>` : ""}
         ${it.hold ? `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>` : ""}
         ${renderCardWakeChipHtml(it)}
+        ${renderCardReviewBadgeHtml(it)}
         ${it.persona ? `<span class="pill ${it.persona_can_edit_code === false ? "orch-badge-containment" : "pill-mono"}">${esc(t("orchestration.card_persona_badge", { name: String(it.persona) }))}${it.persona_can_edit_code === false ? ` · ${esc(t("orchestration.readonly_containment"))}` : ""}</span>` : ""}
         ${it.team ? `<span class="pill pill-mono">${esc(t("orchestration.card_team_badge", { name: String(it.team) }))}</span>` : ""}
         ${it.loop_contract && typeof it.loop_contract === "object" ? `<span class="pill pill-mono">${esc(t("orchestration.card_loop_badge", { iter: formatLocalizedNumber(Number(it.loop_contract.iteration || 0)), max: formatLocalizedNumber(Number(it.loop_contract.max_iterations || 0)) }))}</span>` : ""}
@@ -22533,6 +22779,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <span id="settingsRegistrationStatus" style="font-size:12px;color:var(--text-secondary)"></span>
           </div>
         </div>
+        <div id="settingsWhatsNewCard" class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <strong style="font-size:13.5px">✨ ${esc(t("whats_new.settings_title"))}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("whats_new.settings_desc", { version: String((SNAP && SNAP.whats_new && SNAP.whats_new.version) || INITIAL_EOS_VERSION || "2.3.2") }))}</div>
+          </div>
+          <button type="button" id="settingsShowWhatsNewBtn" class="btn btn-sm">${esc(t("whats_new.show_btn"))}</button>
+        </div>
         <div id="settingsShippedGcMount"></div>
       </div>
 
@@ -22688,6 +22941,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (settingsRegStatus) {
           settingsRegStatus.textContent = t("registration.settings_saved");
         }
+      });
+    }
+    const settingsShowWhatsNewBtn = document.getElementById("settingsShowWhatsNewBtn");
+    if (settingsShowWhatsNewBtn) {
+      settingsShowWhatsNewBtn.addEventListener("click", () => {
+        reopenWhatsNewBanner();
+        if (inspectorDialog && inspectorDialog.open) inspectorDialog.close();
       });
     }
 
@@ -27812,6 +28072,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       formatGanttAxisLabel,
       handleServerVersionPayload,
       renderUpstreamReleaseBanner,
+      renderWhatsNewBanner,
+      reopenWhatsNewBanner,
+      dismissWhatsNewBanner,
+      renderCardReviewBadgeHtml,
+      renderNextBatchSummaryStripHtml,
+      renderExperimentsModuleBody,
       renderRegistrationBanner,
       isRegistrationBannerDismissed,
       setRegistrationBannerDismissed,
