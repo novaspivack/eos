@@ -95,6 +95,8 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "cns_email_cos.py",
     "cns_llm_router.py",
     "cns_service.py",
+    "cns_chain.py",
+    "cns_followon.py",
     "cns_guard.py",
     "cns_sentinel.py",
     "cns_rollback.py",
