@@ -22271,9 +22271,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     import cns_gc as _cns_gc_cli  # noqa: PLC0415
     import cns_housekeep as _cns_hk_cli  # noqa: PLC0415
+    import cns_upstream as _cns_up_cli  # noqa: PLC0415
 
     _cns_gc_cli.register_gc_subparser(sub)
     _cns_hk_cli.register_housekeep_subparser(sub)
+    _cns_up_cli.register_upstream_subparser(sub)
     _register_ambient_and_openapi_subparsers(sub)
     _register_chain_and_followon_subparsers(sub)
 
@@ -22386,6 +22388,10 @@ def main(argv: list[str] | None = None) -> int:
             import cns_housekeep as _cns_hk  # noqa: PLC0415
 
             return int(_cns_hk.cmd_housekeep(args, epic_mod=sys.modules[__name__]))
+        if args.cmd == "upstream":
+            import cns_upstream as _cns_up  # noqa: PLC0415
+
+            return int(_cns_up.cmd_upstream(args, epic_mod=sys.modules[__name__]))
         if args.cmd == "init-epic":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope, team=getattr(args, "team", None))
             root = Path(args.epic).expanduser().resolve()

@@ -117,6 +117,7 @@ VALID_INTAKE_CHANNELS: tuple[str, ...] = (
     "email_cloudflare",
     "github_community",
     "web_turnstile",
+    "upstream_radar",
 )
 
 VALID_SUPPORT_MODES: tuple[str, ...] = (
@@ -937,6 +938,9 @@ def _render_intake_card_markdown(
     caller_identity: str | None = None,
     fast_filed: bool = False,
     housekeep_fingerprint: str | None = None,
+    extra_fingerprint: str | None = None,
+    owns_paths: Sequence[str] | None = None,
+    severity: str | None = None,
     now_date: str | None = None,
     now_hm: str | None = None,
 ) -> str:
@@ -1011,6 +1015,12 @@ def _render_intake_card_markdown(
         frontmatter["fast_filed"] = True
     if housekeep_fingerprint:
         frontmatter["housekeep_fingerprint"] = housekeep_fingerprint
+    if extra_fingerprint:
+        frontmatter["extra_fingerprint"] = extra_fingerprint
+    if severity:
+        frontmatter["severity"] = severity
+    if owns_paths:
+        frontmatter["owns_paths"] = list(owns_paths)
 
     yaml_fm = yaml.safe_dump(
         frontmatter,
@@ -1049,6 +1059,10 @@ def _render_intake_card_markdown(
         lines.append(f"- routing_gate_decision: `{routing_gate_decision}`")
     if suggested_stream:
         lines.append(f"- suggested_stream: `{suggested_stream}`")
+    if severity:
+        lines.append(f"- severity: `{severity}`")
+    if owns_paths:
+        lines.append(f"- owns_paths: `{', '.join(owns_paths)}`")
     if attachments:
         lines.append("")
         lines.append("## Attachments (metadata only)")
@@ -1102,6 +1116,9 @@ def create_intake_drop(
     caller_identity: str | None = None,
     fast_filed: bool = False,
     housekeep_fingerprint: str | None = None,
+    extra_fingerprint: str | None = None,
+    owns_paths: Sequence[str] | None = None,
+    severity: str | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Create a quarantined ``INB-YYYYMMDD-NNN.md`` card atomically and emit metadata notice.
@@ -1149,6 +1166,39 @@ def create_intake_drop(
         if housekeep_fingerprint is not None and str(housekeep_fingerprint).strip()
         else None
     )
+    clean_extra_fp = (
+        " ".join(cns_security.sanitize_untrusted_text(str(extra_fingerprint)).splitlines()).strip()[:160]
+        if extra_fingerprint is not None and str(extra_fingerprint).strip()
+        else None
+    )
+    clean_severity: str | None = None
+    if severity is not None and str(severity).strip():
+        cand_sev = " ".join(cns_security.sanitize_untrusted_text(str(severity)).splitlines()).strip().upper()
+        if cand_sev not in ("P0", "P1", "P2", "P3"):
+            raise IntakeValidationError(f"Invalid severity {severity!r}; expected P0, P1, P2, or P3")
+        clean_severity = cand_sev
+    clean_owns_paths: list[str] | None = None
+    if owns_paths is not None:
+        if isinstance(owns_paths, (str, bytes)) or not isinstance(owns_paths, Sequence):
+            raise IntakeValidationError("owns_paths must be a sequence of repo-relative path strings")
+        seen_owns: set[str] = set()
+        norm_owns: list[str] = []
+        for raw_p in owns_paths:
+            if not isinstance(raw_p, str):
+                raise IntakeValidationError("owns_paths entries must be strings")
+            if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw_p):
+                raise IntakeValidationError("owns_paths entry must not contain control characters")
+            norm_p = raw_p.strip().replace("\\", "/")
+            while norm_p.startswith("./"):
+                norm_p = norm_p[2:]
+            norm_p = re.sub(r"/+", "/", norm_p).rstrip("/")
+            if not norm_p or norm_p.startswith(("/", "~")) or ".." in norm_p.split("/"):
+                raise IntakeValidationError(f"Invalid repo-relative owns_paths entry: {raw_p!r}")
+            if norm_p not in seen_owns:
+                seen_owns.add(norm_p)
+                norm_owns.append(norm_p)
+        if norm_owns:
+            clean_owns_paths = norm_owns
 
     eff_src_vis: str | None = None
     if source_visibility is not None and str(source_visibility).strip():
@@ -1172,12 +1222,20 @@ def create_intake_drop(
     sanitized_body, truncated = sanitize_intake_body(body, html_body=html_body, max_bytes=max_body_bytes)
     norm_attachments = normalize_attachment_metadata(attachments)
 
-    fence_kind = "external_email" if clean_channel.startswith("email_") else "external_intake"
+    if clean_channel.startswith("email_"):
+        fence_kind = "external_email"
+        fence_trust_tier = "untrusted_external"
+    elif clean_channel == "upstream_radar":
+        fence_kind = "upstream"
+        fence_trust_tier = "unverified_peer"
+    else:
+        fence_kind = "external_intake"
+        fence_trust_tier = "untrusted_external"
     fenced_body = cns_security.fence_untrusted(
         sanitized_body or "(empty intake body)",
         kind=fence_kind,
         author=clean_sender or clean_channel,
-        trust_tier="untrusted_external",
+        trust_tier=fence_trust_tier,
     )
 
     routing_res: dict[str, Any] | None = None
@@ -1282,6 +1340,9 @@ def create_intake_drop(
                 caller_identity=clean_caller_id,
                 fast_filed=bool(fast_filed),
                 housekeep_fingerprint=clean_hk_fp,
+                extra_fingerprint=clean_extra_fp,
+                owns_paths=clean_owns_paths,
+                severity=clean_severity,
                 now_date=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d") if now_ts is not None else None,
                 now_hm=datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M") if now_ts is not None else None,
             )
@@ -1341,7 +1402,7 @@ def create_intake_drop(
         )
 
     rel_card = written_path.resolve().relative_to(root).as_posix()
-    return {
+    out_drop: dict[str, Any] = {
         "ok": True,
         "card_id": allocated_id,
         "path": str(written_path),
@@ -1371,6 +1432,13 @@ def create_intake_drop(
         "board_notified": bool(board_info.get("board_notified", False)),
         "board_info": board_info,
     }
+    if clean_extra_fp is not None:
+        out_drop["extra_fingerprint"] = clean_extra_fp
+    if clean_owns_paths is not None:
+        out_drop["owns_paths"] = clean_owns_paths
+    if clean_severity is not None:
+        out_drop["severity"] = clean_severity
+    return out_drop
 
 
 def add_intake_item(
@@ -1827,6 +1895,37 @@ def _save_dedup_ids(root: Path, ids: list[str]) -> None:
     path = _dedup_path(root)
     bounded = ids[-DEFAULT_DEDUP_CAPACITY:]
     atomic_write_json(path, {"version": 1, "capacity": DEFAULT_DEDUP_CAPACITY, "ids": bounded}, mode=0o600)
+
+
+def has_dedup_id(repo_root: Path | str, dedup_id: str) -> bool:
+    """Return True if ``dedup_id`` is already recorded in ``.cns-local/inbox_dedup.json`` (0 disk writes)."""
+    clean_id = str(dedup_id or "").strip()
+    if not clean_id:
+        return False
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+    dedup_file = local_dir / "inbox_dedup.json"
+    if not dedup_file.exists() or dedup_file.is_symlink():
+        return False
+    return clean_id in _load_dedup_ids(root)
+
+
+def record_dedup_id(repo_root: Path | str, dedup_id: str) -> bool:
+    """Atomically record ``dedup_id`` in ``0o600`` ``.cns-local/inbox_dedup.json``."""
+    clean_id = str(dedup_id or "").strip()
+    if not clean_id:
+        return False
+    root = Path(repo_root).expanduser().resolve()
+    local_rel = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local").relative_to(root)
+    local_dir = _assert_safe_repo_subpath(root, local_rel, label=".cns-local")
+    lock_path = _assert_safe_repo_subpath(root, local_dir / ".inbox_dedup.lock", label=".inbox_dedup.lock")
+    with _local_state_lock(lock_path):
+        ids = _load_dedup_ids(root)
+        if clean_id in ids:
+            return False
+        ids.append(clean_id)
+        _save_dedup_ids(root, ids)
+    return True
 
 
 def _extract_email_message_record(msg: email.message.Message) -> dict[str, Any]:

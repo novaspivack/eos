@@ -24,6 +24,7 @@ Security & privacy invariants:
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -35,6 +36,7 @@ from pathlib import Path, PurePosixPath
 import re
 import ssl
 import stat
+import sys
 import threading
 import time
 from typing import Any, Callable, Iterator, Mapping, Sequence
@@ -224,6 +226,57 @@ _SOURCE_REPO_IMMUTABLE_ADAPTER_FILES: tuple[str, ...] = (
 
 _INPROC_LOCKS_GUARD = threading.Lock()
 _INPROC_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _import_sibling(name: str) -> Any:
+    """Lazy cycle-free sibling import helper."""
+    if name == "cns_intake":
+        try:
+            import cns_intake as _mod  # noqa: PLC0415
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_intake as _mod  # type: ignore[no-redef] # noqa: PLC0415
+            return _mod
+    if name == "cns_human_wait":
+        try:
+            import cns_human_wait as _mod  # noqa: PLC0415
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_human_wait as _mod  # type: ignore[no-redef] # noqa: PLC0415
+            return _mod
+    if name == "cns_autopilot_kernel":
+        try:
+            import cns_autopilot_kernel as _mod  # noqa: PLC0415
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_autopilot_kernel as _mod  # type: ignore[no-redef] # noqa: PLC0415
+            return _mod
+    if name == "cns_privacy":
+        try:
+            import cns_privacy as _mod  # noqa: PLC0415
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_privacy as _mod  # type: ignore[no-redef] # noqa: PLC0415
+            return _mod
+    if name == "cns_gc":
+        try:
+            import cns_gc as _mod  # noqa: PLC0415
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import cns_gc as _mod  # type: ignore[no-redef] # noqa: PLC0415
+            return _mod
+    if name == "epic":
+        try:
+            import epic as _mod  # noqa: PLC0415
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import epic as _mod  # type: ignore[no-redef] # noqa: PLC0415
+            return _mod
+    raise ImportError(f"Unsupported sibling module: {name!r}")
+
+
+_UPSTREAM_FINGERPRINT_RE = re.compile(r"\b(upstream:[a-z0-9][a-z0-9._-]{0,63}:[^\s`'\"]+)")
+_CLOSED_CARD_STATUSES: frozenset[str] = frozenset({"done", "dropped", "moved"})
 
 
 class UpstreamError(Exception):
@@ -1552,6 +1605,15 @@ def _normalize_watch(
     last_audited_str = str(last_audited).strip() if last_audited is not None else ""
     version_selector = str(raw["version_selector"]).strip() if raw.get("version_selector") is not None else None
     canary_status = str(raw["canary_status"]).strip().lower() if raw.get("canary_status") is not None else None
+    raw_priv = raw.get("private")
+    is_private = _coerce_bool_strict(raw_priv, f"watches[{index}].private") if raw_priv is not None else False
+    vis_raw = str(raw.get("visibility") or ("private" if is_private else "public")).strip().lower()
+    if vis_raw in ("private", "repo_private", "local_private"):
+        is_private = True
+    elif vis_raw != "public":
+        raise UpstreamConfigError(
+            f"watches[{index}] ({wid}) has unsupported visibility {vis_raw!r}; expected public or private"
+        )
 
     return {
         "id": wid,
@@ -1568,6 +1630,8 @@ def _normalize_watch(
         "version_selector": version_selector or None,
         "enabled": watch_enabled,
         "canary_status": canary_status or None,
+        "private": is_private,
+        "visibility": vis_raw,
     }
 
 
@@ -1697,6 +1761,72 @@ def load_upstream_watch_manifest(
     }
 
 
+def _scan_project_upstream_candidates(repo_root: Path) -> list[dict[str, str]]:
+    """Read-only scan of user's own project files (never cns/, eos/, or framework/) for init hints."""
+    candidates: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(source_file: str, name: str, kind: str) -> None:
+        key = (source_file, name)
+        if name and key not in seen and len(candidates) < 40:
+            seen.add(key)
+            candidates.append({"source_file": source_file, "name": name, "kind": kind})
+
+    for rel in ("cns_openapi.yaml", "cns_openapi.yml", "cns_openapi.json", "openapi.yaml", "openapi.yml", "openapi.json"):
+        p = repo_root / rel
+        if p.is_file() and not p.is_symlink():
+            _add(rel, p.stem, "openapi_spec")
+
+    pkg_json = repo_root / "package.json"
+    if pkg_json.is_file() and not pkg_json.is_symlink():
+        try:
+            data = json.loads(pkg_json.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(data, dict):
+                for section in ("dependencies", "devDependencies", "peerDependencies"):
+                    deps = data.get(section)
+                    if isinstance(deps, dict):
+                        for dep_name in sorted(deps.keys())[:20]:
+                            _add("package.json", str(dep_name), "npm_dependency")
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    py_toml = repo_root / "pyproject.toml"
+    if py_toml.is_file() and not py_toml.is_symlink():
+        try:
+            raw_txt = py_toml.read_text(encoding="utf-8", errors="replace")
+            if _tomllib is not None:
+                parsed = _tomllib.loads(raw_txt)
+                proj = parsed.get("project") if isinstance(parsed, dict) else None
+                deps = proj.get("dependencies") if isinstance(proj, dict) else None
+                if isinstance(deps, list):
+                    for dep in deps[:20]:
+                        pkg = re.split(r"[<>=!~;\[\s]", str(dep).strip(), maxsplit=1)[0]
+                        if pkg:
+                            _add("pyproject.toml", pkg, "python_dependency")
+            else:
+                for line in raw_txt.splitlines():
+                    m = re.match(r'^\s*"([A-Za-z0-9._-]+)', line)
+                    if m:
+                        _add("pyproject.toml", m.group(1), "python_dependency")
+        except (OSError, ValueError):
+            pass
+
+    req_txt = repo_root / "requirements.txt"
+    if req_txt.is_file() and not req_txt.is_symlink():
+        try:
+            for line in req_txt.read_text(encoding="utf-8", errors="replace").splitlines()[:40]:
+                clean = line.strip()
+                if not clean or clean.startswith(("#", "-")):
+                    continue
+                pkg = re.split(r"[<>=!~;\[\s]", clean, maxsplit=1)[0]
+                if pkg:
+                    _add("requirements.txt", pkg, "python_dependency")
+        except OSError:
+            pass
+
+    return candidates
+
+
 def init_upstream_watch_manifest(
     repo_root: Path | str,
     *,
@@ -1712,6 +1842,7 @@ def init_upstream_watch_manifest(
     root = Path(repo_root).expanduser().resolve()
     target = _manifest_path_for_read(root)
     _assert_no_symlink_manifest_path(root, target)
+    detected_candidates = _scan_project_upstream_candidates(root)
 
     payload = {
         "schema_version": SCHEMA_VERSION,
@@ -1730,27 +1861,33 @@ def init_upstream_watch_manifest(
         return {
             "ok": True,
             "written": False,
+            "dry_run": True,
             "already_exists": target.exists(),
             "path": str(target),
             "yaml": yaml_preview,
+            "detected_candidates": detected_candidates,
         }
 
     if target.exists():
         return {
             "ok": True,
             "written": False,
+            "dry_run": False,
             "already_exists": True,
             "path": str(target),
             "yaml": target.read_text(encoding="utf-8"),
+            "detected_candidates": detected_candidates,
         }
 
     atomic_write_yaml(target, payload, sort_keys=False)
     return {
         "ok": True,
         "written": True,
+        "dry_run": False,
         "already_exists": False,
         "path": str(target),
         "yaml": yaml_preview,
+        "detected_candidates": detected_candidates,
     }
 
 
@@ -1896,8 +2033,12 @@ def _sanitize_state_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
         "matched_signals": sigs,
         "last_card_id": str(entry["last_card_id"])[:128] if entry.get("last_card_id") else None,
         "last_card_version": str(entry["last_card_version"])[:128] if entry.get("last_card_version") else None,
+        "last_remediated_version": str(entry["last_remediated_version"])[:128] if entry.get("last_remediated_version") else None,
+        "last_remediation_mode": str(entry["last_remediation_mode"])[:32] if entry.get("last_remediation_mode") else None,
+        "last_remediation_decision": str(entry["last_remediation_decision"])[:64] if entry.get("last_remediation_decision") else None,
         "acked_at": str(entry["acked_at"])[:64] if entry.get("acked_at") else None,
         "acked_by": str(entry["acked_by"])[:64] if entry.get("acked_by") else None,
+        "ack_note": str(entry["ack_note"])[:256] if entry.get("ack_note") else None,
         "canary_status": str(entry["canary_status"])[:64] if entry.get("canary_status") else None,
     }
 
@@ -1935,18 +2076,63 @@ def _write_state_unlocked(repo_root: Path | str, state: Mapping[str, Any]) -> Pa
     return state_file
 
 
+def _read_state_readonly(repo_root: Path | str) -> dict[str, Any]:
+    """Read ``.cns-local/upstream_state.json`` with ZERO disk writes (returns default if absent)."""
+    state_dir = upstream_state_dir(repo_root)
+    if state_dir.is_symlink():
+        raise UpstreamStorageError(f"Refusing symlinked state directory: {state_dir}")
+    state_file = upstream_state_path(repo_root)
+    if state_file.is_symlink():
+        raise UpstreamStorageError(f"Refusing symlinked upstream_state.json: {state_file}")
+    if not state_file.exists():
+        return _default_state()
+    return _read_state_unlocked(repo_root)
+
+
 def load_upstream_state(repo_root: Path | str) -> dict[str, Any]:
     """Read ``.cns-local/upstream_state.json`` safely with zero network calls."""
     with _upstream_watch_lock(repo_root):
         return _read_state_unlocked(repo_root)
 
 
+def _is_watch_private(
+    root: Path,
+    watch: Mapping[str, Any] | None,
+    *,
+    policy: Mapping[str, Any] | None = None,
+) -> bool:
+    if not isinstance(watch, Mapping):
+        return False
+    if bool(watch.get("private")):
+        return True
+    vis = str(watch.get("visibility") or "public").strip().lower()
+    if vis in ("private", "repo_private", "local_private"):
+        return True
+    try:
+        cns_privacy = _import_sibling("cns_privacy")
+        if cns_privacy.is_private_visibility(vis, include_repo_private=True):
+            return True
+        pol = dict(policy) if policy is not None else cns_privacy.load_privacy_policy(root)
+        for rel_p in watch.get("owned_adapters") or ():
+            s = str(rel_p or "").strip().replace("\\", "/").rstrip("*")
+            if not s:
+                continue
+            cand = (root / s).resolve()
+            if cand == root or cand.is_relative_to(root):
+                if cns_privacy._is_under_private_storage(cand, root, pol):
+                    return True
+    except (ImportError, OSError, ValueError):
+        return False
+    return False
+
+
 def get_upstream_status_summary(
     repo_root: Path | str,
     *,
+    exclude_private: bool = False,
     master_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return read-only Upstream Drift Radar status summary with ZERO network/DNS calls."""
+    """Return read-only Upstream Drift Radar status summary with ZERO network/DNS calls and ZERO disk writes."""
     root = Path(repo_root).expanduser().resolve()
     manifest_error: str | None = None
     try:
@@ -1957,12 +2143,40 @@ def get_upstream_status_summary(
 
     state_error: str | None = None
     try:
-        state = load_upstream_state(root)
+        state = _read_state_readonly(root)
     except UpstreamStorageError as exc:
         state = _default_state()
         state_error = str(exc)
 
-    entries = state.get("entries") or {}
+    watches = list(manifest.get("watches") or [])
+    private_watch_ids: set[str] = set()
+    if exclude_private:
+        try:
+            cns_privacy = _import_sibling("cns_privacy")
+            pol = cns_privacy.load_privacy_policy(root)
+        except Exception:
+            pol = None
+        visible_watches: list[dict[str, Any]] = []
+        for w in watches:
+            if _is_watch_private(root, w, policy=pol):
+                private_watch_ids.add(str(w.get("id") or ""))
+            else:
+                visible_watches.append(w)
+        watches = visible_watches
+
+    raw_entries = state.get("entries") or {}
+    entries: dict[str, Any] = {}
+    for wid, ent in sorted(raw_entries.items()):
+        if not isinstance(ent, dict):
+            continue
+        if exclude_private and wid in private_watch_ids:
+            continue
+        rec = dict(ent)
+        if exclude_private and rec.get("last_card_id"):
+            # INB-* cards live in the private #1 Inbox stream; redact card ID when exclude_private=True
+            rec["last_card_id"] = None
+        entries[wid] = rec
+
     actionable = [
         {"id": wid, **ent}
         for wid, ent in sorted(entries.items())
@@ -1971,17 +2185,24 @@ def get_upstream_status_summary(
     clean_count = sum(1 for ent in entries.values() if isinstance(ent, dict) and ent.get("status") == "checked_clean")
     error_count = sum(1 for ent in entries.values() if isinstance(ent, dict) and ent.get("status") == "error")
 
+    cfg_path_out: str | None = manifest["config_path"]
+    if exclude_private and cfg_path_out:
+        try:
+            cfg_path_out = Path(cfg_path_out).resolve().relative_to(root).as_posix()
+        except ValueError:
+            cfg_path_out = Path(cfg_path_out).name
+
     return {
         "ok": manifest_error is None and state_error is None,
         "enabled": bool(manifest["enabled"]),
         "manifest_exists": bool(manifest["exists"]),
-        "config_path": manifest["config_path"],
+        "config_path": cfg_path_out,
         "remediation_mode": manifest["remediation_mode"],
         "check_interval_hours": manifest["check_interval_hours"],
         "include_prereleases": bool(manifest["include_prereleases"]),
         "clamped_off": bool(manifest.get("clamped_off")),
         "clamped_mode": bool(manifest.get("clamped_mode")),
-        "watch_count": len(manifest["watches"]),
+        "watch_count": len(watches),
         "last_check_epoch": state.get("last_check_epoch"),
         "actionable_count": len(actionable),
         "clean_count": clean_count,
@@ -1993,27 +2214,75 @@ def get_upstream_status_summary(
     }
 
 
+def _update_manifest_audited_version_unlocked(
+    root: Path,
+    watch_id: str,
+    target_ver: str,
+) -> tuple[bool, Path]:
+    """Atomically update ``last_audited_version`` in ``cns/upstream_watch.yaml`` if present."""
+    manifest_path = _manifest_path_for_read(root)
+    _assert_no_symlink_manifest_path(root, manifest_path)
+    if not manifest_path.is_file():
+        return False, manifest_path
+    try:
+        raw_text = manifest_path.read_text(encoding="utf-8")
+        loaded = cns_config.yaml_safe_load(raw_text)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise UpstreamConfigError(f"Failed to parse {manifest_path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        return False, manifest_path
+
+    if isinstance(loaded.get("upstream_watch"), dict):
+        watches_list = loaded["upstream_watch"].get("watches")
+    else:
+        watches_list = loaded.get("watches")
+    if not isinstance(watches_list, list):
+        return False, manifest_path
+
+    updated = False
+    for item in watches_list:
+        if isinstance(item, dict) and str(item.get("id") or "").strip() == watch_id:
+            item["last_audited_version"] = target_ver
+            updated = True
+            break
+    if updated:
+        atomic_write_yaml(manifest_path, loaded, sort_keys=False)
+    return updated, manifest_path
+
+
 def ack_upstream_version(
     repo_root: Path | str,
     watch_id: str,
     version: str | None = None,
     *,
     acked_by: str = "human",
+    note: str = "",
+    update_manifest: bool = True,
 ) -> dict[str, Any]:
-    """Acknowledge a drifted upstream version locally in ``upstream_state.json`` (zero network calls)."""
+    """Acknowledge a drifted upstream version in ``upstream_watch.yaml`` and ``upstream_state.json`` (0 network calls)."""
     wid = str(watch_id or "").strip()
     if not wid or not WATCH_ID_RE.fullmatch(wid):
         raise UpstreamConfigError(f"Invalid upstream watch id {watch_id!r}")
 
+    root = Path(repo_root).expanduser().resolve()
     now_epoch = time.time()
     now_iso = _utc_iso(now_epoch)
-    with _upstream_watch_lock(repo_root):
-        state = _read_state_unlocked(repo_root)
+    clean_actor = " ".join(cns_security.sanitize_untrusted_text(str(acked_by or "human")).splitlines()).strip()[:64] or "human"
+    clean_note = " ".join(cns_security.sanitize_untrusted_text(str(note or "")).splitlines()).strip()[:256]
+
+    manifest_updated = False
+    manifest_path = _manifest_path_for_read(root)
+
+    with _upstream_watch_lock(root):
+        state = _read_state_unlocked(root)
         entries = dict(state.get("entries") or {})
         existing = dict(entries.get(wid) or {})
         target_ver = str(version).strip() if version else str(existing.get("latest_seen_version") or "").strip()
         if not target_ver:
             raise UpstreamConfigError(f"No version specified and no latest_seen_version recorded for {wid!r}")
+
+        if update_manifest:
+            manifest_updated, manifest_path = _update_manifest_audited_version_unlocked(root, wid, target_ver)
 
         existing["last_audited_version"] = target_ver
         if not existing.get("latest_seen_version"):
@@ -2023,7 +2292,9 @@ def ack_upstream_version(
         existing["bump_kind"] = "none"
         existing["matched_signals"] = []
         existing["acked_at"] = now_iso
-        existing["acked_by"] = str(acked_by or "human").strip()[:64]
+        existing["acked_by"] = clean_actor
+        if clean_note:
+            existing["ack_note"] = clean_note
         entries[wid] = _sanitize_state_entry(existing)
         state["entries"] = entries
         state_file = _write_state_unlocked(repo_root, state)
@@ -2033,8 +2304,303 @@ def ack_upstream_version(
         "watch_id": wid,
         "acked_version": target_ver,
         "acked_at": now_iso,
-        "acked_by": existing["acked_by"],
+        "acked_by": clean_actor,
+        "note": clean_note,
+        "manifest_updated": manifest_updated,
+        "manifest_path": str(manifest_path),
         "state_path": str(state_file),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Deduplicated #1 Inbox Carding & Open-Card Fingerprints
+# ---------------------------------------------------------------------------
+
+
+def upstream_dedup_key(watch_id: str, target_version: str) -> str:
+    """Return canonical ``(upstream_id, target_version)`` deduplication key."""
+    return f"upstream:{str(watch_id).strip()}:{str(target_version).strip()}"
+
+
+def _collect_open_upstream_fingerprints(root: Path) -> dict[str, str]:
+    """Scan open ``INB-*`` / intake cards for existing ``upstream:<id>:<ver>`` fingerprints."""
+    seen: dict[str, str] = {}
+    candidate_dirs: list[Path] = []
+    try:
+        cns_intake = _import_sibling("cns_intake")
+        inbox_dir = cns_intake.resolve_triage_inbox_epic_dir(root)
+        candidate_dirs.append(inbox_dir)
+    except (ImportError, OSError, ValueError) as exc:
+        _ = exc  # fallback to canonical local triage_inbox paths below
+    for extra in (root / "_cns" / "triage_inbox", root / "_eos" / "triage_inbox"):
+        if extra.is_dir() and not extra.is_symlink() and extra not in candidate_dirs:
+            candidate_dirs.append(extra)
+    for st_dir_name in (".cns-local", ".eos-local"):
+        streams_root = root / st_dir_name / "streams"
+        if streams_root.is_dir() and not streams_root.is_symlink():
+            for child in sorted(streams_root.iterdir()):
+                if child.is_dir() and not child.is_symlink() and child not in candidate_dirs:
+                    candidate_dirs.append(child)
+
+    try:
+        cns_gc = _import_sibling("cns_gc")
+        split_fm = cns_gc._split_yaml_frontmatter
+    except ImportError:
+        split_fm = None
+
+    for ep_dir in candidate_dirs:
+        if ep_dir.is_symlink() or not ep_dir.is_dir():
+            continue
+        meta_dir = cns_config.resolve_epic_meta_dir(ep_dir)
+        work_dir = meta_dir / "work"
+        scan_dirs = [work_dir] if work_dir.is_dir() and not work_dir.is_symlink() else [ep_dir]
+        for sdir in scan_dirs:
+            for cf in sorted(sdir.glob("INB-*.md")):
+                if cf.is_symlink() or not cf.is_file():
+                    continue
+                try:
+                    text = cf.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                card_id = cf.stem
+                meta: dict[str, Any] = {}
+                if callable(split_fm):
+                    parsed = split_fm(text)
+                    if parsed is not None:
+                        meta = parsed[0]
+                else:
+                    if text.startswith("---\n"):
+                        parts = text.split("\n---\n", 1)
+                        if len(parts) == 2:
+                            try:
+                                loaded_fm = cns_config.yaml_safe_load(parts[0][4:])
+                                if isinstance(loaded_fm, dict):
+                                    meta = loaded_fm
+                            except Exception:
+                                meta = {}
+                status = str(meta.get("status") or "").strip().lower()
+                if status in _CLOSED_CARD_STATUSES or meta.get("archived") is True or meta.get("trashed") is True:
+                    continue
+                cid_from_meta = str(meta.get("id") or card_id).strip()
+                for key_field in ("extra_fingerprint", "housekeep_fingerprint", "source_ref"):
+                    val = str(meta.get(key_field) or "").strip()
+                    if val.startswith("upstream:") and val not in seen:
+                        seen[val] = cid_from_meta
+                for tag in meta.get("tags") or ():
+                    tval = str(tag).strip()
+                    if tval.startswith("upstream:") and tval not in seen:
+                        seen[tval] = cid_from_meta
+                for match_fp in _UPSTREAM_FINGERPRINT_RE.findall(text):
+                    if match_fp not in seen:
+                        seen[match_fp] = cid_from_meta
+    return seen
+
+
+def _is_drift_already_carded(
+    root: Path,
+    *,
+    watch_id: str,
+    target_version: str,
+    state_entry: Mapping[str, Any],
+    open_fps: Mapping[str, str],
+) -> tuple[bool, str | None, str]:
+    """Check 3-layer deduplication: ``upstream_state.json``, ``inbox_dedup.json``, and open ``INB-*`` cards."""
+    dedup_key = upstream_dedup_key(watch_id, target_version)
+    if (
+        str(state_entry.get("last_card_version") or "").strip() == target_version
+        and state_entry.get("last_card_id")
+    ):
+        return True, str(state_entry.get("last_card_id")), "upstream_state"
+    if dedup_key in open_fps:
+        return True, str(open_fps[dedup_key]), "open_inbox_card"
+    try:
+        cns_intake = _import_sibling("cns_intake")
+        if cns_intake.has_dedup_id(root, dedup_key):
+            existing_id = str(state_entry.get("last_card_id") or "") or None
+            return True, existing_id, "inbox_dedup"
+    except (ImportError, OSError, ValueError):
+        return False, None, ""
+    return False, None, ""
+
+
+def _resolve_inbox_epic_id(root: Path) -> str:
+    try:
+        cns_intake = _import_sibling("cns_intake")
+        inbox_dir = cns_intake.resolve_triage_inbox_epic_dir(root)
+        cns_dir = cns_config.resolve_epic_meta_dir(inbox_dir)
+        epic_md = cns_dir / "EPIC.md"
+        if epic_md.is_file() and not epic_md.is_symlink():
+            raw = epic_md.read_text(encoding="utf-8", errors="replace")
+            if raw.startswith("---\n"):
+                parts = raw.split("\n---\n", 1)
+                if len(parts) == 2:
+                    fm = cns_config.yaml_safe_load(parts[0][4:])
+                    if isinstance(fm, dict) and fm.get("id"):
+                        return str(fm["id"]).strip()
+    except (ImportError, OSError, ValueError, yaml.YAMLError):
+        return "EPIC_000_INB"
+    return "EPIC_000_INB"
+
+
+def card_actionable_drift(
+    repo_root: Path | str,
+    drift_item: Mapping[str, Any],
+    *,
+    raw_notes: str | None = None,
+    dry_run: bool = False,
+    notify_board: bool = True,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Create a deduplicated quarantined ``INB-*`` card for actionable upstream drift.
+
+    Never nests ``_upstream_watch_lock`` with ``epic_lock`` / ``board_lock``.
+    Zero cards are created for ``checked_clean`` or suppressed patch bumps.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    status = str(drift_item.get("status") or "").strip().lower()
+    actionable = bool(drift_item.get("actionable", status == "actionable_drift"))
+    wid = str(drift_item.get("id") or drift_item.get("watch_id") or "").strip()
+    target_version = str(
+        drift_item.get("latest_version") or drift_item.get("latest_seen_version") or ""
+    ).strip()
+
+    if status != "actionable_drift" or not actionable or not wid or not target_version:
+        return {
+            "ok": True,
+            "created": False,
+            "deduplicated": False,
+            "reason": "not_actionable",
+            "watch_id": wid,
+            "target_version": target_version,
+            "gate_decision": "suppress_patch_noise",
+        }
+
+    # Validate owned_adapters fail-closed before touching Inbox
+    validated_adapters = validate_owned_adapters(root, drift_item.get("owned_adapters"))
+    display_name = str(drift_item.get("display_name") or wid).strip()
+    severity = str(drift_item.get("severity") or "P2").strip().upper()
+    if severity not in SEVERITIES:
+        severity = "P2"
+    bump_kind = str(drift_item.get("bump_kind") or "minor").strip()
+    last_audited = str(drift_item.get("last_audited_version") or "none").strip() or "none"
+    signals = [str(s) for s in (drift_item.get("matched_signals") or ()) if str(s).strip()]
+    reason = str(drift_item.get("reason") or "actionable_drift").strip()
+    dedup_key = upstream_dedup_key(wid, target_version)
+
+    # Always scrub & fence release notes unconditionally via sanitize_and_fence_notes()
+    notes_source = raw_notes if raw_notes is not None else str(drift_item.get("sanitized_notes") or drift_item.get("notes") or "")
+    fenced_info = sanitize_and_fence_notes(notes_source, watch_id=wid)
+
+    # Read current state + open cards + inbox_dedup (non-nested with epic_lock)
+    state = _read_state_readonly(root)
+    state_entry = dict((state.get("entries") or {}).get(wid) or {})
+    open_fps = _collect_open_upstream_fingerprints(root)
+    already_carded, existing_cid, dedup_src = _is_drift_already_carded(
+        root,
+        watch_id=wid,
+        target_version=target_version,
+        state_entry=state_entry,
+        open_fps=open_fps,
+    )
+    if already_carded:
+        return {
+            "ok": True,
+            "created": False,
+            "deduplicated": True,
+            "dedup_source": dedup_src,
+            "dedup_key": dedup_key,
+            "card_id": existing_cid,
+            "watch_id": wid,
+            "target_version": target_version,
+            "severity": severity,
+            "owns_paths": validated_adapters,
+            "fenced_notes": fenced_info["fenced_notes"],
+            "hold_for_human": fenced_info["hold_for_human"],
+            "suspicious_warnings": fenced_info["suspicious_warnings"],
+            "gate_decision": "suppress_duplicate_card",
+        }
+
+    if dry_run:
+        return {
+            "ok": True,
+            "created": False,
+            "deduplicated": False,
+            "dry_run": True,
+            "dedup_key": dedup_key,
+            "watch_id": wid,
+            "target_version": target_version,
+            "severity": severity,
+            "owns_paths": validated_adapters,
+            "fenced_notes": fenced_info["fenced_notes"],
+            "hold_for_human": fenced_info["hold_for_human"],
+            "suspicious_warnings": fenced_info["suspicious_warnings"],
+            "gate_decision": "allow_report_dry_run",
+        }
+
+    cns_intake = _import_sibling("cns_intake")
+    body_lines = [
+        f"upstream_id: {wid}",
+        f"display_name: {display_name}",
+        f"target_version: {target_version}",
+        f"last_audited_version: {last_audited}",
+        f"bump_kind: {bump_kind}",
+        f"reason: {reason}",
+        f"dedup_key: {dedup_key}",
+        f"owned_adapters: {', '.join(validated_adapters)}",
+    ]
+    if signals:
+        body_lines.append(f"matched_signals: {', '.join(signals)}")
+    if fenced_info["suspicious_warnings"]:
+        body_lines.append(f"suspicious_warnings: {', '.join(fenced_info['suspicious_warnings'])}")
+    if fenced_info["sanitized_notes"]:
+        body_lines.append("")
+        body_lines.append("Release Notes:")
+        body_lines.append(fenced_info["sanitized_notes"])
+
+    drop_res = cns_intake.create_intake_drop(
+        root,
+        title=f"[{severity}] Upstream drift: {display_name} ({wid}) {last_audited} -> {target_version}",
+        body="\n".join(body_lines),
+        source_channel="upstream_radar",
+        sender=wid,
+        source_ref=dedup_key,
+        owns_paths=validated_adapters,
+        severity=severity,
+        extra_fingerprint=dedup_key,
+        tags=["upstream_radar", wid, bump_kind],
+        enforce_rate_limit=False,
+        notify_board=notify_board,
+        caller_identity="cns-upstream-radar",
+        now_ts=now_ts,
+    )
+    card_id = str(drop_res["card_id"])
+    cns_intake.record_dedup_id(root, dedup_key)
+
+    with _upstream_watch_lock(root):
+        cur_state = _read_state_unlocked(root)
+        cur_entries = dict(cur_state.get("entries") or {})
+        cur_rec = dict(cur_entries.get(wid) or state_entry)
+        cur_rec["last_card_id"] = card_id
+        cur_rec["last_card_version"] = target_version
+        cur_entries[wid] = _sanitize_state_entry(cur_rec)
+        cur_state["entries"] = cur_entries
+        _write_state_unlocked(root, cur_state)
+
+    return {
+        "ok": True,
+        "created": True,
+        "deduplicated": False,
+        "card_id": card_id,
+        "card_path": drop_res["path"],
+        "dedup_key": dedup_key,
+        "watch_id": wid,
+        "target_version": target_version,
+        "severity": severity,
+        "owns_paths": validated_adapters,
+        "fenced_notes": fenced_info["fenced_notes"],
+        "hold_for_human": fenced_info["hold_for_human"],
+        "suspicious_warnings": fenced_info["suspicious_warnings"],
+        "gate_decision": "allow_card_only",
     }
 
 
@@ -2048,11 +2614,15 @@ def check_upstreams(
     *,
     offline: bool = False,
     watch_id: str | None = None,
+    watch_ids: Sequence[str] | None = None,
     dry_run: bool = False,
+    create_cards: bool = False,
     write_state: bool = True,
+    exclude_private: bool = False,
     fetcher: Callable[..., dict[str, Any]] | None = None,
     timeout_seconds: float | None = None,
     master_policy: Mapping[str, Any] | None = None,
+    notify_board: bool = True,
 ) -> dict[str, Any]:
     """Check configured upstream watches with strict opt-in, SSRF, boundary, XML, and noise guards.
 
@@ -2075,6 +2645,7 @@ def check_upstreams(
         return {
             "ok": True,
             "enabled": False,
+            "status": "disabled",
             "offline": bool(offline),
             "dry_run": bool(dry_run),
             "gate_decision": gate,
@@ -2082,31 +2653,59 @@ def check_upstreams(
             "actionable": 0,
             "clean": 0,
             "errors": 0,
+            "cards_created": [],
+            "cards_deduplicated": [],
             "results": [],
         }
 
     if offline:
-        summary = get_upstream_status_summary(root, master_policy=master_policy)
+        summary = get_upstream_status_summary(root, exclude_private=exclude_private, master_policy=master_policy)
+        filter_ids: set[str] = set()
+        if watch_id is not None and str(watch_id).strip():
+            filter_ids.add(str(watch_id).strip())
+        if watch_ids:
+            filter_ids.update(str(w).strip() for w in watch_ids if str(w).strip())
+        off_results = list(summary["actionable"])
+        if filter_ids:
+            off_results = [r for r in off_results if r.get("id") in filter_ids]
         return {
             "ok": summary["ok"],
             "enabled": True,
+            "status": "offline",
             "offline": True,
             "dry_run": bool(dry_run),
+            "remediation_mode": manifest["remediation_mode"],
             "gate_decision": "allow_report_dry_run",
             "checked": 0,
-            "actionable": summary["actionable_count"],
+            "actionable": len(off_results),
             "clean": summary["clean_count"],
             "errors": summary["error_count"],
-            "results": summary["actionable"],
+            "cards_created": [],
+            "cards_deduplicated": [],
+            "results": off_results,
         }
 
     watches = list(manifest["watches"])
-    if watch_id is not None:
-        clean_wid = str(watch_id).strip()
-        watches = [w for w in watches if w["id"] == clean_wid]
+    filter_ids_set: set[str] = set()
+    if watch_id is not None and str(watch_id).strip():
+        filter_ids_set.add(str(watch_id).strip())
+    if watch_ids:
+        filter_ids_set.update(str(w).strip() for w in watch_ids if str(w).strip())
+    if filter_ids_set:
+        watches = [w for w in watches if w["id"] in filter_ids_set]
+
+    if exclude_private:
+        try:
+            cns_privacy = _import_sibling("cns_privacy")
+            priv_pol = cns_privacy.load_privacy_policy(root)
+        except Exception:
+            priv_pol = None
+        watches = [w for w in watches if not _is_watch_private(root, w, policy=priv_pol)]
 
     now_epoch = time.time()
     results: list[dict[str, Any]] = []
+    card_payloads: dict[str, str] = {}
+    open_fps = _collect_open_upstream_fingerprints(root) if create_cards and not dry_run else {}
 
     with _upstream_watch_lock(root):
         state = _read_state_unlocked(root)
@@ -2136,7 +2735,7 @@ def check_upstreams(
                     adapters_boundary_safe=True,
                     actionable_drift=False,
                     not_already_handled=True,
-                    card_write_requested=not dry_run,
+                    card_write_requested=bool(create_cards) and not dry_run,
                     auto_remediation_opted_in=False,
                     remediation_safety_gates_ok=False,
                 )
@@ -2181,7 +2780,7 @@ def check_upstreams(
                     adapters_boundary_safe=False,
                     actionable_drift=False,
                     not_already_handled=True,
-                    card_write_requested=not dry_run,
+                    card_write_requested=bool(create_cards) and not dry_run,
                     auto_remediation_opted_in=False,
                     remediation_safety_gates_ok=False,
                 )
@@ -2230,6 +2829,15 @@ def check_upstreams(
                 resp_status = int(resp.get("status", 200))
                 if resp_status == 304:
                     prev_status = prev.get("status") or "checked_clean"
+                    is_act = prev_status == "actionable_drift"
+                    latest_cached = str(prev.get("latest_seen_version") or "").strip()
+                    already_c, _, _ = _is_drift_already_carded(
+                        root,
+                        watch_id=wid,
+                        target_version=latest_cached,
+                        state_entry=prev,
+                        open_fps=open_fps,
+                    ) if (is_act and latest_cached) else (False, None, "")
                     entry_rec = _sanitize_state_entry(
                         {
                             **prev,
@@ -2245,12 +2853,22 @@ def check_upstreams(
                         {
                             "id": wid,
                             "display_name": watch["display_name"],
+                            "source_type": watch["source_type"],
                             "status": entry_rec["status"],
+                            "actionable": is_act,
                             "reason": "not_modified_304",
+                            "bump_kind": entry_rec.get("bump_kind", "none"),
+                            "severity": watch["severity"],
+                            "matched_signals": entry_rec.get("matched_signals", []),
                             "latest_version": entry_rec.get("latest_seen_version"),
                             "last_audited_version": effective_audited or None,
+                            "owned_adapters": validated_adapters,
                             "not_modified": True,
-                            "gate_decision": "suppress_patch_noise" if entry_rec["status"] == "checked_clean" else "allow_report_dry_run",
+                            "gate_decision": (
+                                "suppress_patch_noise"
+                                if entry_rec["status"] == "checked_clean"
+                                else ("suppress_duplicate_card" if already_c else "allow_report_dry_run")
+                            ),
                         }
                     )
                     continue
@@ -2281,18 +2899,21 @@ def check_upstreams(
                 )
 
                 latest_ver = str(extracted.get("latest_version") or "").strip()
-                not_already_handled = not (
-                    prev.get("last_card_version")
-                    and latest_ver
-                    and str(prev.get("last_card_version")).strip() == latest_ver
-                )
+                already_c, _, _ = _is_drift_already_carded(
+                    root,
+                    watch_id=wid,
+                    target_version=latest_ver,
+                    state_entry=prev,
+                    open_fps=open_fps,
+                ) if latest_ver else (False, None, "")
+                not_already_handled = not already_c
                 gate = evaluate_upstream_drift_gate(
                     opt_in_enabled=True,
                     url_ssrf_safe=True,
                     adapters_boundary_safe=True,
                     actionable_drift=bool(action_info["actionable"]),
                     not_already_handled=not_already_handled,
-                    card_write_requested=not dry_run,
+                    card_write_requested=bool(create_cards) and not dry_run,
                     auto_remediation_opted_in=manifest["remediation_mode"] in ("approve_pr", "autopilot_patch"),
                     remediation_safety_gates_ok=False,
                 )
@@ -2313,6 +2934,8 @@ def check_upstreams(
                     }
                 )
                 entries[wid] = entry_rec
+                if action_info["actionable"]:
+                    card_payloads[wid] = fenced_info["sanitized_notes"]
                 results.append(
                     {
                         "id": wid,
@@ -2377,9 +3000,38 @@ def check_upstreams(
             state["recent_checks"] = recent[-MAX_RECENT_CHECKS:]
             _write_state_unlocked(root, state)
 
+    # Create deduplicated #1 Inbox cards AFTER releasing _upstream_watch_lock (never nest locks!)
+    cards_created: list[dict[str, Any]] = []
+    cards_deduplicated: list[dict[str, Any]] = []
+    if create_cards and not dry_run:
+        for item in results:
+            if item.get("status") != "actionable_drift":
+                continue
+            wid = str(item.get("id") or "")
+            card_res = card_actionable_drift(
+                root,
+                item,
+                raw_notes=card_payloads.get(wid),
+                dry_run=False,
+                notify_board=notify_board,
+            )
+            item["card_id"] = card_res.get("card_id")
+            item["card_created"] = bool(card_res.get("created"))
+            item["card_deduplicated"] = bool(card_res.get("deduplicated"))
+            item["gate_decision"] = card_res.get("gate_decision") or item.get("gate_decision")
+            if card_res.get("created"):
+                cards_created.append(
+                    {"id": wid, "card_id": card_res["card_id"], "version": item.get("latest_version"), "severity": item.get("severity")}
+                )
+            elif card_res.get("deduplicated"):
+                cards_deduplicated.append(
+                    {"id": wid, "card_id": card_res.get("card_id"), "version": item.get("latest_version"), "dedup_source": card_res.get("dedup_source")}
+                )
+
     return {
         "ok": error_count == 0,
         "enabled": True,
+        "status": "checked",
         "offline": False,
         "dry_run": bool(dry_run),
         "remediation_mode": manifest["remediation_mode"],
@@ -2387,8 +3039,763 @@ def check_upstreams(
         "actionable": actionable_count,
         "clean": clean_count,
         "errors": error_count,
+        "cards_created": cards_created,
+        "cards_deduplicated": cards_deduplicated,
         "results": results,
     }
+
+
+# ---------------------------------------------------------------------------
+# Graduated Periodic Maintenance Sweeper (report_only | approve_pr | autopilot_patch)
+# ---------------------------------------------------------------------------
+
+
+def _resolve_effective_sweep_mode(
+    root: Path,
+    manifest: Mapping[str, Any],
+    *,
+    requested_mode: str | None,
+    master_policy: Mapping[str, Any] | None = None,
+) -> tuple[str, bool]:
+    """Resolve sweep remediation_mode monotonically clamped by repo config & master_policy."""
+    if requested_mode is not None:
+        clean_req = str(requested_mode).strip()
+        if clean_req not in REMEDIATION_MODES:
+            raise UpstreamConfigError(
+                f"Unsupported remediation_mode {requested_mode!r}; expected one of {', '.join(REMEDIATION_MODES)}"
+            )
+    else:
+        clean_req = str(manifest.get("remediation_mode") or "report_only").strip()
+
+    policy_clamp = cns_config.load_upstream_watch_config(root, master_policy=master_policy)
+    mode_rank = {m: idx for idx, m in enumerate(REMEDIATION_MODES)}
+    eff_mode = clean_req
+    clamped = False
+
+    if policy_clamp.get("clamped_off"):
+        return "report_only", eff_mode != "report_only"
+
+    # Check explicit clamps from repo config or master policy
+    if policy_clamp.get("clamped_mode"):
+        ceiling = str(policy_clamp.get("remediation_mode") or "report_only")
+        if ceiling in mode_rank and mode_rank[ceiling] < mode_rank[eff_mode]:
+            eff_mode = ceiling
+            clamped = True
+    else:
+        # Even if watch_manifest wasn't higher than repo_uw, enforce repo_uw/master_policy ceiling
+        rc_raw = cns_config.load_repo_config(repo_root=root)
+        rc_uw = rc_raw.get("upstream_watch") if isinstance(rc_raw, Mapping) else None
+        if isinstance(rc_uw, Mapping) and isinstance(rc_uw.get("remediation_mode"), str):
+            rc_m = rc_uw["remediation_mode"].strip()
+            if rc_m in mode_rank and mode_rank[rc_m] < mode_rank[eff_mode]:
+                eff_mode = rc_m
+                clamped = True
+
+    return eff_mode, clamped
+
+
+def _build_isolated_draft_pr_plan(
+    *,
+    watch_id: str,
+    target_version: str,
+    mode: str,
+    card_id: str | None,
+    owned_adapters: Sequence[str],
+) -> dict[str, Any]:
+    safe_ver = re.sub(r"[^A-Za-z0-9._-]+", "-", str(target_version or "latest")).strip("-") or "latest"
+    return {
+        "watch_id": watch_id,
+        "target_version": target_version,
+        "mode": mode,
+        "card_id": card_id,
+        "owns_paths": list(owned_adapters),
+        "isolated_worktree": True,
+        "worktree_branch": f"upstream/{watch_id}/{safe_ver}",
+        "draft_pr_only": True,
+        "auto_merge": False,
+        "direct_push_main": False,
+        "quarantined_card_auto_dispatched": False,
+        "requires_verify_and_cross_model_verifier": True,
+        "gate_decision": "allow_isolated_draft_pr",
+    }
+
+
+def _evaluate_autopilot_patch_safety(
+    root: Path,
+    *,
+    watch_id: str,
+    card_id: str | None,
+    owned_adapters: Sequence[str],
+    hold_for_human: bool,
+    sanitized_notes: str,
+    master_policy: Mapping[str, Any] | None = None,
+) -> tuple[bool, list[str]]:
+    """Evaluate ALL mandatory monotonic safety gates for ``autopilot_patch``."""
+    reasons: list[str] = []
+
+    # 1. Prompt-injection / suspicious content fail-closed check
+    suspicious = list(cns_security.scan_suspicious_content(sanitized_notes))
+    if hold_for_human or suspicious:
+        reasons.append("suspicious_release_notes")
+
+    # 2. Autopilot soft safe-mode freeze check
+    if cns_mandates.is_autopilot_frozen(root):
+        reasons.append("autopilot_frozen")
+
+    # 3. Effective governance + dials.auto_pr == "draft"
+    mp_dict = dict(master_policy) if master_policy is not None else None
+    gov = cns_mandates.load_effective_governance(root, master_policy=mp_dict)
+    if gov.get("fail_closed"):
+        reasons.append("governance_fail_closed")
+    if gov.get("autopilot_frozen"):
+        if "autopilot_frozen" not in reasons:
+            reasons.append("autopilot_frozen")
+    if gov.get("cooloff_active"):
+        reasons.append("cooloff_active")
+    dials = gov.get("dials") if isinstance(gov.get("dials"), dict) else {}
+    if str(dials.get("auto_pr") or "off").strip().lower() != "draft":
+        reasons.append("auto_pr_dial_not_draft")
+
+    # 4. Mandate policy evaluation
+    pol_ctx: dict[str, Any] = {
+        "action": "auto_pr",
+        "autonomous": True,
+        "target_paths": list(owned_adapters),
+        "card_id": card_id or "",
+        "upstream_id": watch_id,
+    }
+    if mp_dict is None:
+        pol = cns_mandates.evaluate_policy(root, pol_ctx)
+    else:
+        pol = cns_mandates._evaluate_against_gov(gov, pol_ctx)
+    if not pol.get("allowed") or pol.get("blocked") or pol.get("verdict") in ("deny", "hold_for_human"):
+        reasons.append(f"mandate_policy:{pol.get('gate_decision') or pol.get('verdict')}")
+
+    # 5. Autopilot v2 CapabilityProfile check scoped to target_paths=owned_adapters
+    cns_kernel = _import_sibling("cns_autopilot_kernel")
+    repo_cfg = cns_config.load_repo_config(repo_root=root)
+    ap_sec = repo_cfg.get("autopilot") if isinstance(repo_cfg.get("autopilot"), dict) else {}
+    prof_name = str(ap_sec.get("profile") or "engineer").strip() or "engineer"
+    try:
+        profile = cns_kernel.load_capability_profile(
+            prof_name,
+            repo_root=root,
+            master_policy=mp_dict,
+            repo_config=repo_cfg,
+            strict_permissions=False,
+        )
+        ok_edit, dec_edit = cns_kernel.check_capability(
+            profile,
+            "edit_owned_paths",
+            target_paths=list(owned_adapters),
+            repo_config=repo_cfg,
+            master_policy=mp_dict,
+        )
+        if not ok_edit:
+            reasons.append(f"capability_denied:{dec_edit}")
+        ok_wt, dec_wt = cns_kernel.check_capability(
+            profile,
+            "spawn_worktree",
+            target_paths=list(owned_adapters),
+            repo_config=repo_cfg,
+            master_policy=mp_dict,
+        )
+        if not ok_wt:
+            reasons.append(f"capability_denied:{dec_wt}")
+    except Exception as exc:
+        reasons.append(f"capability_error:{exc}")
+
+    return (len(reasons) == 0), reasons
+
+
+def sweep_upstreams(
+    repo_root: Path | str,
+    *,
+    mode: str | None = None,
+    apply: bool = False,
+    create_cards: bool = False,
+    offline: bool = False,
+    watch_id: str | None = None,
+    watch_ids: Sequence[str] | None = None,
+    exclude_private: bool = False,
+    fetcher: Callable[..., dict[str, Any]] | None = None,
+    timeout_seconds: float | None = None,
+    master_policy: Mapping[str, Any] | None = None,
+    actor: str = "cns-upstream-sweeper",
+    notify_board: bool = True,
+) -> dict[str, Any]:
+    """Run the Graduated Periodic Maintenance Sweeper (``report_only`` | ``approve_pr`` | ``autopilot_patch``).
+
+    Dry-run by default (``apply=False``). Every decision is backed by ``evaluate_upstream_drift_gate()`` (Lean 4 #78).
+    Never pushes directly to ``main``, auto-merges, or auto-dispatches quarantined ``INB-*`` cards.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    manifest = load_upstream_watch_manifest(root, strict_boundaries=False, master_policy=master_policy)
+    eff_mode, mode_clamped = _resolve_effective_sweep_mode(
+        root,
+        manifest,
+        requested_mode=mode,
+        master_policy=master_policy,
+    )
+
+    if not manifest["enabled"]:
+        gate = evaluate_upstream_drift_gate(
+            opt_in_enabled=False,
+            url_ssrf_safe=True,
+            adapters_boundary_safe=True,
+            actionable_drift=False,
+            not_already_handled=True,
+            card_write_requested=False,
+            auto_remediation_opted_in=False,
+            remediation_safety_gates_ok=False,
+        )
+        return {
+            "ok": True,
+            "enabled": False,
+            "status": "disabled",
+            "offline": bool(offline),
+            "apply": bool(apply),
+            "dry_run": not bool(apply) and not bool(create_cards),
+            "remediation_mode": eff_mode,
+            "configured_remediation_mode": manifest["remediation_mode"],
+            "mode_clamped": mode_clamped,
+            "gate_decision": gate,
+            "checked": 0,
+            "actionable": 0,
+            "clean": 0,
+            "errors": 0,
+            "held_count": 0,
+            "planned_count": 0,
+            "cards_created": [],
+            "cards_deduplicated": [],
+            "remediation_plans": [],
+            "decisions": [],
+            "results": [],
+        }
+
+    check_res = check_upstreams(
+        root,
+        offline=offline,
+        watch_id=watch_id,
+        watch_ids=watch_ids,
+        dry_run=(not apply and not create_cards),
+        create_cards=False,
+        write_state=bool(apply or create_cards) and not offline,
+        exclude_private=exclude_private,
+        fetcher=fetcher,
+        timeout_seconds=timeout_seconds,
+        master_policy=master_policy,
+        notify_board=notify_board,
+    )
+
+    watches_by_id = {str(w["id"]): w for w in manifest.get("watches") or () if isinstance(w, dict)}
+    state_snapshot = _read_state_readonly(root)
+    entries_snapshot = state_snapshot.get("entries") or {}
+    open_fps = _collect_open_upstream_fingerprints(root)
+
+    cards_created: list[dict[str, Any]] = []
+    cards_deduplicated: list[dict[str, Any]] = []
+    remediation_plans: list[dict[str, Any]] = []
+    sweep_decisions: list[dict[str, Any]] = []
+    held_count = 0
+    planned_count = 0
+
+    cns_human_wait = _import_sibling("cns_human_wait")
+    inbox_epic_id = _resolve_inbox_epic_id(root)
+
+    for item in check_res.get("results") or ():
+        wid = str(item.get("id") or "")
+        watch = watches_by_id.get(wid) or {}
+        if item.get("status") != "actionable_drift":
+            sweep_decisions.append(
+                {
+                    "id": wid,
+                    "status": item.get("status"),
+                    "gate_decision": item.get("gate_decision") or "suppress_patch_noise",
+                }
+            )
+            continue
+
+        target_ver = str(item.get("latest_version") or item.get("latest_seen_version") or "").strip()
+        raw_adapters = item.get("owned_adapters") or watch.get("owned_adapters")
+        raw_url = str(watch.get("url") or "https://example.invalid").strip()
+        severity = str(item.get("severity") or watch.get("severity") or "P2").strip().upper()
+        if severity not in SEVERITIES:
+            severity = "P2"
+
+        # Verify SSRF and core boundary before any remediation gate
+        url_safe = True
+        try:
+            if watch.get("url"):
+                validate_upstream_url(raw_url, resolve_dns=False)
+        except UpstreamSSRFError:
+            url_safe = False
+
+        adapters_safe = True
+        validated_adapters: list[str] = []
+        try:
+            validated_adapters = validate_owned_adapters(root, raw_adapters)
+        except UpstreamBoundaryError:
+            adapters_safe = False
+
+        if not url_safe or not adapters_safe:
+            gate = evaluate_upstream_drift_gate(
+                opt_in_enabled=True,
+                url_ssrf_safe=url_safe,
+                adapters_boundary_safe=adapters_safe,
+                actionable_drift=True,
+                not_already_handled=True,
+                card_write_requested=bool(apply or create_cards),
+                auto_remediation_opted_in=eff_mode in ("approve_pr", "autopilot_patch"),
+                remediation_safety_gates_ok=False,
+            )
+            item["gate_decision"] = gate
+            sweep_decisions.append({"id": wid, "status": "error", "gate_decision": gate})
+            continue
+
+        # Normalize item fields (handles offline results from upstream_state.json)
+        norm_item = {
+            **item,
+            "display_name": item.get("display_name") or watch.get("display_name") or wid,
+            "latest_version": target_ver,
+            "last_audited_version": item.get("last_audited_version") or watch.get("last_audited_version"),
+            "owned_adapters": validated_adapters,
+            "severity": severity,
+        }
+        prev_entry = dict(entries_snapshot.get(wid) or {})
+        already_carded, existing_cid, _ = _is_drift_already_carded(
+            root,
+            watch_id=wid,
+            target_version=target_ver,
+            state_entry=prev_entry,
+            open_fps=open_fps,
+        )
+        already_remediated = (
+            str(prev_entry.get("last_remediated_version") or "").strip() == target_ver
+            and prev_entry.get("last_remediation_decision") == "allow_isolated_draft_pr"
+        )
+
+        # Case 1: report_only
+        if eff_mode == "report_only":
+            want_card = bool(apply or create_cards)
+            if not want_card:
+                gate = evaluate_upstream_drift_gate(
+                    opt_in_enabled=True,
+                    url_ssrf_safe=True,
+                    adapters_boundary_safe=True,
+                    actionable_drift=True,
+                    not_already_handled=not already_carded,
+                    card_write_requested=False,
+                    auto_remediation_opted_in=False,
+                    remediation_safety_gates_ok=False,
+                )
+                item["gate_decision"] = gate
+                sweep_decisions.append({"id": wid, "version": target_ver, "gate_decision": gate})
+                continue
+
+            card_res = card_actionable_drift(root, norm_item, dry_run=False, notify_board=notify_board)
+            if card_res.get("created"):
+                cards_created.append({"id": wid, "card_id": card_res["card_id"], "version": target_ver, "severity": severity})
+                open_fps[upstream_dedup_key(wid, target_ver)] = str(card_res["card_id"])
+            elif card_res.get("deduplicated"):
+                cards_deduplicated.append({"id": wid, "card_id": card_res.get("card_id"), "version": target_ver})
+            gate = card_res["gate_decision"]
+            item["card_id"] = card_res.get("card_id")
+            item["gate_decision"] = gate
+            sweep_decisions.append({"id": wid, "version": target_ver, "card_id": card_res.get("card_id"), "gate_decision": gate})
+            continue
+
+        # Case 2 & 3: approve_pr or autopilot_patch
+        if not apply:
+            if create_cards:
+                card_res = card_actionable_drift(root, norm_item, dry_run=False, notify_board=notify_board)
+                if card_res.get("created"):
+                    cards_created.append({"id": wid, "card_id": card_res["card_id"], "version": target_ver, "severity": severity})
+                    open_fps[upstream_dedup_key(wid, target_ver)] = str(card_res["card_id"])
+                elif card_res.get("deduplicated"):
+                    cards_deduplicated.append({"id": wid, "card_id": card_res.get("card_id"), "version": target_ver})
+                gate = card_res["gate_decision"]
+                item["card_id"] = card_res.get("card_id")
+                item["gate_decision"] = gate
+                sweep_decisions.append({"id": wid, "version": target_ver, "card_id": card_res.get("card_id"), "gate_decision": gate})
+                continue
+
+            gate = evaluate_upstream_drift_gate(
+                opt_in_enabled=True,
+                url_ssrf_safe=True,
+                adapters_boundary_safe=True,
+                actionable_drift=True,
+                not_already_handled=not already_remediated,
+                card_write_requested=False,
+                auto_remediation_opted_in=True,
+                remediation_safety_gates_ok=False,
+            )
+            item["gate_decision"] = gate
+            sweep_decisions.append(
+                {
+                    "id": wid,
+                    "version": target_ver,
+                    "gate_decision": gate,
+                    "would_require_human_approval": eff_mode == "approve_pr",
+                    "owns_paths": validated_adapters,
+                }
+            )
+            continue
+
+        # apply == True for approve_pr or autopilot_patch:
+        # Step A: File deduped #1 Inbox card (never auto-dispatched)
+        card_res = card_actionable_drift(root, norm_item, dry_run=False, notify_board=notify_board)
+        card_id = str(card_res.get("card_id") or existing_cid or f"UPSTREAM-{wid}")
+        if card_res.get("created"):
+            cards_created.append({"id": wid, "card_id": card_id, "version": target_ver, "severity": severity})
+            open_fps[upstream_dedup_key(wid, target_ver)] = card_id
+        elif card_res.get("deduplicated"):
+            cards_deduplicated.append({"id": wid, "card_id": card_id, "version": target_ver})
+        item["card_id"] = card_id
+
+        if already_remediated:
+            gate = evaluate_upstream_drift_gate(
+                opt_in_enabled=True,
+                url_ssrf_safe=True,
+                adapters_boundary_safe=True,
+                actionable_drift=True,
+                not_already_handled=False,
+                card_write_requested=True,
+                auto_remediation_opted_in=True,
+                remediation_safety_gates_ok=False,
+            )
+            item["gate_decision"] = gate
+            sweep_decisions.append({"id": wid, "version": target_ver, "card_id": card_id, "gate_decision": gate})
+            continue
+
+        hold_reasons: list[str] = []
+        if eff_mode == "approve_pr":
+            hw_rec = cns_human_wait.get_human_wait_record(root, inbox_epic_id, card_id)
+            human_approved = bool(
+                isinstance(hw_rec, dict)
+                and str(hw_rec.get("status") or "").strip().lower() == "resumed"
+                and not bool(hw_rec.get("active"))
+            )
+            if not human_approved:
+                hw_res = cns_human_wait.request_human_wait(
+                    root,
+                    inbox_epic_id,
+                    card_id,
+                    awaiting_kind="permission",
+                    reason=f"Approve isolated Draft PR remediation for upstream {wid} -> {target_ver}",
+                    actor=actor,
+                )
+                hold_reasons.append("awaiting_human_permission")
+                item["human_wait"] = {
+                    "epic_id": inbox_epic_id,
+                    "card_id": card_id,
+                    "status": hw_res.get("status"),
+                    "awaiting_kind": hw_res.get("awaiting_kind"),
+                }
+            gates_ok = human_approved
+        else:
+            # autopilot_patch
+            gates_ok, hold_reasons = _evaluate_autopilot_patch_safety(
+                root,
+                watch_id=wid,
+                card_id=card_id,
+                owned_adapters=validated_adapters,
+                hold_for_human=bool(item.get("hold_for_human") or card_res.get("hold_for_human")),
+                sanitized_notes=str(item.get("fenced_notes") or ""),
+                master_policy=master_policy,
+            )
+
+        gate = evaluate_upstream_drift_gate(
+            opt_in_enabled=True,
+            url_ssrf_safe=True,
+            adapters_boundary_safe=True,
+            actionable_drift=True,
+            not_already_handled=True,
+            card_write_requested=True,
+            auto_remediation_opted_in=True,
+            remediation_safety_gates_ok=gates_ok,
+        )
+        item["gate_decision"] = gate
+        item["hold_reasons"] = hold_reasons
+
+        if gate == "allow_isolated_draft_pr":
+            planned_count += 1
+            plan = _build_isolated_draft_pr_plan(
+                watch_id=wid,
+                target_version=target_ver,
+                mode=eff_mode,
+                card_id=card_id,
+                owned_adapters=validated_adapters,
+            )
+            remediation_plans.append(plan)
+            item["remediation_plan"] = plan
+            with _upstream_watch_lock(root):
+                cur_state = _read_state_unlocked(root)
+                cur_entries = dict(cur_state.get("entries") or {})
+                cur_rec = dict(cur_entries.get(wid) or prev_entry)
+                cur_rec["last_card_id"] = card_id
+                cur_rec["last_card_version"] = target_ver
+                cur_rec["last_remediated_version"] = target_ver
+                cur_rec["last_remediation_mode"] = eff_mode
+                cur_rec["last_remediation_decision"] = gate
+                cur_entries[wid] = _sanitize_state_entry(cur_rec)
+                cur_state["entries"] = cur_entries
+                _write_state_unlocked(root, cur_state)
+            sweep_decisions.append(
+                {
+                    "id": wid,
+                    "version": target_ver,
+                    "card_id": card_id,
+                    "gate_decision": gate,
+                    "remediation_plan": plan,
+                }
+            )
+        else:
+            held_count += 1
+            with _upstream_watch_lock(root):
+                cur_state = _read_state_unlocked(root)
+                cur_entries = dict(cur_state.get("entries") or {})
+                cur_rec = dict(cur_entries.get(wid) or prev_entry)
+                cur_rec["last_card_id"] = card_id
+                cur_rec["last_card_version"] = target_ver
+                cur_rec["last_remediation_mode"] = eff_mode
+                cur_rec["last_remediation_decision"] = gate
+                cur_entries[wid] = _sanitize_state_entry(cur_rec)
+                cur_state["entries"] = cur_entries
+                _write_state_unlocked(root, cur_state)
+            sweep_decisions.append(
+                {
+                    "id": wid,
+                    "version": target_ver,
+                    "card_id": card_id,
+                    "gate_decision": gate,
+                    "hold_reasons": hold_reasons,
+                }
+            )
+
+    return {
+        "ok": bool(check_res.get("ok", True)),
+        "enabled": True,
+        "status": "held" if held_count > 0 else ("planned" if planned_count > 0 else "checked"),
+        "offline": bool(offline),
+        "apply": bool(apply),
+        "dry_run": not bool(apply) and not bool(create_cards),
+        "remediation_mode": eff_mode,
+        "configured_remediation_mode": manifest["remediation_mode"],
+        "mode_clamped": mode_clamped,
+        "checked": int(check_res.get("checked", 0) or 0),
+        "actionable": int(check_res.get("actionable", 0) or 0),
+        "clean": int(check_res.get("clean", 0) or 0),
+        "errors": int(check_res.get("errors", 0) or 0),
+        "held_count": held_count,
+        "planned_count": planned_count,
+        "cards_created": cards_created,
+        "cards_deduplicated": cards_deduplicated,
+        "remediation_plans": remediation_plans,
+        "decisions": sweep_decisions,
+        "results": check_res.get("results", []),
+    }
+
+
+# ---------------------------------------------------------------------------
+# CLI Subparser & Formatting (`cns upstream init|check|ack|status|sweep`)
+# ---------------------------------------------------------------------------
+
+
+def format_upstream_report(report: Mapping[str, Any], *, action: str = "status") -> str:
+    """Format a concise human-readable summary for ``cns upstream`` CLI commands."""
+    if action == "init":
+        mode_lbl = "written" if report.get("written") else ("exists" if report.get("already_exists") else "dry-run")
+        cands = report.get("detected_candidates") or []
+        lines = [
+            f"Upstream Drift Radar init ({mode_lbl}): {report.get('path')}",
+            f"Detected project dependency/spec candidates: {len(cands)} (always opt-in disabled by default)",
+        ]
+        for c in cands[:10]:
+            lines.append(f"  - [{c.get('kind')}] {c.get('name')} ({c.get('source_file')})")
+        return "\n".join(lines)
+
+    if action == "ack":
+        return (
+            f"Upstream Drift Radar ack: {report.get('watch_id')} -> {report.get('acked_version')} "
+            f"(by={report.get('acked_by')}, manifest_updated={report.get('manifest_updated')})"
+        )
+
+    if not report.get("enabled"):
+        return "Upstream Drift Radar: disabled (opt-in required in cns/upstream_watch.yaml; 0 network calls)."
+
+    act = int(report.get("actionable_count", report.get("actionable", 0)) or 0)
+    cln = int(report.get("clean_count", report.get("clean", 0)) or 0)
+    err = int(report.get("error_count", report.get("errors", 0)) or 0)
+    mode = str(report.get("remediation_mode") or "report_only")
+    lines = [
+        f"Upstream Drift Radar ({action} | mode={mode}): actionable={act}, clean={cln}, errors={err}"
+    ]
+    items = report.get("actionable") if "actionable" in report and isinstance(report.get("actionable"), list) else (report.get("results") or [])
+    for it in items:
+        if not isinstance(it, Mapping):
+            continue
+        wid = it.get("id")
+        ver = it.get("latest_version") or it.get("latest_seen_version") or "-"
+        st = it.get("status")
+        gd = it.get("gate_decision") or ""
+        cid = f" card={it['card_id']}" if it.get("card_id") else ""
+        lines.append(f"  - [{st}] {wid} ({ver}){cid} {gd}".rstrip())
+    return "\n".join(lines)
+
+
+def register_upstream_subparser(subparsers: Any) -> Any:
+    """Register the ``upstream`` subcommand (``init|check|ack|status|sweep``) on argparse subparsers."""
+    up_p = subparsers.add_parser(
+        "upstream",
+        help="opt-in $0 upstream ecosystem drift radar (init|check|ack|status|sweep)",
+    )
+    up_sub = up_p.add_subparsers(dest="upstream_cmd", required=True)
+
+    # init
+    p_init = up_sub.add_parser("init", help="preview or write opt-in-disabled cns/upstream_watch.yaml")
+    p_init.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    init_grp = p_init.add_mutually_exclusive_group()
+    init_grp.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files (default)")
+    init_grp.add_argument("--write", action="store_true", help="write cns/upstream_watch.yaml (enabled: false)")
+    p_init.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    # check
+    p_chk = up_sub.add_parser("check", help="check enabled upstream watches (zero calls when disabled or --offline)")
+    p_chk.add_argument("--repo", type=Path, default=None, help="repository root")
+    p_chk.add_argument("--id", dest="ids", nargs="+", action="extend", default=[], help="specific watch ID(s) to check")
+    chk_grp = p_chk.add_mutually_exclusive_group()
+    chk_grp.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview check without writing state or cards (default)")
+    chk_grp.add_argument("--card", action="store_true", help="record state and create deduplicated #1 Inbox cards on drift")
+    p_chk.add_argument("--offline", action="store_true", help="read cached state only with zero network calls")
+    p_chk.add_argument("--strict", action="store_true", help="exit 2 when actionable drift is detected")
+    p_chk.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private watches and redact card IDs (PRIV-06)")
+    p_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    # ack
+    p_ack = up_sub.add_parser("ack", help="acknowledge a drifted upstream version and mark checked_clean")
+    p_ack.add_argument("entry_id", help="upstream watch entry ID")
+    p_ack.add_argument("--version", required=True, help="audited upstream version to record")
+    p_ack.add_argument("--by", dest="actor", default="human", help="actor recording the acknowledgement (default: human)")
+    p_ack.add_argument("--note", default="", help="optional acknowledgement note")
+    p_ack.add_argument("--repo", type=Path, default=None, help="repository root")
+    p_ack.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    # status
+    p_st = up_sub.add_parser("status", help="offline read-only upstream drift status (0 network calls, 0 disk writes)")
+    p_st.add_argument("--repo", type=Path, default=None, help="repository root")
+    p_st.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private watches and redact card IDs (PRIV-06)")
+    p_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    # sweep
+    p_sw = up_sub.add_parser("sweep", help="graduated periodic maintenance sweeper (report_only|approve_pr|autopilot_patch)")
+    p_sw.add_argument("--repo", type=Path, default=None, help="repository root")
+    p_sw.add_argument("--mode", choices=REMEDIATION_MODES, default=None, help="override remediation mode (clamped by policy)")
+    p_sw.add_argument("--apply", action="store_true", help="apply configured remediation gate (default: dry-run)")
+    p_sw.add_argument("--card", action="store_true", help="file deduplicated #1 Inbox cards on actionable drift")
+    p_sw.add_argument("--offline", action="store_true", help="evaluate cached state offline with zero network calls")
+    p_sw.add_argument("--strict", action="store_true", help="exit 3 if held for human approval, or exit 2 on actionable drift")
+    p_sw.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private watches (PRIV-06)")
+    p_sw.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    return up_p
+
+
+def _resolve_cli_repo_root(args: Any, epic_mod: Any | None) -> Path:
+    raw_repo = getattr(args, "repo", None)
+    if raw_repo is not None:
+        return Path(raw_repo).expanduser().resolve()
+    if epic_mod is not None and hasattr(epic_mod, "_resolve_cli_repo_root"):
+        return epic_mod._resolve_cli_repo_root(None)
+    return Path.cwd().resolve()
+
+
+def cmd_upstream(args: Any, *, epic_mod: Any | None = None) -> int:
+    """CLI handler for ``cns upstream init|check|ack|status|sweep``."""
+    repo_root = _resolve_cli_repo_root(args, epic_mod)
+    sub_cmd = str(getattr(args, "upstream_cmd", "") or "").strip()
+    as_json = bool(getattr(args, "as_json", False))
+
+    if sub_cmd == "init":
+        write_flag = bool(getattr(args, "write", False)) and not bool(getattr(args, "dry_run", False))
+        res = init_upstream_watch_manifest(repo_root, write=write_flag)
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(format_upstream_report(res, action="init"))
+        return 0 if res.get("ok", True) else 1
+
+    if sub_cmd == "status":
+        res = get_upstream_status_summary(
+            repo_root,
+            exclude_private=bool(getattr(args, "exclude_private", False)),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(format_upstream_report(res, action="status"))
+        return 0 if res.get("ok", True) else 1
+
+    if sub_cmd == "ack":
+        res = ack_upstream_version(
+            repo_root,
+            str(args.entry_id),
+            version=str(args.version),
+            acked_by=str(getattr(args, "actor", "human") or "human"),
+            note=str(getattr(args, "note", "") or ""),
+            update_manifest=True,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(format_upstream_report(res, action="ack"))
+        return 0 if res.get("ok", True) else 1
+
+    if sub_cmd == "check":
+        create_cards = bool(getattr(args, "card", False)) and not bool(getattr(args, "dry_run", False))
+        dry_run = not create_cards
+        raw_ids = list(getattr(args, "ids", None) or ())
+        res = check_upstreams(
+            repo_root,
+            offline=bool(getattr(args, "offline", False)),
+            watch_ids=raw_ids or None,
+            dry_run=dry_run,
+            create_cards=create_cards,
+            write_state=not dry_run,
+            exclude_private=bool(getattr(args, "exclude_private", False)),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(format_upstream_report(res, action="check"))
+        if bool(getattr(args, "strict", False)) and int(res.get("actionable", 0) or 0) > 0:
+            return 2
+        return 0 if res.get("ok", True) else 1
+
+    if sub_cmd == "sweep":
+        apply_flag = bool(getattr(args, "apply", False))
+        card_flag = bool(getattr(args, "card", False))
+        strict_flag = bool(getattr(args, "strict", False))
+        res = sweep_upstreams(
+            repo_root,
+            mode=getattr(args, "mode", None),
+            apply=apply_flag,
+            create_cards=card_flag,
+            offline=bool(getattr(args, "offline", False)),
+            exclude_private=bool(getattr(args, "exclude_private", False)),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(format_upstream_report(res, action="sweep"))
+        held = int(res.get("held_count", 0) or 0)
+        if held > 0 and (apply_flag or strict_flag):
+            return 3
+        if strict_flag and int(res.get("actionable", 0) or 0) > 0:
+            return 2
+        return 0 if res.get("ok", True) else 1
+
+    raise UpstreamConfigError(f"Unknown upstream subcommand: {sub_cmd!r}")
 
 
 __all__ = [
@@ -2419,10 +3826,13 @@ __all__ = [
     "WATCH_ID_RE",
     "ack_upstream_version",
     "build_upstream_opener",
+    "card_actionable_drift",
     "check_upstreams",
+    "cmd_upstream",
     "evaluate_actionability",
     "evaluate_upstream_drift_gate",
     "fetch_upstream_feed",
+    "format_upstream_report",
     "get_upstream_status_summary",
     "init_upstream_watch_manifest",
     "is_swarmcns_source_repo",
@@ -2431,7 +3841,10 @@ __all__ = [
     "match_breaking_signals",
     "parse_atom_feed",
     "parse_version",
+    "register_upstream_subparser",
     "sanitize_and_fence_notes",
+    "sweep_upstreams",
+    "upstream_dedup_key",
     "upstream_lock_path",
     "upstream_state_dir",
     "upstream_state_path",

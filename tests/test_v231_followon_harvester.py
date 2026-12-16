@@ -611,7 +611,7 @@ def test_board_poll_inprocess_sweep_under_50ms_and_zero_noise_when_solo(tmp_path
 
 def test_mcp_cns_release_with_followons_and_core_count_unchanged(tmp_path: Path) -> None:
     assert len(cns_mcp.CORE_PROFILE_TOOLS) == 20
-    assert len(cns_mcp.TOOL_REGISTRY) == 85
+    assert len(cns_mcp.TOOL_REGISTRY) == 86
 
     repo = _init_git_repo(tmp_path, name="mcp_release_repo")
     srv = cns_mcp.EosMcpServer(repo, profile="core", agent="worker-mcp")

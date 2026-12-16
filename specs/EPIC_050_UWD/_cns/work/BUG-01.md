@@ -6,13 +6,24 @@ severity: P2
 stage: BUG
 lane: null
 gate: null
-status: todo
+status: done
 owner: null
-owns_paths: ["tests/test_housekeep_v221.py", "examples/advanced-test-lab/scale_sim.py"]
+completed_by: worker-bug-01
+skeptic_by: coordinator
+reviewer_model: gemini-4-neon-high
+writer_tool: antigravity
+auditor_model: gemini-4-neon-high
+auditor_model_family: google_gemini
+cross_model_attestation: transcript_corroborated
+session_tool: antigravity
+session_id: "480189f9-5712-4f1d-ac69-600249b9fbaa"
+owns_paths: ["tests/test_housekeep_v221.py", "examples/advanced-test-lab/scale_sim.py", "framework/cns_housekeep.py"]
+claim_epoch: 1
 depends_on: []
 decisions: []
 spec: []
-evidence: []
+evidence: ["specs/EPIC_050_UWD/evidence/verify-BUG-01.log"]
+evidence_hashes: {"specs/EPIC_050_UWD/evidence/verify-BUG-01.log": "sha256:3e88a0d2a6cc6c4e23404eb8be1f1af37cfb68778ae957771d71ccf1807092df"}
 tags: [bug]
 created: "2026-12-16"
 created_by: owner
@@ -36,6 +47,9 @@ Both test_housekeep_v221.py and test_swarm_scale_sim_v21.py pass reliably under 
 ## History
 
 - 2026-12-16 13:30 ET — created (todo).
+- 2026-12-16 15:34 ET — status todo → in_progress; agent worker-bug-01 assigned. Claimed for execution
+- 2026-12-16 15:50 ET — verified via `/usr/bin/python3 -m pytest -q tests/test_housekeep_v221.py tests/test_doctor_doc18.py`: PASS (exit 0, 104.683s), receipt specs/EPIC_050_UWD/evidence/verify-BUG-01.log [sha256:3e88a0d2a6cc].
+- 2026-12-16 15:51 ET — status in_progress → done; cleared agent worker-bug-01 (started 2026-12-16 15:34). Verified BUG-01: housekeep median latency + scale_sim retry/unlink (24 passed in worktree + verify-BUG-01.log PASS [sha256:3e88a0d2a6cc])
 
 ## Remaining
 

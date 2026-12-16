@@ -1946,6 +1946,57 @@ def _audit_item_sort_key(item: dict[str, Any], priority: int | None = None) -> t
     )
 
 
+def _build_upstream_drift_summary(root: Path, *, exclude_private: bool) -> dict[str, Any]:
+    """Read-only offline Upstream Drift Radar summary for ``cns next`` (0 network calls, 0 disk writes)."""
+    default_out = {
+        "enabled": False,
+        "remediation_mode": "report_only",
+        "actionable_count": 0,
+        "clean_count": 0,
+        "items": [],
+        "recommended_cmd": "cns upstream check --card",
+    }
+    try:
+        try:
+            import cns_upstream  # noqa: PLC0415
+        except ImportError:  # pragma: no cover - package-relative fallback
+            from . import cns_upstream  # type: ignore[no-redef] # noqa: PLC0415
+        st = cns_upstream.get_upstream_status_summary(root, exclude_private=bool(exclude_private))
+    except Exception:
+        return default_out
+
+    enabled = bool(st.get("enabled"))
+    if not enabled:
+        return {
+            **default_out,
+            "remediation_mode": str(st.get("remediation_mode") or "report_only"),
+        }
+
+    items: list[dict[str, Any]] = []
+    for it in st.get("actionable") or ():
+        if not isinstance(it, dict):
+            continue
+        items.append(
+            {
+                "id": str(it.get("id") or ""),
+                "latest_seen_version": it.get("latest_seen_version"),
+                "last_audited_version": it.get("last_audited_version"),
+                "bump_kind": str(it.get("bump_kind") or "unknown"),
+                "reason": str(it.get("reason") or ""),
+                "matched_signals": list(it.get("matched_signals") or []),
+                "last_card_id": None if exclude_private else it.get("last_card_id"),
+            }
+        )
+    return {
+        "enabled": True,
+        "remediation_mode": str(st.get("remediation_mode") or "report_only"),
+        "actionable_count": len(items),
+        "clean_count": int(st.get("clean_count") or 0),
+        "items": items,
+        "recommended_cmd": "cns upstream check --card",
+    }
+
+
 def build_next_batch_audit(
     repo_root: Path | str,
     *,
@@ -2388,6 +2439,8 @@ def build_next_batch_audit(
         "tier3_count": tier_counts["tier3_human_approval"],
     }
 
+    upstream_drift = _build_upstream_drift_summary(root, exclude_private=bool(exclude_private))
+
     return {
         "schema_version": 1,
         "mode": norm_mode,
@@ -2399,7 +2452,22 @@ def build_next_batch_audit(
         "summary": summary,
         "buckets": buckets,
         "autopilot_plan": autopilot_plan,
+        "upstream_drift": upstream_drift,
     }
+
+
+def _format_upstream_drift_line(audit: dict[str, Any]) -> str | None:
+    ud = audit.get("upstream_drift") if isinstance(audit.get("upstream_drift"), dict) else None
+    if not ud or not ud.get("enabled"):
+        return None
+    count = int(ud.get("actionable_count") or 0)
+    if count <= 0:
+        return None
+    ids = [str(it.get("id") or "") for it in (ud.get("items") or [])[:5] if isinstance(it, dict) and it.get("id")]
+    ids_label = ", ".join(ids) if ids else "drift"
+    mode = str(ud.get("remediation_mode") or "report_only")
+    cmd = str(ud.get("recommended_cmd") or "cns upstream check --card")
+    return f"Upstream Drift: {count} actionable ({ids_label}) [mode={mode}] -> $ {cmd}"
 
 
 def format_next_batch_audit(audit: dict[str, Any]) -> str:
@@ -2421,6 +2489,9 @@ def format_next_batch_audit(audit: dict[str, Any]) -> str:
 
     if total == 0:
         lines.append("Backlog is clear — nothing awaiting triage, closeout, or dispatch.")
+        ud_line = _format_upstream_drift_line(audit)
+        if ud_line:
+            lines.append(ud_line)
         return "\n".join(lines)
 
     for bkey in _NEXT_BATCH_BUCKET_ORDER:
@@ -2447,6 +2518,11 @@ def format_next_batch_audit(audit: dict[str, Any]) -> str:
     if audit.get("truncated"):
         lines.append("")
         lines.append(f"Note: some buckets were capped at limit={audit.get('limit')}.")
+
+    ud_line = _format_upstream_drift_line(audit)
+    if ud_line:
+        lines.append("")
+        lines.append(ud_line)
 
     return "\n".join(lines)
 

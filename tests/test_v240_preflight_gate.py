@@ -488,7 +488,7 @@ def test_preflight_priv06_partition_and_mcp_cns_preflight_check(tmp_path: Path) 
     # MCP cns_preflight_check registration, ToolAnnotations, and profile counts
     assert len(cns_mcp.CORE_PROFILE_TOOLS) == 20
     assert "cns_preflight_check" not in cns_mcp.CORE_PROFILE_TOOLS
-    assert len(cns_mcp.TOOL_REGISTRY) == 85
+    assert len(cns_mcp.TOOL_REGISTRY) == 86
     spec = cns_mcp.TOOL_REGISTRY["cns_preflight_check"]
     assert spec.tier == "read"
     assert spec.effect_class == "read"
@@ -506,7 +506,7 @@ def test_preflight_priv06_partition_and_mcp_cns_preflight_check(tmp_path: Path) 
     )
     assert init_res is not None
     list_ro = srv_ro.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(list_ro) == 42
+    assert len(list_ro) == 43
     pf_meta = next(t for t in list_ro if t["name"] == "cns_preflight_check")
     assert pf_meta["annotations"]["readOnlyHint"] is True
     assert pf_meta["annotations"]["destructiveHint"] is False

@@ -190,6 +190,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_preflight
 
 try:
+    import cns_upstream
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_upstream
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -8476,6 +8481,47 @@ def _tool_strategy_digest(server: "EosMcpServer", args: dict[str, Any]) -> dict[
     return out
 
 
+def _tool_upstream_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    include_clean = bool(args.get("include_clean", False))
+    entry_id = str(args.get("entry_id") or "").strip() or None
+
+    res = cns_upstream.get_upstream_status_summary(
+        server.repo_root,
+        exclude_private=exclude_private,
+    )
+    entries = dict(res.get("entries") or {})
+    actionable = list(res.get("actionable") or [])
+    if entry_id is not None:
+        entries = {k: v for k, v in entries.items() if k == entry_id}
+        actionable = [it for it in actionable if it.get("id") == entry_id]
+    elif not include_clean:
+        entries = {
+            k: v
+            for k, v in entries.items()
+            if not (isinstance(v, dict) and v.get("status") == "checked_clean")
+        }
+
+    payload: dict[str, Any] = {
+        **res,
+        "entries": entries,
+        "actionable": actionable,
+        "include_clean": include_clean,
+        "entry_id": entry_id,
+        "read_only": True,
+        "gate_verdict": gate_verdict,
+        "outcome_state": "done",
+    }
+    if exclude_private:
+        payload.pop("config_path", None)
+    out = _scrub_host_paths_obj(payload, server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
 def _tool_followon_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
     raw_created_by = str(args.get("created_by") or "").strip() or server.agent
@@ -8602,7 +8648,7 @@ def _tool_followon_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict
 
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (25 tools) ----
+        # ---- Tier: read (26 tools) ----
         McpToolSpec(
             name="cns_overview",
             tier="read",
@@ -9356,6 +9402,22 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_strategy_digest,
+        ),
+        McpToolSpec(
+            name="cns_upstream_status",
+            tier="read",
+            effect_class="read",
+            idempotent_hint=True,
+            open_world_hint=False,
+            description="Inspect offline Upstream Ecosystem Drift Radar manifest and local 0o600 status without network calls (PRIV-06 aware).",
+            input_schema=_schema(
+                {
+                    "include_clean": {"type": "boolean", "description": "Include checked_clean entries in the entries map (default: false)."},
+                    "entry_id": {"type": "string", "description": "Optional upstream watch entry ID to filter."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private watches/paths and redact private card IDs and host paths."},
+                }
+            ),
+            handler=_tool_upstream_status,
         ),
         # ---- Tier: inbox_intake (2 blind / creator-scoped intake tools) ----
         McpToolSpec(
