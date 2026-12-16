@@ -1482,7 +1482,7 @@ def validate_devcontainer_config(
             elif low_tok.startswith("--user="):
                 u_val = tok.split("=", 1)[1]
             else:
-                u_val = tok[2:]
+                u_val = tok[3:] if tok.startswith("-u=") else tok[2:]
             u_low = u_val.strip().lower()
             if u_low in ("root", "0") or u_low.startswith("0:"):
                 _fail("user", "deny_root_container_user", f"runArgs root user {u_val!r} is forbidden.")
@@ -1492,10 +1492,10 @@ def validate_devcontainer_config(
             if low_tok in ("-v", "--volume", "--mount"):
                 m_val = next_tok
                 idx += 1
-            elif "=" in tok:
+            elif low_tok.startswith(("--volume=", "--mount=")):
                 m_val = tok.split("=", 1)[1]
             else:
-                m_val = tok[2:]
+                m_val = tok[3:] if tok.startswith("-v=") else tok[2:]
             if _is_unsafe_mount_spec(m_val):
                 _fail("mount", "deny_socket_or_host_mount", f"Unsafe runArgs mount forbidden: {m_val!r}")
         elif (
@@ -1512,7 +1512,7 @@ def validate_devcontainer_config(
                 elif low_tok.startswith("--publish="):
                     p_val = tok.split("=", 1)[1]
                 else:
-                    p_val = tok[2:]
+                    p_val = tok[3:] if tok.startswith("-p=") else tok[2:]
                 try:
                     if not (p_val.startswith("127.0.0.1:") or p_val.startswith("localhost:")):
                         raise ValueError(f"Port {p_val!r} must bind explicitly to 127.0.0.1")

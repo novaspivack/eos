@@ -536,8 +536,12 @@ def test_validate_devcontainer_attached_short_flags_appport_and_traversal() -> N
     """Regression: attached short flags, unprefixed appPort, and ${localWorkspaceFolder}/.. traversal must fail closed."""
     for cfg, expected_code in (
         ({"image": "python:3.12-slim", "runArgs": ["-u0"]}, "deny_root_container_user"),
+        ({"image": "python:3.12-slim", "runArgs": ["-u=0"]}, "deny_root_container_user"),
         ({"image": "python:3.12-slim", "runArgs": ["-v/var/run/docker.sock:/var/run/docker.sock"]}, "deny_socket_or_host_mount"),
+        ({"image": "python:3.12-slim", "runArgs": ["-v/var/run/docker.sock:/dst=1"]}, "deny_socket_or_host_mount"),
+        ({"image": "python:3.12-slim", "runArgs": ["-v=/var/run/docker.sock:/dst"]}, "deny_socket_or_host_mount"),
         ({"image": "python:3.12-slim", "runArgs": ["-p0.0.0.0:8080:8080"]}, "deny_non_loopback_port_bind"),
+        ({"image": "python:3.12-slim", "runArgs": ["-p=0.0.0.0:8080:8080"]}, "deny_non_loopback_port_bind"),
         ({"image": "python:3.12-slim", "mounts": ["source=${localWorkspaceFolder}/../../etc,target=/mnt,type=bind"]}, "deny_socket_or_host_mount"),
         ({"image": "python:3.12-slim", "appPort": ["8080:8080"]}, "deny_non_loopback_port_bind"),
         ({"image": "python:3.12-slim", "appPort": [8080]}, "deny_non_loopback_port_bind"),
