@@ -46,9 +46,20 @@ uvx swarmcns init --dry-run
 # 2. Install the standalone CLI & MCP server from PyPI
 pip install swarmcns
 
-# 3. Initialize the repository interactively (or use --yes)
+# 3. Initialize the repository interactively (defaults to --profile light; pass --profile full for cross-model QA + isolated worktrees)
 cns init --repo .
+
+# 4. Upgrade from Light to Full anytime (dry-run preview first; --apply saves a 0o600 backup and never deletes cards/history)
+cns upgrade-profile full --dry-run
+cns upgrade-profile full --apply
+
+# Reversible: dial back to Light anytime, or dismiss/reset quiet CLI hints
+cns upgrade-profile light --apply
+cns hints list
+cns hints dismiss cross_model_qa
 ```
+
+**Light vs. Full Adoption Profiles:** `cns init` starts in **`light`** mode by default (zero-tax solo/core workflow — cards, claims, receipts, Dashboard, and `<200ms` Tier-1 preflight). When your team or swarm grows, switching to **`full`** is a single reversible command (`cns upgrade-profile full --apply`) that writes a `0o600` backup under `.cns-local/` and enables **Cross-Model Verification (`Writer != Auditor`)** plus **isolated git worktrees** without deleting or altering any existing `_cns/` cards, decisions, or receipts.
 
 For automated 1-prompt onboarding or a 100% reversible trial on an isolated sibling copy, paste the **[Get Started Prompt](../instructions/GET_STARTED_PROMPT.md)** or **[Dry Run Prompt](../instructions/DRY_RUN_PROMPT.md)** into any coding agent inside your Git repository (see **[QUICKSTART.md](../QUICKSTART.md#1-option-a-automated-setup-with-your-coding-agent-recommended)**).
 

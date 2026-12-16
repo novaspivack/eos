@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 099e23bcfdec16c82e7acf65998e38e81b717b65859ae5b53e4fa8c556b5d420 -->
+<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -98,7 +98,7 @@ macOS または Linux の **Git** と **Python 3.10+**（`PyYAML`）が必要で
 # 1. PyPI から SwarmCNS CLI と MCP サーバーをインストール
 pip install swarmcns
 
-# 2. Git リポジトリを初期化（安全・可逆セットアップ）
+# 2. Git リポジトリを初期化（安全・可逆セットアップ；標準は --profile light、必要に応じて --profile full）
 cns init --repo .
 
 # 3. カードの作成・取得・テスト検証・完了リリース

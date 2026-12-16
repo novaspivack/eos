@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 099e23bcfdec16c82e7acf65998e38e81b717b65859ae5b53e4fa8c556b5d420 -->
+<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -98,7 +98,7 @@ Antigravity、Claude Code、Codex 与 Cursor 内置的集群是短暂且困在�
 # 1. 从 PyPI 安装 SwarmCNS CLI 与 MCP 服务器
 pip install swarmcns
 
-# 2. 初始化你的 Git 仓库（安全可逆配置）
+# 2. 初始化你的 Git 仓库（安全可逆配置；默认 --profile light，或传入 --profile full）
 cns init --repo .
 
 # 3. 创建、认领、真实测试验证并释放工作卡片

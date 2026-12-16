@@ -39,6 +39,24 @@ python3 cns/epic.py site export-public --out ./public-status --with-embed
 ## Epic & Card Lifecycle (What Agents Run Automatically)
 
 ```sh
+# Zero-config repo onboarding (Light profile by default), reversible Light <-> Full profile switch, and quiet dismissible hints
+cns init --repo .
+cns init --repo . --profile full
+cns upgrade-profile full --dry-run
+cns upgrade-profile full --apply
+cns upgrade-profile light --apply
+cns hints list
+cns hints dismiss cross_model_qa
+
+# Preflight coherence gate (<200ms Tier-1 Light / opt-in Tier-2 Deep), daily activity, provenance coverage, stale rerun & Devcontainer QA
+python3 cns/epic.py preflight --epics specs/EPIC_001_APP --json
+python3 cns/epic.py preflight --epics specs/EPIC_001_APP --deep --json
+python3 cns/epic.py today --since 24h --json
+python3 cns/epic.py find --since 7d --json
+python3 cns/epic.py knowledge coverage --json
+python3 cns/epic.py stale --rerun --dry-run --json
+python3 cns/epic.py qa-gate devcontainer S1-01 --epic specs/EPIC_001_APP --image python:3.12-slim --json
+
 # Bootstrap a new epic, recall related history, or inspect what is ready right now
 python3 cns/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
 python3 cns/epic.py recall "auth token" --limit 12

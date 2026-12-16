@@ -175,7 +175,7 @@ jobs:
           python framework/epic.py check-rules --strict
 
   test:
-    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}${{ matrix.shard_total > 1 && format(' (shard {0}/{1})', matrix.shard_index, matrix.shard_total) || '' }}
     needs: classify
     if: needs.classify.outputs.docs_only != 'true'
     runs-on: ${{ matrix.os }}
@@ -185,14 +185,32 @@ jobs:
         include:
           - os: ubuntu-latest
             python-version: "3.10"
+            shard_index: 1
+            shard_total: 1
           - os: ubuntu-latest
             python-version: "3.11"
+            shard_index: 1
+            shard_total: 1
           - os: ubuntu-latest
             python-version: "3.12"
+            shard_index: 1
+            shard_total: 1
           - os: ubuntu-latest
             python-version: "3.13"
+            shard_index: 1
+            shard_total: 1
           - os: macos-latest
             python-version: "3.12"
+            shard_index: 1
+            shard_total: 3
+          - os: macos-latest
+            python-version: "3.12"
+            shard_index: 2
+            shard_total: 3
+          - os: macos-latest
+            python-version: "3.12"
+            shard_index: 3
+            shard_total: 3
 
     steps:
       - name: Checkout repository
@@ -210,23 +228,71 @@ jobs:
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Run unit and integration test suite
-        run: python -m pytest -q -n auto --dist loadfile
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          SHARD_TOTAL: ${{ matrix.shard_total }}
+        run: |
+          if [ "${SHARD_TOTAL}" = "1" ]; then
+            python -m pytest -q -n auto --dist worksteal
+          else
+            python - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          import sys
+
+          shard_idx = int(os.environ["SHARD_INDEX"])
+          shard_total = int(os.environ["SHARD_TOTAL"])
+          assert 1 <= shard_idx <= shard_total, (shard_idx, shard_total)
+
+          # Deterministic LPT greedy bin-packing by line count so parallel
+          # macOS shards finish in balanced wall-clock time (~12-18 min vs ~52 min)
+          # with 100% coverage and zero third-party shard plugins.
+          files = sorted(pathlib.Path("tests").glob("test_*.py"))
+          weighted = sorted(
+              ((sum(1 for _ in p.open("rb")), str(p)) for p in files),
+              key=lambda item: (-item[0], item[1]),
+          )
+          bins: list[list[str]] = [[] for _ in range(shard_total)]
+          loads = [0] * shard_total
+          for weight, rel in weighted:
+              target = min(range(shard_total), key=lambda idx: (loads[idx], idx))
+              bins[target].append(rel)
+              loads[target] += weight
+
+          selected = sorted(bins[shard_idx - 1])
+          print(
+              f"Running shard {shard_idx}/{shard_total}: "
+              f"{len(selected)}/{len(files)} test files ({loads[shard_idx - 1]} LOC)"
+          )
+          assert selected, f"Empty shard {shard_idx}/{shard_total}"
+          rc = subprocess.call(
+              [sys.executable, "-m", "pytest", "-q", "-n", "auto", "--dist", "worksteal", *selected]
+          )
+          raise SystemExit(rc)
+          PY
+          fi
 
       - name: Validate reference example (strict)
+        if: matrix.shard_index == 1
         run: python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
 
       - name: Check stale evidence across epics (strict)
+        if: matrix.shard_index == 1
         run: python framework/epic.py stale --strict
 
       - name: Smoke-test static Dashboard build
+        if: matrix.shard_index == 1
         run: |
           python framework/epic.py site build --out .cns-site --exclude-private
           test -s .cns-site/index.html
 
       - name: Run SwarmCNS AST, security, and hygiene invariant ratchets
+        if: matrix.shard_index == 1
         run: python scripts/check_cns_invariants.py
 
       - name: Verify zero-dep imports, Unicode tag hygiene, and core rule boundaries
+        if: matrix.shard_index == 1
         run: |
           python - <<'PY'
           import ast

@@ -96,7 +96,7 @@ Requires **Git** and **Python 3.10+** (`PyYAML`) on macOS or Linux.
 # 1. Install the SwarmCNS CLI & MCP server from PyPI
 pip install swarmcns
 
-# 2. Initialize your Git repo (safe reversible setup; add --profile light for minimal core)
+# 2. Initialize your Git repo (safe reversible setup; defaults to --profile light, or pass --profile full)
 cns init --repo .
 
 # 3. Create, claim, verify with real tests, and release a work card

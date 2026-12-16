@@ -153,7 +153,31 @@ def test_pytest_xdist_dev_only_and_ci_parallelization() -> None:
 
     steps = ci_doc["jobs"]["test"]["steps"]
     pytest_step = next(st for st in steps if "pytest" in str(st.get("run") or ""))
-    assert "python -m pytest -q -n auto --dist loadfile" in str(pytest_step["run"])
+    run_text = str(pytest_step["run"])
+    assert "python -m pytest -q -n auto --dist worksteal" in run_text
+    assert '"--dist", "worksteal"' in run_text
+
+    # Verify macOS matrix sharding partitions 100% of test_*.py without overlap
+    includes = ci_doc["jobs"]["test"]["strategy"]["matrix"]["include"]
+    mac_shards = [row for row in includes if row.get("os") == "macos-latest"]
+    assert len(mac_shards) == 3
+    assert [row["shard_index"] for row in mac_shards] == [1, 2, 3]
+    assert {row["shard_total"] for row in mac_shards} == {3}
+
+    files = sorted((ROOT / "tests").glob("test_*.py"))
+    weighted = sorted(
+        ((sum(1 for _ in p.open("rb")), str(p.relative_to(ROOT))) for p in files),
+        key=lambda item: (-item[0], item[1]),
+    )
+    bins: list[list[str]] = [[] for _ in range(3)]
+    loads = [0] * 3
+    for weight, rel in weighted:
+        target = min(range(3), key=lambda idx: (loads[idx], idx))
+        bins[target].append(rel)
+        loads[target] += weight
+    assert all(len(b) > 0 for b in bins)
+    flat = [rel for b in bins for rel in b]
+    assert len(flat) == len(set(flat)) == len(files)
 
 
 def test_ci_docs_only_fast_lane_contract() -> None:

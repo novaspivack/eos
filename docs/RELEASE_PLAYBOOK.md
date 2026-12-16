@@ -107,10 +107,10 @@ All documentation, version manifests, architecture/comparison maps, handbooks, f
 
 ## Gate 5 — Full Local Verification Suite & Pre-Push Directives Check
 
-Run every check locally and require **exit `0`** (zero failures):
+Run every check locally (including the **full** parallel pytest suite — ~2–4 min on a multi-core workstation — so stale assertions never trigger extra CI round-trips) and require **exit `0`** (zero failures):
 
 ```sh
-python3 -m pytest -q
+python3 -m pytest -q -n auto --dist worksteal
 python3 scripts/check_cns_invariants.py
 python3 scripts/export_cns_tables_to_lean.py --check
 lake --dir formal/lean build
