@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4.1 — 2026-12-16
+
+**SwarmCNS™ (CNS) `v2.4.1` — MCP `cns_claim` & CLI `--json` Overlap Warnings, Prominent `strict_path_locks` Docs, Compact `PRIV-06`-Safe Export `source_id` Stamps, Light-vs-Full Doc Polish & 3-Shard Fast CI.**
+
+### Added & Improved
+- **MCP `cns_claim` & CLI `claim --json` Structured Overlap Warnings (`framework/epic.py`, `framework/cns_mcp.py`, `tests/test_v241_community_polish.py`):**
+  - `claim_card()` now collects cross-worktree and `shared_additive_paths` advisory warnings via an optional `warnings_out` list in addition to printing to CLI `stderr`, so **both** MCP `cns_claim` and CLI `cns claim --json` return `warnings: [...]` directly in the agent's structured tool payload (preserving same-worktree hard-refusal and `strict_path_locks: true` / `--strict-paths` cross-worktree hard-refusal).
+  - Promoted `strict_path_locks: true` / `--strict-paths` prominently in `README.md` (+ 7 `docs/i18n/` translations), `QUICKSTART.md` (+ 7 `docs/i18n/` translations), `docs/CLI_REFERENCE.md`, and `docs/INSTALLATION.md`.
+- **Compact `PRIV-06`-Safe Export `source_id` Provenance Stamps (`framework/cns_config.py`, `framework/cns_proof.py`, `framework/epic.py`, `framework/cns_recall.py`, `framework/cns_digest.py`, `framework/cns_control.py`, `framework/cns_site.py`):**
+  - Added pure-stdlib `format_source_id()` generating `<repo_id>@<short_sha>:<artifact>` (zero absolute host paths; private card references redacted via `redact_ref=True` per `PRIV-06`) and stamped all 6 repo-exiting output surfaces: `cns check-pr` PR proof comments/JSON, `cns brief`, `cns recall`, `cns digest` / `cns digest --strategy`, `cns replay` HTML/SVG, and `cns site export-public`.
+- **CI Speedup & Light/Full Onboarding Doc Polish (`.github/workflows/ci.yml`, `docs/RELEASE_PLAYBOOK.md`, `README.md`, `docs/CLI_REFERENCE.md`, `docs/INSTALLATION.md`, `instructions/GET_STARTED_PROMPT.md`, `plugins/agent-plugin/README.md`):**
+  - Switched GitHub Actions pytest from `--dist loadfile` to `--dist worksteal` and sharded `macos-latest / Python 3.12` into 3 deterministic LPT-balanced shards (zero third-party shard plugins, 100% test coverage) plus pre-push full local `pytest -n auto --dist worksteal` in Release Playbook Gate 5.
+  - Clarified `cns init` defaults to `--profile light` (`--profile full` opt-in, reversible `cns upgrade-profile`, quiet `cns hints`) across front-door, CLI, installation, and prompt docs, and synced `plugins/agent-plugin/README.md` MCP profile counts (`83`/`42`/`85`).
+
 ## 2.4.0 — 2026-12-16
 
 **SwarmCNS™ (CNS) `v2.4.0` — Two-Tier Cross-Epic Preflight Coherence Gate (`cns preflight` + MCP `cns_preflight_check`), Light-vs-Full Adoption & Quiet Progressive Discovery (`cns init --profile light|full` + `cns upgrade-profile` + `cns hints`), Swarm Ergonomics & Provenance (`cns today`, `cns knowledge coverage`, `reads_paths` + `cns stale --rerun`, CoW Worktree Seeding, `shared_additive_paths`, Reclaim Provenance Triage), Zero-Dependency Agent Framework Interop Pack (LangGraph, CrewAI, Google ADK, OpenAI Agents SDK) & Ephemeral Local Docker/Colima Devcontainer QA Sandbox Harness (`cns qa-gate devcontainer`).**

@@ -71,9 +71,9 @@ python3 cns/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 cns/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 cns/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# Atomically claim with declared file ownership (optionally spawning a sibling worktree), comment, rewind, release, promote backlog items, and checkpoint
+# Atomically claim with declared file ownership (same working tree hard-refuses overlaps by default; pass --strict-paths or set strict_path_locks: true in cns_repo_config.yaml to hard-refuse across separate worktrees too; advisory warnings surface in CLI stderr, --json, and MCP cns_claim)
 python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
-python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto --strict-paths
 python3 cns/epic.py worktree list
 python3 cns/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
 python3 cns/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
+<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 코딩 에이전트를 위한 중앙 신경계](../../docs/images/swarmcns-cover.png)
 
@@ -150,7 +150,9 @@ cns ui
 
 ---
 
-## `v2.4.0` 새로운 기능
+## `v2.4.1` 새로운 기능
+
+- **커뮤니티 개선 — MCP `cns_claim` 겹침 경고, `strict_path_locks` 문서 강화 및 내보내기 `source_id` 스탬프(`v2.4.1`):** 별도 워크트리 간 경로 겹침 경고를 CLI `stderr`뿐 아니라 MCP `cns_claim` 및 CLI `cns claim --json` JSON 응답에 직접 반환하고, 동일 작업 트리 기본 차단 및 `strict_path_locks: true` / `--strict-paths`를 문서 전면부에 명시하며, 저장소 외부 출력(`cns check-pr`, `cns brief`, `cns recall`, `cns digest`, `cns replay`, `cns site export-public`)에 `PRIV-06` 안전한 `source_id`(`<repo_id>@<short_sha>:<artifact>`) 스탬프를 추가하고 `--dist worksteal` + macOS 3샤드로 CI 속도를 개선했습니다([`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)).
 
 - **2단계 프리플라이트 정합 게이트, 라이트 도입, 스웜 사용성, 에이전트 프레임워크 연동 및 로컬 Devcontainer QA(`v2.4.0`):** `<200ms` 에픽 간 일관성 검사(`cns preflight` / MCP `cns_preflight_check`, 총 `85`개 MCP 도구, `core=20` 유지), 라이트/풀 온보딩(`cns init --profile light|full`, `cns upgrade-profile`, 조용히 닫을 수 있는 `cns hints`), 일일 활동 및 출처 도구(`cns today`, `cns find --since`, `cns knowledge coverage`, 출처 가중치 리콜, 리클레임 의도 트리아지, `reads_paths` + 옵트인 `cns stale --rerun`, CoW 워크트리 시딩, `shared_additive_paths` + 머지 드라이버 훅, 리베이스 중 웨이크 가드), 제로 코어 의존성 **LangGraph, CrewAI, Google ADK, OpenAI Agents SDK** 레시피([examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)), 임시 로컬 Docker/Colima Devcontainer QA(`cns qa-gate devcontainer`), 신규 Lean 4 행렬 `4`개(`77`개 모듈 / `674` 공개 / `854` 전체 정리, `0 sorry`)를 제공합니다([`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)).
 - **실사용 확인 기반 Hebbian GraphRAG 탐색 강화(`v2.3.3`):** 검색만으로 미방문 이웃을 자기 강화하던 에코 챔버를 제거하고 실제 공동 활성화와 사용 확인으로 전환했습니다 — 쿼리 시점 강화는 직접 매칭된 앵커-앵커 브리지에만 적용되며, 미방문 이웃은 15분 `PRIV-06` 분리 노출 창에 보관되어 실제 열람(`cns brief`, MCP `cns_card_read`, 대시보드 `/api/doc`) 또는 완료 시 인용(`cns release --status done`)될 때만 강화됩니다. 내부 앵커 전용 도우미는 `reinforce=False`를 전달하며 64-상태 신호 게이트를 Lean 4로 형식 증명했습니다([`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)).

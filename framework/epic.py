@@ -7865,6 +7865,7 @@ def claim_card(
     explicit_reclaim: bool = False,
     autonomous: bool = False,
     force: bool = False,
+    warnings_out: list[str] | None = None,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
@@ -8623,6 +8624,11 @@ def claim_card(
                             _shared_additive = _eos_board.validate_shared_additive_paths(_sa_raw) if _sa_raw else []
                         except Exception:
                             _shared_additive = []
+                        def _emit_claim_warn(warn_msg: str) -> None:
+                            if warnings_out is not None:
+                                warnings_out.append(warn_msg)
+                            print(warn_msg, file=sys.stderr)
+
                         for other_id, other in sorted(all_cards.items()):
                             if other_id == card_id or other.error or not is_card_claimed(other):
                                 continue
@@ -8648,9 +8654,8 @@ def claim_card(
                                     )
                                     for w in additive_ov[:5]
                                 )
-                                print(
-                                    f"WARN: {card_id} shares additive hub path(s) with active card {other_id} ({other_holder}): {add_desc}.",
-                                    file=sys.stderr,
+                                _emit_claim_warn(
+                                    f"WARN: {card_id} shares additive hub path(s) with active card {other_id} ({other_holder}): {add_desc}."
                                 )
                             if not blocking_ov:
                                 continue
@@ -8674,10 +8679,9 @@ def claim_card(
                                     f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
                                     f"under strict_path_locks: {overlap_desc}. Wait for {other_id} to release or pass --allow-overlap.",
                                 )
-                            print(
+                            _emit_claim_warn(
                                 f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
-                                f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
-                                file=sys.stderr,
+                                f"(allowed in separate worktree; set strict_path_locks: true or --strict-paths to hard-refuse)."
                             )
                         # Cross-epic active claim owns_paths check (serialized by outer _repo_claim_lock, zero nested board_lock)
                         for other_uid, other_holder, other_owns in _eos_board._scan_active_card_path_owners(board_root):
@@ -8700,9 +8704,8 @@ def claim_card(
                                     )
                                     for w in x_additive[:5]
                                 )
-                                print(
-                                    f"WARN: {card_id} shares additive hub path(s) with cross-epic active card {other_uid} ({other_holder}): {xadd_desc}.",
-                                    file=sys.stderr,
+                                _emit_claim_warn(
+                                    f"WARN: {card_id} shares additive hub path(s) with cross-epic active card {other_uid} ({other_holder}): {xadd_desc}."
                                 )
                             overlaps = list(_xov_info.get("hard_overlaps") or [])
                             if not overlaps:
@@ -8720,9 +8723,9 @@ def claim_card(
                                     f"(claimed by {other_holder}): {overlap_desc}. Use an isolated worktree, wait for release, "
                                     f"or pass --allow-overlap explicitly.",
                                 )
-                            print(
-                                f"WARN: {card_id} owns_paths overlaps cross-epic active card {other_uid} ({other_holder}): {overlap_desc}.",
-                                file=sys.stderr,
+                            _emit_claim_warn(
+                                f"WARN: {card_id} owns_paths overlaps cross-epic active card {other_uid} ({other_holder}): {overlap_desc} "
+                                f"(allowed in separate worktree; set strict_path_locks: true or --strict-paths to hard-refuse)."
                             )
                         # Fast pre-check against active path reservations in .eos-board/reservations.json
                         res_hits = _eos_board.find_conflicting_path_reservations(
@@ -8754,10 +8757,9 @@ def claim_card(
                                     f"(held by {res_holder}) under strict_path_locks: {res_desc}. "
                                     f"Wait for release/expiry or pass --allow-overlap.",
                                 )
-                            print(
+                            _emit_claim_warn(
                                 f"WARN: {card_id} owns_paths overlaps active path reservation {first_res.get('key')} ({res_holder}): {res_desc} "
-                                f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
-                                file=sys.stderr,
+                                f"(allowed in separate worktree; coordinate via `cns board post --to @{res_holder}` or set strict_path_locks: true)."
                             )
                     if pending_consent_sha is not None:
                         cns_security.record_card_approval(
@@ -14092,6 +14094,26 @@ def build_brief(
                 out.extend(["", recall_footer])
         except Exception:  # noqa: BLE001
             pass
+    try:
+        is_priv_brief = bool(
+            cns_privacy.is_epic_in_private_stream(repo_root, epic.root)
+            or cns_privacy.card_matches_private_policy(
+                visibility=card.opt("visibility"),
+                stream_id=card.opt("stream"),
+                tags=card.lst("tags"),
+                card_meta=card.meta,
+                repo_root=repo_root,
+            )
+        )
+        brief_source_id = cns_config.format_source_id(
+            repo_root,
+            "brief",
+            f"{epic.name}/{card.id}",
+            redact_ref=is_priv_brief,
+        )
+        out.extend(["", f"Source ID: `{brief_source_id}`"])
+    except Exception:  # noqa: BLE001
+        pass
     return "\n".join(out)
 
 
@@ -22616,6 +22638,7 @@ def main(argv: list[str] | None = None) -> int:
                                 "theme": args.theme,
                                 "include_cost": bool(args.include_cost),
                                 "dry_run": bool(args.dry_run),
+                                "source_id": bundle.get("source_id") or "",
                                 "written_files": written_paths,
                                 "summary": bundle.get("summary") or {},
                                 "epics": bundle.get("epics") or [],
@@ -28383,6 +28406,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{'wrote' if changed else 'unchanged'} {shared_epic.display(path)} (auto section)")
             return 0
         if args.cmd == "claim":
+            claim_warnings: list[str] = []
             path = claim_card(
                 epic,
                 args.id,
@@ -28407,17 +28431,21 @@ def main(argv: list[str] | None = None) -> int:
                 lane=args.lane,
                 stream=args.stream,
                 force=bool(getattr(args, "force", False)),
+                warnings_out=claim_warnings,
             )
             if getattr(args, "as_json", False):
                 c_obj = parse_card(path)
-                print(json.dumps({
+                payload = {
                     "ok": True,
                     "card_id": args.id,
                     "agent": args.agent,
                     "status": c_obj.status,
                     "claim_epoch": card_claim_epoch(c_obj),
                     "path": shared_epic.display(path),
-                }, indent=2))
+                }
+                if claim_warnings:
+                    payload["warnings"] = list(claim_warnings)
+                print(json.dumps(payload, indent=2))
                 return 0
             print(f"claimed {args.id} for {args.agent} ({shared_epic.display(path)})")
             for cline in _format_claim_comments_lines(shared_epic, path):

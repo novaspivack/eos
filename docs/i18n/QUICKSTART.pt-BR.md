@@ -1,7 +1,7 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 66c460bf2092bf02b2b9d1b8529dfb643384d5141335f316864d254eca77b5df -->
+<!-- cns-i18n-source-sha256: 05f6956e84eb72817d814197de0fa379e2c2f6d01e2c7f3514ce6fd287bcb65b -->
 
-# Início rápido do SwarmCNS™ (2 minutos — `v2.4.0`)
+# Início rápido do SwarmCNS™ (2 minutos — `v2.4.1`)
 
 > [!TIP]
 > **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **O SwarmCNS é o sistema nervoso agêntico.**
 > **Uma camada inovadora de coordenação multiplataforma para agentes de IA e enxames.**
 
-**Potencialize em menos de dois minutos os agentes de programação com IA pelos quais você já paga — com zero servidor na nuvem, zero banco de dados e zero chaves de API obrigatórias.** Seus modelos de código e IDEs são os **cérebros**; o **SwarmCNS (CNS)** os conecta em arquivos Git simples dentro do seu repositório, oferecendo a agentes isolados entre chats, IDEs e máquinas memória compartilhada, reflexos locais de `$0`, coordenação à prova de colisões e homeostase de segurança. **Núcleo enxuto por padrão — todas as personas, equipes, fluxos de trabalho componíveis, painéis, portões e roteamento de modelos são 100% opt-in.** Este guia atende tanto avaliadores de primeira viagem experimentando a vitrine incluída quanto engenheiros configurando qualquer um dos fluxos de trabalho do SwarmCNS (veja [CHANGELOG.md](../../CHANGELOG.md#240--2026-12-16) para notas da versão `v2.4.0`).
+**Potencialize em menos de dois minutos os agentes de programação com IA pelos quais você já paga — com zero servidor na nuvem, zero banco de dados e zero chaves de API obrigatórias.** Seus modelos de código e IDEs são os **cérebros**; o **SwarmCNS (CNS)** os conecta em arquivos Git simples dentro do seu repositório, oferecendo a agentes isolados entre chats, IDEs e máquinas memória compartilhada, reflexos locais de `$0`, coordenação à prova de colisões e homeostase de segurança. **Núcleo enxuto por padrão — todas as personas, equipes, fluxos de trabalho componíveis, painéis, portões e roteamento de modelos são 100% opt-in.** Este guia atende tanto avaliadores de primeira viagem experimentando a vitrine incluída quanto engenheiros configurando qualquer um dos fluxos de trabalho do SwarmCNS (veja [CHANGELOG.md](../../CHANGELOG.md#241--2026-12-16) para notas da versão `v2.4.1`).
 
 > [!NOTE]
 > A versão em [inglês (`QUICKSTART.md`)](../../QUICKSTART.md) é a fonte canônica de referência; contribuições via PR de falantes nativos são bem-vindas.
@@ -109,7 +109,7 @@ Em seguida, siga a **Seção 1 (Checklist de Localização)** dentro de `cns/CNS
 
 Você não precisa digitar comandos de baixo nível como `claim`, `comment` ou `release` manualmente — seus agentes de programação executam esses comandos automaticamente assim que `CNS_AGENT_RULES.md` estiver conectado à sua ferramenta. O ciclo real de um humano no Dia 1 tem apenas quatro etapas:
 
-1. **Instale o SwarmCNS e conecte as regras do agente:** Use a **Opção A (1 Prompt)** acima ou execute o instalador manual na Seção 2, adicione as linhas do `.gitignore`, aponte o arquivo de instruções da sua ferramenta (`AGENTS.md`, `CLAUDE.md` ou `.cursor/rules/cns.mdc`) para `cns/CNS_AGENT_RULES.md` e, opcionalmente, configure listas de permissão de terminal pelo [Guia de Permissões de Agentes](../../docs/AGENT_PERMISSIONS.md).
+1. **Instale o SwarmCNS e conecte as regras do agente:** Use a **Opção A (1 Prompt)** acima ou execute o instalador manual na Seção 2, adicione as linhas do `.gitignore`, aponte o arquivo de instruções da sua ferramenta (`AGENTS.md`, `CLAUDE.md` ou `.cursor/rules/cns.mdc`) para `cns/CNS_AGENT_RULES.md` e, opcionalmente, configure listas de permissão de terminal pelo [Guia de Permissões de Agentes](../../docs/AGENT_PERMISSIONS.md). *(Bloqueios de sobreposição: `owns_paths` sobrepostos na mesma árvore de trabalho são **recusados de forma rígida por padrão**; entre `git worktree`s separados emitem um aviso tanto no `stderr`/`--json` da CLI quanto no JSON do MCP `cns_claim` — defina `strict_path_locks: true` em `cns/cns_repo_config.yaml` ou passe `--strict-paths` para recusar sobreposições de forma rígida também entre worktrees separados.)*
 2. **Adote um repositório existente — ou planeje um novo projeto com seu agente:**
    - **Repositório existente:** Cole [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) no seu agente de programação para que ele leia seus PRDs, roadmap e base de código existentes e organize o trabalho ativo em épicos do SwarmCNS de forma limpa sem renomear documentos existentes ([Manual de Adoção de Repositório Existente](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
    - **Projeto novo:** Descreva o que você está construindo e peça ao seu agente de programação para escrever seu primeiro épico, especificações e cartões de trabalho — invocando um **Crucible** (revisão paralela de especialistas em arquitetura/segurança) ou o blueprint integrado `hardened-epic` do SwarmCNS sempre que um design envolver alto risco ([Manual de Boas Práticas e Crucibles](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)).

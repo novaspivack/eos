@@ -1,6 +1,6 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 66c460bf2092bf02b2b9d1b8529dfb643384d5141335f316864d254eca77b5df -->
-# SwarmCNS™ 빠른 시작 (2분 — `v2.4.0`)
+<!-- cns-i18n-source-sha256: 05f6956e84eb72817d814197de0fa379e2c2f6d01e2c7f3514ce6fd287bcb65b -->
+# SwarmCNS™ 빠른 시작 (2분 — `v2.4.1`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **SwarmCNS는 에이전틱 신경계(Agentic Nervous System)입니다.**
 > **AI 에이전트와 스웜을 위한 획기적인 크로스 플랫폼 협업 레이어입니다.**
 
-**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **SwarmCNS(CNS)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 SwarmCNS의 워크플로를 설정하려는 엔지니어 모두를 위한 문서입니다(`v2.4.0` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#240--2026-12-16) 참고).
+**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **SwarmCNS(CNS)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 SwarmCNS의 워크플로를 설정하려는 엔지니어 모두를 위한 문서입니다(`v2.4.1` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#241--2026-12-16) 참고).
 
 > **사전 요구 사항:** 프로젝트가 macOS 또는 Linux 환경에서 **Python 3.10+** 및 `PyYAML`을 실행하는 **Git 저장소**(`git init`)여야 합니다.
 >
@@ -105,7 +105,7 @@ cns/cns_local_streams.yaml
 
 저수준 `claim`, `comment`, `release` 명령을 손으로 입력할 필요가 없습니다. `CNS_AGENT_RULES.md`가 도구에 연결되면 코딩 에이전트가 해당 명령들을 자동으로 실행합니다. 사람의 실제 Day-1 루프는 단 네 단계뿐입니다:
 
-1. **SwarmCNS 설치 및 에이전트 규칙 연결:** 위의 **방법 A (1-프롬프트)**를 사용하거나 Section 2의 수동 설치기를 실행한 뒤, `.gitignore` 줄을 추가하고 도구의 지침 파일(`AGENTS.md`, `CLAUDE.md`, 또는 `.cursor/rules/cns.mdc`)이 `cns/CNS_AGENT_RULES.md`를 가리키게 하며 선택적으로 [에이전트 권한 가이드](../../docs/AGENT_PERMISSIONS.md)를 통해 터미널 허용 목록을 구성합니다.
+1. **SwarmCNS 설치 및 에이전트 규칙 연결:** 위의 **방법 A (1-프롬프트)**를 사용하거나 Section 2의 수동 설치기를 실행한 뒤, `.gitignore` 줄을 추가하고 도구의 지침 파일(`AGENTS.md`, `CLAUDE.md`, 또는 `.cursor/rules/cns.mdc`)이 `cns/CNS_AGENT_RULES.md`를 가리키게 하며 선택적으로 [에이전트 권한 가이드](../../docs/AGENT_PERMISSIONS.md)를 통해 터미널 허용 목록을 구성합니다. *(경로 중복 잠금: 동일한 작업 트리에서 `owns_paths`가 겹치면 **기본적으로 강제 거부**됩니다. 분리된 `git worktree` 간에는 CLI `stderr`/`--json`과 MCP `cns_claim` JSON 모두에 권고 경고가 출력되며, 분리된 worktree 간에도 중복을 강제 거부하려면 `cns/cns_repo_config.yaml`에 `strict_path_locks: true`를 설정하거나 `--strict-paths`를 전달하세요.)*
 2. **기존 저장소 도입 또는 에이전트와 함께 새 프로젝트 계획:**
    - **기존 저장소:** 코딩 에이전트에 [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md)를 붙여넣으면 기존 PRD, 로드맵 및 코드베이스를 읽고 기존 문서 이름을 바꾸지 않은 채 진행 중인 작업을 SwarmCNS 에픽으로 깔끔하게 정리합니다([기존 저장소 도입 핸드북](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
    - **새 프로젝트:** 무엇을 만들고 있는지 설명하고 코딩 에이전트가 첫 번째 에픽, 스펙 및 작업 카드를 작성하도록 하세요. 설계 리스크가 큰 경우 **크루시블(Crucible)**(병렬 전문가 아키텍처/보안 검토) 또는 SwarmCNS 내장 `hardened-epic` 블루프린트를 호출하세요([모범 사례 및 크루시블 핸드북](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)).

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
+<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -150,7 +150,9 @@ cns ui
 
 ---
 
-## `v2.4.0` 更新亮点
+## `v2.4.1` 更新亮点
+
+- **社区打磨 — MCP `cns_claim` 重叠告警、`strict_path_locks` 显眼文档与导出 `source_id` 溯源印记（`v2.4.1`）：** 除 CLI `stderr` 外，现在 MCP `cns_claim` 与 CLI `cns claim --json` 直接在结构化返回中附带跨 worktree 路径重叠 `warnings`；在文档显著位置说明同工作树默认硬拒绝与 `strict_path_locks: true` / `--strict-paths` 跨 worktree 硬锁；为 6 类导出输出（`cns check-pr`、`cns brief`、`cns recall`、`cns digest`、`cns replay`、`cns site export-public`）添加符合 `PRIV-06` 的紧凑 `source_id` 印记（`<repo_id>@<short_sha>:<artifact>`）；并通过 `--dist worksteal` 与 macOS 3 分片加速 CI（[`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)）。
 
 - **两级跨史诗预检门控、轻量初始化、集群工程体验、智能体框架互操作与本地 Devcontainer QA（`v2.4.0`）：** 新增 `<200ms` 跨史诗一致性预检（`cns preflight` / MCP `cns_preflight_check`，共 `85` 个 MCP 工具，`core=20` 不变）、轻量/完整上手档案（`cns init --profile light|full`、`cns upgrade-profile`、静音可关闭的 `cns hints`）、日常与溯源工具（`cns today`、`cns find --since`、`cns knowledge coverage`、召回溯源加权、回收差异意图分诊、`reads_paths` + 可选 `cns stale --rerun`、CoW 工作树播种、`shared_additive_paths` + 合并驱动钩子、变基唤醒保护）、零核心依赖的 **LangGraph、CrewAI、Google ADK 与 OpenAI Agents SDK** 配方（[examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)）、临时本地 Docker/Colima Devcontainer QA（`cns qa-gate devcontainer`）以及 `4` 个新 Lean 4 证明矩阵（`77` 个模块 / `674` 条公开 / `854` 条总定理，`0 sorry`）（[`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)）。
 - **实用确认型 Hebbian GraphRAG 遍历加固（`v2.3.3`）：** 以真实共激活与实际使用确认取代仅凭检索的自我强化回音室——查询时仅强化直接命中的锚点间桥接边，未访问邻居暂存于 15 分钟 `PRIV-06` 分区曝光窗口中，仅在实际打开（`cns brief`、MCP `cns_card_read`、仪表盘 `/api/doc`）或释放引用（`cns release --status done`）时确认强化；内部仅锚点辅助调用传入 `reinforce=False`，并以 Lean 4 形式化证明 64 状态信号门控（[`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)）。

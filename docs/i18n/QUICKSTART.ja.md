@@ -1,6 +1,6 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 66c460bf2092bf02b2b9d1b8529dfb643384d5141335f316864d254eca77b5df -->
-# SwarmCNS™ クイックスタート（2分で完了 — `v2.4.0`）
+<!-- cns-i18n-source-sha256: 05f6956e84eb72817d814197de0fa379e2c2f6d01e2c7f3514ce6fd287bcb65b -->
+# SwarmCNS™ クイックスタート（2分で完了 — `v2.4.1`）
 
 > [!TIP]
 > **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **SwarmCNS はエージェント型神経系（Agentic Nervous System）です。**
 > **AI エージェントとスウォームのための画期的なクロスプラットフォーム協調レイヤー。**
 
-**すでにお使いの AI コーディングエージェントを 2 分以内に超強化 — クラウドサーバー不要、データベース不要、必須 API キーもゼロです。** お使いのコーディングモデルと IDE が**頭脳**であり、**SwarmCNS（CNS）**はリポジトリ内のプレーンな Git ファイルでそれらを結び、チャット・IDE・マシンをまたいで孤立していたエージェントに共有メモリ、`$0` ローカル反射神経、衝突防止型の協調、そして安全ホメオスタシスをもたらします。**デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。** このガイドは、同梱ショーケースを試す初めての方から、SwarmCNS の各種ワークフローを構築するエンジニアまでを対象としています（`v2.4.0` のリリースノートは [CHANGELOG.md](../../CHANGELOG.md#240--2026-12-16) をご覧ください）。
+**すでにお使いの AI コーディングエージェントを 2 分以内に超強化 — クラウドサーバー不要、データベース不要、必須 API キーもゼロです。** お使いのコーディングモデルと IDE が**頭脳**であり、**SwarmCNS（CNS）**はリポジトリ内のプレーンな Git ファイルでそれらを結び、チャット・IDE・マシンをまたいで孤立していたエージェントに共有メモリ、`$0` ローカル反射神経、衝突防止型の協調、そして安全ホメオスタシスをもたらします。**デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。** このガイドは、同梱ショーケースを試す初めての方から、SwarmCNS の各種ワークフローを構築するエンジニアまでを対象としています（`v2.4.1` のリリースノートは [CHANGELOG.md](../../CHANGELOG.md#241--2026-12-16) をご覧ください）。
 
 > **前提条件：** プロジェクトが **Git リポジトリ**（`git init`）であり、macOS または Linux 上で **Python 3.10+** と `PyYAML` が動作している必要があります。
 >
@@ -105,7 +105,7 @@ cns/cns_local_streams.yaml
 
 低レベルな `claim`、`comment`、`release` コマンドを手入力する必要はありません。`CNS_AGENT_RULES.md` をツールに組み込めば、コーディングエージェントがそれらを自動実行します。人間の実際の 1 日目の流れはわずか 4 ステップです。
 
-1. **SwarmCNS をインストールしエージェントルールを接続する：** 上記の **方法 A（1 プロンプト）** を使うか、セクション 2 の手動インストーラーを実行し、`.gitignore` の行を追加し、ツールの指示ファイル（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/cns.mdc`）から `cns/CNS_AGENT_RULES.md` を参照させ、必要に応じて [エージェント権限ガイド](../../docs/AGENT_PERMISSIONS.md) からターミナル許可リストを設定します。
+1. **SwarmCNS をインストールしエージェントルールを接続する：** 上記の **方法 A（1 プロンプト）** を使うか、セクション 2 の手動インストーラーを実行し、`.gitignore` の行を追加し、ツールの指示ファイル（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/cns.mdc`）から `cns/CNS_AGENT_RULES.md` を参照させ、必要に応じて [エージェント権限ガイド](../../docs/AGENT_PERMISSIONS.md) からターミナル許可リストを設定します。*（重複ロック：同一ワーキングツリー上で `owns_paths` が重複する場合は**デフォルトで厳格に拒否**されます。別々の `git worktree` 間では CLI の `stderr`/`--json` と MCP の `cns_claim` JSON の両方に警告が出力されます。別々の worktree 間でも重複を厳格に拒否したい場合は、`cns/cns_repo_config.yaml` に `strict_path_locks: true` を設定するか `--strict-paths` を指定してください。）*
 2. **既存リポジトリへ導入 — またはエージェントと新規プロジェクトを計画する：**
    - **既存リポジトリ：** コーディングエージェントに [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) を貼り付けると、既存の PRD・ロードマップ・コードベースを読み取り、既存ドキュメントをリネームせずにアクティブな作業を SwarmCNS エピックへ整理します（[既存リポジトリ導入ハンドブック](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
    - **新規プロジェクト：** 作りたいものを説明し、コーディングエージェントに最初のエピック・スペック・作業カードを書かせます。設計の重要度が高い場合は **Crucible**（並列スペシャリストによるアーキテクチャ／セキュリティレビュー）や組み込みの `hardened-epic` ブループリントを呼び出します（[ベストプラクティス & Crucible ハンドブック](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)）。

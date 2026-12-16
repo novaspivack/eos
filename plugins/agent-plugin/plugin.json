@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cns",
-  "version": "2.4.0",
-  "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP tools (core 20, readonly 40, owner_readonly 40, inbox_only 2, cos 81, full 83) for AI agents and swarms.",
+  "version": "2.4.1",
+  "description": "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP tools (core 20, readonly 42, owner_readonly 42, inbox_only 2, cos 83, full 85) for AI agents and swarms.",
   "author": {
     "name": "Nova Spivack",
     "url": "https://github.com/novaspivack"

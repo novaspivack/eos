@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
+<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -150,7 +150,9 @@ cns ui
 
 ---
 
-## `v2.4.0` の新機能
+## `v2.4.1` の新機能
+
+- **コミュニティ改善 — MCP `cns_claim` 重複警告、`strict_path_locks` ドキュメント強化 & 出力 `source_id` スタンプ（`v2.4.1`）：** 別 worktree 間のパス重複警告を CLI `stderr` に加えて MCP `cns_claim` および CLI `cns claim --json` の応答に直接返すようにし、同一作業ツリーでのデフォルト拒否と `strict_path_locks: true` / `--strict-paths` をドキュメントに明記、リポジトリ外出力（`cns check-pr` / `cns brief` / `cns recall` / `cns digest` / `cns replay` / `cns site export-public`）へ `PRIV-06` 安全な `source_id`（`<repo_id>@<short_sha>:<artifact>`）を付与し、`--dist worksteal` + macOS 3 シャードで CI を高速化しました（[`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)）。
 
 - **二段階プリフライト整合ゲート・軽量導入・スウォーム使い勝手・エージェント相互運用・ローカル Devcontainer QA（`v2.4.0`）：** `<200ms` のクロスエピック整合性チェック（`cns preflight` / MCP `cns_preflight_check`、全 `85` MCP ツール、`core=20` 維持）、軽量/フル導入プロファイル（`cns init --profile light|full`、`cns upgrade-profile`、静かで非表示にできる `cns hints`）、日次活動・来歴ツール（`cns today`、`cns find --since`、`cns knowledge coverage`、来歴重み付けリコール、リクレーム差分トリアージ、`reads_paths` + オプトイン `cns stale --rerun`、CoW ワークツリーシード、`shared_additive_paths` + マージドライバーフック、リベース中ウェイクガード）、ゼロコア依存の **LangGraph・CrewAI・Google ADK・OpenAI Agents SDK** レシピ（[examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)）、一時的なローカル Docker/Colima Devcontainer QA（`cns qa-gate devcontainer`）、および `4` つの新 Lean 4 証明行列（`77` モジュール / `674` 公開 / `854` 総定理、`0 sorry`）を追加（[`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)）。
 - **実用確認型 Hebbian GraphRAG トラバーサル強化（`v2.3.3`）：** 検索結果だけの自己強化エコーチェンバーを廃止し、真の共活性化と実利用確認へ刷新。クエリ時の強化は直接ヒットしたアンカー間ブリッジのみに限定し、未訪問ネイバーは 15 分間の `PRIV-06` 分離露出ウィンドウで待機して実際に開かれたとき（`cns brief`、MCP `cns_card_read`、Dashboard `/api/doc`）やリリース時に引用されたとき（`cns release --status done`）のみ確定強化します。内部アンカー専用ヘルパーには `reinforce=False` を渡し、64 状態の信号ゲートを Lean 4 で形式検証済み（[`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)）。

@@ -2378,11 +2378,17 @@ def export_public_progress(
     meta = snapshot.get("meta") if isinstance(snapshot.get("meta"), dict) else {}
     modules_snap = snapshot.get("modules") if isinstance(snapshot.get("modules"), dict) else {}
 
+    public_repo_id = str(meta.get("repo_id") or resolved_root.name)
     public_payload: dict[str, Any] = {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "source_id": cns_config.format_source_id(
+            resolved_root,
+            "public-export",
+            repo_id=public_repo_id,
+        ),
         "project": {
-            "repo_id": str(meta.get("repo_id") or resolved_root.name),
+            "repo_id": public_repo_id,
             "title": str(meta.get("repo_name") or meta.get("repo_id") or resolved_root.name),
             "cns_version": str(meta.get("cns_version") or ""),
         },

@@ -1,6 +1,6 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 66c460bf2092bf02b2b9d1b8529dfb643384d5141335f316864d254eca77b5df -->
-# SwarmCNS™ 快速开始（2 分钟上手 — `v2.4.0`）
+<!-- cns-i18n-source-sha256: 05f6956e84eb72817d814197de0fa379e2c2f6d01e2c7f3514ce6fd287bcb65b -->
+# SwarmCNS™ 快速开始（2 分钟上手 — `v2.4.1`）
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **SwarmCNS 是智能体神经系统。**
 > **突破性的跨平台 AI 智能体与集群协同层。**
 
-**在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**SwarmCNS（CNS）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。**默认采用轻量核心——所有专家人格（Personas）、团队、可组合工作流、辩证小组（Panels）、门控与模型路由均为 100% 按需启用（opt-in）。** 本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 SwarmCNS 任意工作流的工程师（`v2.4.0` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#240--2026-12-16)）。
+**在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**SwarmCNS（CNS）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。**默认采用轻量核心——所有专家人格（Personas）、团队、可组合工作流、辩证小组（Panels）、门控与模型路由均为 100% 按需启用（opt-in）。** 本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 SwarmCNS 任意工作流的工程师（`v2.4.1` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#241--2026-12-16)）。
 
 > **前置条件：** 你的项目必须是一个运行在 macOS 或 Linux 上、配备 **Python 3.10+** 与 `PyYAML` 的 **Git 仓库**（`git init`）。
 >
@@ -105,7 +105,7 @@ cns/cns_local_streams.yaml
 
 一旦将 `CNS_AGENT_RULES.md` 接入你的工具，你无需手动输入底层的 `claim`、`comment` 或 `release` 命令——你的编程智能体会自动执行它们。人类开发者在第 1 天的实际循环只需四步：
 
-1. **安装 SwarmCNS 并接入智能体规则：** 使用上方的**方案 A（1 条提示词）**，或运行第 2 节中的手动安装程序、添加 `.gitignore` 规则行、将你工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/cns.mdc`）指向 `cns/CNS_AGENT_RULES.md`，并按需通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置终端白名单。
+1. **安装 SwarmCNS 并接入智能体规则：** 使用上方的**方案 A（1 条提示词）**，或运行第 2 节中的手动安装程序、添加 `.gitignore` 规则行、将你工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/cns.mdc`）指向 `cns/CNS_AGENT_RULES.md`，并按需通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置终端白名单。*（重叠路径锁：同一工作树内重叠的 `owns_paths` **默认硬拒绝**；跨独立 `git worktree` 时会在 CLI `stderr`/`--json` 和 MCP `cns_claim` JSON 中发出提醒告警——在 `cns/cns_repo_config.yaml` 中设置 `strict_path_locks: true` 或传入 `--strict-paths` 即可在跨独立 worktree 时同样硬拒绝重叠。）*
 2. **接入现有仓库——或与智能体一起规划新项目：**
    - **现有仓库：** 将 [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) 粘贴给你的编程智能体，使其读取现有的 PRD、路线图和代码库，并在不重命名现有文档的前提下将当前活跃工作整理进 SwarmCNS Epic（[接入现有仓库手册](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
    - **新项目：** 描述你要构建的内容，让编程智能体撰写首个 Epic、规范文档（Spec）和工作卡片——在设计涉及高风险或关键架构时，调用 **Crucible**（并行专家架构/安全评审）或 SwarmCNS 内置的 `hardened-epic` 蓝图（[最佳实践与 Crucibles 手册](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)）。

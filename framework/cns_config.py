@@ -7266,3 +7266,85 @@ def validate_shared_additive_paths_config(cfg: dict[str, Any] | None) -> list[st
                 if isinstance(ts, bool) or not isinstance(ts, (int, float)) or float(ts) <= 0 or float(ts) > 30:
                     errors.append("merge_driver.timeout_seconds must be a number between 1 and 30")
     return errors
+
+
+_SOURCE_ID_REPO_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_SOURCE_ID_KIND_RE = re.compile(r"[^a-z0-9_-]+")
+_SOURCE_ID_REF_RE = re.compile(r"[^A-Za-z0-9._/-]+")
+_SOURCE_ID_MULTI_DASH_RE = re.compile(r"-{2,}")
+_SOURCE_ID_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def format_source_id(
+    repo_root: Path | str | None,
+    artifact_kind: str,
+    artifact_ref: str | None = None,
+    *,
+    repo_id: str | None = None,
+    git_sha: str | None = None,
+    redact_ref: bool = False,
+) -> str:
+    """Return a compact, PRIV-06-safe provenance stamp: ``<repo_id>@<short_sha>:<artifact>``.
+
+    Never emits absolute filesystem paths, home directories, or private card
+    identifiers (when ``redact_ref=True`` or ``artifact_ref`` is omitted).
+    """
+    resolved_root: Path | None = None
+    if repo_root is not None:
+        try:
+            resolved_root = Path(repo_root).expanduser().resolve()
+        except OSError:
+            resolved_root = None
+
+    raw_repo = str(repo_id or "").strip()
+    if not raw_repo and resolved_root is not None:
+        try:
+            cfg = load_repo_config(repo_root=resolved_root)
+            if isinstance(cfg, Mapping):
+                raw_repo = str(cfg.get("repo_id") or "").strip()
+        except Exception:  # noqa: BLE001
+            raw_repo = ""
+    if not raw_repo and resolved_root is not None:
+        raw_repo = resolved_root.name
+    clean_repo = _SOURCE_ID_MULTI_DASH_RE.sub("-", _SOURCE_ID_REPO_RE.sub("-", raw_repo)).strip("-.")[:48].strip("-") or "repo"
+
+    clean_sha = ""
+    raw_sha = str(git_sha or "").strip()
+    if _SOURCE_ID_SHA_RE.match(raw_sha):
+        clean_sha = raw_sha[:7].lower()
+    elif resolved_root is not None:
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(resolved_root), "rev-parse", "--short=7", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            cand = (proc.stdout or "").strip()
+            if proc.returncode == 0 and _SOURCE_ID_SHA_RE.match(cand):
+                clean_sha = cand[:7].lower()
+        except Exception:  # noqa: BLE001
+            clean_sha = ""
+    if not clean_sha:
+        clean_sha = "nogit"
+
+    clean_kind = _SOURCE_ID_MULTI_DASH_RE.sub(
+        "-", _SOURCE_ID_KIND_RE.sub("-", str(artifact_kind or "export").strip().lower())
+    ).strip("-")[:32].strip("-") or "export"
+
+    clean_ref = ""
+    if artifact_ref and not redact_ref:
+        raw_ref = str(artifact_ref).strip().replace("\\", "/")
+        parts = [
+            _SOURCE_ID_MULTI_DASH_RE.sub("-", _SOURCE_ID_REF_RE.sub("-", seg)).strip("-.")
+            for seg in raw_ref.split("/")
+            if seg and seg not in (".", "..")
+        ]
+        parts = [p for p in parts if p]
+        if parts:
+            clean_ref = _SOURCE_ID_MULTI_DASH_RE.sub("-", "/".join(parts))[:64].strip("/-")
+
+    if clean_ref:
+        return f"{clean_repo}@{clean_sha}:{clean_kind}/{clean_ref}"
+    return f"{clean_repo}@{clean_sha}:{clean_kind}"

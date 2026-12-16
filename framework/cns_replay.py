@@ -1349,11 +1349,24 @@ def compile_replay_bundle(
         summary["total_cost_usd"] = total_cost_usd
         summary["total_tokens"] = total_tokens
 
+    replay_slug = (
+        str(public_epics[0].get("id") or "all")
+        if (epic_dirs is not None and len(epic_dirs) == 1 and len(public_epics) == 1)
+        else "all"
+    )
+    replay_source_id = cns_config.format_source_id(
+        resolved_root,
+        "replay",
+        replay_slug,
+        repo_id=repo_id_raw,
+    )
+
     bundle: dict[str, Any] = {
         "schema_version": 1,
         "generated_at": ended_at,
         "theme": theme,
         "include_cost": cost_included,
+        "source_id": replay_source_id,
         "project": {
             "repo_id": _sanitize_public_text(repo_id_raw, repo_root=resolved_root, max_len=80),
             "title": _sanitize_public_text(repo_name_raw, repo_root=resolved_root, max_len=100),
@@ -1575,6 +1588,9 @@ def render_replay_summary_svg(bundle: dict[str, Any], *, theme: str = "dark") ->
             f'<text x="600" y="538" text-anchor="middle" fill="{pal["muted"]}" font-family="{sans}" font-size="13">No public cards recorded yet</text>'
         )
 
+    source_id_val = re.sub(r"-{2,}", "-", str(bundle.get("source_id") or "").strip()).strip("-")
+    if source_id_val:
+        parts.append(f"<!-- cns-source-id: {source_id_val} -->")
     parts.append("</svg>")
     svg_out = "\n".join(parts)
 
@@ -1620,6 +1636,14 @@ def render_replay_html(bundle: dict[str, Any], *, theme: str = "auto") -> str:
         lambda m: replacements[m.group(0)],
         template,
     )
+    source_id_val = re.sub(r"-{2,}", "-", str(bundle.get("source_id") or "").strip()).strip("-")
+    if source_id_val:
+        stamp_comment = f"<!-- cns-source-id: {source_id_val} -->"
+        if "</html>" in rendered:
+            head_part, tail_part = rendered.rsplit("</html>", 1)
+            rendered = f"{head_part}{stamp_comment}\n</html>{tail_part}"
+        else:
+            rendered = f"{rendered}\n{stamp_comment}\n"
 
     html_violations = cns_site.check_public_secret_hygiene(rendered)
     if html_violations:

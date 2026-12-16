@@ -4042,10 +4042,13 @@ def _tool_claim(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
         "lane": args.get("lane"),
         "stream": args.get("stream"),
     }
+    claim_warnings: list[str] = []
+    sig = inspect.signature(epic_mod.claim_card)
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    if "warnings_out" in sig.parameters or has_varkw:
+        claim_kwargs["warnings_out"] = claim_warnings
     model_family = str(args.get("model_family") or "").strip() or None
     if model_family is not None:
-        sig = inspect.signature(epic_mod.claim_card)
-        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
         if "model_family" in sig.parameters or has_varkw:
             claim_kwargs["model_family"] = model_family
         elif "writer_model_family" in sig.parameters:
@@ -4095,6 +4098,8 @@ def _tool_claim(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     recorded_family = claimed_card.opt("writer_model_family") or model_family
     if recorded_family:
         out["writer_model_family"] = recorded_family
+    if claim_warnings:
+        out["warnings"] = list(claim_warnings)
     return out
 
 

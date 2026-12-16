@@ -6304,6 +6304,16 @@ def build_replay_artifact(
     except ValueError as exc:
         raise ControlError(str(exc), status=400, code="invalid_replay_request") from exc
 
+    slug = (
+        re.sub(r"[^A-Za-z0-9._-]+", "-", ep_clean).strip("-")
+        if (ep_clean and ep_clean.lower() != "all")
+        else "all"
+    )
+    replay_source_id = str(
+        bundle.get("source_id")
+        or cns_config.format_source_id(resolved_root, "replay", slug or "all")
+    )
+
     hygiene_hits = cns_site.check_public_secret_hygiene(content, repo_root=resolved_root)
     if hygiene_hits:
         raise ControlError(
@@ -6314,11 +6324,6 @@ def build_replay_artifact(
 
     raw_bytes = content.encode("utf-8")
     digest = hashlib.sha256(raw_bytes).hexdigest()
-    slug = (
-        re.sub(r"[^A-Za-z0-9._-]+", "-", ep_clean).strip("-")
-        if (ep_clean and ep_clean.lower() != "all")
-        else "all"
-    )
     filename = f"eos-replay-{slug or 'all'}.{fmt_norm}"
     return {
         "ok": True,
@@ -6327,6 +6332,7 @@ def build_replay_artifact(
         "include_cost": inc_cost,
         "content_type": content_type,
         "filename": filename,
+        "source_id": replay_source_id,
         "content": content,
         "bytes_data": raw_bytes,
         "bytes": len(raw_bytes),

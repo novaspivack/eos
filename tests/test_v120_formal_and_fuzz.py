@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import importlib.util
 import ipaddress
 import os
 import random
@@ -22,7 +23,10 @@ for p in (FRAMEWORK, MODULES_GH, SCRIPTS):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import bridge as gh_bridge  # noqa: E402
+_gh_bridge_spec = importlib.util.spec_from_file_location("cns_gh_bridge_v120", MODULES_GH / "bridge.py")
+assert _gh_bridge_spec is not None and _gh_bridge_spec.loader is not None
+gh_bridge = importlib.util.module_from_spec(_gh_bridge_spec)
+_gh_bridge_spec.loader.exec_module(gh_bridge)
 import cns_doctor  # noqa: E402
 import cns_site  # noqa: E402
 import cns_webhooks  # noqa: E402

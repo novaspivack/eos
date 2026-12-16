@@ -61,6 +61,8 @@ cns hints dismiss cross_model_qa
 
 **Light vs. Full Adoption Profiles:** `cns init` starts in **`light`** mode by default (zero-tax solo/core workflow — cards, claims, receipts, Dashboard, and `<200ms` Tier-1 preflight). When your team or swarm grows, switching to **`full`** is a single reversible command (`cns upgrade-profile full --apply`) that writes a `0o600` backup under `.cns-local/` and enables **Cross-Model Verification (`Writer != Auditor`)** plus **isolated git worktrees** without deleting or altering any existing `_cns/` cards, decisions, or receipts.
 
+**Hard File-Scope Locks (`strict_path_locks`):** Overlapping `owns_paths` on the **same working tree always hard-refuse by default**. Across **separate `git worktree`s**, overlaps emit an advisory warning directly to the claiming agent (CLI `stderr`, `cns claim --json`, and MCP `cns_claim` JSON) so parallel branches can merge via Git — or set `strict_path_locks: true` in `cns/cns_repo_config.yaml` (or pass `--strict-paths`) to **hard-refuse overlapping claims across separate worktrees too**.
+
 For automated 1-prompt onboarding or a 100% reversible trial on an isolated sibling copy, paste the **[Get Started Prompt](../instructions/GET_STARTED_PROMPT.md)** or **[Dry Run Prompt](../instructions/DRY_RUN_PROMPT.md)** into any coding agent inside your Git repository (see **[QUICKSTART.md](../QUICKSTART.md#1-option-a-automated-setup-with-your-coding-agent-recommended)**).
 
 [↑ Back to Top](#table-of-contents)

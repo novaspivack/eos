@@ -63,6 +63,26 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.4.1 verification (MCP/CLI Claim Overlap Warnings, `strict_path_locks` Front-Door Docs, `PRIV-06`-Safe Export `source_id` Stamps & Parallel CI Isolation)
+
+Verified 2026-12-16 on macOS across targeted and broad regression suites (`270 passed, 0 failed`), static AST/i18n/privacy/rules/stale/Lean invariants, live CLI smoke checks, and a two-round Cold Independent Read-Only `@verifier-v241` audit:
+
+- **Targeted & Cross-Surface Regression Suites (`270 passed, 0 failed`):**
+  - `tests/test_v241_community_polish.py` + `test_cns_replay_v150.py` + `test_cns_recall_v160.py` + `test_v120_formal_and_fuzz.py` + `test_readme_and_quickstart.py` + `test_cns_assistant.py` + `test_dashboard_v232_ui.py` + `test_ci_sha_pinning_v160.py`: `66 passed in 31.47s`.
+  - Broad Shard A (`test_v241_community_polish.py`, `test_pr_proof_gate.py`, `test_pr_proof_cli_mcp.py`, `test_cns_rebrand_v200.py`, `test_cns_mcp.py`, `test_v224_core_mcp_and_branding.py`, `test_extensions_and_core_mcp_v21.py`, `test_v230_blueprints_and_strategy_digest.py`, `test_v194_plan_gate_sandbox_digest.py`): `96 passed in 92.17s`.
+  - Broad Shard B (`test_cns_replay_v150.py`, `test_cns_recall_v160.py`, `test_graphrag_recall_v190.py`, `test_control_plane_and_chat.py`, `test_atomic_and_site.py`, `test_chronology_and_export.py`, `test_collision_guards.py`, `test_shared_additive_paths.py`, `test_stranger_cli_e2e.py`, `test_v240_dashboard_ui.py`, `test_v240_preflight_gate.py`, `test_v240_formal_and_chaos.py`, `test_i18n_v110.py`): `108 passed in 252.45s`.
+- **Static AST, Privacy, Rules, Stale, Lean 4 Sync & Public Audit Gates:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`0` errors; 13 version manifests synced to `2.4.1`, all 14 `docs/i18n/` SHA-256 matched, 14-locale UI parity intact).
+  - `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check`: PASS (`0` drift across `77` Lean 4 modules).
+  - `epic.py check-rules --strict` (`0` errors, `0` warnings), `epic.py check-privacy --strict` (`0` errors, `0` warnings), `epic.py stale --strict` (`0` stale), `epic.py audit-public --json` (`0 P0`), and `epic.py validate --strict --epic examples/EPIC_001_DEM`: all PASS.
+- **Live Consumer Smoke Check:** `epic.py replay --dry-run --json --epic examples/EPIC_001_DEM` emitted `"source_id": "example-project@d8da49b:replay/EPIC_001_DEM"`.
+- **Cold Independent Read-Only `@verifier-v241` Audit (`Gemini 4 Neon (High)`):**
+  - Round 1 identified `0 P0, 2 P1, 2 P2` (CLI `cns replay` missing `source_id` / control-layer double-stamp risk, `--` in `source_id` breaking XML 1.0 SVG comments, `query_recall()` early-return `meta.source_id`, and `plugins/agent-plugin/plugin.json` MCP counts + localized `docs/i18n/QUICKSTART.*.md` `strict_path_locks` note) → all 4 fixed with regression tests.
+  - Round 2 full re-audit → **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested / Scoped Limits:** Local `pytest` verified all `270` directly affected + Stranger E2E + formal/chaos + i18n + Dashboard UI tests prior to push; the full 7-job GitHub Actions CI matrix (`ubuntu-latest` Python `3.10`–`3.13` + 3 LPT-balanced `macos-latest` Python `3.12` shards with `--dist worksteal`) verifies the complete 3,300+ test suite prior to tagging `v2.4.1`.
+
+---
+
 ## v2.4.0 verification (Two-Tier Preflight Coherence Gate, Light-vs-Full Adoption, Swarm Ergonomics & Provenance, Agent Framework Interop Pack & Local Docker/Colima Devcontainer QA)
 
 Verified 2026-12-16 on macOS across the full 4-layer verification pyramid, live Lean 4 kernel builds (`77` modules), TLA+ TLC model checking (`26/26` configs), Zero-Mock Stranger CLI E2E, Gate 5B literal `install.py --upgrade` + live CLI checks + live writable Browser QA, and three-round Cold Independent Read-Only `@verifier` audits:

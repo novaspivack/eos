@@ -3745,11 +3745,13 @@ def render_proof_packet_markdown(
         for item in remediation:
             lines.append(f"- {sanitize_public_text(item)}")
 
+    source_id = str(result.get("source_id") or "").strip()
+    source_suffix = f" · Source: `{sanitize_public_text(source_id)}`" if source_id else ""
     lines.extend([
         "",
         "</details>",
         "",
-        "<sub>Verified deterministically by [EOS](https://github.com/swarmcns/swarmcns) · Add `Verified by EOS` to any repo in 5 lines</sub>",
+        f"<sub>Verified deterministically by [EOS](https://github.com/swarmcns/swarmcns) · Add `Verified by EOS` to any repo in 5 lines{source_suffix}</sub>",
         "",
     ])
     return _truncate_markdown("\n".join(lines), max_chars)
@@ -5321,6 +5323,11 @@ def run_pr_proof_check(
         "efficiency": eff_dict,
         "remediation": sanitized_remediation,
     }
+    out["source_id"] = cns_config.format_source_id(
+        eff_root,
+        "pr-proof",
+        git_sha=head if isinstance(head, str) else None,
+    )
     out["merge_confidence"] = compute_merge_confidence(out)
     out["markdown"] = render_proof_packet_markdown(out)
     out["check_run"] = render_proof_packet_check_run(out)

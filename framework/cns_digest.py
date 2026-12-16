@@ -772,6 +772,11 @@ def format_weekly_digest_markdown(digest: Mapping[str, Any]) -> str:
             lines.append(f"- [{ls.get('source')}] {ref}: {ls.get('summary')}")
         lines.append("")
 
+    src_id = str(digest.get("source_id") or "").strip()
+    if src_id:
+        lines.append(f"Source ID: `{src_id}`")
+        lines.append("")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -839,6 +844,7 @@ def build_weekly_digest(
         "days": eff_days,
         "exclude_private": bool(exclude_private),
         "generated_at": datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "source_id": cns_config.format_source_id(resolved_root, "digest"),
         "completed_cards": completed_cards,
         "recent_decisions": recent_decisions,
         "git_commits": commits,
@@ -1317,6 +1323,7 @@ def format_strategy_digest_markdown(
     completed = digest.get("completed_cards") or []
     negative_memory = digest.get("negative_memory") or []
 
+    src_id = str(digest.get("source_id") or "").strip()
     header_lines = [
         f"# SwarmCNS Strategy Brief (Last {days}d)",
         "",
@@ -1324,6 +1331,7 @@ def format_strategy_digest_markdown(
             f"- **Epics:** {len(active_epics)} active | **Blockers/Awaiting:** {len(blockers)} | "
             f"**Follow-Ons:** {len(followons)} | **Decisions:** {len(decisions)} | "
             f"**Done:** {len(completed)} | **Negative Memory:** {len(negative_memory)}"
+            + (f" | **Source ID:** `{src_id}`" if src_id else "")
         ),
         "",
     ]
@@ -1530,6 +1538,7 @@ def build_strategy_digest(
         "max_tokens": eff_tokens,
         "exclude_private": bool(exclude_private),
         "generated_at": datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "source_id": cns_config.format_source_id(resolved_root, "strategy-digest"),
         "active_epics": active_epics,
         "active_chains": active_chains,
         "blockers_and_awaiting": blockers_and_awaiting,

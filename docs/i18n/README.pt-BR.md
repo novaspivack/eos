@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
+<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — O Sistema Nervoso Central para Agentes de Código IA](../../docs/images/swarmcns-cover.png)
 
@@ -150,7 +150,9 @@ Ou cole o **[Prompt Inicial](../../instructions/GET_STARTED_PROMPT.md)** em qual
 
 ---
 
-## Novidades na `v2.4.0`
+## Novidades na `v2.4.1`
+
+- **Melhorias da Comunidade — Avisos de Sobreposição no MCP `cns_claim`, `strict_path_locks` e Carimbos `source_id` (`v2.4.1`):** Retorna avisos de sobreposição entre worktrees diretamente no JSON do MCP `cns_claim` e da CLI `cns claim --json` (além do `stderr`), destaca `strict_path_locks: true` / `--strict-paths` na documentação (sobreposições na mesma árvore já são recusadas por padrão), adiciona carimbos compactos `source_id` seguros para `PRIV-06` (`<repo_id>@<short_sha>:<artifact>`) às saídas exportadas (`cns check-pr`, `cns brief`, `cns recall`, `cns digest`, `cns replay`, `cns site export-public`) e acelera a CI com `--dist worksteal` + 3 shards no macOS ([`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)).
 
 - **Portão de Coerência Preflight em Dois Níveis, Adoção Leve, Ergonomia de Enxame, Interoperabilidade de Frameworks e QA Local em Devcontainer (`v2.4.0`):** Adiciona verificações de coerência entre épicos em `<200ms` (`cns preflight` / MCP `cns_preflight_check`, `85` ferramentas MCP mantendo `core=20`), perfis `cns init --profile light|full` + `cns upgrade-profile` e dicas discretas `cns hints`, ferramentas diárias e de proveniência (`cns today`, `cns find --since`, `cns knowledge coverage`, ponderação de proveniência no recall, triagem de patches recuperados, `reads_paths` + `cns stale --rerun` opcional, semeadura CoW de worktrees, `shared_additive_paths` + hooks de merge-driver, guarda de rebase no despertar), receitas sem dependências core para **LangGraph, CrewAI, Google ADK e OpenAI Agents SDK** ([examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)), QA efêmero local em Docker/Colima Devcontainer (`cns qa-gate devcontainer`) e `4` novas matrizes Lean 4 (`77` módulos / `674` públicos / `854` totais, `0 sorry`) ([`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)).
 - **Endurecimento de Travessia Hebbiana em GraphRAG Confirmada por Uso (`v2.3.3`):** Substitui o autorreforço em consultas sem uso por coativação real e confirmação de utilidade — reforços em tempo de consulta aplicam-se apenas a pontes âncora-a-âncora diretamente correspondidas, vizinhos não visitados aguardam em uma janela de 15 minutos particionada por `PRIV-06` e só são confirmados ao serem abertos (`cns brief`, MCP `cns_card_read`, Dashboard `/api/doc`) ou citados na entrega (`cns release --status done`), helpers internos passam `reinforce=False` e o portão de sinal de 64 estados é provado formalmente em Lean 4 ([`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)).

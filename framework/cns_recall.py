@@ -4017,6 +4017,7 @@ def query_recall(
         bridge_has_private_hop=False,
     )
     if gate_base == "deny_static_export":
+        deny_root = _resolve_repo_root(repo_root)
         return {
             "query": query,
             "groups": empty_groups,
@@ -4025,6 +4026,7 @@ def query_recall(
             "fenced_hits": [],
             "meta": {
                 "schema_version": SCHEMA_VERSION,
+                "source_id": cns_config.format_source_id(deny_root, "recall"),
                 "total_hits": 0,
                 "bridge_count": 0,
                 "exclude_private": bool(exclude_private),
@@ -4096,6 +4098,7 @@ def query_recall(
                 "fenced_hits": [],
                 "meta": {
                     "schema_version": SCHEMA_VERSION,
+                    "source_id": cns_config.format_source_id(root, "recall"),
                     "total_hits": 0,
                     "bridge_count": 0,
                     "exclude_private": bool(exclude_private),
@@ -4908,6 +4911,7 @@ def query_recall(
             "refutations": meta_refutations,
             "superseded_redirects": superseded_redirects,
             "visibility_decision": gate_base,
+            "source_id": cns_config.format_source_id(root, "recall"),
         },
     }
 
@@ -5287,6 +5291,11 @@ def format_recall_text(result: dict[str, Any]) -> str:
             ptext = cns_security.sanitize_untrusted_text(str(b.get("path_text") or ""))
             if ptext:
                 lines.append(f"- {ptext}")
+
+    meta = result.get("meta") if isinstance(result.get("meta"), dict) else {}
+    src_id = str(meta.get("source_id") or "").strip()
+    if src_id:
+        lines.extend(["", f"Source ID: {cns_security.sanitize_untrusted_text(src_id)}"])
 
     return "\n".join(lines).rstrip()
 

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
+<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Das zentrale Nervensystem für KI-Coding-Agenten](../../docs/images/swarmcns-cover.png)
 
@@ -150,7 +150,9 @@ Oder füge den **[Get-Started-Prompt](../../instructions/GET_STARTED_PROMPT.md)*
 
 ---
 
-## Neu in `v2.4.0`
+## Neu in `v2.4.1`
+
+- **Community-Feinschliff — MCP-Claim-Warnungen, `strict_path_locks` & Export-`source_id`-Stempel (`v2.4.1`):** Gibt Pfad-Überlappungswarnungen über Worktrees hinweg jetzt direkt in MCP `cns_claim` und CLI `cns claim --json` zurück (zusätzlich zu `stderr`), hebt `strict_path_locks: true` / `--strict-paths` prominent hervor (im selben Arbeitsbaum blockieren Überlappungen bereits standardmäßig hart), ergänzt kompakte `PRIV-06`-sichere `source_id`-Stempel (`<repo_id>@<short_sha>:<artifact>`) auf exportierten Ausgaben (`cns check-pr`, `cns brief`, `cns recall`, `cns digest`, `cns replay`, `cns site export-public`) und beschleunigt CI per `--dist worksteal` + 3-Shard-macOS ([`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)).
 
 - **Zweistufiges Preflight-Kohärenz-Gate, Light-Adoption, Schwarm-Ergonomie, Agent-Framework-Interop & lokales Devcontainer-QA (`v2.4.0`):** Ergänzt `<200ms` Epic-übergreifende Preflight-Prüfungen (`cns preflight` / MCP `cns_preflight_check`, `85` MCP-Tools bei festem `core=20`), `cns init --profile light|full` + reversibles `cns upgrade-profile` & leise abblendbare `cns hints`, Tages- und Provenienz-Werkzeuge (`cns today`, `cns find --since`, `cns knowledge coverage`, Recall-Provenienzgewichtung, Reclaim-Patch-Triage, `reads_paths` + optionales `cns stale --rerun`, CoW-Worktree-Seeding, `shared_additive_paths` + Merge-Driver-Hooks, Rebase-Wachschutz), Null-Abhängigkeits-Rezepte für **LangGraph, CrewAI, Google ADK und OpenAI Agents SDK** ([examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)), ephemere lokale Docker/Colima-Devcontainer-QA (`cns qa-gate devcontainer`) sowie `4` neue Lean-4-Matrizen (`77` Module / `674` öffentl. / `854` gesamt, `0 sorry`) ([`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)).
 - **Nutzenbestätigtes Hebbian-GraphRAG-Traversal (`v2.3.3`):** Ersetzt reine Abruf-Selbstverstärkung durch echte Koaktivierung und Nutzungsbestätigung — Verstärkungen zur Abfragezeit gelten nur noch für direkt getroffene Anker-zu-Anker-Brücken, unbesuchte Nachbarn warten in einem 15-minütigen `PRIV-06`-partitionierten Fenster bis zum tatsächlichen Öffnen (`cns brief`, MCP `cns_card_read`, Dashboard `/api/doc`) oder Zitieren beim Release (`cns release --status done`), interne Anker-Helfer setzen `reinforce=False`, und das 64-Zustands-Signalgate ist formal in Lean 4 bewiesen ([`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)).

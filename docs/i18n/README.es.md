@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: a7669dbe0192dcfa8a43e308d21ac112f76fbd7bad65f0c2a0d549dbf0e5581f -->
+<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — El Sistema Nervioso Central para Agentes de Programación IA](../../docs/images/swarmcns-cover.png)
 
@@ -150,7 +150,9 @@ O pega el **[Prompt de Inicio](../../instructions/GET_STARTED_PROMPT.md)** en cu
 
 ---
 
-## Novedades en `v2.4.0`
+## Novedades en `v2.4.1`
+
+- **Mejoras de la Comunidad — Avisos de Solapamiento en MCP `cns_claim`, `strict_path_locks` y Sellos `source_id` (`v2.4.1`):** Devuelve avisos de solapamiento entre worktrees directamente en las respuestas JSON de MCP `cns_claim` y CLI `cns claim --json` (además de `stderr`), destaca `strict_path_locks: true` / `--strict-paths` en la documentación (los solapamientos en el mismo árbol ya se rechazan por defecto), añade sellos compactos `source_id` seguros para `PRIV-06` (`<repo_id>@<short_sha>:<artifact>`) en las salidas exportadas (`cns check-pr`, `cns brief`, `cns recall`, `cns digest`, `cns replay`, `cns site export-public`) y acelera CI con `--dist worksteal` + 3 shards en macOS ([`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)).
 
 - **Puerta de Coherencia Preflight en Dos Niveles, Adopción Ligera, Ergonomía de Enjambre, Interoperabilidad de Frameworks y QA Local en Devcontainer (`v2.4.0`):** Añade comprobaciones de coherencia entre épicas en `<200ms` (`cns preflight` / MCP `cns_preflight_check`, `85` herramientas MCP manteniendo `core=20`), perfiles `cns init --profile light|full` + `cns upgrade-profile` y sugerencias silenciosas `cns hints`, herramientas diarias y de procedencia (`cns today`, `cns find --since`, `cns knowledge coverage`, ponderación de procedencia en recall, triaje de recuperación, `reads_paths` + `cns stale --rerun` opcional, sembrado CoW de worktrees, `shared_additive_paths` + hooks de merge-driver, protección de rebase en despertar), recetas sin dependencias core para **LangGraph, CrewAI, Google ADK y OpenAI Agents SDK** ([examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)), QA efímero en Docker/Colima Devcontainer (`cns qa-gate devcontainer`) y `4` nuevas matrices Lean 4 (`77` módulos / `674` públicos / `854` totales, `0 sorry`) ([`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)).
 - **Endurecimiento del Recorrido Hebbiano en GraphRAG Confirmado por Uso (`v2.3.3`):** Reemplaza el autorrefuerzo por simple consulta con coactivación real y confirmación de uso — los refuerzos en tiempo de consulta solo aplican a puentes ancla-a-ancla coincidentes, los vecinos no visitados esperan en una ventana de 15 minutos particionada bajo `PRIV-06` y se confirman al abrirse (`cns brief`, MCP `cns_card_read`, Dashboard `/api/doc`) o citarse al cerrar (`cns release --status done`), los ayudantes internos pasan `reinforce=False` y la puerta de señal de 64 estados está demostrada en Lean 4 ([`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)).

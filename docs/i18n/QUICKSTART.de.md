@@ -1,7 +1,7 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 66c460bf2092bf02b2b9d1b8529dfb643384d5141335f316864d254eca77b5df -->
+<!-- cns-i18n-source-sha256: 05f6956e84eb72817d814197de0fa379e2c2f6d01e2c7f3514ce6fd287bcb65b -->
 
-# SwarmCNS™-Schnellstart (2 Minuten — `v2.4.0`)
+# SwarmCNS™-Schnellstart (2 Minuten — `v2.4.1`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **SwarmCNS ist das agentische Nervensystem.**
 > **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
 
-**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **SwarmCNS (CNS)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. **Schlanker Kern als Standard — alle Personas, Teams, komponierbaren Workflows, Panels, Gates und Modell-Routing sind 100 % Opt-in.** Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der SwarmCNS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#240--2026-12-16) für die Release Notes zu `v2.4.0`).
+**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **SwarmCNS (CNS)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. **Schlanker Kern als Standard — alle Personas, Teams, komponierbaren Workflows, Panels, Gates und Modell-Routing sind 100 % Opt-in.** Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der SwarmCNS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#241--2026-12-16) für die Release Notes zu `v2.4.1`).
 
 > [!NOTE]
 > Die [englische Version (`QUICKSTART.md`)](../../QUICKSTART.md) ist die maßgebliche Quelle; Verbesserungen per Pull Request durch Muttersprachler sind herzlich willkommen.
@@ -109,7 +109,7 @@ Folge anschließend **Section 1 (Localization Checklist)** in `cns/CNS_AGENT_RUL
 
 Du musst Low-Level-Befehle wie `claim`, `comment` oder `release` nicht von Hand eingeben — deine Coding-Agenten führen sie automatisch aus, sobald `CNS_AGENT_RULES.md` in dein Tool eingebunden ist. Für Menschen besteht der echte Tag-1-Ablauf aus nur vier Schritten:
 
-1. **SwarmCNS installieren & Agentenregeln einbinden:** Nutze **Option A (1 Prompt)** oben oder führe den manuellen Installer aus Abschnitt 2 aus, füge die `.gitignore`-Zeilen hinzu, verweise in der Anweisungsdatei deines Tools (`AGENTS.md`, `CLAUDE.md` oder `.cursor/rules/cns.mdc`) auf `cns/CNS_AGENT_RULES.md` und konfiguriere optional Terminal-Allowlists über den [Leitfaden für Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md).
+1. **SwarmCNS installieren & Agentenregeln einbinden:** Nutze **Option A (1 Prompt)** oben oder führe den manuellen Installer aus Abschnitt 2 aus, füge die `.gitignore`-Zeilen hinzu, verweise in der Anweisungsdatei deines Tools (`AGENTS.md`, `CLAUDE.md` oder `.cursor/rules/cns.mdc`) auf `cns/CNS_AGENT_RULES.md` und konfiguriere optional Terminal-Allowlists über den [Leitfaden für Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md). *(Überschneidungssperren: Überlappende `owns_paths` im selben Arbeitsbaum werden **standardmäßig hart blockiert**; über getrennte `git worktree`s hinweg geben sie eine Warnung in CLI-`stderr`/`--json` und im MCP-`cns_claim`-JSON aus — setze `strict_path_locks: true` in `cns/cns_repo_config.yaml` oder nutze `--strict-paths`, um Überschneidungen auch über getrennte Worktrees hart zu blockieren.)*
 2. **Ein bestehendes Repo übernehmen — oder ein neues Projekt mit deinem Agenten planen:**
    - **Bestehendes Repository:** Füge [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) in deinen Coding-Agenten ein, damit er deine vorhandenen PRDs, deine Roadmap und deinen Code einliest und aktive Arbeit sauber in SwarmCNS-Epics strukturiert, ohne vorhandene Dokumente umzubenennen ([Handbuch zur Übernahme eines bestehenden Repos](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
    - **Neues Projekt:** Beschreibe, was du baust, und lass deinen Coding-Agenten dein erstes Epic, deine Specs und deine Arbeitskarten erstellen — inklusive eines **Crucible** (parallele Spezialisten-Architektur-/Sicherheits-Review) oder des integrierten `hardened-epic`-Blueprints von SwarmCNS, wann immer ein Design hohe Anforderungen hat ([Handbuch für Best Practices & Crucibles](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)).
