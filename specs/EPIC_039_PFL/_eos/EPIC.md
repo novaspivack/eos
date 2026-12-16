@@ -1,7 +1,7 @@
 ---
 id: EPIC_039_PFL
 title: "Batch & Cross-Epic Preflight Coherence Gate"
-status: active
+status: complete
 scope: "Add opt-in-configurable two-tier preflight coherence check (Tier 1 /bin/zsh light default ON for hard structural hazards, Tier 2 deep semantic cross-seam check default OFF and recommended on cross-epic/unvetted mixes) with --skip-preflight, --force-preflight, preflight_ok prompt receipts, and Dashboard Settings controls (v1.11.0)."
 supersedes: []
 superseded_by: []

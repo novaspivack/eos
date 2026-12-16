@@ -6,22 +6,21 @@ severity: P2
 stage: BUG
 lane: null
 gate: null
-status: in_progress
+status: done
 fast_filed: true
 owner: null
-agent: worker-preflight
+completed_by: worker-preflight
+skeptic_by: verifier
 writer_tool: antigravity
 session_tool: antigravity
 session_id: "25c42d21-eae9-4f96-8e68-6c4218bdcb87"
-claimed_session_id: "25c42d21-eae9-4f96-8e68-6c4218bdcb87"
 owns_paths: ["tests/test_advanced_test_lab.py"]
-started: "2026-12-16 06:45"
-claimed_at: "2026-12-16T11:45:42Z"
 claim_epoch: 1
 depends_on: []
 decisions: []
 spec: []
-evidence: []
+evidence: ["specs/EPIC_042_SWX/evidence/verify-BUG-02.log"]
+evidence_hashes: {"specs/EPIC_042_SWX/evidence/verify-BUG-02.log": "sha256:cfe06ed0a55b03a1f7d0ce739192bc27972c32af90c34fe60176c5386b192618"}
 tags: [bug]
 created: "2026-12-16"
 created_by: owner
@@ -46,6 +45,8 @@ tests/test_advanced_test_lab.py:112 hit 159.9s vs 150.0s on macos-latest xdist i
 
 - 2026-12-16 04:33 ET — created (todo).
 - 2026-12-16 06:45 ET — status todo → in_progress; agent worker-preflight assigned. Claimed for execution
+- 2026-12-16 07:53 ET — verified via `/usr/bin/python3 -m pytest -q tests/test_v240_formal_and_chaos.py`: PASS (exit 0, 3.381s), receipt specs/EPIC_042_SWX/evidence/verify-BUG-02.log [sha256:cfe06ed0a55b].
+- 2026-12-16 07:54 ET — status in_progress → done; cleared agent worker-preflight (started 2026-12-16 06:45). Verified via tests/test_v240_formal_and_chaos.py and Cold @verifier Round-3 PASS (43fb6b2).
 
 ## Remaining
 

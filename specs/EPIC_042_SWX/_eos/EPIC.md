@@ -1,7 +1,7 @@
 ---
 id: EPIC_042_SWX
 title: "Swarm Execution Ergonomics, Post-Merge Re-Verification, Scale & Provenance"
-status: active
+status: complete
 scope: "Deliver community-requested workflow and scale improvements: eos today / find --since, rebase/merge-safe wake-on-release, reclaim snapshot provenance, post-merge re-verify & reads_paths + opt-in stale --rerun, opt-in CoW worktree seeding, shared hub-file merge hooks, recall source provenance, and cross-model checker discoverability."
 supersedes: []
 superseded_by: []

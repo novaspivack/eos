@@ -8,10 +8,10 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| S2 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
-| BUG | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **14** | **0** | **0** | **0** | **0** | **0** | **0** | **14** |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S2 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
+| BUG | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| **Total** | **0** | **0** | **0** | **14** | **0** | **0** | **0** | **14** |
 
 ## Spec coverage
 
@@ -23,27 +23,27 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Add epic.py find --since/--touched-today and eos today activity shortcut | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Hold or flag wake-on-release during in-progress rebase/merge and document eos service supervision | todo | — | — | — | — | — |
-| [S1-03](../work/S1-03.md) | Add intent-vs-wreckage provenance block and keep/discard mark to dirty reclaim snapshots | todo | — | — | — | — | — |
-| [S1-09](../work/S1-09.md) | Feature request: provenance coverage metric (share of outputs linked to sources) | todo | — | intake | — | — | — |
+| [S1-01](../work/S1-01.md) | Add epic.py find --since/--touched-today and eos today activity shortcut | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Hold or flag wake-on-release during in-progress rebase/merge and document eos service supervision | done | — | — | — | — | — |
+| [S1-03](../work/S1-03.md) | Add intent-vs-wreckage provenance block and keep/discard mark to dirty reclaim snapshots | done | — | — | — | — | — |
+| [S1-09](../work/S1-09.md) | Feature request: provenance coverage metric (share of outputs linked to sources) | done | — | intake | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-04](../work/S1-04.md) | Support post-merge integration re-verification, card reads_paths contracts, and opt-in stale --rerun | todo | — | — | — | — | — |
-| [S1-05](../work/S1-05.md) | Add opt-in Copy-on-Write worktree seeding (APFS cp -c / XFS-btrfs --reflink=auto) | todo | — | — | — | — | — |
-| [S1-06](../work/S1-06.md) | Add additive shared hub-file declarations and pluggable merge-driver hook interface | todo | — | — | — | — | — |
-| [S1-07](../work/S1-07.md) | Tag and weight shared memory & decision entries by author and verification provenance in eos recall | todo | — | — | — | — | — |
-| [S1-08](../work/S1-08.md) | Elevate cross-model checker discoverability in eos init, doctor, and README | todo | — | — | — | — | — |
-| [S1-10](../work/S1-10.md) | Ship zero-core-dependency Agent Framework Interop Pack (LangGraph, CrewAI, Google ADK, OpenAI Agents SDK) | todo | — | — | — | — | — |
-| [S1-11](../work/S1-11.md) | Ship Local Docker/Colima Devcontainer QA Sandbox Harness and Generic Deploy-Preview Receipt Hooks | todo | — | — | — | — | — |
+| [S1-04](../work/S1-04.md) | Support post-merge integration re-verification, card reads_paths contracts, and opt-in stale --rerun | done | — | — | — | — | — |
+| [S1-05](../work/S1-05.md) | Add opt-in Copy-on-Write worktree seeding (APFS cp -c / XFS-btrfs --reflink=auto) | done | — | — | — | — | — |
+| [S1-06](../work/S1-06.md) | Add additive shared hub-file declarations and pluggable merge-driver hook interface | done | — | — | — | — | — |
+| [S1-07](../work/S1-07.md) | Tag and weight shared memory & decision entries by author and verification provenance in eos recall | done | — | — | — | — | — |
+| [S1-08](../work/S1-08.md) | Elevate cross-model checker discoverability in eos init, doctor, and README | done | — | — | — | — | — |
+| [S1-10](../work/S1-10.md) | Ship zero-core-dependency Agent Framework Interop Pack (LangGraph, CrewAI, Google ADK, OpenAI Agents SDK) | done | — | — | — | — | — |
+| [S1-11](../work/S1-11.md) | Ship Local Docker/Colima Devcontainer QA Sandbox Harness and Generic Deploy-Preview Receipt Hooks | done | — | — | — | — | — |
 
 ### BUG
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [BUG-01](../work/BUG-01.md) | Widen idle_timeout_seconds timing margin in test_watchdog_idle_stdout_stall_and_worktree_mtime_crosscheck for xdist CI load | todo | — | — | — | — | — |
-| [BUG-02](../work/BUG-02.md) | Relax macOS xdist wall-clock ceiling in test_advanced_test_lab.py (150s -> 240s) | todo | — | — | — | — | — |
-| [BUG-03](../work/BUG-03.md) | Filter status-only and meta-pending bullets from mechanical follow-on harvester in cns_followon.py | todo | — | — | — | — | — |
+| [BUG-01](../work/BUG-01.md) | Widen idle_timeout_seconds timing margin in test_watchdog_idle_stdout_stall_and_worktree_mtime_crosscheck for xdist CI load | done | — | — | — | — | — |
+| [BUG-02](../work/BUG-02.md) | Relax macOS xdist wall-clock ceiling in test_advanced_test_lab.py (150s -> 240s) | done | — | — | — | — | — |
+| [BUG-03](../work/BUG-03.md) | Filter status-only and meta-pending bullets from mechanical follow-on harvester in cns_followon.py | done | — | — | — | — | — |

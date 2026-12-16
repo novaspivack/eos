@@ -63,6 +63,29 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.4.0 verification (Two-Tier Preflight Coherence Gate, Light-vs-Full Adoption, Swarm Ergonomics & Provenance, Agent Framework Interop Pack & Local Docker/Colima Devcontainer QA)
+
+Verified 2026-12-16 on macOS across the full 4-layer verification pyramid, live Lean 4 kernel builds (`77` modules), TLA+ TLC model checking (`26/26` configs), Zero-Mock Stranger CLI E2E, Gate 5B literal `install.py --upgrade` + live CLI checks + live writable Browser QA, and three-round Cold Independent Read-Only `@verifier` audits:
+
+- **Targeted & Cross-Surface Test Suites (`pytest -q`, 26 suites + Stranger E2E + Sim-Lab):** `198 passed, 0 failed` across all new and updated `v2.4.0` preflight, formal Lean 4/chaos, Dashboard UI, 14-locale i18n, Agent Framework Interop, Devcontainer QA harness, CoW worktree seeding, shared additive paths, reclaim provenance, wake rebase guard, knowledge provenance coverage, recall provenance weighting, `cns today`/`find --since`, `reads_paths`/`stale --rerun`, cross-model discoverability, MCP (`85` tools), assistant, plugin, and docs/front-door i18n suites, plus `5/5` Zero-Mock Stranger CLI E2E (`tests/test_stranger_cli_e2e.py`) and `6/6` Digital-Twin Sim-Lab (`epic.py sim-lab --json`, `$0.00`, rubric `1.0`).
+- **Lean 4 Formal Proofs (`77` modules / `674` public theorems, `180` private, `854` total theorems, `0 sorry`, `0 axiom`):**
+  - Added 4 live Python–exported `256`-state matrices: `#74` `PreflightCoherenceGateMatrix.lean`, `#75` `WorktreeCowSeedGateMatrix.lean`, `#76` `StaleRerunGateMatrix.lean`, and `#77` `DevcontainerQaGateMatrix.lean` (plus seeded chaos fuzzers in `tests/test_v240_formal_and_chaos.py`).
+  - `/usr/bin/python3 scripts/export_cns_tables_to_lean.py --check`: PASS (`0` drift).
+  - `lake -d formal/lean build` (Lean 4 `v4.14.0`): PASS (`80/80` jobs, `0` errors).
+- **TLA+ / TLC (`scripts/run_tlc.py --workers auto`):** `13` models / `26/26` Fixed+Buggy configs PASS (`2,998,168` Fixed states).
+- **Static AST, Privacy, Rules, 14-Locale UI & 14-File `docs/i18n/` Checks:**
+  - `/usr/bin/python3 scripts/check_cns_invariants.py`: PASS (`exit 0`, `0` errors; `2,673` UI keys × `14` locales, 14-file `docs/i18n/` SHA-256 sync, 4-way byte-identical `cns-workflow/SKILL.md` mirrors, lock-order, HTTP-gate, zero-dep, privacy & formal sync ratchets).
+  - `epic.py check-rules --strict` (`0` errors, `0` warnings), `epic.py check-privacy --strict` (`0` errors, `0` warnings), `epic.py audit-public --json` (`0 P0`), `epic.py stale --strict` (`0` stale), `epic.py doctor --no-global --no-epics --json` (`ok: true`, `clean: true`, `0` errors, `0` warnings), and `epic.py validate --strict --epic examples/EPIC_001_DEM`: all PASS.
+- **Gate 5B Live Local E2E & Chrome Browser QA:**
+  - Literal fresh `install.py` (`0.19s`, exit `0`) + `install.py --upgrade` (`2.82s`, exit `0`) + live subprocess CLI checks (`cns preflight`, `cns today`, `cns knowledge coverage`, `cns hints list`, `cns upgrade-profile light --dry-run`).
+  - Live writable Dashboard (`epic.py site serve --writable`, Desktop `1440×900`, RTL `ar`, Mobile `390×844`): `4.408s` load (`< 5s`), `6.5s` Auto-Refresh zero flicker/reload loops, `#whatsNewBanner` renders `SwarmCNS v2.4.0` with single-banner cap & persistent Dismiss, live Settings Preflight Coherence Gate `POST /api/settings` save + restore (`200 OK`), Graphs → Knowledge Graph Provenance Coverage (`76.5%`, collapsible unlinked-tail table), Arabic RTL clean mirroring with zero overflow, Mobile `390×844` zero horizontal overflow, `0` JS console errors, and `0` failed/aborted HTTP requests across `50` requests.
+- **Cold Independent Read-Only `@verifier` Audits (`Gemini 4 Neon (High)`):**
+  - Round 1 identified `1 P0, 4 P1, 3 P2` (`claim_card` overlap key mismatch, `cns_preflight` strict `warn_only` receipt replay, `validate_devcontainer_config` attached short-flags/`appPort`/`..` traversal, `stale --rerun` failed-run receipt clobber, `spawn_worktree` CoW trust check, Linux `--reflink=always`, `.claude-plugin/marketplace.json:9`, and CLI docs sync) → all 8 fixed with regression tests in `aa005ff`; Round 2 identified `1 P1` (`-v` attached flag containing `=` and `-u=0` in `cns_sandbox.py`) → fixed with regression tests in `43fb6b2`.
+  - Round 3 delta re-audit (`aa005ff..43fb6b2`) → **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested / Scoped Limits:** Local `pytest` verified all 26 targeted/formal/chaos/MCP/UI/i18n/interop/devcontainer/docs suites (`198 passed`) plus Stranger CLI E2E (`5/5`) and Sim-Lab (`6/6`) prior to Gate 6 push; the full 5-runner GitHub Actions CI matrix (`ubuntu-latest` Python `3.10`–`3.13` + `macos-latest` Python `3.12`) verifies the complete 3,300+ test suite prior to tagging `v2.4.0`.
+
+---
+
 ## v2.3.3 verification (Utility-Confirmed Hebbian GraphRAG Traversal Hardening & Lean 4 `#73` Signal Gate)
 
 Verified 2026-12-16 on macOS across the full 4-layer verification pyramid, live Lean 4 kernel builds, TLA+ TLC model checking, Zero-Mock Stranger CLI E2E, Gate 5B literal `install.py --upgrade` + live CLI Hebbian smoke test + live writable Browser QA, and three-round Cold Independent Read-Only `@verifier` audits:

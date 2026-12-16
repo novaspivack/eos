@@ -1,7 +1,7 @@
 ---
 id: EPIC_040_ADP
 title: "Progressive Adoption Assessment: Light Path vs. Full/Advanced Path"
-status: active
+status: complete
 scope: "Assessment epic (analysis and design cards first; no implementation until approved): audit README, QUICKSTART, eos init, CLI, and Dashboard to make the Light Path effortless upfront, document the opt-in Full/Advanced Path + 1-command upgrade, and design unobtrusive just-in-time feature discovery (v1.11.0)."
 supersedes: []
 superseded_by: []

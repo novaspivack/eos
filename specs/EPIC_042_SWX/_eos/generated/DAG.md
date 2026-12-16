@@ -4,29 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane intake
-
-#### Stream (no stream)
-
-- [S1-09](../work/S1-09.md) — Feature request: provenance coverage metric (share of outputs linked to sources)
-
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Add epic.py find --since/--touched-today and eos today activity shortcut
-- [S1-02](../work/S1-02.md) — Hold or flag wake-on-release during in-progress rebase/merge and document eos service supervision
-- [S1-03](../work/S1-03.md) — Add intent-vs-wreckage provenance block and keep/discard mark to dirty reclaim snapshots
-- [S1-04](../work/S1-04.md) — Support post-merge integration re-verification, card reads_paths contracts, and opt-in stale --rerun
-- [S1-05](../work/S1-05.md) — Add opt-in Copy-on-Write worktree seeding (APFS cp -c / XFS-btrfs --reflink=auto)
-- [S1-06](../work/S1-06.md) — Add additive shared hub-file declarations and pluggable merge-driver hook interface
-- [S1-07](../work/S1-07.md) — Tag and weight shared memory & decision entries by author and verification provenance in eos recall
-- [S1-08](../work/S1-08.md) — Elevate cross-model checker discoverability in eos init, doctor, and README
-- [S1-10](../work/S1-10.md) — Ship zero-core-dependency Agent Framework Interop Pack (LangGraph, CrewAI, Google ADK, OpenAI Agents SDK)
-- [S1-11](../work/S1-11.md) — Ship Local Docker/Colima Devcontainer QA Sandbox Harness and Generic Deploy-Preview Receipt Hooks
-- [BUG-01](../work/BUG-01.md) — Widen idle_timeout_seconds timing margin in test_watchdog_idle_stdout_stall_and_worktree_mtime_crosscheck for xdist CI load
-- [BUG-02](../work/BUG-02.md) — Relax macOS xdist wall-clock ceiling in test_advanced_test_lab.py (150s -> 240s)
-- [BUG-03](../work/BUG-03.md) — Filter status-only and meta-pending bullets from mechanical follow-on harvester in cns_followon.py
+_None._
 
 ## In progress
 
@@ -42,34 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-1 cards: S1-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Add epic.py find --since/--touched-today and eos today acti…"]:::todo
-    S1_02["S1-02 · Hold or flag wake-on-release during in-progress rebase/merg…"]:::todo
-    S1_03["S1-03 · Add intent-vs-wreckage provenance block and keep/discard ma…"]:::todo
-    S1_09["S1-09 · Feature request: provenance coverage metric (share of outpu…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S1_04["S1-04 · Support post-merge integration re-verification, card reads_…"]:::todo
-    S1_05["S1-05 · Add opt-in Copy-on-Write worktree seeding (APFS cp -c / XFS…"]:::todo
-    S1_06["S1-06 · Add additive shared hub-file declarations and pluggable mer…"]:::todo
-    S1_07["S1-07 · Tag and weight shared memory & decision entries by author a…"]:::todo
-    S1_08["S1-08 · Elevate cross-model checker discoverability in eos init, do…"]:::todo
-    S1_10["S1-10 · Ship zero-core-dependency Agent Framework Interop Pack (Lan…"]:::todo
-    S1_11["S1-11 · Ship Local Docker/Colima Devcontainer QA Sandbox Harness an…"]:::todo
-  end
-  subgraph stage_BUG [BUG]
-    BUG_01["BUG-01 · Widen idle_timeout_seconds timing margin in test_watchdog_i…"]:::todo
-    BUG_02["BUG-02 · Relax macOS xdist wall-clock ceiling in test_advanced_test_…"]:::todo
-    BUG_03["BUG-03 · Filter status-only and meta-pending bullets from mechanical…"]:::todo
-  end
-```
+_No open cards._
