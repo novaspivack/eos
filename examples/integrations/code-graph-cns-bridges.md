@@ -105,7 +105,7 @@ from mcp.client.stdio import stdio_client
 async def fetch_eos_graph_context(repo_path: str) -> dict[str, object]:
     """Read privacy-filtered SwarmCNS decisions, scope, and proof packets for a LangGraph node."""
     params = StdioServerParameters(
-        command="eos",
+        command="cns",
         args=["--repo", repo_path, "mcp", "serve", "--profile", "readonly", "--agent", "langgraph-reader"],
     )
     async with stdio_client(params) as (read, write):

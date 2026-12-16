@@ -137,7 +137,7 @@ def test_docs_autonomy_ladder_runbook8_and_assistant_sync(tmp_path: Path) -> Non
 
     for doc in (faq, arch, hb_ap, hb_apl):
         assert "/cns-autopilot" in doc
-        assert "cns_autopilot_report" in doc or "41/41/2/20/82/84" in doc
+        assert "cns_autopilot_report" in doc or "42/42/2/20/83/85" in doc
     assert "/cns-autopilot" in hb_ide
     assert "84" in hb_ide and "18" in hb_ide and "17" in hb_ide
     assert "Zero-Tax" in hb_wf or "Orchestration" in hb_wf
@@ -156,7 +156,7 @@ def test_docs_autonomy_ladder_runbook8_and_assistant_sync(tmp_path: Path) -> Non
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
     for query, expected_tokens in (
         ("How do I use /cns-autopilot and cns autopilot report?", ["/cns-autopilot", "cns_autopilot_report", "Modules -> Autopilot", "Tier 3"]),
-        ("How do the core MCP profile and cns-mcp profiles work?", ["41/41/2/20/82/84"]),
+        ("How do the core MCP profile and cns-mcp profiles work?", ["42/42/2/20/83/85"]),
         ("Explain the 4-tier escalation matrix and Status Digest", ["Tier 1", "Tier 3", "Stop-and-Ask", "AUTOPILOT_STATUS.md"]),
         ("What are the Autonomy Levels 0-5?", ["Levels 0–5", "Autopilot Canary"]),
     ):

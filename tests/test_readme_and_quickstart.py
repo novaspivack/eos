@@ -314,7 +314,7 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "ReviewStatusGateMatrix.lean",
         "NextBatchPolicyGateMatrix.lean",
         "CnsChainFollowOnLifecycle.tla",
-        "73 Lean 4 modules with `638` public theorems",
+        "77 Lean 4 modules with `674` public theorems",
         "scripts/run_tlc.py",
         "scripts/export_cns_tables_to_lean.py",
         "scripts/check_cns_invariants.py",
@@ -576,7 +576,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "docs/CLI_REFERENCE.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in cns_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 41
+    assert len(read_tools) == 42
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"docs/CLI_REFERENCE.md readonly table missing MCP tool {tool_name!r}"
 

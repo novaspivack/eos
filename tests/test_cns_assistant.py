@@ -26,7 +26,7 @@ def _git(repo: Path, *args: str) -> None:
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
     """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.3 capabilities."""
-    assert CNS_VERSION == "2.3.3"
+    assert CNS_VERSION == "2.4.0"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,7 +46,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "73 Lean 4 modules with `638` public theorems",
+        "77 Lean 4 modules with `674` public theorems",
         "AmbientConflictGateMatrix.lean",
         "OpenApiCallGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
@@ -75,7 +75,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "cns_followon_resolve",
         "cns_strategy_digest",
         "cns_next_batch",
-        "41/41/2/20/82/84",
+        "42/42/2/20/83/85",
         "cns next",
         "cns review",
         "framework/cns_review.py",
@@ -122,7 +122,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,634",
+        "2,673",
         "cns_followon_harvest.py",
         "execution_state",
         "release --followon",
@@ -322,9 +322,12 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`41` readonly / `41` owner_readonly / `2` inbox_only / `20` core / `82` cos / `84` full",
-        "73 Lean 4",
-        "638",
+        "`42` readonly / `42` owner_readonly / `2` inbox_only / `20` core / `83` cos / `85` full",
+        "77 Lean 4",
+        "674",
+        "PreflightCoherenceGateMatrix.lean",
+        "DevcontainerQaGateMatrix.lean",
+        "cns_preflight_check",
         "HebbianSignalGateMatrix.lean",
         "Utility-Confirmed Hebbian GraphRAG Traversal Hardening",
         "13 TLA+",
@@ -362,7 +365,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "cns_yaml_fallback.py",
-        "2,634",
+        "2,673",
         "cns_followon_harvest.py",
         "execution_state",
         "release --followon",
@@ -587,7 +590,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "41/41/2/20/82/84", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "42/42/2/20/83/85", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
 
     res_housekeep = cns_control.handle_chat_message(
@@ -602,7 +605,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "576",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "41/41/2/20/82/84",
+        "42/42/2/20/83/85",
     ):
         assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"
 

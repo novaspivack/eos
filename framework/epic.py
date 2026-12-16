@@ -17217,6 +17217,10 @@ class _EosArgumentParser(argparse.ArgumentParser):
                 ns, extras = super().parse_known_args(before, namespace)
                 ns.verify_cmd = raw[sep + 1 :]
                 return ns, extras
+            if subcmd == "qa-gate" and "devcontainer" in before:
+                ns, extras = super().parse_known_args(before, namespace)
+                ns.qa_cmd = raw[sep + 1 :]
+                return ns, extras
         return super().parse_known_args(raw, namespace)
 
 

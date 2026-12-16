@@ -39,6 +39,8 @@ python3 scripts/install_plugin.py --target all --upgrade
 | Guide | Covered Runtimes & Features |
 | :--- | :--- |
 | **[The Harness / Ghost Bot & ACP Editors](the-harness-and-acp.md)** | `EvolvingLMMs-Lab/the-harness`, Ghost Bot, and Zed ACP acting on SwarmCNS MCP with typed `effect_class` and `outcome_state`. |
+| **[Agent Framework Interop Pack](agent-frameworks/README.md)** | Zero-core-dependency adapters for **LangGraph**, **CrewAI**, **Google ADK**, and **OpenAI Agents SDK** via `cns-mcp` (`2025-06-18`) and Autopilot worktree runners. |
+| **[Local Docker/Colima Devcontainer QA Harness](devcontainer-qa/README.md)** | Ephemeral isolated Devcontainer QA sandbox harness (`cns qa-gate devcontainer`) plus generic deploy-preview and rollback receipt hooks. |
 | **[Factory Droid & Google Jules](factory-and-jules.md)** | Generic `stdio` MCP (`--client generic`), `AGENTS.md`, `epic.py verify`, and `epic.py check-pr` GitHub PR Proof Gates. |
 | **[Cognition Devin Integration](devin-cns-integration.md)** | Devin `AGENTS.md`, Pre-Tool/Pre-Push hooks, and explicit `--acus` FinOps usage tracking. |
 | **[OpenHands & OpenHands Cloud](openhands-cns-integration.md)** | Kernel-verified container detection (`openhands-cloud`), `--client generic` MCP, and multi-VM Git-ref sync. |

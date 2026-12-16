@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-CNS_VERSION = "2.3.3"
+CNS_VERSION = "2.4.0"
 EOS_VERSION = CNS_VERSION
 
 CNS_WHATS_NEW: dict[str, Any] = {
     "version": CNS_VERSION,
-    "headline": "Utility-Confirmed Hebbian GraphRAG Traversal Hardening & Lean 4 #73 Signal Gate",
+    "headline": "Two-Tier Preflight Gate, Light-vs-Full Adoption, Swarm Scale & Provenance, Agent Framework Interop & Devcontainer QA",
     "highlights": [
-        "Stops GraphRAG echo-chamber self-reinforcement: query-time Hebbian boosts now apply only to directly matched anchor-to-anchor co-activations.",
-        "Adds a 15-minute privacy-partitioned recall exposure window confirmed when cards, specs, or decisions are actually opened (CLI, MCP, Dashboard) or cited on release.",
-        "Eliminates internal anchor-only caller noise and formally verifies the 64-state traversal signal gate in Lean 4 (#73, 73 modules / 638 public theorems, 0 sorry).",
+        "Two-Tier Batch & Cross-Epic Preflight Coherence Gate (`cns preflight` + MCP `cns_preflight_check`, <200ms Tier 1 Light default ON, Tier 2 Deep opt-in, deterministic `preflight_ok:<sha>` receipts, and 14-locale Dashboard Settings controls).",
+        "Light-vs-Full Adoption & Ergonomics (`cns init --profile light|full`, reversible `cns upgrade-profile`, quiet dismissible JIT hints + cross-model discoverability, `cns today` / `find --since`, output provenance coverage + unlinked-tail report, `reads_paths` + opt-in `stale --rerun`, CoW worktree seeding, shared additive hub paths, and reclaim snapshot provenance + Keep/Discard UI).",
+        "Zero-dependency Agent Framework Interop Pack (LangGraph, CrewAI, Google ADK, OpenAI Agents SDK), Local Docker/Colima Devcontainer QA Sandbox Harness + generic deploy-preview/rollback receipt hooks, and 4 new Lean 4 formal proofs (#74-#77, 77 modules, 0 sorry).",
     ],
     "release_url": f"https://github.com/swarmcns/swarmcns/releases/tag/v{CNS_VERSION}",
 }

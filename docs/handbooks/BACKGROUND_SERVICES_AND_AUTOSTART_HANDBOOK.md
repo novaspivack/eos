@@ -261,6 +261,7 @@ Every background service redirects stdout and stderr to gitignored local log fil
 - **Linux services stop after SSH logout:** Run `loginctl enable-linger "$USER"` so `systemd --user` stays alive across logouts.
 - **Port conflict on Dashboard (`8765`) or MCP HTTP (`8766`):** Re-install with `--port 8775 --mcp-port 8776`.
 - **Clean removal:** Always use `cns service uninstall` rather than deleting files manually so OS supervisors unload cleanly.
+- **Supervising `$0` wake-on-release watchers (`cns board watch --wake-on-release`, `cns wait-card`):** Run long-lived wake watchers inside a supervised `cns service` unit (`launchd` / `systemd --user`) so they survive terminal closure. Both `cns board watch --wake-on-release` and `cns wait-card` inspect the caller's worktree Git dir (`rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `BISECT_LOG`) before emitting exit `14` / `0`, holding wakeups automatically until an in-progress rebase, merge, or cherry-pick finishes (`--ignore-git-op` to override).
 
 ### Sleep, Shutdown & Reboot Behavior Matrix
 
