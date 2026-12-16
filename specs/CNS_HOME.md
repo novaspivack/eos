@@ -23,7 +23,7 @@ _Shipped across `v2.1.0` – `v2.4.0` (green CI, published on GitHub Releases, f
 - **`specs/EPIC_038_APL`** ([EPIC.md](EPIC_038_APL/_eos/EPIC.md), `8/8` done, `status: complete` — shipped in **`v2.1.0`**) — Shippable 7+1 Advanced Test Lab & 20–50 Agent Swarm Scale Simulation & Chaos Harness (`examples/advanced-test-lab/`: `8/8` suites / `36/36` checks at `$0`, 20-agent & 50-agent chaos scale benchmarks with `0` double-claims/corrupted cards/lost messages).
 
 _Next planned waves:_
-- **All active public epics completed (`v2.4.0`).** Queue new work via `cns new` or promote from `specs/INCOMPLETE/DEFERRED/`.
+- **`specs/EPIC_050_UWD`** ([EPIC.md](EPIC_050_UWD/_cns/EPIC.md), [050_000_UWD_MASTER_ORCHESTRATION.md](EPIC_050_UWD/050_000_UWD_MASTER_ORCHESTRATION.md), `0/4` done, `planned`) — **Opt-In 3-Layer Upstream Ecosystem Drift Radar** (`upstream_watch.enabled: false` default OFF; `$0` deterministic release/protocol drift poller `cns_upstream.py` + `cns upstream init|check|ack|status` + read-only MCP `cns_upstream_status` keeping `core=20` + Lean 4 `#78`; strict consuming-repo guard forbidding user repos from targeting SwarmCNS core `cns/`/`eos/` files; reusable weekly isolated Live-SDK Canary template + SwarmCNS maintainer dogfood watch over our own 15+ IDEs, Agent SDKs & MCP).
 
 ## Completed Roadmap Epics
 
