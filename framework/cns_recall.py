@@ -46,6 +46,7 @@ import sys
 import time
 from typing import Any, Iterator
 import urllib.parse
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -106,11 +107,37 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import streams as streams_mod
 
+try:
+    import cns_worktree
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import cns_worktree  # type: ignore[no-redef]
+    except ImportError:
+        cns_worktree = None  # type: ignore[assignment]
 
+
+_ET_TZ = ZoneInfo("America/New_York")
 SCHEMA_VERSION = 2
 RECALL_SCHEMA_VERSION = SCHEMA_VERSION
 CONTEXTUAL_CHUNK_HEADER_VERSION = "1"
 REVIEW_STATUS_SCHEMA_MARKER = "1"
+PROVENANCE_TIER_SCHEMA_MARKER = "1"
+PROVENANCE_TIERS: tuple[str, ...] = (
+    "verified_by_receipt",
+    "human_reviewed",
+    "unverified_claim",
+    "draft_note",
+)
+PROVENANCE_TIER_MULTIPLIERS: dict[str, float] = {
+    "verified_by_receipt": 1.25,
+    "verified_by_receipt_reviewed": 1.30,
+    "human_reviewed": 1.15,
+    "unverified_claim": 1.0,
+    "draft_note": 0.75,
+}
+_SHA256_HEX_RE = re.compile(r"^(?:sha256:)?([0-9a-fA-F]{64})$")
+_VERIFY_RECEIPT_NAME_RE = re.compile(r"(?:^|/)verify-[^/]+\.log$", re.IGNORECASE)
+_SINCE_REL_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw])\s*$", re.IGNORECASE)
 DEFAULT_HALF_LIFE_DAYS = 45.0
 DEFAULT_DECAY_FLOOR: float = 0.20
 DEFAULT_HEBBIAN_HALF_LIFE_DAYS: float = 90.0
@@ -533,6 +560,11 @@ def _docs_has_review_columns(conn: sqlite3.Connection) -> bool:
     return {"review_status", "reviewed_by", "reviewed_at"}.issubset(cols)
 
 
+def _docs_has_provenance_columns(conn: sqlite3.Connection) -> bool:
+    cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(docs)").fetchall()}
+    return {"author", "provenance_tier", "has_receipt", "receipt_sha_valid"}.issubset(cols)
+
+
 def _ensure_docs_review_columns(conn: sqlite3.Connection) -> bool:
     """Add review_status provenance columns to existing ``docs`` tables via ``ALTER TABLE``."""
     cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(docs)").fetchall()}
@@ -541,6 +573,22 @@ def _ensure_docs_review_columns(conn: sqlite3.Connection) -> bool:
         ("review_status", "TEXT NOT NULL DEFAULT 'unreviewed'"),
         ("reviewed_by", "TEXT NOT NULL DEFAULT ''"),
         ("reviewed_at", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE docs ADD COLUMN {col_name} {col_ddl}")
+            added = True
+    return added
+
+
+def _ensure_docs_provenance_columns(conn: sqlite3.Connection) -> bool:
+    """Add v2.4.0 author and provenance_tier columns to existing ``docs`` tables via ``ALTER TABLE``."""
+    cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(docs)").fetchall()}
+    added = False
+    for col_name, col_ddl in (
+        ("author", "TEXT NOT NULL DEFAULT ''"),
+        ("provenance_tier", "TEXT NOT NULL DEFAULT 'unverified_claim'"),
+        ("has_receipt", "INTEGER NOT NULL DEFAULT 0"),
+        ("receipt_sha_valid", "INTEGER NOT NULL DEFAULT 0"),
     ):
         if col_name not in cols:
             conn.execute(f"ALTER TABLE docs ADD COLUMN {col_name} {col_ddl}")
@@ -558,7 +606,14 @@ def _db_needs_migration(conn: sqlite3.Connection) -> bool:
     required = {"doc_chunks", "doc_chunks_private", "idx_edges_src", "idx_edges_dst"}
     if not required.issubset(objs):
         return True
-    return not _docs_has_review_columns(conn)
+    if not _docs_has_review_columns(conn) or not _docs_has_provenance_columns(conn):
+        return True
+    if "recall_meta" not in objs:
+        return True
+    prov_row = conn.execute(
+        "SELECT value FROM recall_meta WHERE key = 'provenance_tier_v'"
+    ).fetchone()
+    return prov_row is None or str(prov_row[0]) != PROVENANCE_TIER_SCHEMA_MARKER
 
 
 def _drop_recall_tables_for_migration(conn: sqlite3.Connection) -> None:
@@ -651,7 +706,11 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
             tokens_meta TEXT NOT NULL,
             review_status TEXT NOT NULL DEFAULT 'unreviewed',
             reviewed_by TEXT NOT NULL DEFAULT '',
-            reviewed_at TEXT NOT NULL DEFAULT ''
+            reviewed_at TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            provenance_tier TEXT NOT NULL DEFAULT 'unverified_claim',
+            has_receipt INTEGER NOT NULL DEFAULT 0,
+            receipt_sha_valid INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS doc_meta (
@@ -740,6 +799,7 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
         """
     )
     _ensure_docs_review_columns(conn)
+    _ensure_docs_provenance_columns(conn)
     chunk_mode = _create_chunk_tables(conn)
     conn.execute(
         "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
@@ -856,6 +916,331 @@ def _parse_epoch(raw: Any, *, fallback_epoch: float) -> float:
         except ValueError:
             continue
     return fallback_epoch
+
+
+def midnight_et_epoch(*, now_epoch: float | None = None) -> float:
+    """Return the Unix epoch of midnight (00:00:00) today in ``America/New_York``."""
+    now_ts = time.time() if now_epoch is None else float(now_epoch)
+    dt_et = datetime.fromtimestamp(now_ts, tz=_ET_TZ)
+    return datetime(dt_et.year, dt_et.month, dt_et.day, 0, 0, 0, tzinfo=_ET_TZ).timestamp()
+
+
+def parse_since_cutoff_epoch(since: str, *, now_epoch: float | None = None) -> float:
+    """Parse ``<N><s|m|h|d|w>``, ``YYYY-MM-DD``, or ``ISO8601`` into a Unix cutoff epoch."""
+    raw = str(since or "").strip()
+    if not raw:
+        raise ValueError("since filter cannot be empty")
+    now_ts = time.time() if now_epoch is None else float(now_epoch)
+    m_rel = _SINCE_REL_RE.fullmatch(raw)
+    if m_rel:
+        amount = float(m_rel.group(1))
+        unit = m_rel.group(2).lower()
+        mult = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0, "w": 604800.0}[unit]
+        return now_ts - amount * mult
+
+    tz_match = re.search(r"\s+(ET|EST|EDT|UTC)$", raw, flags=re.IGNORECASE)
+    tz_tag = tz_match.group(1).upper() if tz_match else ""
+    s_norm = raw[: tz_match.start()].strip() if tz_match else raw
+    if s_norm.endswith("Z"):
+        s_norm = s_norm[:-1] + "+00:00"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s_norm):
+        try:
+            d = datetime.strptime(s_norm, "%Y-%m-%d")
+            return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=_ET_TZ).timestamp()
+        except ValueError as exc:
+            raise ValueError(f"invalid since date {since!r}") from exc
+    try:
+        dt = datetime.fromisoformat(s_norm)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc if tz_tag == "UTC" else _ET_TZ)
+        return dt.timestamp()
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            dt = datetime.strptime(s_norm, fmt)
+            dt = dt.replace(tzinfo=timezone.utc if tz_tag == "UTC" else _ET_TZ)
+            return dt.timestamp()
+        except ValueError:
+            continue
+    raise ValueError(
+        f"invalid since filter {since!r}; use <N><m|h|d|w>, YYYY-MM-DD, or ISO8601"
+    )
+
+
+def _parse_card_updated_epoch(card: Any) -> float:
+    """Parse card frontmatter timestamp (0.0 when absent so SQLite falls back to mtime)."""
+    upd_raw = str(card.opt("updated") or "").strip()
+    upd_ep = _parse_epoch_et_aware(upd_raw, fallback=0.0) if upd_raw else 0.0
+    if upd_ep > 0.0 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", upd_raw):
+        upd_date = datetime.fromtimestamp(upd_ep, tz=_ET_TZ).date()
+        for alt_key in ("completed", "claimed_at", "started"):
+            alt_raw = str(card.opt(alt_key) or "").strip()
+            if not alt_raw:
+                continue
+            alt_ep = _parse_epoch_et_aware(alt_raw, fallback=0.0)
+            if alt_ep > upd_ep and datetime.fromtimestamp(alt_ep, tz=_ET_TZ).date() == upd_date:
+                upd_ep = alt_ep
+        return upd_ep
+    if upd_ep > 0.0:
+        return upd_ep
+    for key in ("completed", "claimed_at", "started", "created"):
+        raw_val = str(card.opt(key) or "").strip()
+        if raw_val:
+            ep = _parse_epoch_et_aware(raw_val, fallback=0.0)
+            if ep > 0.0:
+                return ep
+    return 0.0
+
+
+def _parse_epoch_et_aware(raw: Any, *, fallback: float = 0.0) -> float:
+    s = str(raw or "").strip().strip("*_`")
+    if not s:
+        return fallback
+    tz_match = re.search(r"\s+(ET|EST|EDT|UTC)$", s, flags=re.IGNORECASE)
+    tz_tag = tz_match.group(1).upper() if tz_match else ""
+    s_norm = s[: tz_match.start()].strip() if tz_match else s
+    if s_norm.endswith("Z"):
+        s_norm = s_norm[:-1] + "+00:00"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s_norm):
+        try:
+            d = datetime.strptime(s_norm, "%Y-%m-%d")
+            return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=_ET_TZ).timestamp()
+        except ValueError:
+            return fallback
+    for candidate in (s_norm, s_norm[:19], s_norm[:16]):
+        if not candidate:
+            continue
+        try:
+            dt = datetime.fromisoformat(candidate)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc if tz_tag == "UTC" else _ET_TZ)
+            return dt.timestamp()
+        except ValueError:
+            pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            dt = datetime.strptime(s_norm[:19], fmt)
+            dt = dt.replace(tzinfo=timezone.utc if tz_tag == "UTC" else _ET_TZ)
+            return dt.timestamp()
+        except ValueError:
+            continue
+    return fallback
+
+
+def _norm_sha256_prefixed(raw: Any) -> str:
+    s = str(raw or "").strip()
+    m = _SHA256_HEX_RE.fullmatch(s)
+    return f"sha256:{m.group(1).lower()}" if m else ""
+
+
+def _hash_regular_file_sha256_prefixed(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return f"sha256:{h.hexdigest()}"
+
+
+def _load_verify_receipts_mirror_for_recall(
+    repo_root: Path,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """Safely load ``.cns-local/verify_receipts.jsonl`` (or ``.eos-local/...``) without following symlinks."""
+    by_sha: dict[str, list[dict[str, Any]]] = {}
+    by_uid: dict[str, list[dict[str, Any]]] = {}
+    roots: list[Path] = [repo_root]
+    if cns_worktree is not None:
+        try:
+            prim = Path(cns_worktree.resolve_primary_repo_root(repo_root))
+            if prim != repo_root:
+                roots.append(prim)
+        except Exception:  # noqa: BLE001
+            pass
+
+    seen_files: set[Path] = set()
+    for base_root in roots:
+        for dir_name in (".cns-local", ".eos-local"):
+            ldir = base_root / dir_name
+            if not ldir.exists() or os.path.islink(str(ldir)) or ldir.is_symlink() or not ldir.is_dir():
+                continue
+            mirror_path = ldir / "verify_receipts.jsonl"
+            if not mirror_path.exists() or os.path.islink(str(mirror_path)) or mirror_path.is_symlink() or not mirror_path.is_file():
+                continue
+            try:
+                _assert_no_symlink_or_escape(mirror_path, boundary_root=base_root, label="verify_receipts.jsonl")
+                res_m = Path(os.path.realpath(str(mirror_path)))
+            except (OSError, RecallSecurityError):
+                continue
+            if res_m in seen_files:
+                continue
+            seen_files.add(res_m)
+            try:
+                raw_lines = res_m.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for ln in raw_lines:
+                s = ln.strip()
+                if not s:
+                    continue
+                try:
+                    row = json.loads(s)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                sha = _norm_sha256_prefixed(row.get("receipt_sha256"))
+                if not sha:
+                    continue
+                norm_row = dict(row)
+                norm_row["receipt_sha256"] = sha
+                by_sha.setdefault(sha, []).append(norm_row)
+                uid = str(norm_row.get("card_uid") or "").strip()
+                if uid:
+                    by_uid.setdefault(uid, []).append(norm_row)
+    return by_sha, by_uid
+
+
+def provenance_tier_multiplier(provenance_tier: Any, review_status: Any = "unreviewed") -> float:
+    """Return deterministic recall ranking multiplier for ``provenance_tier`` + ``review_status``."""
+    tier = str(provenance_tier or "").strip().lower()
+    rs = str(review_status or "").strip().lower()
+    if tier == "verified_by_receipt":
+        return 1.30 if rs == "reviewed" else 1.25
+    if tier == "human_reviewed":
+        return 1.15
+    if tier == "draft_note":
+        return 0.75
+    if tier == "unverified_claim":
+        return 1.0
+    return cns_review.provenance_ranking_multiplier(rs)
+
+
+def _resolve_receipt_file_safe(root: Path, ep_root: Path | None, raw_ref: str) -> Path | None:
+    clean = cns_board.normalize_owned_path(str(raw_ref or "").strip())
+    if not clean or ".." in clean.split("/") or clean.startswith("/"):
+        return None
+    real_root = Path(os.path.realpath(str(root)))
+    cands: list[Path] = []
+    if ep_root is not None:
+        cands.extend([ep_root / clean, ep_root / "evidence" / clean])
+    cands.append(root / clean)
+    for cand in cands:
+        try:
+            if not cand.exists() or os.path.islink(str(cand)) or cand.is_symlink() or not cand.is_file():
+                continue
+            _assert_no_symlink_or_escape(cand, boundary_root=root, label=cand.name)
+            res = Path(os.path.realpath(str(cand)))
+            if res.is_relative_to(real_root):
+                return res
+        except (OSError, RecallSecurityError):
+            continue
+    return None
+
+
+def derive_provenance_tier(
+    *,
+    meta: dict[str, Any] | None,
+    review_status: str,
+    mirror_by_sha: dict[str, Any],
+    mirror_by_uid: dict[str, list[dict[str, Any]]],
+    uid: str,
+    epic_id: str,
+    card_id: str,
+    root: Path,
+    ep_root: Path | None = None,
+) -> dict[str, Any]:
+    """Derive ``provenance_tier`` strictly from structured ``evidence_hashes`` + ``verify_receipts.jsonl`` + ``review_status``."""
+    m = meta if isinstance(meta, dict) else {}
+    rs = str(review_status or "unreviewed").strip().lower()
+    if rs not in cns_review.VALID_REVIEW_STATUSES:
+        rs = "unreviewed"
+
+    ev_hashes_raw = m.get("evidence_hashes")
+    ev_hashes: dict[str, str] = {}
+    if isinstance(ev_hashes_raw, dict):
+        for k, v in ev_hashes_raw.items():
+            norm_sha = _norm_sha256_prefixed(v)
+            if k is not None and norm_sha:
+                ev_hashes[cns_board.normalize_owned_path(str(k).strip())] = norm_sha
+
+    raw_ev = m.get("evidence")
+    ev_list = [str(x).strip() for x in raw_ev] if isinstance(raw_ev, list) else []
+
+    has_receipt = bool(
+        any(_VERIFY_RECEIPT_NAME_RE.search(k) for k in ev_hashes)
+        or any(_VERIFY_RECEIPT_NAME_RE.search(e) for e in ev_list)
+        or bool(mirror_by_uid.get(uid))
+    )
+    receipt_sha_valid = False
+
+    for ref_key, expected_sha in ev_hashes.items():
+        raw_entry = mirror_by_sha.get(expected_sha)
+        if raw_entry is None:
+            continue
+        cand_rows = raw_entry if isinstance(raw_entry, list) else [raw_entry]
+        for mrow in cand_rows:
+            if not isinstance(mrow, dict):
+                continue
+            m_uid = str(mrow.get("card_uid") or "").strip()
+            m_cid = str(mrow.get("card_id") or "").strip()
+            m_epic = str(mrow.get("epic") or "").strip()
+            uid_ok = (m_uid == uid) if m_uid else (m_cid == card_id and (not m_epic or m_epic == epic_id))
+            if not uid_ok:
+                continue
+            m_status = str(mrow.get("status") or "").strip().upper()
+            if m_status != "PASS":
+                continue
+            if mrow.get("exit_code") is not None:
+                try:
+                    if int(mrow["exit_code"]) != 0:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+            # Verify on-disk receipt file digest if the receipt file is present on disk
+            disk_path = _resolve_receipt_file_safe(root, ep_root, ref_key)
+            if disk_path is None and mrow.get("receipt_path"):
+                disk_path = _resolve_receipt_file_safe(root, ep_root, str(mrow["receipt_path"]))
+            if disk_path is not None:
+                try:
+                    if _hash_regular_file_sha256_prefixed(disk_path) != expected_sha:
+                        continue
+                except OSError:
+                    continue
+            receipt_sha_valid = True
+            has_receipt = True
+            break
+        if receipt_sha_valid:
+            break
+
+    if rs == "draft":
+        tier = "draft_note"
+    elif receipt_sha_valid:
+        tier = "verified_by_receipt"
+    elif rs == "reviewed":
+        tier = "human_reviewed"
+    else:
+        tier = "unverified_claim"
+
+    mult = provenance_tier_multiplier(tier, rs)
+    return {
+        "provenance_tier": tier,
+        "provenance_tag": tier,
+        "provenance_multiplier": mult,
+        "has_receipt": has_receipt,
+        "receipt_sha_valid": receipt_sha_valid,
+    }
+
+
+def _card_acceptance_present(card: Any) -> bool:
+    """Return True when the card has a non-empty, non-placeholder ``## Acceptance`` section."""
+    acc_raw = epic_mod.section_text(card.body or "", "Acceptance") or ""
+    ph = getattr(epic_mod, "PLACEHOLDER_ACCEPTANCE", "<What 'done' means for this card, checkably.>")
+    acc_clean = acc_raw.replace(ph, "").strip()
+    for ln in acc_clean.splitlines():
+        item = ln.lstrip("-* ").strip()
+        if item and not (item.startswith("<") and item.endswith(">")):
+            return True
+    return False
 
 
 def _is_forbidden_recall_rel(rel_path: str, *, allow_private_stream_md: bool = True) -> bool:
@@ -1380,6 +1765,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     verified_dirs: set[Path] = set()
     policy, priv_names, priv_rels, priv_dirs, all_streams = _collect_private_scope(root)
     epics = _discover_all_epics(root)
+    mirror_by_sha, mirror_by_uid = _load_verify_receipts_mirror_for_recall(root)
 
     docs_by_id: dict[str, dict[str, Any]] = {}
     card_lookup: dict[tuple[str, str], str] = {}
@@ -1521,8 +1907,20 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             card_reviewed_at = (
                 str(card.opt("reviewed_at") or "").strip() if card_review_status == "reviewed" else ""
             )
+            card_author = str(card.opt("author") or card.opt("created_by") or card.opt("owner") or "").strip()
+            card_prov = derive_provenance_tier(
+                meta=card.meta,
+                review_status=card_review_status,
+                mirror_by_sha=mirror_by_sha,
+                mirror_by_uid=mirror_by_uid,
+                uid=f"{epic_id}/{card.id}",
+                epic_id=epic_id,
+                card_id=card.id,
+                root=root,
+                ep_root=ep.root,
+            )
             meta_dict = {
-                "author": str(card.opt("created_by") or card.opt("owner") or "").strip(),
+                "author": card_author,
                 "stream": str(card.opt("stream") or "").strip(),
                 "tags": tags,
                 "stage": card.stage,
@@ -1542,6 +1940,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 "review_status": card_review_status,
                 "reviewed_by": card_reviewed_by,
                 "reviewed_at": card_reviewed_at,
+                "provenance_tier": card_prov["provenance_tier"],
+                "has_receipt": card_prov["has_receipt"],
+                "receipt_sha_valid": card_prov["receipt_sha_valid"],
             }
             docs_by_id[doc_id] = {
                 "doc_id": doc_id,
@@ -1562,6 +1963,10 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 "review_status": card_review_status,
                 "reviewed_by": card_reviewed_by,
                 "reviewed_at": card_reviewed_at,
+                "author": card_author,
+                "provenance_tier": card_prov["provenance_tier"],
+                "has_receipt": 1 if card_prov["has_receipt"] else 0,
+                "receipt_sha_valid": 1 if card_prov["receipt_sha_valid"] else 0,
                 "meta_dict": meta_dict,
             }
             card_lookup[(epic_id, card.id)] = doc_id
@@ -1657,6 +2062,11 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 )
                 dec_reviewed_by = dec_rev_by_raw if dec_review_status == "reviewed" else ""
                 dec_reviewed_at = dec_rev_at_raw if dec_review_status == "reviewed" else ""
+                dec_prov_tier = (
+                    "draft_note"
+                    if dec_review_status == "draft"
+                    else ("human_reviewed" if dec_review_status == "reviewed" else "unverified_claim")
+                )
                 meta_dict = {
                     "author": author,
                     "stream": dec.field_norm("stream").strip(),
@@ -1666,6 +2076,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                     "review_status": dec_review_status,
                     "reviewed_by": dec_reviewed_by,
                     "reviewed_at": dec_reviewed_at,
+                    "provenance_tier": dec_prov_tier,
+                    "has_receipt": False,
+                    "receipt_sha_valid": False,
                 }
                 docs_by_id[doc_id] = {
                     "doc_id": doc_id,
@@ -1686,6 +2099,10 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                     "review_status": dec_review_status,
                     "reviewed_by": dec_reviewed_by,
                     "reviewed_at": dec_reviewed_at,
+                    "author": author,
+                    "provenance_tier": dec_prov_tier,
+                    "has_receipt": 0,
+                    "receipt_sha_valid": 0,
                     "meta_dict": meta_dict,
                 }
                 decision_lookup[(epic_id, dec.id)] = doc_id
@@ -1813,6 +2230,16 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
         md_reviewed_at = (
             str(fm_meta.get("reviewed_at") or "").strip() if md_review_status == "reviewed" else ""
         )
+        md_prov = derive_provenance_tier(
+            meta=fm_meta,
+            review_status=md_review_status,
+            mirror_by_sha=mirror_by_sha,
+            mirror_by_uid=mirror_by_uid,
+            uid=f"{owning_epic}/{path.stem}" if owning_epic else path.stem,
+            epic_id=owning_epic,
+            card_id=path.stem,
+            root=root,
+        )
         meta_dict = {
             "author": author,
             "stream": str(fm_meta.get("stream") or "").strip(),
@@ -1823,6 +2250,9 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             "review_status": md_review_status,
             "reviewed_by": md_reviewed_by,
             "reviewed_at": md_reviewed_at,
+            "provenance_tier": md_prov["provenance_tier"],
+            "has_receipt": md_prov["has_receipt"],
+            "receipt_sha_valid": md_prov["receipt_sha_valid"],
             **md_rels,
         }
         meta_tokens = " ".join(
@@ -1847,6 +2277,10 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             "review_status": md_review_status,
             "reviewed_by": md_reviewed_by,
             "reviewed_at": md_reviewed_at,
+            "author": author,
+            "provenance_tier": md_prov["provenance_tier"],
+            "has_receipt": 1 if md_prov["has_receipt"] else 0,
+            "receipt_sha_valid": 1 if md_prov["receipt_sha_valid"] else 0,
             "meta_dict": meta_dict,
         }
         if kind == "spec":
@@ -2160,6 +2594,9 @@ def _compute_corpus_stat_signature(repo_root: Path) -> str:
             with os.scandir(local_dir) as it:
                 for de in it:
                     name_low = de.name.lower()
+                    if name_low == "verify_receipts.jsonl" and not de.is_symlink():
+                        _record_file(Path(de.path))
+                        continue
                     if (
                         name_low.startswith(("recall_index", "usage_ledger", "finops_", "otlp", "verify_receipts", "housekeep_state"))
                         or name_low.endswith((".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".lock"))
@@ -2215,7 +2652,7 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     meta_rows = {
                         str(r[0]): str(r[1])
                         for r in conn.execute(
-                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig', 'contextual_chunk_headers_v', 'review_status_v')"
+                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig', 'contextual_chunk_headers_v', 'review_status_v', 'provenance_tier_v')"
                         ).fetchall()
                     }
                     if (
@@ -2223,7 +2660,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                         and meta_rows.get("corpus_stat_sig") == stat_sig
                         and meta_rows.get("contextual_chunk_headers_v") == CONTEXTUAL_CHUNK_HEADER_VERSION
                         and meta_rows.get("review_status_v") == REVIEW_STATUS_SCHEMA_MARKER
+                        and meta_rows.get("provenance_tier_v") == PROVENANCE_TIER_SCHEMA_MARKER
                         and _docs_has_review_columns(conn)
+                        and _docs_has_provenance_columns(conn)
                     ):
                         total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
                         public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
@@ -2276,11 +2715,16 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                 rev_row = conn.execute(
                     "SELECT value FROM recall_meta WHERE key = 'review_status_v'"
                 ).fetchone()
+                prov_row = conn.execute(
+                    "SELECT value FROM recall_meta WHERE key = 'provenance_tier_v'"
+                ).fetchone()
                 if (
                     hdr_row is None
                     or str(hdr_row[0]) != CONTEXTUAL_CHUNK_HEADER_VERSION
                     or rev_row is None
                     or str(rev_row[0]) != REVIEW_STATUS_SCHEMA_MARKER
+                    or prov_row is None
+                    or str(prov_row[0]) != PROVENANCE_TIER_SCHEMA_MARKER
                 ):
                     force = True
             existing_rows = {
@@ -2295,9 +2739,14 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     str(row["review_status"]),
                     str(row["reviewed_by"]),
                     str(row["reviewed_at"]),
+                    str(row["author"]),
+                    str(row["provenance_tier"]),
+                    int(row["has_receipt"]),
+                    int(row["receipt_sha_valid"]),
                 )
                 for row in conn.execute(
-                    "SELECT doc_id, mtime_ns, sha256, is_private, status, standing, rel_path, updated_epoch, review_status, reviewed_by, reviewed_at FROM docs"
+                    "SELECT doc_id, mtime_ns, sha256, is_private, status, standing, rel_path, updated_epoch, "
+                    "review_status, reviewed_by, reviewed_at, author, provenance_tier, has_receipt, receipt_sha_valid FROM docs"
                 ).fetchall()
             }
             desired_ids = {d["doc_id"] for d in docs_list}
@@ -2346,6 +2795,10 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     str(doc.get("review_status") or "unreviewed"),
                     str(doc.get("reviewed_by") or ""),
                     str(doc.get("reviewed_at") or ""),
+                    str(doc.get("author") or ""),
+                    str(doc.get("provenance_tier") or "unverified_claim"),
+                    int(doc.get("has_receipt") or 0),
+                    int(doc.get("receipt_sha_valid") or 0),
                 )
                 prev = existing_rows.get(did)
                 if prev == sig:
@@ -2379,6 +2832,10 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                         str(doc.get("review_status") or "unreviewed"),
                         str(doc.get("reviewed_by") or ""),
                         str(doc.get("reviewed_at") or ""),
+                        str(doc.get("author") or ""),
+                        str(doc.get("provenance_tier") or "unverified_claim"),
+                        int(doc.get("has_receipt") or 0),
+                        int(doc.get("receipt_sha_valid") or 0),
                     )
                 )
                 meta_rows.append(
@@ -2411,8 +2868,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                         doc_id, kind, epic_id, card_id, status, visibility,
                         is_private, standing, updated_epoch, rel_path,
                         mtime_ns, sha256, title, body, tokens_meta,
-                        review_status, reviewed_by, reviewed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        review_status, reviewed_by, reviewed_at,
+                        author, provenance_tier, has_receipt, receipt_sha_valid
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     docs_rows,
                 )
@@ -2459,6 +2917,10 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
             conn.execute(
                 "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
                 ("review_status_v", REVIEW_STATUS_SCHEMA_MARKER),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
+                ("provenance_tier_v", PROVENANCE_TIER_SCHEMA_MARKER),
             )
             conn.commit()
             total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
@@ -3275,6 +3737,9 @@ def _build_fenced_hit(
         "review_status": str(doc.get("review_status") or "unreviewed"),
         "reviewed_by": str(doc.get("reviewed_by") or ""),
         "reviewed_at": str(doc.get("reviewed_at") or ""),
+        "provenance_tier": str(doc.get("provenance_tier") or "unverified_claim"),
+        "provenance_tag": str(doc.get("provenance_tag") or doc.get("provenance_tier") or "unverified_claim"),
+        "provenance_multiplier": float(doc.get("provenance_multiplier") or 1.0),
         "fenced_text": fenced,
     }
 
@@ -3472,6 +3937,47 @@ def _row_review_metadata(drow: sqlite3.Row, mdict: dict[str, Any]) -> tuple[str,
     if rs != "reviewed":
         return rs, "", ""
     return rs, rev_by, rev_at
+
+
+def _row_provenance_metadata(
+    drow: sqlite3.Row, mdict: dict[str, Any], rev_status: str
+) -> tuple[str, str, bool, bool]:
+    """Read ``(author, provenance_tier, has_receipt, receipt_sha_valid)`` from ``docs`` or ``meta_json``."""
+    try:
+        keys = set(drow.keys())
+    except Exception:  # noqa: BLE001
+        keys = set()
+    author = (
+        str(drow["author"] or "").strip()
+        if "author" in keys and str(drow["author"] or "").strip()
+        else str(mdict.get("author") or "").strip()
+    )
+    raw_tier = (
+        str(drow["provenance_tier"] or "").strip().lower()
+        if "provenance_tier" in keys
+        else str(mdict.get("provenance_tier") or "").strip().lower()
+    )
+    has_receipt = (
+        bool(int(drow["has_receipt"]))
+        if "has_receipt" in keys
+        else bool(mdict.get("has_receipt", False))
+    )
+    receipt_sha_valid = (
+        bool(int(drow["receipt_sha_valid"]))
+        if "receipt_sha_valid" in keys
+        else bool(mdict.get("receipt_sha_valid", False))
+    )
+    if rev_status == "draft":
+        tier = "draft_note"
+    elif raw_tier in PROVENANCE_TIERS:
+        tier = raw_tier
+    elif receipt_sha_valid:
+        tier = "verified_by_receipt"
+    elif rev_status == "reviewed":
+        tier = "human_reviewed"
+    else:
+        tier = "unverified_claim"
+    return author, tier, has_receipt, receipt_sha_valid
 
 
 def query_recall(
@@ -3770,7 +4276,10 @@ def query_recall(
                 rev_status, rev_by, rev_at = review_meta_by_id.get(
                     did, _row_review_metadata(drow, mdict)
                 )
-                rev_mult = cns_review.provenance_ranking_multiplier(rev_status)
+                author, prov_tier, has_receipt, receipt_sha_valid = _row_provenance_metadata(
+                    drow, mdict, rev_status
+                )
+                prov_mult = provenance_tier_multiplier(prov_tier, rev_status)
                 decay = _compute_decay(
                     kind=str(drow["kind"]),
                     status=str(drow["status"]),
@@ -3809,11 +4318,16 @@ def query_recall(
                     "review_status": rev_status,
                     "reviewed_by": rev_by,
                     "reviewed_at": rev_at,
-                    "review_multiplier": rev_mult,
-                    "score": lex_score * decay * rev_mult,
+                    "review_multiplier": prov_mult,
+                    "provenance_tier": prov_tier,
+                    "provenance_tag": prov_tier,
+                    "provenance_multiplier": prov_mult,
+                    "has_receipt": has_receipt,
+                    "receipt_sha_valid": receipt_sha_valid,
+                    "score": lex_score * decay * prov_mult,
                     "semantic_similarity": sem_sim,
                     "group": group_key,
-                    "author": str(mdict.get("author") or ""),
+                    "author": author,
                     "visibility_decision": evaluate_recall_visibility_gate(
                         is_static_export=is_static_export,
                         exclude_private=exclude_private,
@@ -4108,15 +4622,16 @@ def query_recall(
                 if semantic_used and eff_graph_weight <= 0.0:
                     # Preserve RRF scale when semantic_used & graph_weight == 0
                     pass
-                rev_mult = float(
-                    item.get("review_multiplier")
-                    or cns_review.provenance_ranking_multiplier(item.get("review_status"))
+                prov_mult = float(
+                    item.get("provenance_multiplier")
+                    or provenance_tier_multiplier(item.get("provenance_tier"), item.get("review_status"))
                 )
                 item["ppr_score"] = round(ppr_val, 6)
                 item["salience"] = round(sal_mult, 4)
-                item["review_multiplier"] = round(rev_mult, 4)
+                item["provenance_multiplier"] = round(prov_mult, 4)
+                item["review_multiplier"] = round(prov_mult, 4)
                 item["tombstoned_by_rollback"] = bool(sal_info and sal_info["tombstoned"])
-                item["score"] = max(0.0, blended * decay * sal_mult * rev_mult)
+                item["score"] = max(0.0, blended * decay * sal_mult * prov_mult)
 
                 contra_list = sorted(contradicts_map.get(did, ()))
                 refutes_list = sorted(refutes_map.get(did, ()))
@@ -4751,8 +5266,13 @@ def format_recall_text(result: dict[str, Any]) -> str:
                     badges.append("rolled_back")
                 badge_txt = f" [{' '.join(badges)}]" if badges else ""
                 rev_status = str(item.get("review_status") or "").strip().lower()
+                prov_tier = str(item.get("provenance_tier") or "").strip().lower()
                 rev_badge = ""
-                if rev_status == "reviewed":
+                if prov_tier == "verified_by_receipt" and rev_status == "reviewed":
+                    rev_badge = " [VERIFIED] [REVIEWED]"
+                elif prov_tier == "verified_by_receipt":
+                    rev_badge = " [VERIFIED]"
+                elif rev_status == "reviewed":
                     rev_badge = " [REVIEWED]"
                 elif rev_status == "draft":
                     rev_badge = " [DRAFT — unreviewed]"
@@ -4925,7 +5445,7 @@ def format_brief_recall_footer(
 # recomputed whenever the privacy/stream configuration signature or an epic's EPIC.md changes.
 # ---------------------------------------------------------------------------
 
-CARD_INDEX_SCHEMA_VERSION = "3"
+CARD_INDEX_SCHEMA_VERSION = "4"
 CARD_INDEX_DEFAULT_LIMIT = 30
 CARD_INDEX_MAX_BODY_CHARS = 200_000
 CARD_STATUS_VALUES: tuple[str, ...] = (
@@ -4986,6 +5506,16 @@ CREATE TABLE IF NOT EXISTS card_index (
     depends_on_json TEXT NOT NULL,
     priority TEXT NOT NULL,
     updated TEXT NOT NULL,
+    updated_epoch REAL NOT NULL DEFAULT 0.0,
+    author TEXT NOT NULL DEFAULT '',
+    provenance_tier TEXT NOT NULL DEFAULT 'unverified_claim',
+    has_receipt INTEGER NOT NULL DEFAULT 0,
+    receipt_sha_valid INTEGER NOT NULL DEFAULT 0,
+    claimed_by TEXT NOT NULL DEFAULT '',
+    held INTEGER NOT NULL DEFAULT 0,
+    awaiting TEXT NOT NULL DEFAULT '',
+    reads_paths_json TEXT NOT NULL DEFAULT '[]',
+    acceptance_present INTEGER NOT NULL DEFAULT 0,
     ord INTEGER NOT NULL DEFAULT 0,
     mtime INTEGER NOT NULL,
     size INTEGER NOT NULL
@@ -4993,6 +5523,7 @@ CREATE TABLE IF NOT EXISTS card_index (
 CREATE INDEX IF NOT EXISTS idx_card_index_uid ON card_index(uid);
 CREATE INDEX IF NOT EXISTS idx_card_index_epic ON card_index(epic_dir, ord);
 CREATE INDEX IF NOT EXISTS idx_card_index_status ON card_index(status, severity);
+CREATE INDEX IF NOT EXISTS idx_card_index_updated ON card_index(updated_epoch, mtime);
 
 CREATE TABLE IF NOT EXISTS card_index_skipped (
     path TEXT PRIMARY KEY,
@@ -5055,9 +5586,9 @@ def _init_card_index_schema(conn: sqlite3.Connection) -> None:
 
 
 def _card_index_cfg_sig(root: Path) -> str:
-    """Stat-only signature of every file that can change privacy/stream/stage semantics."""
+    """Stat-only signature of every file that can change privacy/stream/stage/receipt semantics."""
     parts = [CARD_INDEX_SCHEMA_VERSION]
-    for rel in _CARD_INDEX_CFG_RELS:
+    for rel in (*_CARD_INDEX_CFG_RELS, ".cns-local/verify_receipts.jsonl", ".eos-local/verify_receipts.jsonl"):
         try:
             st = os.stat(str(root / rel))
             parts.append(f"{rel}:{int(st.st_mtime_ns)}:{int(st.st_size)}")
@@ -5320,6 +5851,7 @@ def _build_card_index_record(
     root: Path,
     epic_id: str,
     epic_dir: str,
+    ep_root: Path | None = None,
     rel_path: str,
     mtime_ns: int,
     size: int,
@@ -5328,6 +5860,8 @@ def _build_card_index_record(
     ep_stream_aliases: list[str],
     policy: dict[str, Any],
     priv_rels: list[str],
+    mirror_by_sha: dict[str, Any] | None = None,
+    mirror_by_uid: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], tuple[str, str, str]]:
     is_priv, vis_raw = _card_private_flag(
         root, card, rel_path, ep_is_private=ep_is_private, policy=policy, priv_rels=priv_rels
@@ -5338,9 +5872,32 @@ def _build_card_index_record(
     severity = (epic_mod.bug_severity(card) or "").strip().upper()
     tags = card.lst("tags")
     owns_paths = cns_board.normalize_owned_paths(card.lst("owns_paths"))
+    reads_paths = cns_board.normalize_owned_paths(_extract_rel_list(card.meta, "reads_paths"))
     deps = _extract_rel_list(card.meta, "depends_on")
     owner = (card.opt("owner") or "").strip()
     agent = (card.opt("agent") or "").strip()
+    author = str(card.opt("author") or card.opt("created_by") or owner or "").strip()
+    claimed_by_val = str(epic_mod.claimed_by(card) or "").strip()
+    held_val = 1 if epic_mod.is_card_held(card) else 0
+    awaiting_val = str(card.opt("awaiting") or "").strip()
+    acceptance_val = 1 if _card_acceptance_present(card) else 0
+    updated_epoch = _parse_card_updated_epoch(card)
+
+    card_norm_meta = dict(card.meta)
+    card_norm_meta["status"] = (card.status or card_norm_meta.get("status") or "todo")
+    rev_status = cns_review.normalize_review_status(card_norm_meta)
+    prov = derive_provenance_tier(
+        meta=card.meta,
+        review_status=rev_status,
+        mirror_by_sha=mirror_by_sha or {},
+        mirror_by_uid=mirror_by_uid or {},
+        uid=f"{epic_id}/{card.id}",
+        epic_id=epic_id,
+        card_id=card.id,
+        root=root,
+        ep_root=ep_root,
+    )
+
     explicit_stream = (card.opt("stream") or "").strip()
     stream = explicit_stream or ep_stream_id
     card_aliases: list[str] = []
@@ -5364,15 +5921,25 @@ def _build_card_index_record(
         "stream_aliases_json": json.dumps(card_aliases, ensure_ascii=False),
         "owner": owner,
         "agent": agent,
+        "author": author,
         "visibility": vis_raw or "public",
         "is_private": 1 if is_priv else 0,
         "fast_filed": 1 if _truthy_flag(card.meta.get("fast_filed")) else 0,
         "source_repo": (card.opt("source_repo") or "").strip(),
         "tags_json": json.dumps(tags, ensure_ascii=False),
         "owns_paths_json": json.dumps(owns_paths, ensure_ascii=False),
+        "reads_paths_json": json.dumps(reads_paths, ensure_ascii=False),
         "depends_on_json": json.dumps(deps, ensure_ascii=False),
         "priority": (card.opt("priority") or "").strip(),
         "updated": (card.opt("updated") or "").strip(),
+        "updated_epoch": float(updated_epoch),
+        "provenance_tier": prov["provenance_tier"],
+        "has_receipt": 1 if prov["has_receipt"] else 0,
+        "receipt_sha_valid": 1 if prov["receipt_sha_valid"] else 0,
+        "claimed_by": claimed_by_val,
+        "held": held_val,
+        "awaiting": awaiting_val,
+        "acceptance_present": acceptance_val,
         "mtime": int(mtime_ns),
         "size": int(size),
     }
@@ -5388,8 +5955,10 @@ def _build_card_index_record(
             stream,
             owner,
             agent,
+            author,
             " ".join(tags),
             " ".join(owns_paths),
+            " ".join(reads_paths),
             " ".join(deps),
         )
         if x
@@ -5473,6 +6042,13 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
     touched_epics: set[str] = set()
     parsed = 0
     cards_seen = 0
+    mirror_cache: tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]] | None = None
+
+    def _mirror_ctx() -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+        nonlocal mirror_cache
+        if mirror_cache is None:
+            mirror_cache = _load_verify_receipts_mirror_for_recall(root)
+        return mirror_cache
 
     for ep_root in epic_roots:
         try:
@@ -5556,11 +6132,13 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
                 kept_skipped.add(rel_path)
                 continue
             pol, _streams = _policy_ctx()
+            m_by_sha, m_by_uid = _mirror_ctx()
             record = _build_card_index_record(
                 card,
                 root=root,
                 epic_id=epic_id,
                 epic_dir=ep_rel,
+                ep_root=ep_root,
                 rel_path=rel_path,
                 mtime_ns=mtime_ns,
                 size=size,
@@ -5569,6 +6147,8 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
                 ep_stream_aliases=ep_stream_aliases,
                 policy=pol,
                 priv_rels=priv_rels,
+                mirror_by_sha=m_by_sha,
+                mirror_by_uid=m_by_uid,
             )
             upsert_cards.append(record)
             kept_cards.add(rel_path)
@@ -5616,8 +6196,10 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
 def _apply_card_index_plan(conn: sqlite3.Connection, root: Path, plan: dict[str, Any]) -> None:
     card_columns = (
         "path", "uid", "epic_id", "card_id", "epic_dir", "title", "status", "stage", "kind", "severity",
-        "stream", "stream_aliases_json", "owner", "agent", "visibility", "is_private", "fast_filed", "source_repo", "tags_json",
-        "owns_paths_json", "depends_on_json", "priority", "updated", "mtime", "size",
+        "stream", "stream_aliases_json", "owner", "agent", "author", "visibility", "is_private", "fast_filed",
+        "source_repo", "tags_json", "owns_paths_json", "reads_paths_json", "depends_on_json", "priority",
+        "updated", "updated_epoch", "provenance_tier", "has_receipt", "receipt_sha_valid",
+        "claimed_by", "held", "awaiting", "acceptance_present", "mtime", "size",
     )
     insert_card_sql = (
         f"INSERT INTO card_index ({', '.join(card_columns)}) VALUES ({', '.join('?' for _ in card_columns)})"
@@ -5709,10 +6291,18 @@ def _apply_card_index_plan(conn: sqlite3.Connection, root: Path, plan: dict[str,
         )
 
 
+class _CardIndexNeedsWrite(Exception):
+    """Internal control signal raised when a fast ``mode=ro`` check detects stale/unmigrated index."""
+
+
 def _refresh_card_index(conn: sqlite3.Connection, root: Path, *, mode: str, force: bool = False) -> dict[str, Any]:
+    if mode == "disk_ro" and force:
+        raise _CardIndexNeedsWrite()
     with cns_privacy.repo_scan_scope():
         plan = _plan_card_index_refresh(conn, root, force=force)
     if plan["dirty"]:
+        if mode == "disk_ro":
+            raise _CardIndexNeedsWrite()
         guard = recall_index_lock(root) if mode == "disk" else nullcontext()
         with guard:
             _apply_card_index_plan(conn, root, plan)
@@ -5722,9 +6312,43 @@ def _refresh_card_index(conn: sqlite3.Connection, root: Path, *, mode: str, forc
 def _with_card_index(root: Path, op: Any) -> tuple[Any, str, str]:
     """Run ``op(conn, mode)`` on the on-disk index; fall back to ``:memory:`` if ``.eos-local`` is read-only.
 
+    Uses a fast ``mode=ro`` connection first when the on-disk index already exists and matches
+    ``CARD_INDEX_SCHEMA_VERSION``, upgrading to RW only when a write/refresh is actually needed.
     Returns ``(result, mode, fallback_reason)``; ``mode`` is ``"disk"`` or ``"memory"``. The fallback is never
     silent: ``fallback_reason`` carries the storage error. Symlink/escape violations still raise.
     """
+    # Fast mode=ro path when index already exists & is fresh (avoids RW locks on reads)
+    ro_conn: sqlite3.Connection | None = None
+    try:
+        local_dir = recall_local_dir(root)
+        if local_dir.exists():
+            _ldir, db_path, sidecars = _validate_recall_db_paths(root, create_dir=False)
+            if db_path.is_file() and not os.path.islink(str(db_path)) and not db_path.is_symlink():
+                uri = f"file:{urllib.parse.quote(str(db_path))}?mode=ro"
+                ro_conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+                ro_conn.row_factory = sqlite3.Row
+                if hasattr(ro_conn, "enable_load_extension"):
+                    ro_conn.enable_load_extension(False)
+                ro_conn.execute("PRAGMA busy_timeout=5000;")
+                ro_conn.execute("PRAGMA query_only=ON;")
+                for sc in sidecars:
+                    if os.path.islink(str(sc)) or sc.is_symlink():
+                        raise RecallSecurityError(f"Refusing symlinked recall sidecar file: {sc}")
+                ver_row = ro_conn.execute(
+                    "SELECT value FROM card_index_meta WHERE key = 'schema_version'"
+                ).fetchone()
+                if ver_row is None or str(ver_row[0]) != CARD_INDEX_SCHEMA_VERSION:
+                    raise _CardIndexNeedsWrite()
+                return op(ro_conn, "disk_ro"), "disk", ""
+    except (_CardIndexNeedsWrite, OSError, sqlite3.DatabaseError):
+        pass
+    finally:
+        if ro_conn is not None:
+            try:
+                ro_conn.close()
+            except sqlite3.Error:
+                pass
+
     reason = ""
     conn: sqlite3.Connection | None = None
     try:
@@ -5797,6 +6421,16 @@ def _like_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_CARD_EFF_EPOCH_SQL = "COALESCE(NULLIF(c.updated_epoch, 0.0), CAST(c.mtime AS REAL) / 1e9)"
+_CARD_PROVENANCE_MULT_SQL = (
+    "CASE c.provenance_tier "
+    "WHEN 'verified_by_receipt' THEN 1.25 "
+    "WHEN 'human_reviewed' THEN 1.15 "
+    "WHEN 'draft_note' THEN 0.75 "
+    "ELSE 1.0 END"
+)
+
+
 def _card_filter_sql(
     *,
     epic: str | None,
@@ -5808,6 +6442,7 @@ def _card_filter_sql(
     owner: str | None,
     fast_filed: bool,
     exclude_private: bool,
+    min_updated_epoch: float | None = None,
 ) -> tuple[list[str], list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
@@ -5854,6 +6489,9 @@ def _card_filter_sql(
         clauses.append("c.fast_filed = 1")
     if exclude_private:
         clauses.append("c.is_private = 0")
+    if min_updated_epoch is not None:
+        clauses.append(f"{_CARD_EFF_EPOCH_SQL} >= ?")
+        params.append(float(min_updated_epoch))
     return clauses, params
 
 
@@ -5884,6 +6522,9 @@ def _card_row_to_match(row: sqlite3.Row) -> dict[str, Any]:
             return []
         return [str(x) for x in val] if isinstance(val, list) else []
 
+    prov_tier = str(row["provenance_tier"] or "unverified_claim")
+    upd_ep = float(row["updated_epoch"] or 0.0)
+    eff_ep = upd_ep if upd_ep > 0.0 else float(row["mtime"]) / 1e9
     return {
         "uid": str(row["uid"]),
         "epic_id": str(row["epic_id"]),
@@ -5897,15 +6538,27 @@ def _card_row_to_match(row: sqlite3.Row) -> dict[str, Any]:
         "stream": str(row["stream"]),
         "owner": str(row["owner"]),
         "agent": str(row["agent"]),
+        "author": str(row["author"]),
         "visibility": str(row["visibility"]),
         "private": bool(row["is_private"]),
         "fast_filed": bool(row["fast_filed"]),
         "source_repo": str(row["source_repo"]),
         "tags": _jl(row["tags_json"]),
         "owns_paths": _jl(row["owns_paths_json"]),
+        "reads_paths": _jl(row["reads_paths_json"]),
         "depends_on": _jl(row["depends_on_json"]),
         "priority": str(row["priority"]),
         "updated": str(row["updated"]),
+        "updated_epoch": upd_ep,
+        "effective_epoch": eff_ep,
+        "provenance_tier": prov_tier,
+        "provenance_tag": prov_tier,
+        "has_receipt": bool(row["has_receipt"]),
+        "receipt_sha_valid": bool(row["receipt_sha_valid"]),
+        "claimed_by": str(row["claimed_by"]),
+        "held": bool(row["held"]),
+        "awaiting": str(row["awaiting"]),
+        "acceptance_present": bool(row["acceptance_present"]),
     }
 
 
@@ -5925,6 +6578,8 @@ def search_cards_index(
     owner: str | None = None,
     fast_filed: bool = False,
     exclude_private: bool = False,
+    since: str | None = None,
+    touched_today: bool = False,
     limit: int = CARD_INDEX_DEFAULT_LIMIT,
     refresh: bool = True,
     force_refresh: bool = False,
@@ -5932,7 +6587,9 @@ def search_cards_index(
     """Structured + full-text card search over the incrementally refreshed local card index.
 
     ``status`` accepts ``open`` (todo/in_progress/blocked), exact statuses, or comma-separated lists.
-    With ``exclude_private=True`` no private card (PRIV-06) is ever matched, counted, or ranked.
+    ``since`` accepts ``<24h|7d|30m|YYYY-MM-DD|ISO8601>``; ``touched_today`` filters from midnight
+    ``America/New_York``. With ``exclude_private=True`` no private card (PRIV-06) is ever matched,
+    counted, or ranked.
     """
     started = time.perf_counter()
     root = _resolve_repo_root(repo_root)
@@ -5946,6 +6603,19 @@ def search_cards_index(
     match_expr = _card_fts_match_expr(query) if query and str(query).strip() else ""
     if query and str(query).strip() and not match_expr:
         raise ValueError(f"query {query!r} contains no searchable terms")
+
+    since_clean = str(since).strip() if since is not None and str(since).strip() else None
+    since_cutoff = parse_since_cutoff_epoch(since_clean) if since_clean is not None else None
+    today_cutoff = midnight_et_epoch() if touched_today else None
+    if since_cutoff is not None and today_cutoff is not None:
+        min_updated_epoch: float | None = max(since_cutoff, today_cutoff)
+    elif since_cutoff is not None:
+        min_updated_epoch = since_cutoff
+    elif today_cutoff is not None:
+        min_updated_epoch = today_cutoff
+    else:
+        min_updated_epoch = None
+
     clauses, params = _card_filter_sql(
         epic=epic,
         stream=stream,
@@ -5956,28 +6626,51 @@ def search_cards_index(
         owner=owner,
         fast_filed=bool(fast_filed),
         exclude_private=bool(exclude_private),
+        min_updated_epoch=min_updated_epoch,
     )
     where_sql = (" AND " + " AND ".join(clauses)) if clauses else ""
+    sev_rank_map = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
     def _op(conn: sqlite3.Connection, mode: str) -> dict[str, Any]:
         stats = _refresh_card_index(conn, root, mode=mode, force=force_refresh) if refresh else {}
         rows: list[tuple[float, sqlite3.Row]] = []
         if match_expr:
             tables = ["card_fts_public"] if exclude_private else ["card_fts_public", "card_fts_private"]
+            fetch_cap = max(eff_limit * 4, 100)
             for tbl in tables:
                 sql = (
-                    f"SELECT c.*, bm25({tbl}) AS score FROM {tbl} "
+                    f"SELECT c.*, bm25({tbl}) AS raw_bm25, "
+                    f"{_CARD_EFF_EPOCH_SQL} AS eff_ts "
+                    f"FROM {tbl} "
                     f"JOIN card_index c ON c.rid = {tbl}.rowid "
                     f"WHERE {tbl} MATCH ?{where_sql} "
-                    f"ORDER BY score, {_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord LIMIT ?"
+                    f"ORDER BY (bm25({tbl}) * {_CARD_PROVENANCE_MULT_SQL}) ASC, "
+                    f"{_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord LIMIT ?"
                 )
-                for r in conn.execute(sql, [match_expr, *params, eff_limit + 1]).fetchall():
-                    rows.append((float(r["score"]), r))
-            rows.sort(key=lambda item: item[0])
+                for r in conn.execute(sql, [match_expr, *params, fetch_cap]).fetchall():
+                    raw_bm25 = float(r["raw_bm25"])
+                    prov_mult = provenance_tier_multiplier(r["provenance_tier"])
+                    weighted = max(1e-4, -raw_bm25) * prov_mult
+                    rows.append((weighted, r))
+            rows.sort(
+                key=lambda item: (
+                    -item[0],
+                    -float(item[1]["eff_ts"]),
+                    sev_rank_map.get(str(item[1]["severity"]), 4),
+                    str(item[1]["epic_dir"]),
+                    int(item[1]["ord"]),
+                    str(item[1]["card_id"]),
+                )
+            )
         else:
+            order_sql = (
+                f"{_CARD_EFF_EPOCH_SQL} DESC, {_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord, c.card_id"
+                if min_updated_epoch is not None
+                else f"{_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord, c.card_id"
+            )
             sql = (
                 f"SELECT c.* FROM card_index c WHERE 1=1{where_sql} "
-                f"ORDER BY {_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord, c.card_id LIMIT ?"
+                f"ORDER BY {order_sql} LIMIT ?"
             )
             rows = [(0.0, r) for r in conn.execute(sql, [*params, eff_limit + 1]).fetchall()]
         truncated = len(rows) > eff_limit
@@ -5985,7 +6678,7 @@ def search_cards_index(
         for score, r in rows[:eff_limit]:
             item = _card_row_to_match(r)
             if match_expr:
-                item["score"] = round(-score, 4)
+                item["score"] = round(score, 6)
             matches.append(item)
         count_sql = "SELECT COUNT(*) FROM card_index" + (" WHERE is_private = 0" if exclude_private else "")
         skipped_sql = "SELECT COUNT(*) FROM card_index_skipped" + (" WHERE is_private = 0" if exclude_private else "")
@@ -6018,6 +6711,8 @@ def search_cards_index(
                 "owner": owner,
                 "fast_filed": bool(fast_filed),
                 "exclude_private": bool(exclude_private),
+                "since": since_clean,
+                "touched_today": bool(touched_today),
             },
             "limit": eff_limit,
             "index_mode": mode,
@@ -6026,6 +6721,149 @@ def search_cards_index(
         }
     )
     return out
+
+
+def get_today_activity(
+    repo_root: Path | str,
+    *,
+    since: str | None = None,
+    epic: str | None = None,
+    stream: str | None = None,
+    exclude_private: bool = False,
+    limit: int = 50,
+    refresh: bool = True,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Return fast grouped daily activity (``claimed_active``, ``completed_today``, ``updated_or_filed_today``).
+
+    Defaults to midnight ``America/New_York`` ET when ``since`` is omitted, and enforces
+    strict ``PRIV-06`` filtering when ``exclude_private=True``.
+    """
+    started = time.perf_counter()
+    root = _resolve_repo_root(repo_root)
+    eff_limit = max(1, int(limit))
+    since_clean = str(since).strip() if since is not None and str(since).strip() else None
+    cutoff_epoch = parse_since_cutoff_epoch(since_clean) if since_clean is not None else midnight_et_epoch()
+
+    clauses, params = _card_filter_sql(
+        epic=epic,
+        stream=stream,
+        statuses=None,
+        kind=None,
+        severity=None,
+        tag=None,
+        owner=None,
+        fast_filed=False,
+        exclude_private=bool(exclude_private),
+        min_updated_epoch=cutoff_epoch,
+    )
+    where_sql = (" AND " + " AND ".join(clauses)) if clauses else ""
+
+    def _op(conn: sqlite3.Connection, mode: str) -> dict[str, Any]:
+        stats = _refresh_card_index(conn, root, mode=mode, force=force_refresh) if refresh else {}
+        sql = (
+            f"SELECT c.* FROM card_index c WHERE 1=1{where_sql} "
+            f"ORDER BY {_CARD_EFF_EPOCH_SQL} DESC, {_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord, c.card_id LIMIT ?"
+        )
+        fetched = conn.execute(sql, [*params, eff_limit + 1]).fetchall()
+        truncated = len(fetched) > eff_limit
+        items = [_card_row_to_match(r) for r in fetched[:eff_limit]]
+        claimed_active: list[dict[str, Any]] = []
+        completed_today: list[dict[str, Any]] = []
+        updated_or_filed_today: list[dict[str, Any]] = []
+        for item in items:
+            st = str(item.get("status") or "").strip().lower()
+            if st in ("done", "complete", "shipped"):
+                completed_today.append(item)
+            elif st in ("in_progress", "todo", "blocked") and (
+                bool(item.get("claimed_by")) or st == "in_progress"
+            ):
+                claimed_active.append(item)
+            else:
+                updated_or_filed_today.append(item)
+        count_sql = "SELECT COUNT(*) FROM card_index" + (" WHERE is_private = 0" if exclude_private else "")
+        safe_stats = (
+            {"privacy_config_changed": bool(stats.get("privacy_config_changed"))}
+            if (exclude_private and stats)
+            else stats
+        )
+        return {
+            "items": items,
+            "claimed_active": claimed_active,
+            "completed_today": completed_today,
+            "updated_or_filed_today": updated_or_filed_today,
+            "groups": {
+                "claimed_active": claimed_active,
+                "completed_today": completed_today,
+                "updated_or_filed_today": updated_or_filed_today,
+            },
+            "counts": {
+                "claimed_active": len(claimed_active),
+                "completed_today": len(completed_today),
+                "updated_or_filed_today": len(updated_or_filed_today),
+                "total": len(items),
+            },
+            "total_count": len(items),
+            "truncated": truncated,
+            "indexed_cards": int(conn.execute(count_sql).fetchone()[0]),
+            "refresh": safe_stats,
+        }
+
+    out, mode, reason = _with_card_index(root, _op)
+    out.update(
+        {
+            "ok": True,
+            "repo": str(root),
+            "since": since_clean,
+            "cutoff_epoch": cutoff_epoch,
+            "timezone": "America/New_York",
+            "filters": {
+                "since": since_clean,
+                "epic": epic,
+                "stream": stream,
+                "exclude_private": bool(exclude_private),
+            },
+            "limit": eff_limit,
+            "index_mode": mode,
+            "fallback_reason": reason,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        }
+    )
+    return out
+
+
+def format_today_activity_text(result: dict[str, Any]) -> str:
+    """Scannable CLI formatter for ``cns today`` / ``get_today_activity()``."""
+    counts = result.get("counts") or {}
+    since_lbl = f"since={result['since']}" if result.get("since") else "since=midnight ET"
+    head = (
+        f"cns today ({since_lbl}): {int(counts.get('total', 0))} card(s) "
+        f"[claimed_active={int(counts.get('claimed_active', 0))}, "
+        f"completed={int(counts.get('completed_today', 0))}, "
+        f"updated_or_filed={int(counts.get('updated_or_filed_today', 0))}] "
+        f"· {result.get('elapsed_ms', 0)} ms · index: {result.get('index_mode', 'disk')}"
+    )
+    lines = [head]
+    sections = (
+        ("Claimed / Active", result.get("claimed_active") or []),
+        ("Completed Today", result.get("completed_today") or []),
+        ("Updated / Filed Today", result.get("updated_or_filed_today") or []),
+    )
+    for label, rows in sections:
+        lines.append("")
+        lines.append(f"## {label}")
+        if not rows:
+            lines.append("- (none)")
+            continue
+        for m in rows:
+            uid = _clip_cell(m.get("uid"), 34)
+            st = _clip_cell(m.get("status"), 12)
+            who = _clip_cell(m.get("claimed_by") or m.get("author") or m.get("agent") or m.get("owner") or "-", 14)
+            tier = _clip_cell(m.get("provenance_tier") or "unverified_claim", 20)
+            title = _clip_cell(m.get("title"), 60)
+            lines.append(f"- {uid} ({st}, {who}, {tier}): {title}")
+    lines.extend(_index_footer(result))
+    return "\n".join(lines)
 
 
 def list_epics_index(
@@ -6222,10 +7060,19 @@ __all__ = [
     "CARD_STATUS_ALIASES",
     "CARD_STATUS_VALUES",
     "EPIC_CLOSED_STATUSES",
+    "PROVENANCE_TIERS",
+    "PROVENANCE_TIER_MULTIPLIERS",
+    "PROVENANCE_TIER_SCHEMA_MARKER",
+    "derive_provenance_tier",
     "format_card_search_text",
     "format_epic_index_text",
+    "format_today_activity_text",
+    "get_today_activity",
     "list_epics_index",
+    "midnight_et_epoch",
     "normalize_card_status_filter",
+    "parse_since_cutoff_epoch",
+    "provenance_tier_multiplier",
     "refresh_card_index",
     "search_cards_index",
     "BRIEF_FOOTER_HEADER",
