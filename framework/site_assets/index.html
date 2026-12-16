@@ -234,6 +234,40 @@
     </label>
   </template>
 
+  <template id="preflightSettingsTemplate">
+    <div id="settingsPreflightCard" class="panel preflight-settings-card">
+      <div class="streams-settings-head">
+        <div class="streams-settings-title-wrap">
+          <strong class="streams-settings-heading" data-i18n="settings.preflight_title">Preflight Coherence Gate</strong>
+          <div class="streams-settings-sub" data-i18n="settings.preflight_subtitle">Configure repository pre-dispatch coherence checks before workers claim cards.</div>
+        </div>
+      </div>
+      <form id="settingsPreflightForm" class="inline-form">
+        <div class="preflight-settings-grid">
+          <label class="stream-settings-ctl">
+            <span class="stream-settings-ctl-label" data-i18n="settings.preflight_mode_label">Preflight Mode</span>
+            <select id="settingsPreflightMode" name="preflight_mode">
+              <option value="light" data-i18n="settings.preflight_mode_light">Tier 1 Light (Default)</option>
+              <option value="off" data-i18n="settings.preflight_mode_off">Disabled</option>
+              <option value="deep" data-i18n="settings.preflight_mode_deep">Tier 2 Deep</option>
+            </select>
+          </label>
+          <label class="stream-settings-ctl">
+            <span class="stream-settings-ctl-label" data-i18n="settings.preflight_block_label">Block On</span>
+            <select id="settingsPreflightBlockOn" name="preflight_block_on">
+              <option value="hard_only" data-i18n="settings.preflight_block_hard_only">Hard blockers only (Overnight safe)</option>
+              <option value="warn_only" data-i18n="settings.preflight_block_warn_only">Hard blockers + warnings</option>
+            </select>
+          </label>
+        </div>
+        <div class="preflight-settings-actions">
+          <span id="settingsPreflightStatus" class="privacy-status-msg" aria-live="polite" hidden></span>
+          <button type="submit" id="settingsPreflightSaveBtn" class="btn btn-primary btn-sm" data-i18n="settings.preflight_save_btn">Save Preflight Settings</button>
+        </div>
+      </form>
+    </div>
+  </template>
+
   <aside id="chatDrawer" class="chat-drawer" data-i18n-aria-label="chat.drawer_aria" aria-label="SwarmCNS Agentic Assistant" hidden>
     <div class="chat-header">
       <div style="min-width:0">

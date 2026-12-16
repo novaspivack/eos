@@ -563,6 +563,9 @@
     })(),
     dismissedOnboarding: (() => {
       try {
+        const raw = localStorage.getItem("cns_jit_hints_v1");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === "object" && parsed.onboarding_dismissed === true) return true;
         return localStorage.getItem("cns_onboarding_dismissed") === "1";
       } catch (e) {
         return false;
@@ -576,6 +579,9 @@
     modelsTestResults: {},
     tokenAdvisoryDismissed: (() => {
       try {
+        const raw = localStorage.getItem("cns_jit_hints_v1");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === "object" && parsed.token_advisory_dismissed === true) return true;
         return localStorage.getItem("cns_token_advisory_dismissed") === "1";
       } catch (e) {
         return false;
@@ -608,6 +614,9 @@
     registrationBannerDismissed: (() => {
       if (typeof RUNTIME !== "undefined" && RUNTIME && RUNTIME.registration_banner_dismissed) return true;
       try {
+        const raw = localStorage.getItem("cns_jit_hints_v1");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === "object" && parsed.registration_dismissed === true) return true;
         return localStorage.getItem("cns-registration-banner-dismissed") === "1";
       } catch (e) {
         return false;
@@ -620,7 +629,14 @@
     dismissedUpstreamTag: "",
     dismissedWhatsNewVersion: (() => {
       try {
-        return localStorage.getItem("cns_whats_new_dismissed_version") || "";
+        const legacyVer = localStorage.getItem("cns_whats_new_dismissed_version");
+        if (legacyVer) return legacyVer;
+        const raw = localStorage.getItem("cns_jit_hints_v1");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === "object" && typeof parsed.whats_new_version === "string") {
+          return parsed.whats_new_version;
+        }
+        return "";
       } catch (e) {
         return "";
       }
@@ -1508,9 +1524,183 @@
     return params.length ? `${base}/?${params.join("&")}` : `${base}/`;
   }
 
+  const JIT_HINTS_STORAGE_KEY = "cns_jit_hints_v1";
+
+  function readJitHintsState() {
+    try {
+      const raw = localStorage.getItem(JIT_HINTS_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeJitHintsState(patch) {
+    const next = { ...readJitHintsState() };
+    if (patch && typeof patch === "object") {
+      Object.keys(patch).forEach((k) => {
+        const val = patch[k];
+        if (val === undefined || val === null || val === false || val === "") {
+          delete next[k];
+        } else {
+          next[k] = val;
+        }
+      });
+    }
+    try {
+      localStorage.setItem(JIT_HINTS_STORAGE_KEY, JSON.stringify(next));
+    } catch (e) {}
+    return next;
+  }
+
+  function isJitHintDismissed(kind, opts) {
+    const hints = readJitHintsState();
+    if (kind === "onboarding") {
+      if (state.dismissedOnboarding || hints.onboarding_dismissed === true) return true;
+      try {
+        return localStorage.getItem("cns_onboarding_dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    }
+    if (kind === "token_advisory") {
+      if (state.tokenAdvisoryDismissed || hints.token_advisory_dismissed === true) return true;
+      try {
+        return localStorage.getItem("cns_token_advisory_dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    }
+    if (kind === "registration") {
+      if (state.registrationBannerDismissed || (RUNTIME && RUNTIME.registration_banner_dismissed) || hints.registration_dismissed === true) {
+        return true;
+      }
+      try {
+        return localStorage.getItem("cns-registration-banner-dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    }
+    if (kind === "whats_new") {
+      const ver = opts && typeof opts === "object" && opts.version ? String(opts.version).trim() : "";
+      const dismissedVer = getWhatsNewDismissedVersion();
+      return ver ? dismissedVer === ver : Boolean(dismissedVer);
+    }
+    return false;
+  }
+
+  function dismissJitHint(kind, value) {
+    if (kind === "onboarding") {
+      const flag = value === undefined ? true : Boolean(value);
+      state.dismissedOnboarding = flag;
+      writeJitHintsState({ onboarding_dismissed: flag });
+      try {
+        if (flag) localStorage.setItem("cns_onboarding_dismissed", "1");
+        else localStorage.removeItem("cns_onboarding_dismissed");
+      } catch (e) {}
+      return flag;
+    }
+    if (kind === "token_advisory") {
+      const flag = value === undefined ? true : Boolean(value);
+      state.tokenAdvisoryDismissed = flag;
+      writeJitHintsState({ token_advisory_dismissed: flag });
+      try {
+        if (flag) localStorage.setItem("cns_token_advisory_dismissed", "1");
+        else localStorage.removeItem("cns_token_advisory_dismissed");
+      } catch (e) {}
+      return flag;
+    }
+    if (kind === "registration") {
+      const flag = value === undefined ? true : Boolean(value);
+      state.registrationBannerDismissed = flag;
+      if (RUNTIME) RUNTIME.registration_banner_dismissed = flag;
+      writeJitHintsState({ registration_dismissed: flag });
+      try {
+        if (flag) localStorage.setItem("cns-registration-banner-dismissed", "1");
+        else localStorage.removeItem("cns-registration-banner-dismissed");
+      } catch (e) {}
+      return flag;
+    }
+    if (kind === "whats_new") {
+      const ver = value ? String(value).trim() : "";
+      state.dismissedWhatsNewVersion = ver;
+      writeJitHintsState({ whats_new_version: ver });
+      try {
+        if (ver) localStorage.setItem("cns_whats_new_dismissed_version", ver);
+        else localStorage.removeItem("cns_whats_new_dismissed_version");
+      } catch (e) {}
+      return ver;
+    }
+    return null;
+  }
+
+  function _resolveWhatsNewCandidate(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const rawWn = SNAP && SNAP.whats_new && typeof SNAP.whats_new === "object" ? SNAP.whats_new : null;
+    const ver = rawWn && typeof rawWn.version === "string" ? rawWn.version.trim() : "";
+    const effectiveWn = ver
+      ? rawWn
+      : (o.forceFallback && INITIAL_EOS_VERSION
+          ? {
+              version: String(INITIAL_EOS_VERSION),
+              headline: t("whats_new.default_headline", { version: String(INITIAL_EOS_VERSION) }),
+              highlights: [],
+              release_url: `https://github.com/swarmcns/swarmcns/releases/tag/v${String(INITIAL_EOS_VERSION)}`,
+            }
+          : null);
+    const effVer = effectiveWn && typeof effectiveWn.version === "string" ? effectiveWn.version.trim() : "";
+    const eligible = Boolean(effVer && !state.isPopout && getWhatsNewDismissedVersion() !== effVer);
+    return { eligible, effectiveWn, effVer };
+  }
+
+  function _isRegistrationBannerEligible() {
+    return Boolean(
+      RUNTIME &&
+      RUNTIME.live_api &&
+      !state.isPopout &&
+      !isRegistrationBannerDismissed()
+    );
+  }
+
+  function _isOnboardingBannerEligible() {
+    const c = (SNAP && SNAP.meta && SNAP.meta.counts) || {};
+    return Boolean(
+      !isJitHintDismissed("onboarding") &&
+      (SNAP && Array.isArray(SNAP.epics) ? SNAP.epics : []).length <= 1 &&
+      (c.done || 0) === 0
+    );
+  }
+
+  function getActiveAdvisoryBanner(opts) {
+    const hasWhatsNewHost = !_HAS_DOCUMENT || Boolean(document.getElementById("whatsNewBanner"));
+    const hasRegHost = !_HAS_DOCUMENT || Boolean(document.getElementById("registrationBanner"));
+    if (hasWhatsNewHost && _resolveWhatsNewCandidate(opts).eligible) {
+      return "whats_new";
+    }
+    if (hasRegHost && _isRegistrationBannerEligible()) {
+      return "registration";
+    }
+    if (_isOnboardingBannerEligible()) {
+      return "onboarding";
+    }
+    return null;
+  }
+
+  function syncAdvisoryBanners(opts) {
+    renderWhatsNewBanner(opts);
+    renderRegistrationBanner();
+    if (_HAS_DOCUMENT && state.tab === "overview") {
+      renderOverview();
+    }
+  }
+
   function isRegistrationBannerDismissed() {
     if (state.registrationBannerDismissed) return true;
     if (RUNTIME && RUNTIME.registration_banner_dismissed) return true;
+    const hints = readJitHintsState();
+    if (hints.registration_dismissed === true) return true;
     try {
       if (localStorage.getItem("cns-registration-banner-dismissed") === "1") return true;
     } catch (e) {}
@@ -1520,19 +1710,14 @@
   async function setRegistrationBannerDismissed(dismissed, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
     const flag = Boolean(dismissed);
-    state.registrationBannerDismissed = flag;
-    if (RUNTIME) RUNTIME.registration_banner_dismissed = flag;
+    dismissJitHint("registration", flag);
     if (state.chatSettings && typeof state.chatSettings === "object") {
       state.chatSettings.registration_banner_dismissed = flag;
     }
-    try {
-      if (flag) {
-        localStorage.setItem("cns-registration-banner-dismissed", "1");
-      } else {
-        localStorage.removeItem("cns-registration-banner-dismissed");
-      }
-    } catch (e) {}
     renderRegistrationBanner();
+    if (_HAS_DOCUMENT && state.tab === "overview") {
+      renderOverview();
+    }
     if (o.persist === false) return { ok: true, local_only: true };
     if (!RUNTIME || !RUNTIME.writable || !RUNTIME.settings_api) {
       return { ok: true, local_only: true };
@@ -1557,10 +1742,8 @@
     const banner = document.getElementById("registrationBanner");
     if (!banner) return;
     const shouldHide =
-      !RUNTIME ||
-      !RUNTIME.live_api ||
-      Boolean(state.isPopout) ||
-      isRegistrationBannerDismissed();
+      !_isRegistrationBannerEligible() ||
+      getActiveAdvisoryBanner() !== "registration";
     if (shouldHide) {
       banner.hidden = true;
       while (banner.firstChild) banner.removeChild(banner.firstChild);
@@ -1613,32 +1796,32 @@
       const stored = localStorage.getItem("cns_whats_new_dismissed_version");
       if (stored) return stored;
     } catch (e) {}
+    const hints = readJitHintsState();
+    if (typeof hints.whats_new_version === "string" && hints.whats_new_version) {
+      return hints.whats_new_version;
+    }
     return String(state.dismissedWhatsNewVersion || "");
   }
 
   function dismissWhatsNewBanner(version) {
     const ver = String(version || "").trim();
-    state.dismissedWhatsNewVersion = ver;
-    try {
-      if (ver) {
-        localStorage.setItem("cns_whats_new_dismissed_version", ver);
-      }
-    } catch (e) {}
+    dismissJitHint("whats_new", ver);
     if (_HAS_DOCUMENT) {
       const banner = document.getElementById("whatsNewBanner");
       if (banner) {
         banner.hidden = true;
         while (banner.firstChild) banner.removeChild(banner.firstChild);
       }
+      renderRegistrationBanner();
+      if (state.tab === "overview") {
+        renderOverview();
+      }
     }
   }
 
   function reopenWhatsNewBanner() {
-    state.dismissedWhatsNewVersion = "";
-    try {
-      localStorage.removeItem("cns_whats_new_dismissed_version");
-    } catch (e) {}
-    renderWhatsNewBanner({ forceFallback: true });
+    dismissJitHint("whats_new", "");
+    syncAdvisoryBanners({ forceFallback: true });
     if (_HAS_DOCUMENT) {
       const banner = document.getElementById("whatsNewBanner");
       if (banner && !banner.hidden && typeof banner.scrollIntoView === "function") {
@@ -1653,21 +1836,8 @@
     if (!_HAS_DOCUMENT) return;
     const banner = document.getElementById("whatsNewBanner");
     if (!banner) return;
-    const o = opts && typeof opts === "object" ? opts : {};
-    const rawWn = SNAP && SNAP.whats_new && typeof SNAP.whats_new === "object" ? SNAP.whats_new : null;
-    const ver = rawWn && typeof rawWn.version === "string" ? rawWn.version.trim() : "";
-    const effectiveWn = ver
-      ? rawWn
-      : (o.forceFallback && INITIAL_EOS_VERSION
-          ? {
-              version: String(INITIAL_EOS_VERSION),
-              headline: t("whats_new.default_headline", { version: String(INITIAL_EOS_VERSION) }),
-              highlights: [],
-              release_url: `https://github.com/swarmcns/swarmcns/releases/tag/v${String(INITIAL_EOS_VERSION)}`,
-            }
-          : null);
-    const effVer = effectiveWn && typeof effectiveWn.version === "string" ? effectiveWn.version.trim() : "";
-    if (!effVer || Boolean(state.isPopout) || getWhatsNewDismissedVersion() === effVer) {
+    const { eligible, effectiveWn, effVer } = _resolveWhatsNewCandidate(opts);
+    if (!eligible) {
       banner.hidden = true;
       while (banner.firstChild) banner.removeChild(banner.firstChild);
       return;
@@ -3593,6 +3763,146 @@
       metaBar.appendChild(refBtn);
     }
     hostEl.appendChild(metaBar);
+
+    const prov = data.provenance && typeof data.provenance === "object"
+      ? data.provenance
+      : (data.latest_snapshot && data.latest_snapshot.provenance && typeof data.latest_snapshot.provenance === "object"
+          ? data.latest_snapshot.provenance
+          : null);
+    const triageObj = data.triage && typeof data.triage === "object"
+      ? data.triage
+      : (data.latest_snapshot && data.latest_snapshot.triage && typeof data.latest_snapshot.triage === "object"
+          ? data.latest_snapshot.triage
+          : null);
+    const showReclaimControls = Boolean(data.source === "reclaim_snapshot" || prov || triageObj);
+    if (showReclaimControls) {
+      const p = prov || {};
+      const provStrip = _makeDirtyDiffEl("div", "dirty-diff-provenance-strip");
+      provStrip.id = "dirtyDiffProvenanceStrip";
+      const prevOwner = String(p.previous_owner || "—");
+      const reclaimedBy = String(p.reclaimed_by || "—");
+      const liveness = String(p.liveness_status || "—");
+      provStrip.appendChild(_makeDirtyDiffEl("span", "pill", t("inspector.dirty_diff_prev_owner", { owner: prevOwner })));
+      provStrip.appendChild(_makeDirtyDiffEl("span", "pill", t("inspector.dirty_diff_reclaimed_by", { actor: reclaimedBy })));
+      provStrip.appendChild(_makeDirtyDiffEl("span", "pill", t("inspector.dirty_diff_liveness", { status: liveness })));
+      if (p.last_verify_passed === true) {
+        provStrip.appendChild(_makeDirtyDiffEl("span", "pill pill-ready", t("inspector.dirty_diff_verify_pass")));
+      } else if (p.last_verify_passed === false) {
+        provStrip.appendChild(_makeDirtyDiffEl("span", "pill pill-danger", t("inspector.dirty_diff_verify_fail")));
+      } else {
+        provStrip.appendChild(_makeDirtyDiffEl("span", "pill", t("inspector.dirty_diff_verify_unknown")));
+      }
+      const headShaWrap = _makeDirtyDiffEl("span", "pill pill-mono");
+      headShaWrap.appendChild(document.createTextNode(`${t("inspector.dirty_diff_head_sha")}: `));
+      const headShaCode = _makeDirtyDiffEl("code", "dirty-diff-head-sha", p.head_sha ? String(p.head_sha).slice(0, 8) : "—");
+      headShaCode.setAttribute("dir", "ltr");
+      if (p.head_sha) headShaCode.title = String(p.head_sha);
+      headShaWrap.appendChild(headShaCode);
+      provStrip.appendChild(headShaWrap);
+      hostEl.appendChild(provStrip);
+
+      const tr = triageObj || { status: "pending" };
+      const triageBar = _makeDirtyDiffEl("div", "dirty-diff-triage-bar");
+      triageBar.id = "dirtyDiffTriageBar";
+      const triageStatusWrap = _makeDirtyDiffEl("div", "dirty-diff-triage-status");
+      const triageBadge = _makeDirtyDiffEl("span", "pill", "");
+      triageBadge.id = "dirtyDiffTriageBadge";
+      const triageMetaEl = _makeDirtyDiffEl("span", "dirty-diff-triage-meta", "");
+      triageMetaEl.id = "dirtyDiffTriageMeta";
+
+      const syncTriageBadgeDom = (triageState) => {
+        const stRaw = String((triageState && triageState.status) || "pending").trim().toLowerCase();
+        if (stRaw === "kept") {
+          triageBadge.className = "pill pill-ready";
+          triageBadge.textContent = t("inspector.dirty_diff_triage_kept");
+        } else if (stRaw === "discarded") {
+          triageBadge.className = "pill pill-danger";
+          triageBadge.textContent = t("inspector.dirty_diff_triage_discarded");
+        } else {
+          triageBadge.className = "pill pill-held";
+          triageBadge.textContent = t("inspector.dirty_diff_triage_pending");
+        }
+        const metaParts = [];
+        if (triageState && triageState.triaged_by) {
+          metaParts.push(t("inspector.dirty_diff_triaged_meta", { actor: String(triageState.triaged_by) }));
+        }
+        if (triageState && triageState.triaged_at) {
+          metaParts.push(String(triageState.triaged_at));
+        }
+        triageMetaEl.textContent = metaParts.join(" · ");
+        triageMetaEl.hidden = metaParts.length === 0;
+      };
+      syncTriageBadgeDom(tr);
+      triageStatusWrap.appendChild(triageBadge);
+      triageStatusWrap.appendChild(triageMetaEl);
+      triageBar.appendChild(triageStatusWrap);
+
+      const canTriage = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.dirty_diff_triage_api);
+      const triageActions = _makeDirtyDiffEl("div", "dirty-diff-triage-actions");
+      const keepBtn = _makeDirtyDiffEl("button", "btn btn-sm", t("inspector.dirty_diff_keep_btn"));
+      keepBtn.type = "button";
+      keepBtn.id = "dirtyDiffKeepBtn";
+      keepBtn.dataset.dirtyDiffTriage = "kept";
+      const discardBtn = _makeDirtyDiffEl("button", "btn btn-sm", t("inspector.dirty_diff_discard_btn"));
+      discardBtn.type = "button";
+      discardBtn.id = "dirtyDiffDiscardBtn";
+      discardBtn.dataset.dirtyDiffTriage = "discarded";
+
+      const syncTriageButtons = (triageState, busy) => {
+        const curSt = String((triageState && triageState.status) || "pending").trim().toLowerCase();
+        keepBtn.disabled = !canTriage || Boolean(busy);
+        discardBtn.disabled = !canTriage || Boolean(busy);
+        keepBtn.setAttribute("aria-pressed", curSt === "kept" ? "true" : "false");
+        discardBtn.setAttribute("aria-pressed", curSt === "discarded" ? "true" : "false");
+        if (!canTriage) {
+          const roHint = t("inspector.dirty_diff_triage_readonly");
+          keepBtn.title = roHint;
+          discardBtn.title = roHint;
+        }
+      };
+      syncTriageButtons(tr, false);
+
+      const submitTriage = async (nextStatus) => {
+        if (!canTriage) return;
+        const epicId = String(data.epic_id || (it && it.epic_id) || "").trim();
+        const cardId = String(data.card_id || (it && it.id) || "").trim();
+        const snapshotId = data.snapshot_id || (data.latest_snapshot && data.latest_snapshot.snapshot_id) || undefined;
+        const payload = { epic_id: epicId, card_id: cardId, status: nextStatus };
+        if (snapshotId) payload.snapshot_id = snapshotId;
+        syncTriageButtons(tr, true);
+        try {
+          const { res, data: resp } = await apiPostJson(RUNTIME.dirty_diff_triage_api, payload);
+          if (!res || !res.ok || !resp || resp.ok === false) {
+            showToast((resp && (resp.message || resp.error)) || t("inspector.dirty_diff_triage_failed"), "error");
+            syncTriageButtons(data.triage || tr, false);
+            return;
+          }
+          const nextTriage = resp.triage && typeof resp.triage === "object"
+            ? resp.triage
+            : { status: nextStatus, triaged_by: "", triaged_at: "" };
+          data.triage = nextTriage;
+          if (data.latest_snapshot && typeof data.latest_snapshot === "object") {
+            data.latest_snapshot.triage = nextTriage;
+          }
+          syncTriageBadgeDom(nextTriage);
+          syncTriageButtons(nextTriage, false);
+          const statusLabelTxt = nextStatus === "kept"
+            ? t("inspector.dirty_diff_triage_kept")
+            : t("inspector.dirty_diff_triage_discarded");
+          showToast(t("inspector.dirty_diff_triage_saved_toast", { status: statusLabelTxt }), "ok");
+        } catch (_err) {
+          showToast(t("inspector.dirty_diff_triage_failed"), "error");
+          syncTriageButtons(data.triage || tr, false);
+        }
+      };
+      keepBtn.addEventListener("click", () => { void submitTriage("kept"); });
+      discardBtn.addEventListener("click", () => { void submitTriage("discarded"); });
+
+      triageActions.appendChild(keepBtn);
+      triageActions.appendChild(discardBtn);
+      triageBar.appendChild(triageActions);
+      hostEl.appendChild(triageBar);
+    }
 
     if (!data.ok) {
       let msg = t("inspector.dirty_diff_load_failed");
@@ -15076,7 +15386,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       expandedEpics: state.expandedOverviewEpics,
     });
 
-    const starterOnboardingHtml = !q && !state.dismissedOnboarding && (SNAP.epics || []).length <= 1 && (c.done || 0) === 0
+    const starterOnboardingHtml = !q && _isOnboardingBannerEligible() && getActiveAdvisoryBanner() === "onboarding"
       ? `<div class="panel starter-onboarding-card" id="overviewOnboardingCard">
           <div class="pane-header-bar">
             <div>
@@ -17785,7 +18095,84 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const shownNodes = matched.slice(0, state.kgLimit);
     const remainingNodes = Math.max(0, matched.length - shownNodes.length);
 
+    const cov = SNAP.knowledge && SNAP.knowledge.coverage && typeof SNAP.knowledge.coverage === "object"
+      ? SNAP.knowledge.coverage
+      : null;
+    let coverageHtml = "";
+    if (cov) {
+      const covPctNum = Number(cov.coverage_pct != null ? cov.coverage_pct : 100);
+      const clampedPct = Number.isFinite(covPctNum) ? Math.max(0, Math.min(100, covPctNum)) : 100;
+      const pctLabel = Number.isFinite(covPctNum) ? (Number.isInteger(covPctNum) ? String(covPctNum) : covPctNum.toFixed(1)) : "100";
+      const linkedCount = Number(cov.linked_count || 0);
+      const outputsTotal = Number(cov.outputs_total || 0);
+      const staleLinks = Number(cov.stale_links || 0);
+      const unlinkedTotal = Number(cov.unlinked_total || 0);
+      const unlinkedTail = Array.isArray(cov.unlinked_tail) ? cov.unlinked_tail : [];
+      const covBadgeCls = (unlinkedTotal === 0 && staleLinks === 0) ? "pill-ready" : "pill-held";
+
+      let tailHtml = "";
+      if (unlinkedTotal === 0) {
+        tailHtml = `<div class="kg-coverage-clean" id="kgCoverageCleanMsg">${esc(t("graphs.kg_coverage_all_linked"))}</div>`;
+      } else {
+        const rowsHtml = unlinkedTail.map((item) => {
+          const rawReasons = Array.isArray(item && item.reasons)
+            ? item.reasons
+            : (item && item.reason ? [item.reason] : []);
+          const reasonTxt = rawReasons.map((r) => String(r || "").trim()).filter(Boolean).join(", ");
+          return `<tr>
+            <td><code dir="ltr">${esc((item && item.uid) || "")}</code></td>
+            <td><span class="pill pill-mono">${esc((item && item.kind) || "")}</span></td>
+            <td>${esc((item && item.title) || "")}</td>
+            <td><code dir="ltr">${esc(reasonTxt || "—")}</code></td>
+          </tr>`;
+        }).join("");
+        tailHtml = `<details class="kg-unlinked-details" id="kgUnlinkedTailDetails">
+          <summary>${esc(t("graphs.kg_unlinked_tail_summary", {
+            shown: formatLocalizedNumber(unlinkedTail.length),
+            count: formatLocalizedNumber(unlinkedTotal),
+          }))}</summary>
+          <div class="kg-unlinked-table-wrap">
+            <table class="kg-unlinked-table">
+              <thead>
+                <tr>
+                  <th>${esc(t("graphs.kg_unlinked_col_uid"))}</th>
+                  <th>${esc(t("graphs.kg_unlinked_col_kind"))}</th>
+                  <th>${esc(t("graphs.kg_unlinked_col_title"))}</th>
+                  <th>${esc(t("graphs.kg_unlinked_col_reason"))}</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </details>`;
+      }
+
+      coverageHtml = `
+        <div class="kg-coverage-bar" id="kgProvenanceCoverageBar">
+          <div class="kg-coverage-head">
+            <div class="kg-coverage-title-wrap">
+              <strong style="font-size:13px">${esc(t("graphs.kg_coverage_label"))}</strong>
+              <span class="pill ${covBadgeCls}" id="kgCoverageSummaryPill">${esc(t("graphs.kg_coverage_summary", {
+                pct: pctLabel,
+                linked: formatLocalizedNumber(linkedCount),
+                total: formatLocalizedNumber(outputsTotal),
+              }))}</span>
+            </div>
+            <div class="kg-coverage-badges">
+              ${staleLinks > 0 ? `<span class="pill pill-danger">${esc(t("graphs.kg_coverage_stale", { count: formatLocalizedNumber(staleLinks) }))}</span>` : ""}
+              ${unlinkedTotal > 0 ? `<span class="pill pill-held">${esc(t("graphs.kg_coverage_unlinked", { count: formatLocalizedNumber(unlinkedTotal) }))}</span>` : ""}
+            </div>
+          </div>
+          <div class="kg-coverage-progress" aria-hidden="true">
+            <div class="kg-coverage-progress-fill" style="width:${clampedPct}%"></div>
+          </div>
+          ${tailHtml}
+        </div>
+      `;
+    }
+
     el.innerHTML = `
+      ${coverageHtml}
       <div class="toolbar">
         <div class="toolbar-group">
           <input type="search" id="kgSearchInput" value="${esc(state.kgQuery)}" placeholder="${esc(t("graphs.kg_search_placeholder"))}" style="min-width:240px">
@@ -21463,6 +21850,149 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     return t("settings.gc_shipped_kind_linked_card");
   }
 
+  async function savePreflightSettingsRequest(modeVal, blockOnVal, statusEl, saveBtn) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.settings_api || RUNTIME.untrusted_forced_readonly) {
+      showToast(t("settings.preflight_readonly_hint"), "warn");
+      return null;
+    }
+    const mode = ["light", "off", "deep"].includes(String(modeVal || "").trim().toLowerCase())
+      ? String(modeVal).trim().toLowerCase()
+      : "light";
+    const blockOn = ["hard_only", "warn_only"].includes(String(blockOnVal || "").trim().toLowerCase())
+      ? String(blockOnVal).trim().toLowerCase()
+      : "hard_only";
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.settings_api, {
+        scope: "repo",
+        preflight: { mode, block_on: blockOn },
+      });
+      if (!res || !res.ok || !data || data.ok === false) {
+        const errMsg = (data && (data.message || data.error)) || t("settings.preflight_save_failed");
+        if (statusEl) setPrivacyStatusMsg(statusEl, errMsg, "error");
+        showToast(errMsg, "error");
+        return null;
+      }
+      if (data.settings && typeof data.settings === "object") {
+        state.chatSettings = data.settings;
+      }
+      const savedPf = (data.settings && data.settings.preflight) || { mode, block_on: blockOn };
+      const msg = t("settings.preflight_saved_toast", {
+        mode: String(savedPf.mode || mode),
+        block_on: String(savedPf.block_on || blockOn),
+      });
+      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "ok");
+      showToast(msg, "ok");
+      return data;
+    } catch (_err) {
+      const errMsg = t("settings.preflight_save_failed");
+      if (statusEl) setPrivacyStatusMsg(statusEl, errMsg, "error");
+      showToast(errMsg, "error");
+      return null;
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = !(RUNTIME && RUNTIME.writable && RUNTIME.settings_api && !RUNTIME.untrusted_forced_readonly);
+      }
+    }
+  }
+
+  function renderPreflightSettingsSection(hostEl) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    clearDomNode(hostEl);
+
+    const pf = (state.chatSettings && state.chatSettings.preflight && typeof state.chatSettings.preflight === "object")
+      ? state.chatSettings.preflight
+      : { mode: "light", block_on: "hard_only" };
+    const modeVal = ["light", "off", "deep"].includes(String(pf.mode || "").trim().toLowerCase())
+      ? String(pf.mode).trim().toLowerCase()
+      : "light";
+    const blockOnVal = ["hard_only", "warn_only"].includes(String(pf.block_on || "").trim().toLowerCase())
+      ? String(pf.block_on).trim().toLowerCase()
+      : "hard_only";
+    const canSave = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.settings_api && !RUNTIME.untrusted_forced_readonly);
+
+    const card = makePrivacyEl("div", "panel preflight-settings-card");
+    card.id = "settingsPreflightCard";
+
+    const head = makePrivacyEl("div", "streams-settings-head");
+    const titleWrap = makePrivacyEl("div", "streams-settings-title-wrap");
+    titleWrap.appendChild(makePrivacyEl("strong", "streams-settings-heading", t("settings.preflight_title")));
+    titleWrap.appendChild(makePrivacyEl("div", "streams-settings-sub", t("settings.preflight_subtitle")));
+    head.appendChild(titleWrap);
+    card.appendChild(head);
+
+    const form = makePrivacyEl("form", "inline-form");
+    form.id = "settingsPreflightForm";
+    const grid = makePrivacyEl("div", "preflight-settings-grid");
+
+    const modeField = makePrivacyEl("label", "stream-settings-ctl");
+    modeField.appendChild(makePrivacyEl("span", "stream-settings-ctl-label", t("settings.preflight_mode_label")));
+    const modeSel = makePrivacyEl("select");
+    modeSel.id = "settingsPreflightMode";
+    modeSel.name = "preflight_mode";
+    modeSel.disabled = !canSave;
+    [
+      ["light", t("settings.preflight_mode_light")],
+      ["off", t("settings.preflight_mode_off")],
+      ["deep", t("settings.preflight_mode_deep")],
+    ].forEach(([val, lbl]) => {
+      const opt = makePrivacyEl("option", "", lbl);
+      opt.value = val;
+      if (val === modeVal) opt.selected = true;
+      modeSel.appendChild(opt);
+    });
+    modeSel.value = modeVal;
+    modeField.appendChild(modeSel);
+    grid.appendChild(modeField);
+
+    const blockField = makePrivacyEl("label", "stream-settings-ctl");
+    blockField.appendChild(makePrivacyEl("span", "stream-settings-ctl-label", t("settings.preflight_block_label")));
+    const blockSel = makePrivacyEl("select");
+    blockSel.id = "settingsPreflightBlockOn";
+    blockSel.name = "preflight_block_on";
+    blockSel.disabled = !canSave;
+    [
+      ["hard_only", t("settings.preflight_block_hard_only")],
+      ["warn_only", t("settings.preflight_block_warn_only")],
+    ].forEach(([val, lbl]) => {
+      const opt = makePrivacyEl("option", "", lbl);
+      opt.value = val;
+      if (val === blockOnVal) opt.selected = true;
+      blockSel.appendChild(opt);
+    });
+    blockSel.value = blockOnVal;
+    blockField.appendChild(blockSel);
+    grid.appendChild(blockField);
+
+    form.appendChild(grid);
+
+    if (!canSave) {
+      form.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.preflight_readonly_hint")));
+    }
+
+    const actions = makePrivacyEl("div", "preflight-settings-actions");
+    const statusEl = makePrivacyEl("span", "privacy-status-msg", "");
+    statusEl.id = "settingsPreflightStatus";
+    statusEl.setAttribute("aria-live", "polite");
+    statusEl.hidden = true;
+    actions.appendChild(statusEl);
+
+    const saveBtn = makePrivacyEl("button", "btn btn-primary btn-sm", t("settings.preflight_save_btn"));
+    saveBtn.type = "submit";
+    saveBtn.id = "settingsPreflightSaveBtn";
+    saveBtn.disabled = !canSave;
+    actions.appendChild(saveBtn);
+    form.appendChild(actions);
+
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      void savePreflightSettingsRequest(modeSel.value, blockSel.value, statusEl, saveBtn);
+    });
+
+    card.appendChild(form);
+    hostEl.appendChild(card);
+  }
+
   function renderShippedGcSettingsSection(hostEl) {
     if (!hostEl) return;
     clearDomNode(hostEl);
@@ -22786,6 +23316,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>
           <button type="button" id="settingsShowWhatsNewBtn" class="btn btn-sm">${esc(t("whats_new.show_btn"))}</button>
         </div>
+        <div id="settingsPreflightMount"></div>
         <div id="settingsShippedGcMount"></div>
       </div>
 
@@ -22827,6 +23358,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     switchSettingsTab(activeTab);
 
     const langSel = document.getElementById("settingsLanguageSelect");
+    const preflightHost = document.getElementById("settingsPreflightMount");
+    if (preflightHost) {
+      renderPreflightSettingsSection(preflightHost);
+    }
     const shippedGcHost = document.getElementById("settingsShippedGcMount");
     if (shippedGcHost) {
       renderShippedGcSettingsSection(shippedGcHost);
@@ -23899,10 +24434,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return;
     }
     if (e.target.closest("#overviewOnboardingDismissBtn")) {
-      state.dismissedOnboarding = true;
-      try {
-        localStorage.setItem("cns_onboarding_dismissed", "1");
-      } catch (err) {}
+      dismissJitHint("onboarding", true);
       renderOverview();
       return;
     }
@@ -27916,10 +28448,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const dismissAdvBtn = containerEl.querySelector("#apDismissTokenAdvisoryBtn");
     if (dismissAdvBtn) {
       dismissAdvBtn.addEventListener("click", () => {
-        state.tokenAdvisoryDismissed = true;
-        try {
-          localStorage.setItem("cns_token_advisory_dismissed", "1");
-        } catch (_err) {}
+        dismissJitHint("token_advisory", true);
         const banner = containerEl.querySelector("#apTokenAdvisoryBanner");
         if (banner) banner.hidden = true;
         if (state.tab === "graphs" || state.moduleView === "autopilot") {
@@ -28198,6 +28727,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderAudit,
       renderGovernanceStudioHtml,
       renderReadonlyModeBanner,
+      showServerRestartBanner,
+      updateGlobalTrustAlertBanner,
+      readJitHintsState,
+      writeJitHintsState,
+      isJitHintDismissed,
+      dismissJitHint,
+      getActiveAdvisoryBanner,
+      syncAdvisoryBanners,
+      renderPreflightSettingsSection,
+      savePreflightSettingsRequest,
+      renderKnowledge,
       renderChat,
       renderEpics,
       renderOverview,
