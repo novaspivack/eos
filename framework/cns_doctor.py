@@ -5349,6 +5349,23 @@ def run_doctor(
     warnings = [f for f in findings if f["severity"] == "warning"]
     actionable_count = len(errors) + len(warnings)
 
+    cross_model_hint: str | None = None
+    try:
+        import cns_init as _cns_init  # noqa: PLC0415
+
+        cfg_path = cns_config.resolve_repo_config_file(root)
+        repo_cfg_obj: dict[str, Any] = {}
+        if cfg_path is not None and cfg_path.is_file() and not cfg_path.is_symlink():
+            loaded_cfg = cns_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_cfg, dict):
+                repo_cfg_obj = loaded_cfg
+        sk_cfg = repo_cfg_obj.get("skeptic") if isinstance(repo_cfg_obj.get("skeptic"), dict) else {}
+        cm_enabled = bool(sk_cfg.get("require_different_model_family", False))
+        if not cm_enabled and not _cns_init.is_hint_dismissed(root, "cross_model_qa"):
+            cross_model_hint = _cns_init.CROSS_MODEL_DISCOVERY_HINT
+    except Exception:  # noqa: BLE001 — optional hint never breaks doctor diagnostics
+        cross_model_hint = None
+
     return {
         "ok": len(errors) == 0,
         "clean": actionable_count == 0,
@@ -5378,6 +5395,7 @@ def run_doctor(
         "shipped_gc_summary": shipped_gc_summary,
         "runtime_health": runtime_health,
         "findings": findings,
+        "cross_model_hint": cross_model_hint,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }
 
@@ -5490,6 +5508,8 @@ def format_doctor_report(report: dict[str, Any]) -> str:
         f"Reminder: If your local SwarmCNS Dashboard server (`cns site serve`) is running, "
         f"restart it and reload your browser tab to pick up SwarmCNS v{report['installed_version']}."
     )
+    if report.get("cross_model_hint"):
+        lines.append(f"Tip: {report['cross_model_hint']}")
     lines.append(report["automation_tip"])
     if c["actionable"] > 0:
         lines.append(

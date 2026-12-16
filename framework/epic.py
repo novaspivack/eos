@@ -1141,6 +1141,16 @@ def run_card_verification(
         pre_card.lst("owns_paths"),
         case_insensitive=ci_owned,
     ) or "sha256:empty"
+    card_reads_paths = pre_card.lst("reads_paths")
+    reads_files_sha = (
+        _eos_proof.compute_owned_files_sha256(
+            exec_root,
+            card_reads_paths,
+            case_insensitive=ci_owned,
+        )
+        if card_reads_paths
+        else None
+    )
 
     writer_model_raw = str(
         model_family
@@ -1164,6 +1174,8 @@ def run_card_verification(
         f"Git HEAD: {git_head}",
         f"Owned Files SHA-256: {owned_files_sha}",
     ]
+    if reads_files_sha:
+        header_lines.append(f"Reads Files SHA-256: {reads_files_sha}")
     if writer_model_raw:
         header_lines.append(f"Writer Model: {writer_model_raw}")
     if writer_fam and writer_fam != "unknown":
@@ -4479,6 +4491,14 @@ def validate(
             rep.errors.extend(cns_config.validate_qa_gate_config(repo_cfg))
         if "housekeeping" in repo_cfg and repo_cfg.get("housekeeping") is not None:
             rep.errors.extend(cns_config.validate_housekeeping_config(repo_cfg))
+        if "preflight" in repo_cfg and repo_cfg.get("preflight") is not None:
+            rep.errors.extend(cns_config.validate_preflight_config(repo_cfg))
+        if "adoption" in repo_cfg and repo_cfg.get("adoption") is not None:
+            rep.errors.extend(cns_config.validate_adoption_config(repo_cfg))
+        if ("shared_additive_paths" in repo_cfg and repo_cfg.get("shared_additive_paths") is not None) or (
+            "merge_driver" in repo_cfg and repo_cfg.get("merge_driver") is not None
+        ):
+            rep.errors.extend(cns_config.validate_shared_additive_paths_config(repo_cfg))
         if strict:
             import cns_cross_repo as _eos_cross_repo  # noqa: PLC0415
 
@@ -8595,6 +8615,14 @@ def claim_card(
                         effective_wt = str(epic.repo_root.resolve())
                     same_primary = False if will_spawn else _same_working_tree(effective_wt, None, target_epic.repo_root)
                     if effective_owns:
+                        _sa_cfg = cns_config.load_shared_additive_paths_config(repo_cfg)
+                        _sa_raw = list(_sa_cfg.get("shared_additive_paths") or [])
+                        if hasattr(card, "lst"):
+                            _sa_raw.extend(card.lst("shared_additive_paths"))
+                        try:
+                            _shared_additive = _eos_board.validate_shared_additive_paths(_sa_raw) if _sa_raw else []
+                        except Exception:
+                            _shared_additive = []
                         for other_id, other in sorted(all_cards.items()):
                             if other_id == card_id or other.error or not is_card_claimed(other):
                                 continue
@@ -8604,9 +8632,24 @@ def claim_card(
                             other_owns = _normalize_owned_paths(other.lst("owns_paths"))
                             if not other_owns:
                                 continue
-                            overlaps = _find_path_overlaps(effective_owns, other_owns)
-                            if not overlaps:
+                            _ov_info = _eos_board.classify_path_overlaps(
+                                effective_owns,
+                                other_owns,
+                                shared_additive_paths=_shared_additive,
+                            )
+                            blocking_ov = list(_ov_info.get("blocking_overlaps") or [])
+                            additive_ov = list(_ov_info.get("additive_overlaps") or [])
+                            if additive_ov:
+                                add_desc = ", ".join(
+                                    a if a == b else f"{a} <-> {b}" for a, b in additive_ov[:5]
+                                )
+                                print(
+                                    f"WARN: {card_id} shares additive hub path(s) with active card {other_id} ({other_holder}): {add_desc}.",
+                                    file=sys.stderr,
+                                )
+                            if not blocking_ov:
                                 continue
+                            overlaps = blocking_ov
                             overlap_desc = ", ".join(
                                 a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
                             )
@@ -8778,6 +8821,9 @@ def claim_card(
                         worktree_root=wt_cfg.get("root"),
                         branch_prefix=wt_cfg.get("branch_prefix"),
                         sync_allowlist=True,
+                        clone_mode=str(wt_cfg.get("clone_mode") or "standard"),
+                        seed_from=list(wt_cfg.get("seed_from") or []),
+                        allow_cow_fallback=bool(wt_cfg.get("allow_cow_fallback", True)),
                     )
                 except cns_worktree.WorktreeError as exc:
                     _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
@@ -11041,12 +11087,66 @@ def reclaim_card(
                 card_meta=diff_meta,
             )
             if reclaim_diff_payload.get("ok") and int(reclaim_diff_payload.get("total_files") or 0) > 0:
+                _prov_head = ""
+                _prov_secs_since_commit: float | None = None
+                try:
+                    _h_proc = subprocess.run(
+                        ["git", "-C", str(eff_wt), "rev-parse", "HEAD"],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    if _h_proc.returncode == 0:
+                        _prov_head = _h_proc.stdout.strip()
+                    _ct_proc = subprocess.run(
+                        ["git", "-C", str(eff_wt), "log", "-1", "--format=%ct"],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    if _ct_proc.returncode == 0 and _ct_proc.stdout.strip().isdigit():
+                        _prov_secs_since_commit = max(0.0, round(time.time() - float(_ct_proc.stdout.strip()), 1))
+                except Exception:
+                    pass
+                _last_v_pass: bool | None = None
+                _last_v_head: str | None = None
+                try:
+                    _ev_log = target_epic.root / "evidence" / f"verify-{card_id}.log"
+                    if _ev_log.is_file() and not _ev_log.is_symlink():
+                        import cns_proof as _cns_proof_rec
+                        _parsed_v = _cns_proof_rec.parse_verify_receipt(
+                            _ev_log,
+                            f"evidence/verify-{card_id}.log",
+                            None,
+                            expected_card_id=card_id,
+                            expected_epic_name=target_epic.name,
+                            repo_root=board_root,
+                        )
+                        if _parsed_v:
+                            _last_v_pass = bool(_parsed_v.get("status") == "PASS" and _parsed_v.get("exit_code") == 0)
+                            _last_v_head = _parsed_v.get("git_head")
+                except Exception:
+                    pass
+                reclaim_provenance = {
+                    "previous_owner": holder or None,
+                    "reclaimed_by": actor or "coordinator",
+                    "reclaim_reason": clean_reason or "reclaim",
+                    "liveness_status": str(liveness.get("status") or "unknown"),
+                    "head_sha": _prov_head or None,
+                    "last_verify_passed": _last_v_pass,
+                    "last_verify_head": _last_v_head,
+                    "last_agent_status": str(card_meta_copy.get("status") or ""),
+                    "seconds_since_last_commit": _prov_secs_since_commit,
+                }
                 reclaim_snapshot_info = _eos_diff.save_reclaim_diff_snapshot(
                     board_root,
                     epic_id=target_epic.name,
                     card_id=card_id,
                     claim_epoch=new_epoch,
                     diff_payload=reclaim_diff_payload,
+                    provenance=reclaim_provenance,
                 )
         except Exception:  # noqa: BLE001
             reclaim_snapshot_info = None
@@ -15336,6 +15436,8 @@ def wait_card(
     timeout_seconds: float = 300.0,
     poll_interval: float = 0.5,
     repo_root: Path | None = None,
+    worktree_path: Path | str | None = None,
+    ignore_git_op: bool = False,
 ) -> tuple[int, dict[str, Any]]:
     """Wait at $0 tokens (stat-gated, zero subprocesses) until ``card_id`` frees up or unblocks.
 
@@ -15355,6 +15457,12 @@ def wait_card(
     )
     eff_timeout = max(0.0, float(timeout_seconds))
     eff_poll = max(0.01, float(poll_interval))
+    eff_wt_check = Path(worktree_path).expanduser().resolve() if worktree_path is not None else Path.cwd().resolve()
+
+    def _active_git_op_now() -> str | None:
+        if ignore_git_op:
+            return None
+        return _eos_board.detect_active_git_op(eff_wt_check)
 
     bdir = _eos_board.board_dir(board_root)
     events_path = _eos_board._events_path(bdir)
@@ -15402,20 +15510,22 @@ def wait_card(
     if state == "missing":
         raise CnsError(f"no card {card_id} at {target_epic.display(card_path)}")
     if state == "ready":
-        assert card_obj is not None
-        return (
-            0,
-            {
-                "status": "CARD_READY",
-                "event": "CARD_READY",
-                "exit_code": 0,
-                "epic": target_epic.name,
-                "card_id": card_id,
-                "card_status": card_obj.status,
-                "claim_epoch": card_claim_epoch(card_obj),
-                "unmet_deps": [],
-            },
-        )
+        active_op = _active_git_op_now()
+        if not active_op:
+            assert card_obj is not None
+            return (
+                0,
+                {
+                    "status": "CARD_READY",
+                    "event": "CARD_READY",
+                    "exit_code": 0,
+                    "epic": target_epic.name,
+                    "card_id": card_id,
+                    "card_status": card_obj.status,
+                    "claim_epoch": card_claim_epoch(card_obj),
+                    "unmet_deps": [],
+                },
+            )
     if state == "closed":
         assert card_obj is not None
         return (
@@ -15471,25 +15581,29 @@ def wait_card(
     ctrl = _eos_board._load_control_readonly(ctrl_path)
     was_paused = bool(ctrl.get("paused"))
 
+    deferred_git_op = _active_git_op_now()
     deadline = time.monotonic() + eff_timeout
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
         time.sleep(min(eff_poll, remaining))
+        cur_git_op = _active_git_op_now()
         cur_events_sig = _eos_board._file_stat_sig(events_path)
         cur_ctrl_sig = _eos_board._file_stat_sig(ctrl_path)
         cur_card_sig = _eos_board._file_stat_sig(card_path)
         cur_work_sig = _dir_sig(target_epic.work)
         cur_dep_sigs = tuple(_eos_board._file_stat_sig(dp) for dp in dep_paths)
         if (
-            cur_events_sig == last_events_sig
+            cur_git_op == deferred_git_op
+            and cur_events_sig == last_events_sig
             and cur_ctrl_sig == last_ctrl_sig
             and cur_card_sig == last_card_sig
             and cur_work_sig == last_work_sig
             and cur_dep_sigs == last_dep_sigs
         ):
             continue
+        deferred_git_op = cur_git_op
 
         if cur_ctrl_sig != last_ctrl_sig:
             ctrl = _eos_board._load_control_readonly(ctrl_path)
@@ -15528,6 +15642,8 @@ def wait_card(
         last_dep_sigs = cur_dep_sigs
         state, cur_card, unmet_deps = _eval_state()
         if state == "ready" and cur_card is not None:
+            if _active_git_op_now():
+                continue
             if matched_ev is None:
                 late_evs = _eos_board.read_board_events(
                     board_root,
@@ -15573,19 +15689,203 @@ def wait_card(
             )
 
     _, cur_card, unmet_deps = _eval_state()
-    return (
-        1,
-        {
-            "status": "TIMEOUT",
-            "event": "TIMEOUT",
-            "exit_code": 1,
-            "epic": target_epic.name,
-            "card_id": card_id,
-            "card_status": cur_card.status if cur_card is not None else "unknown",
-            "held_by": claimed_by(cur_card) if cur_card is not None else None,
-            "unmet_deps": unmet_deps,
-        },
-    )
+    timeout_payload: dict[str, Any] = {
+        "status": "TIMEOUT",
+        "event": "TIMEOUT",
+        "exit_code": 1,
+        "epic": target_epic.name,
+        "card_id": card_id,
+        "card_status": cur_card.status if cur_card is not None else "unknown",
+        "held_by": claimed_by(cur_card) if cur_card is not None else None,
+        "unmet_deps": unmet_deps,
+    }
+    final_op = _active_git_op_now()
+    if final_op:
+        timeout_payload["active_git_op"] = final_op
+        timeout_payload["worktree"] = str(eff_wt_check)
+    return (1, timeout_payload)
+
+
+def rerun_stale_verifications(
+    repo_root: Path | str,
+    stale_items: list[dict[str, Any]],
+    *,
+    max_commands: int = 10,
+    timeout_seconds: int = 120,
+    budget_seconds: int = 600,
+    is_cli_human_surface: bool = True,
+) -> dict[str, Any]:
+    """Opt-in human-only CLI re-runner for stale verification receipts (`cns stale --rerun`).
+
+    Enforces `cns_proof.evaluate_stale_rerun_gate()` (Lean 4 #76), repo trust,
+    receipt integrity, strict runner argv allowlist, command/timeout/budget caps,
+    and re-pins hashes strictly when exit_code == 0 and holdout_gate != 'FAIL'.
+    """
+    import cns_proof as _cns_proof
+    import cns_trust as _cns_trust
+
+    root = Path(repo_root).expanduser().resolve()
+    eff_max = max(1, min(_cns_proof.STALE_RERUN_MAX_COMMANDS, int(max_commands)))
+    eff_timeout = max(1, min(_cns_proof.STALE_RERUN_MAX_TIMEOUT_SECONDS, int(timeout_seconds)))
+    eff_budget = max(1, min(_cns_proof.STALE_RERUN_MAX_BUDGET_SECONDS, int(budget_seconds)))
+
+    trust_report = _cns_trust.verify_repo_security(root)
+    repo_trusted = bool(trust_report.get("ok", False))
+    started = time.monotonic()
+    results: list[dict[str, Any]] = []
+    repinned = 0
+    failed = 0
+    skipped = 0
+    commands_run = 0
+
+    for item in stale_items:
+        uid = str(item.get("uid") or "")
+        epic_name = str(item.get("epic_id") or "")
+        if "/" not in uid:
+            continue
+        ep_part, card_id = uid.split("/", 1)
+        ep_name = epic_name or ep_part
+        try:
+            ep_dir = _resolve_epic_dir_unified(root, ep_name)
+            ep_obj = load_epic(ep_dir, repo_root=root)
+            cpath = ep_obj.work / f"{card_id}.md"
+            card = parse_card(cpath)
+        except Exception as exc:  # noqa: BLE001
+            skipped += 1
+            results.append({"uid": uid, "decision": "skip_load_error", "error": str(exc)})
+            continue
+
+        ev_hashes = card.meta.get("evidence_hashes") if isinstance(card.meta.get("evidence_hashes"), dict) else {}
+        receipt_ref = None
+        receipt_path = None
+        for raw_ev in card.lst("evidence"):
+            tok = raw_ev.strip().split()[0] if raw_ev.strip() else ""
+            if tok and Path(tok).name.startswith("verify-") and Path(tok).suffix == ".log":
+                for base_dir in (root, ep_obj.root):
+                    cand = (base_dir / tok).resolve()
+                    if cand.is_file() and not cand.is_symlink() and cand.is_relative_to(root):
+                        receipt_ref = tok
+                        receipt_path = cand
+                        break
+                if receipt_path is not None:
+                    break
+        if receipt_path is None or receipt_ref is None:
+            skipped += 1
+            results.append({"uid": uid, "decision": "skip_no_verify_receipt"})
+            continue
+
+        rec_hash = ev_hashes.get(receipt_ref) if isinstance(ev_hashes, dict) else None
+        parsed = _cns_proof.parse_verify_receipt(
+            receipt_path,
+            receipt_ref,
+            rec_hash,
+            expected_card_id=card_id,
+            expected_epic_name=ep_obj.name,
+            repo_root=root,
+        )
+        receipt_trusted = bool(
+            repo_trusted
+            and parsed is not None
+            and parsed.get("hash_matches")
+            and parsed.get("card_matches") is True
+            and parsed.get("epic_matches") is True
+        )
+        argv = parsed.get("command_argv") if isinstance(parsed, dict) else None
+        argv_ok, argv_reason = _cns_proof.is_stale_rerun_argv_allowlisted(argv)
+        elapsed = time.monotonic() - started
+        within_budget = (commands_run < eff_max) and (elapsed < eff_budget)
+
+        if not (is_cli_human_surface and receipt_trusted and argv_ok and within_budget):
+            gate = _cns_proof.evaluate_stale_rerun_gate(
+                rerun_opted_in=True,
+                is_cli_human_surface=is_cli_human_surface,
+                card_is_stale=True,
+                repo_and_receipt_trusted=receipt_trusted,
+                argv_allowlisted=argv_ok,
+                within_budget_and_timeout=within_budget,
+                command_exited_zero=False,
+                holdout_gate_ok=False,
+            )
+            failed += 1
+            results.append({
+                "uid": uid,
+                "decision": gate["decision"],
+                "allow_repin": gate["allow_repin"],
+                "argv_reason": argv_reason,
+            })
+            continue
+
+        commands_run += 1
+        assert argv is not None
+        rem_budget = max(1, int(eff_budget - (time.monotonic() - started)))
+        cmd_timeout = min(eff_timeout, rem_budget)
+        vres = run_card_verification(
+            ep_obj,
+            card_id,
+            argv,
+            timeout=cmd_timeout,
+            receipt_name=receipt_path.name,
+            agent="stale-rerun",
+            holdout=bool(parsed and parsed.get("holdout_gate") == "PASS"),
+        )
+        cmd_ok = int(vres.get("exit_code", 1)) == 0
+        holdout_ok = str(vres.get("holdout_gate") or "NONE").upper() != "FAIL"
+        gate = _cns_proof.evaluate_stale_rerun_gate(
+            rerun_opted_in=True,
+            is_cli_human_surface=is_cli_human_surface,
+            card_is_stale=True,
+            repo_and_receipt_trusted=True,
+            argv_allowlisted=True,
+            within_budget_and_timeout=True,
+            command_exited_zero=cmd_ok,
+            holdout_gate_ok=holdout_ok,
+        )
+        if gate["allow_repin"]:
+            repinned += 1
+            rel_rec = str(vres.get("receipt_path") or receipt_ref)
+            new_sha = str(vres.get("sha256") or "")
+            if new_sha:
+                with epic_lock(ep_obj):
+                    c_now = parse_card(cpath)
+                    if not c_now.error:
+                        cur_hashes = (
+                            dict(c_now.meta.get("evidence_hashes"))
+                            if isinstance(c_now.meta.get("evidence_hashes"), dict)
+                            else {}
+                        )
+                        cur_hashes[rel_rec] = new_sha
+                        raw_c = cpath.read_text(encoding="utf-8")
+                        c_lines = raw_c.split("\n")
+                        _fm_c, _b_c, fm_c_end = split_front_matter(raw_c)
+                        set_front_matter(
+                            c_lines,
+                            fm_c_end,
+                            {"evidence_hashes": cur_hashes, "updated": today_et()},
+                            cpath.name,
+                            replace_multiline_keys=frozenset({"evidence_hashes"}),
+                        )
+                        atomic_write_text(cpath, "\n".join(c_lines), encoding="utf-8")
+        else:
+            failed += 1
+        results.append({
+            "uid": uid,
+            "decision": gate["decision"],
+            "allow_repin": gate["allow_repin"],
+            "exit_code": vres.get("exit_code"),
+            "sha256": vres.get("sha256"),
+        })
+
+    return {
+        "ok": failed == 0,
+        "commands_run": commands_run,
+        "repinned": repinned,
+        "failed": failed,
+        "skipped": skipped,
+        "max_commands": eff_max,
+        "timeout_seconds": eff_timeout,
+        "budget_seconds": eff_budget,
+        "results": results,
+    }
 
 
 def escalate_card_budget_breach(
@@ -19491,6 +19791,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp.add_argument("--scan-todos", dest="scan_todos", action="store_true", help="opt-in bounded scan of source TODO/FIXME comments (secret-redacted)")
         sp.add_argument("--cross-model", dest="cross_model", action="store_true", default=None, help="enable Cross-Model Writer != Auditor QA in generated cns_repo_config.yaml")
         sp.add_argument("--no-cross-model", dest="cross_model", action="store_false", help="keep Cross-Model Writer != Auditor QA disabled in generated config")
+        sp.add_argument("--profile", choices=("light", "full"), default="light", help="adoption profile: light (zero-tax default) or full (enables cross-model QA + isolated worktrees)")
         sp.add_argument("--no-open", dest="no_open", action="store_true", help="do not auto-open the local EOS Dashboard in a browser after init")
         sp.add_argument("--allow-non-git", dest="allow_non_git", action="store_true", help="allow repo onboarding outside a Git repository")
         sp.add_argument("--port", type=int, default=8765, help="dashboard port when launching UI (default: 8765)")
@@ -19530,6 +19831,40 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     xry = sub.add_parser("xray", help="read-only 10-second Repo X-Ray (or pass --yes to apply onboarding)")
     _add_repo_init_flags(xry)
 
+    up_p = sub.add_parser("upgrade-profile", help="preview or reversibly switch between Light and Full adoption profiles")
+    up_p.add_argument("profile", choices=("light", "full"), help="target adoption profile (light or full)")
+    up_p.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview config delta without writing (default)")
+    up_p.add_argument("--apply", dest="apply", action="store_true", help="apply config delta with 0o600 backup in .cns-local/")
+    up_p.add_argument("--repo", type=Path, default=None, help="repository root")
+    up_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    hn_p = sub.add_parser("hints", help="manage quiet, dismissible anti-nagging JIT discovery hints")
+    hn_sub = hn_p.add_subparsers(dest="hints_cmd", required=True)
+    hn_ls = hn_sub.add_parser("list", help="list JIT discovery hints and dismissal status")
+    hn_ls.add_argument("--repo", type=Path, default=None, help="repository root")
+    hn_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    hn_dis = hn_sub.add_parser("dismiss", help="permanently dismiss a hint ID (or 'all')")
+    hn_dis.add_argument("hint_id", help="hint ID to dismiss (e.g. cross_model_qa, or 'all')")
+    hn_dis.add_argument("--repo", type=Path, default=None, help="repository root")
+    hn_dis.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    hn_rst = hn_sub.add_parser("reset", help="reset local hint dismissal state")
+    hn_rst.add_argument("--repo", type=Path, default=None, help="repository root")
+    hn_rst.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    pf_p = sub.add_parser("preflight", help="Two-Tier Batch & Cross-Epic Preflight Coherence Gate (<200ms Tier 1 Light default ON + Tier 2 Deep opt-in)")
+    pf_p.add_argument("--cards", nargs="*", default=None, help="selected card IDs or EPIC/CARD UIDs")
+    pf_p.add_argument("--epics", nargs="*", default=None, help="selected epic IDs or paths")
+    pf_p.add_argument("--specs", nargs="*", default=None, help="selected spec paths")
+    pf_p.add_argument("--light", action="store_true", help="run Tier 1 Light preflight (default)")
+    pf_p.add_argument("--deep", "--deep-preflight", dest="deep_preflight", action="store_true", help="run Tier 2 Deep cross-seam preflight")
+    pf_p.add_argument("--skip-preflight", dest="skip_preflight", action="store_true", help="explicitly skip preflight checks")
+    pf_p.add_argument("--force-preflight", dest="force_preflight", action="store_true", help="force fresh evaluation ignoring cached receipt")
+    pf_p.add_argument("--receipt", default=None, help="optional preflight_ok:<sha> receipt token to validate")
+    pf_p.add_argument("--block-on", dest="block_on", choices=("hard_only", "warn_only"), default=None, help="override block_on policy (hard_only|warn_only)")
+    pf_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="enforce PRIV-06 public partition")
+    pf_p.add_argument("--repo", type=Path, default=None, help="repository root")
+    pf_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     rpl = sub.add_parser("replay", help="compile a zero-CDN, zero-PII time-lapse HTML build movie and/or 1200x630 summary SVG card")
     rpl.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     rpl.add_argument("--epic", action="append", default=[], help="epic folder or ID to include (repeatable; default: all public epics)")
@@ -19565,6 +19900,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     st_ev.add_argument("--tracked-only", action="store_true", help="skip absolute machine-local paths and gitignored artifacts (for CI runners)")
     st_ev.add_argument("--require-committed-receipts", dest="require_committed_receipts", action="store_true", help="flag done cards whose only verify-*.log receipts are gitignored or uncommitted")
     st_ev.add_argument("--require-git-head-fresh", dest="require_git_head_fresh", action="store_true", help="flag done cards whose card.owns_paths changed in git commits after verify-*.log Git HEAD")
+    st_ev.add_argument("--rerun", action="store_true", help="opt-in human-only CLI re-run of allowlisted stale verification commands (re-pins strictly on exit 0)")
+    st_ev.add_argument("--max-commands", dest="max_commands", type=int, default=10, help="maximum commands to re-run with --rerun (1..50; default: 10)")
+    st_ev.add_argument("--timeout-seconds", dest="timeout_seconds", type=int, default=120, help="per-command timeout in seconds for --rerun (1..300; default: 120)")
+    st_ev.add_argument("--budget-seconds", dest="budget_seconds", type=int, default=600, help="total wall-clock budget in seconds for --rerun (1..1800; default: 600)")
 
     snap = sub.add_parser("snapshot", parents=[common], help="pin an external non-repo input (API response, DB extract, model output) into <epic>/evidence/snapshots/ as a hash-tracked evidence artifact")
     snap.add_argument("name", help="snapshot name (e.g. api-rates, db-metrics, eval-output)")
@@ -20028,6 +20367,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore messages/prompts at or before this message ID")
     bd_watch.add_argument("--since-seq", dest="since_event_seq", type=int, default=None, help="ignore board release events at or before this event seq")
     bd_watch.add_argument("--epic", default=None, help="optional epic ID or path to also wake on epic-targeted directives or release events")
+    bd_watch.add_argument("--worktree", type=Path, default=None, help="worktree path to guard against mid-rebase/merge wakeups")
+    bd_watch.add_argument("--ignore-git-op", dest="ignore_git_op", action="store_true", help="do not hold wake-on-release during active rebase/merge/cherry-pick")
     bd_watch.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_watch.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_pause = bd_sub.add_parser("pause", help="activate emergency Metaswarm pause (blocks new claims/reservations and warns active swarms)")
@@ -20303,7 +20644,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     df = sub.add_parser("diff", help="inspect bounded, secret-redacted dirty worktree diff for a card")
     df.add_argument("id", help="card ID (e.g. S1-02) or EPIC_ID/CARD_ID")
-    df.add_argument("--epic", default=None, help="optional epic ID or folder containing _eos/")
+    df.add_argument("--epic", default=None, help="optional epic ID or folder containing _cns/ or _eos/")
+    df.add_argument("--triage", choices=("pending", "kept", "discarded"), default=None, help="set keep/discard triage status on latest reclaim snapshot")
+    df.add_argument("--triage-note", dest="triage_note", default="", help="optional note when recording --triage")
+    df.add_argument("--actor", default="human", help="actor handle for --triage (default: human)")
     df.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     df.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -20859,9 +21203,21 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     fd_p.add_argument("--epics", action="store_true", help="list the repo map of open epics & streams (open/total counts) instead of cards")
     fd_p.add_argument("--all-epics", dest="all_epics", action="store_true", help="with --epics (implied): include complete and superseded epics")
     fd_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="never return private (PRIV-06) cards or epics")
+    fd_p.add_argument("--since", default=None, help="only cards touched since duration/date (e.g. 24h, 7d, 2026-12-16)")
+    fd_p.add_argument("--touched-today", dest="touched_today", action="store_true", help="only cards touched since midnight Eastern Time today")
     fd_p.add_argument("--limit", type=int, default=30, help="maximum cards to return (default: 30)")
     fd_p.add_argument("--rebuild", action="store_true", help="discard the incremental state and re-index every card")
     fd_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    td_p = sub.add_parser("today", help="list every card touched today (grouped by active/completed/updated, <100ms SQLite)")
+    td_p.add_argument("--since", default=None, help="optional lookback duration/date override (e.g. 24h, 48h, YYYY-MM-DD)")
+    td_p.add_argument("--epic", default=None, help="optional epic ID or path filter")
+    td_p.add_argument("--stream", default=None, help="optional stream ID filter")
+    td_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="never return private (PRIV-06) cards")
+    td_p.add_argument("--limit", type=int, default=50, help="maximum cards to return (default: 50)")
+    td_p.add_argument("--rebuild", action="store_true", help="force SQLite card index refresh")
+    td_p.add_argument("--repo", type=Path, default=None, help="repository root")
+    td_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     bo_p = sub.add_parser("bakeoff", help="compare or run controlled role-stack bake-offs in isolated worktrees")
     bo_sub = bo_p.add_subparsers(dest="bakeoff_cmd", required=True)
@@ -21288,8 +21644,18 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     kn_sub = kn_p.add_subparsers(dest="knowledge_cmd", required=True)
     kn_chk = kn_sub.add_parser("check", help="check TTL expiry and stale governance links across KFL-* cards")
     kn_chk.add_argument("--epic", default=None, help="optional epic ID or path")
+    kn_chk.add_argument("--coverage", action="store_true", help="also compute output provenance coverage metric and unlinked-tail report")
+    kn_chk.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams/cards (PRIV-06)")
+    kn_chk.add_argument("--limit", type=int, default=20, help="max unlinked-tail rows to return (default: 20)")
     kn_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     kn_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    kn_cov = kn_sub.add_parser("coverage", help="compute output provenance coverage metric (share of outputs linked to sources) and unlinked-tail report")
+    kn_cov.add_argument("--epic", default=None, help="optional epic ID or path")
+    kn_cov.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams/cards (PRIV-06)")
+    kn_cov.add_argument("--limit", type=int, default=20, help="max unlinked-tail rows to return (default: 20)")
+    kn_cov.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    kn_cov.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     kn_imp = kn_sub.add_parser("impact", help="trace downstream knowledge and governance impact of a card")
     kn_imp.add_argument("id", help="source card ID")
@@ -21324,6 +21690,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     wc_p.add_argument("--epic", default=None, help="optional epic ID or path")
     wc_p.add_argument("--timeout", type=float, default=300.0, help="timeout in seconds (default: 300.0)")
     wc_p.add_argument("--poll-interval", dest="poll_interval", type=float, default=0.5, help="stat poll interval in seconds (default: 0.5)")
+    wc_p.add_argument("--worktree", type=Path, default=None, help="worktree path to guard against mid-rebase/merge wakeups")
+    wc_p.add_argument("--ignore-git-op", dest="ignore_git_op", action="store_true", help="do not hold wait-card wakeup during active rebase/merge/cherry-pick")
     wc_p.add_argument("--repo", type=Path, default=None, help="repository root")
     wc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -21716,6 +22084,38 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     qg_rec.add_argument("--repo", type=Path, default=None, help="repository root")
     qg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    qg_dc = qg_sub.add_parser("devcontainer", help="run ephemeral Docker/Colima Devcontainer QA sandbox harness and record HEAD-bound receipt")
+    qg_dc.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+    qg_dc.add_argument("--epic", default=None, help="optional epic ID or path")
+    qg_dc.add_argument("--image", required=True, help="container image for ephemeral QA run")
+    qg_dc.add_argument("--port", dest="ports", action="append", default=[], help="loopback port mapping 127.0.0.1:<host>:<container> (repeatable)")
+    qg_dc.add_argument("--timeout", type=int, default=120, help="container timeout in seconds (default: 120)")
+    qg_dc.add_argument("--devcontainer-path", dest="devcontainer_path", type=Path, default=None, help="optional devcontainer.json path to validate")
+    qg_dc.add_argument("--repo-trusted", dest="repo_trusted", action="store_true", help="explicitly confirm trusted repository for devcontainer validation")
+    qg_dc.add_argument("--repo", type=Path, default=None, help="repository root")
+    qg_dc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    qg_dc.add_argument("qa_cmd", nargs="*", help="QA command to execute inside container (after `--`)")
+
+    qg_prv = qg_sub.add_parser("preview", help="record generic deploy-preview QA receipt (HTTPS or loopback URL)")
+    qg_prv.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+    qg_prv.add_argument("--epic", default=None, help="optional epic ID or path")
+    qg_prv.add_argument("--url", dest="preview_url", required=True, help="deploy-preview URL (https:// or http://127.0.0.1)")
+    qg_prv.add_argument("--provider", default="generic", help="generic preview label (default: generic)")
+    qg_prv.add_argument("--fail", dest="check_passed", action="store_false", default=True, help="mark preview check failed")
+    qg_prv.add_argument("--notes", default="", help="optional evidence note")
+    qg_prv.add_argument("--repo", type=Path, default=None, help="repository root")
+    qg_prv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    qg_rb = qg_sub.add_parser("rollback", help="record generic rollback verification receipt")
+    qg_rb.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+    qg_rb.add_argument("--epic", default=None, help="optional epic ID or path")
+    qg_rb.add_argument("--cmd-sha256", dest="rollback_cmd_sha256", required=True, help="SHA-256 digest of verified rollback procedure/command")
+    qg_rb.add_argument("--provider", default="generic", help="generic provider label (default: generic)")
+    qg_rb.add_argument("--fail", dest="verified", action="store_false", default=True, help="mark rollback verification failed")
+    qg_rb.add_argument("--notes", default="", help="optional evidence note")
+    qg_rb.add_argument("--repo", type=Path, default=None, help="repository root")
+    qg_rb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     dg_p = sub.add_parser("digest", help="$0 offline weekly maintainer digest, strategy brief, & merged-PR lessons extractor")
     dg_mode = dg_p.add_mutually_exclusive_group()
     dg_mode.add_argument("--weekly", action="store_true", help="emit weekly maintainer digest (default)")
@@ -21992,6 +22392,7 @@ def main(argv: list[str] | None = None) -> int:
                 uninstall=bool(getattr(args, "uninstall", False)),
                 scan_todos=bool(getattr(args, "scan_todos", False)),
                 cross_model=getattr(args, "cross_model", None),
+                profile=str(getattr(args, "profile", "light") or "light"),
                 no_open=bool(getattr(args, "no_open", False)),
                 allow_non_git=bool(getattr(args, "allow_non_git", False)),
                 port=int(getattr(args, "port", 8765) or 8765),
@@ -22022,6 +22423,90 @@ def main(argv: list[str] | None = None) -> int:
                 if not res.get("ok") and res.get("error"):
                     print(f"error: {res['error']}", file=sys.stderr)
             return int(res.get("exit_code", 0 if res.get("ok") else 1))
+        if args.cmd == "upgrade-profile":
+            import cns_init as _cns_init_up
+
+            up_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            up_res = _cns_init_up.upgrade_repo_profile(
+                up_repo,
+                args.profile,
+                apply=bool(getattr(args, "apply", False)),
+            )
+            if args.as_json:
+                print(json.dumps(up_res, indent=2))
+            else:
+                if not up_res.get("ok"):
+                    print(f"error: {up_res.get('error')}", file=sys.stderr)
+                else:
+                    mode_lbl = "APPLIED" if up_res.get("applied") else "DRY-RUN"
+                    print(f"upgrade-profile [{mode_lbl}]: {up_res['before_profile']} -> {up_res['target_profile']} ({len(up_res.get('changes') or [])} change(s))")
+                    for ch in up_res.get("changes") or []:
+                        print(f"  - {ch['key']}: {ch['before']} -> {ch['after']}")
+                    if up_res.get("backup_path"):
+                        print(f"  backup: {up_res['backup_path']}")
+                    elif not up_res.get("applied"):
+                        print(f"  next: run `cns upgrade-profile {up_res['target_profile']} --apply` to write changes.")
+            return int(up_res.get("exit_code", 0 if up_res.get("ok") else 2))
+        if args.cmd == "hints":
+            import cns_init as _cns_init_hn
+
+            hn_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.hints_cmd == "list":
+                st = _cns_init_hn.load_hints_state(hn_repo)
+                rows = []
+                for hid, meta in sorted(_cns_init_hn.JIT_HINT_CATALOG.items()):
+                    entry = (st.get("hints") or {}).get(hid) or {}
+                    rows.append({
+                        "id": hid,
+                        "title": meta["title"],
+                        "dismissed": bool(entry.get("dismissed", False)),
+                        "shown_count": int(entry.get("shown_count") or 0),
+                    })
+                if args.as_json:
+                    print(json.dumps({"ok": True, "hints": rows, "state": st}, indent=2))
+                else:
+                    for r in rows:
+                        flag = "dismissed" if r["dismissed"] else f"active (shown={r['shown_count']})"
+                        print(f"  {r['id']:22s} [{flag}] — {r['title']}")
+                return 0
+            if args.hints_cmd == "dismiss":
+                d_res = _cns_init_hn.dismiss_hint(hn_repo, args.hint_id)
+                if args.as_json:
+                    print(json.dumps(d_res, indent=2))
+                else:
+                    print(f"dismissed hint(s): {', '.join(d_res.get('dismissed') or [])}")
+                return 0
+            if args.hints_cmd == "reset":
+                r_res = _cns_init_hn.reset_hints(hn_repo)
+                if args.as_json:
+                    print(json.dumps(r_res, indent=2))
+                else:
+                    print("reset local JIT hints state.")
+                return 0
+            return 2
+        if args.cmd == "preflight":
+            import cns_preflight as _cns_pf
+
+            pf_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            pf_mode = "deep" if getattr(args, "deep_preflight", False) else ("light" if getattr(args, "light", False) else None)
+            pf_res = _cns_pf.run_preflight_check(
+                pf_repo,
+                cards=getattr(args, "cards", None),
+                epics=getattr(args, "epics", None),
+                specs=getattr(args, "specs", None),
+                mode=pf_mode,
+                block_on=getattr(args, "block_on", None),
+                skip_preflight=bool(getattr(args, "skip_preflight", False)),
+                force_preflight=bool(getattr(args, "force_preflight", False)),
+                receipt_token=getattr(args, "receipt", None),
+                exclude_private=bool(getattr(args, "exclude_private", False)),
+                deep=bool(getattr(args, "deep_preflight", False)),
+            )
+            if args.as_json:
+                print(json.dumps(pf_res, indent=2))
+            else:
+                print(_cns_pf.format_preflight_text(pf_res))
+            return int(pf_res.get("exit_code", 0 if pf_res.get("allow") else 2))
         if args.cmd == "replay":
             import cns_replay as _eos_replay
 
@@ -22994,21 +23479,29 @@ def main(argv: list[str] | None = None) -> int:
             )
             backlog_errors = list(backlog_report.get("errors") or [])
             backlog_warnings = list(backlog_report.get("warnings") or [])
-            if args.as_json:
-                print(
-                    json.dumps(
-                        {
-                            "count": len(stale_items),
-                            "items": stale_items,
-                            "unhashed_count": len(unhashed_warnings),
-                            "unhashed_warnings": unhashed_warnings,
-                            "backlog_error_count": len(backlog_errors),
-                            "backlog_warning_count": len(backlog_warnings),
-                            "backlog_reconciliation": backlog_report,
-                        },
-                        indent=2,
-                    )
+            rerun_report: dict[str, Any] | None = None
+            if getattr(args, "rerun", False):
+                rerun_report = rerun_stale_verifications(
+                    repo_root,
+                    stale_items,
+                    max_commands=int(getattr(args, "max_commands", 10) or 10),
+                    timeout_seconds=int(getattr(args, "timeout_seconds", 120) or 120),
+                    budget_seconds=int(getattr(args, "budget_seconds", 600) or 600),
+                    is_cli_human_surface=True,
                 )
+            if args.as_json:
+                out_stale_json: dict[str, Any] = {
+                    "count": len(stale_items),
+                    "items": stale_items,
+                    "unhashed_count": len(unhashed_warnings),
+                    "unhashed_warnings": unhashed_warnings,
+                    "backlog_error_count": len(backlog_errors),
+                    "backlog_warning_count": len(backlog_warnings),
+                    "backlog_reconciliation": backlog_report,
+                }
+                if rerun_report is not None:
+                    out_stale_json["rerun"] = rerun_report
+                print(json.dumps(out_stale_json, indent=2))
             else:
                 if not stale_items:
                     print("OK: 0 stale evidence paths or claim bindings across all epics.")
@@ -23017,6 +23510,14 @@ def main(argv: list[str] | None = None) -> int:
                     for item in stale_items:
                         reasons_str = "; ".join(item.get("reasons") or [])
                         print(f"  - {item.get('uid', '?')} ({item.get('title', '')}): {reasons_str}")
+                if rerun_report is not None:
+                    print(
+                        f"STALE RERUN: commands_run={rerun_report['commands_run']} "
+                        f"repinned={rerun_report['repinned']} failed={rerun_report['failed']} "
+                        f"skipped={rerun_report['skipped']}"
+                    )
+                    for rr in rerun_report.get("results") or []:
+                        print(f"  - {rr.get('uid')}: {rr.get('decision')} (allow_repin={rr.get('allow_repin')})")
                 if unhashed_warnings and not getattr(args, "require_hashes", False):
                     total_paths = sum(len(w.get("paths") or []) for w in unhashed_warnings)
                     print(
@@ -23275,6 +23776,8 @@ def main(argv: list[str] | None = None) -> int:
                         wake_on_release=eff_wake_rel,
                         card_id=watch_card_id,
                         since_event_seq=getattr(args, "since_event_seq", None),
+                        worktree_path=getattr(args, "worktree", None),
+                        ignore_git_op=bool(getattr(args, "ignore_git_op", False)),
                     )
                     if args.as_json:
                         print(json.dumps(watch_payload, indent=2))
@@ -24512,6 +25015,8 @@ def main(argv: list[str] | None = None) -> int:
                         owner=getattr(args, "owner", None),
                         fast_filed=bool(getattr(args, "fast_filed", False)),
                         exclude_private=bool(getattr(args, "exclude_private", False)),
+                        since=getattr(args, "since", None),
+                        touched_today=bool(getattr(args, "touched_today", False)),
                         limit=int(getattr(args, "limit", 30) or 30),
                         force_refresh=bool(getattr(args, "rebuild", False)),
                     )
@@ -24522,6 +25027,36 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(fd_res, indent=2))
             else:
                 print(fd_text)
+            return 0
+        if args.cmd == "today":
+            import cns_recall as _cns_recall_td  # noqa: PLC0415
+            import cns_privacy as _cns_privacy_td  # noqa: PLC0415
+
+            td_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if not td_repo.is_dir():
+                raise CnsError(f"--repo {td_repo} is not a directory")
+            td_epic = getattr(args, "epic", None)
+            if td_epic:
+                try:
+                    td_epic = load_epic(_resolve_epic_dir_unified(td_repo, td_epic), repo_root=td_repo).name
+                except CnsError:
+                    pass
+            try:
+                td_res = _cns_recall_td.get_today_activity(
+                    td_repo,
+                    since=getattr(args, "since", None),
+                    epic=td_epic,
+                    stream=getattr(args, "stream", None),
+                    exclude_private=bool(getattr(args, "exclude_private", False)),
+                    limit=int(getattr(args, "limit", 50) or 50),
+                    force_refresh=bool(getattr(args, "rebuild", False)),
+                )
+            except (_cns_recall_td.RecallError, _cns_privacy_td.PrivacyPolicyError, ValueError) as exc:
+                raise CnsError(str(exc)) from exc
+            if args.as_json:
+                print(json.dumps(td_res, indent=2))
+            else:
+                print(_cns_recall_td.format_today_activity_text(td_res))
             return 0
         if args.cmd == "bakeoff":
             import cns_bakeoff as _eos_bakeoff  # noqa: PLC0415
@@ -26015,6 +26550,61 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         print(f"qa-gate recorded {res['uid']} [{res['check_id']}]: passed={res['passed']}")
                     return EXIT_OK
+                if args.qa_gate_cmd == "devcontainer":
+                    cmd_argv = list(getattr(args, "qa_cmd", None) or [])
+                    if cmd_argv and cmd_argv[0] == "--":
+                        cmd_argv = cmd_argv[1:]
+                    if not cmd_argv:
+                        raise CnsError("qa-gate devcontainer requires a command after `--`")
+                    res = _eos_plan_gate.run_devcontainer_qa_gate(
+                        repo_root,
+                        image=args.image,
+                        command_argv=cmd_argv,
+                        ports=list(args.ports or ()),
+                        timeout_seconds=int(args.timeout or 120),
+                        devcontainer_path=getattr(args, "devcontainer_path", None),
+                        repo_trusted=bool(getattr(args, "repo_trusted", False)),
+                        card_id=card_arg,
+                        epic_id=epic_arg,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"qa-gate devcontainer: ok={res.get('ok')} decision={res.get('decision')} "
+                            f"exit_code={res.get('exit_code')}"
+                        )
+                    return int(res.get("exit_code", 0 if res.get("ok") else 2))
+                if args.qa_gate_cmd == "preview":
+                    res = _eos_plan_gate.record_deploy_preview_receipt(
+                        repo_root,
+                        preview_url=args.preview_url,
+                        provider=args.provider,
+                        check_passed=bool(args.check_passed),
+                        evidence_note=args.notes,
+                        card_id=card_arg,
+                        epic_id=epic_arg,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"qa-gate preview recorded {res.get('uid')}: passed={res.get('passed')}")
+                    return EXIT_OK if res.get("ok") else EXIT_POLICY_BLOCK
+                if args.qa_gate_cmd == "rollback":
+                    res = _eos_plan_gate.record_rollback_receipt(
+                        repo_root,
+                        rollback_cmd_sha256=args.rollback_cmd_sha256,
+                        provider=args.provider,
+                        verified=bool(args.verified),
+                        evidence_note=args.notes,
+                        card_id=card_arg,
+                        epic_id=epic_arg,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"qa-gate rollback recorded {res.get('uid')}: verified={res.get('passed')}")
+                    return EXIT_OK if res.get("ok") else EXIT_POLICY_BLOCK
             except _eos_plan_gate.PlanGatePermissionError as exc:
                 if args.as_json:
                     print(json.dumps({"ok": False, "code": exc.code, "exit_code": EXIT_GOVERNANCE_BLOCKED, "error": str(exc)}, indent=2))
@@ -26146,6 +26736,16 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 except (_eos_board.BoardPolicyError, ValueError) as exc:
                     raise CnsError(str(exc)) from exc
+                try:
+                    import cns_sandbox as _cns_sbx_ks  # noqa: PLC0415
+
+                    res["orphan_containers"] = _cns_sbx_ks.reap_orphan_containers(
+                        repo_root,
+                        force_all=True,
+                        timeout_seconds=3.0,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -26875,6 +27475,20 @@ def main(argv: list[str] | None = None) -> int:
                         card_epic_map[cid] = ep
             hooks_map = dict(cns_config.module_hooks_by_name(repo_root=repo_root))
             th_mod = hooks_map.get("theory")
+            if args.knowledge_cmd == "coverage":
+                import knowledge as _kg_cov  # noqa: PLC0415
+
+                cov_rep = _kg_cov.compute_provenance_coverage(
+                    repo_root,
+                    epic_filter=getattr(args, "epic", None),
+                    exclude_private=bool(getattr(args, "exclude_private", False)),
+                    limit=int(getattr(args, "limit", 20) or 20),
+                )
+                if args.as_json:
+                    print(json.dumps(cov_rep, indent=2))
+                else:
+                    print(_kg_cov.format_provenance_coverage_text(cov_rep))
+                return 0
             if args.knowledge_cmd == "check":
                 expired_cards: list[dict[str, Any]] = []
                 stale_gov_cards: list[dict[str, Any]] = []
@@ -26902,10 +27516,23 @@ def main(argv: list[str] | None = None) -> int:
                     "theory_ttl_expired": mod_exp,
                     "theory_stale_governance": mod_sg,
                 }
+                if getattr(args, "coverage", False):
+                    import knowledge as _kg_cov  # noqa: PLC0415
+
+                    payload["coverage"] = _kg_cov.compute_provenance_coverage(
+                        repo_root,
+                        epic_filter=getattr(args, "epic", None),
+                        exclude_private=bool(getattr(args, "exclude_private", False)),
+                        limit=int(getattr(args, "limit", 20) or 20),
+                    )
                 if args.as_json:
                     print(json.dumps(payload, indent=2))
                 else:
                     print(f"knowledge check: expired={len(expired_cards)} stale_governance={len(stale_gov_cards)}")
+                    if payload.get("coverage"):
+                        import knowledge as _kg_cov  # noqa: PLC0415
+
+                        print(_kg_cov.format_provenance_coverage_text(payload["coverage"]))
                 return 0
             if args.knowledge_cmd == "impact":
                 src = args.id
@@ -27032,6 +27659,9 @@ def main(argv: list[str] | None = None) -> int:
                     worktree_root=args.wt_root if args.wt_root is not None else wt_cfg.get("root"),
                     branch_prefix=args.branch_prefix or wt_cfg.get("branch_prefix"),
                     sync_allowlist=not bool(args.no_sync_allowlist),
+                    clone_mode=str(wt_cfg.get("clone_mode") or "standard"),
+                    seed_from=list(wt_cfg.get("seed_from") or []),
+                    allow_cow_fallback=bool(wt_cfg.get("allow_cow_fallback", True)),
                 )
                 if args.bind:
                     with epic_lock(ep_sp):
@@ -27198,6 +27828,21 @@ def main(argv: list[str] | None = None) -> int:
                             break
                 except Exception:  # noqa: BLE001
                     pass
+            if getattr(args, "triage", None):
+                tr_res = _eos_diff.set_reclaim_diff_triage(
+                    diff_repo,
+                    ep_diff.name,
+                    card_diff.id,
+                    "latest",
+                    status=str(args.triage),
+                    actor=str(getattr(args, "actor", "human") or "human"),
+                    note=str(getattr(args, "triage_note", "") or ""),
+                )
+                if args.as_json:
+                    print(json.dumps(tr_res, indent=2))
+                else:
+                    print(f"diff triage {ep_diff.name}/{card_diff.id}: status={tr_res.get('triage', {}).get('status')}")
+                return 0
             payload = _eos_diff.collect_card_dirty_diff(
                 diff_repo,
                 epic_id=ep_diff.name,
@@ -27617,6 +28262,8 @@ def main(argv: list[str] | None = None) -> int:
                 timeout_seconds=float(args.timeout),
                 poll_interval=float(args.poll_interval),
                 repo_root=wc_repo,
+                worktree_path=getattr(args, "worktree", None),
+                ignore_git_op=bool(getattr(args, "ignore_git_op", False)),
             )
             if args.as_json:
                 print(json.dumps(wc_payload, indent=2))

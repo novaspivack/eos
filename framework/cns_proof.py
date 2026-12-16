@@ -159,6 +159,7 @@ _VERIFY_RECEIPT_KV_RE: dict[str, re.Pattern[str]] = {
     "command_argv_json": re.compile(r"^Command Argv JSON:\s*(.+)$", re.MULTILINE),
     "parsed_test_summary": re.compile(r"^Parsed Test Summary:\s*(.+)$", re.MULTILINE),
     "holdout_gate": re.compile(r"^Holdout Gate:\s*(.+)$", re.MULTILINE),
+    "reads_files_sha256": re.compile(r"^Reads Files SHA-256:\s*(sha256:[0-9a-f]{64})$", re.MULTILINE),
 }
 
 _WALK_SKIP_DIRS: frozenset[str] = frozenset({
@@ -917,6 +918,7 @@ def parse_verify_receipt(
     agent_m = _VERIFY_RECEIPT_KV_RE["agent"].search(header_text)
     head_m = _VERIFY_RECEIPT_KV_RE["git_head"].search(header_text)
     owned_sha_m = _VERIFY_RECEIPT_KV_RE["owned_files_sha256"].search(header_text)
+    reads_sha_m = _VERIFY_RECEIPT_KV_RE["reads_files_sha256"].search(header_text)
     cmd_m = _VERIFY_RECEIPT_KV_RE["command"].search(header_text)
     status_m = _VERIFY_RECEIPT_KV_RE["status"].search(header_text)
     exit_m = _VERIFY_RECEIPT_KV_RE["exit_code"].search(header_text)
@@ -1018,6 +1020,7 @@ def parse_verify_receipt(
         "duration_invalid": duration_invalid,
         "git_head": head_m.group(1).strip() if head_m else None,
         "owned_files_sha256": owned_sha_m.group(1).strip() if owned_sha_m else None,
+        "reads_files_sha256": reads_sha_m.group(1).strip() if reads_sha_m else None,
         "sha256": actual_hash,
         "recorded_sha256": recorded_hash,
         "hash_matches": hash_matches,
@@ -1952,9 +1955,11 @@ def check_receipt_integrity(
             f"card {card.id} references missing evidence file(s): {', '.join(missing_evidence_refs[:5])}"
         )
 
-    # Check Git HEAD drift & owned_files_sha256 binding
+    # Check Git HEAD drift & owned_files_sha256 / reads_files_sha256 binding
     card_owns = card.lst("owns_paths")
     norm_owns = cns_board.normalize_owned_paths(card_owns)
+    card_reads = card.lst("reads_paths") if hasattr(card, "lst") else []
+    norm_reads = cns_board.normalize_owned_paths(card_reads) if card_reads else []
     card_head_drifted = False
     card_drifted_files: list[str] = []
 
@@ -2003,6 +2008,20 @@ def check_receipt_integrity(
                     drifted = True
                     drift_reason = f"owned files SHA-256 mismatch at HEAD {resolved_head_sha[:12]}"
 
+            if not drifted and norm_reads and rec.get("reads_files_sha256"):
+                live_reads_sha = (
+                    compute_owned_files_sha256(root, norm_reads, case_insensitive=case_insensitive)
+                    if check_live_owned_sha
+                    else compute_owned_files_sha256(root, norm_reads, git_rev=resolved_head_sha, case_insensitive=case_insensitive)
+                )
+                if not live_reads_sha or live_reads_sha != str(rec.get("reads_files_sha256")).strip():
+                    drifted = True
+                    drift_reason = (
+                        f"reads_paths contract SHA-256 mismatch "
+                        f"({str(rec.get('reads_files_sha256'))[:19]} != {str(live_reads_sha)[:19]})"
+                    )
+                    issues.append("reads_paths_drifted")
+
             if strict_head and not drifted:
                 strict_drifted, strict_reason = _check_strict_non_eos_head_drift(
                     root,
@@ -2039,6 +2058,17 @@ def check_receipt_integrity(
                     rec["head_drifted"] = True
                     rec["drift_reason"] = f"owned files SHA-256 mismatch ({str(rec.get('owned_files_sha256'))[:19]} != {str(live_sha)[:19]})"
                     issues.append("owned_files_sha_mismatch")
+                    reasons.append(rec["drift_reason"])
+            if norm_reads and rec.get("reads_files_sha256") and not rec.get("head_drifted"):
+                live_reads_sha = compute_owned_files_sha256(root, norm_reads, case_insensitive=case_insensitive)
+                if not live_reads_sha or live_reads_sha != str(rec.get("reads_files_sha256")).strip():
+                    card_head_drifted = True
+                    rec["head_drifted"] = True
+                    rec["drift_reason"] = (
+                        f"reads_paths contract SHA-256 mismatch "
+                        f"({str(rec.get('reads_files_sha256'))[:19]} != {str(live_reads_sha)[:19]})"
+                    )
+                    issues.append("reads_paths_drifted")
                     reasons.append(rec["drift_reason"])
 
     # Optional mirror check (.cns-local/verify_receipts.jsonl)
@@ -5453,3 +5483,168 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
         },
         "cards": card_items,
     }
+
+
+STALE_RERUN_MAX_COMMANDS = 50
+STALE_RERUN_MAX_TIMEOUT_SECONDS = 300
+STALE_RERUN_MAX_BUDGET_SECONDS = 1800
+
+_STALE_RERUN_FORBIDDEN_BINS: frozenset[str] = frozenset({
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "fish",
+    "ksh",
+    "csh",
+    "tcsh",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "cmd.exe",
+    "curl",
+    "wget",
+    "env",
+    "sudo",
+    "su",
+    "doas",
+    "docker",
+    "podman",
+    "colima",
+    "ssh",
+    "scp",
+    "rsync",
+    "nc",
+    "ncat",
+    "socat",
+    "eval",
+    "exec",
+    "xargs",
+    "rm",
+    "mv",
+    "cp",
+    "chmod",
+    "chown",
+})
+
+_STALE_RERUN_PYTHON_MODULES: frozenset[str] = frozenset({
+    "pytest",
+    "unittest",
+    "ruff",
+    "mypy",
+    "flake8",
+    "compileall",
+})
+
+_STALE_RERUN_ALLOWED_SUBCMDS: dict[str, frozenset[str]] = {
+    "npm": frozenset({"test", "run"}),
+    "pnpm": frozenset({"test", "run"}),
+    "yarn": frozenset({"test"}),
+    "cargo": frozenset({"test", "check", "clippy"}),
+    "go": frozenset({"test", "vet"}),
+    "lake": frozenset({"build", "test"}),
+    "ruff": frozenset({"check"}),
+}
+
+_STALE_RERUN_DIRECT_BINS: frozenset[str] = frozenset({
+    "pytest",
+    "mypy",
+    "flake8",
+    "ruff",
+})
+
+
+def is_stale_rerun_argv_allowlisted(argv: Sequence[str] | None) -> tuple[bool, str]:
+    """Fail-closed allowlist for `cns stale --rerun` verification commands.
+
+    Rejects shells, inline `-c`/`-e` execution, network tools, privilege wrappers,
+    and arbitrary scripts outside safe local test/check runners.
+    """
+    if not isinstance(argv, (list, tuple)) or not argv:
+        return False, "empty_or_non_list_argv"
+    cleaned = [str(a) for a in argv]
+    if any(not a or "\x00" in a or "\n" in a or "\r" in a for a in cleaned):
+        return False, "invalid_control_characters_in_argv"
+    exe_raw = cleaned[0].strip()
+    if exe_raw.startswith("-"):
+        return False, "flag_shaped_executable"
+    exe_base = Path(exe_raw).name.lower()
+    if exe_base in _STALE_RERUN_FORBIDDEN_BINS:
+        return False, f"forbidden_executable:{exe_base}"
+
+    # Python runner: only allow `-m <safe_module>` or `scripts/check_*.py` (never `-c`, `-`, or arbitrary paths)
+    if exe_base in ("python", "python3") or re.fullmatch(r"python3\.\d+", exe_base):
+        if len(cleaned) < 2:
+            return False, "python_missing_target"
+        if any(tok in ("-c", "-e", "-") for tok in cleaned[1:3]):
+            return False, "python_inline_code_forbidden"
+        if cleaned[1] == "-m":
+            if len(cleaned) < 3:
+                return False, "python_missing_module"
+            mod_name = cleaned[2].strip().lower()
+            if mod_name not in _STALE_RERUN_PYTHON_MODULES:
+                return False, f"python_module_not_allowlisted:{mod_name}"
+            return True, f"allowlisted:python:-m:{mod_name}"
+        script_tok = cleaned[1].strip().replace("\\", "/")
+        if (
+            not script_tok.startswith(("/", "~", "-"))
+            and ".." not in Path(script_tok).parts
+            and re.fullmatch(r"scripts/check_[a-zA-Z0-9_]+\.py", script_tok)
+        ):
+            return True, f"allowlisted:python:{script_tok}"
+        return False, f"python_script_not_allowlisted:{script_tok}"
+
+    if exe_base in _STALE_RERUN_DIRECT_BINS:
+        return True, f"allowlisted:direct:{exe_base}"
+
+    if exe_base in _STALE_RERUN_ALLOWED_SUBCMDS:
+        if len(cleaned) < 2:
+            return False, f"{exe_base}_missing_subcommand"
+        sub = cleaned[1].strip().lower()
+        if sub not in _STALE_RERUN_ALLOWED_SUBCMDS[exe_base]:
+            return False, f"{exe_base}_subcommand_not_allowlisted:{sub}"
+        if exe_base in ("npm", "pnpm") and sub == "run":
+            if len(cleaned) < 3 or cleaned[2].strip().lower() not in ("test", "lint", "typecheck", "check", "build"):
+                return False, f"{exe_base}_run_script_not_allowlisted"
+        return True, f"allowlisted:{exe_base}:{sub}"
+
+    return False, f"executable_not_allowlisted:{exe_base}"
+
+
+def evaluate_stale_rerun_gate(
+    rerun_opted_in: bool,
+    is_cli_human_surface: bool,
+    card_is_stale: bool,
+    repo_and_receipt_trusted: bool,
+    argv_allowlisted: bool,
+    within_budget_and_timeout: bool,
+    command_exited_zero: bool,
+    holdout_gate_ok: bool,
+) -> dict[str, Any]:
+    """Pure 256-state finite decision gate for opt-in `cns stale --rerun` (Lean 4 #76).
+
+    Precedence (fail-closed):
+      1. `!rerun_opted_in` -> `noop_rerun_disabled` (`allow_repin=False`)
+      2. `!is_cli_human_surface` -> `deny_non_cli_surface` (`allow_repin=False`)
+      3. `!card_is_stale` -> `noop_already_fresh` (`allow_repin=False`)
+      4. `!repo_and_receipt_trusted` -> `deny_untrusted_or_tampered_receipt` (`allow_repin=False`)
+      5. `!argv_allowlisted` -> `deny_disallowed_command` (`allow_repin=False`)
+      6. `!within_budget_and_timeout` -> `deny_budget_or_timeout_exceeded` (`allow_repin=False`)
+      7. `command_exited_zero and holdout_gate_ok` -> `allow_repin_receipt` (`allow_repin=True`)
+      8. else -> `deny_rerun_failed_no_repin` (`allow_repin=False`)
+    """
+    if not rerun_opted_in:
+        return {"decision": "noop_rerun_disabled", "allow_repin": False, "exit_code": 0}
+    if not is_cli_human_surface:
+        return {"decision": "deny_non_cli_surface", "allow_repin": False, "exit_code": 2}
+    if not card_is_stale:
+        return {"decision": "noop_already_fresh", "allow_repin": False, "exit_code": 0}
+    if not repo_and_receipt_trusted:
+        return {"decision": "deny_untrusted_or_tampered_receipt", "allow_repin": False, "exit_code": 2}
+    if not argv_allowlisted:
+        return {"decision": "deny_disallowed_command", "allow_repin": False, "exit_code": 2}
+    if not within_budget_and_timeout:
+        return {"decision": "deny_budget_or_timeout_exceeded", "allow_repin": False, "exit_code": 2}
+    if command_exited_zero and holdout_gate_ok:
+        return {"decision": "allow_repin_receipt", "allow_repin": True, "exit_code": 0}
+    return {"decision": "deny_rerun_failed_no_repin", "allow_repin": False, "exit_code": 2}

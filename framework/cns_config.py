@@ -797,6 +797,9 @@ def load_worktree_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "squash_merge_check": True,
         "max_worktrees": 40,
         "stale_dirty_hours": 24.0,
+        "clone_mode": "standard",
+        "seed_from": [],
+        "allow_cow_fallback": True,
     }
     if cfg is None:
         try:
@@ -842,6 +845,16 @@ def load_worktree_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                 out["stale_dirty_hours"] = sdh
         except (TypeError, ValueError):
             pass
+    if "clone_mode" in raw and raw["clone_mode"] is not None:
+        cm = str(raw["clone_mode"]).strip().lower()
+        if cm in ("standard", "cow"):
+            out["clone_mode"] = cm
+    if "seed_from" in raw and isinstance(raw["seed_from"], (list, tuple)):
+        out["seed_from"] = [str(p).strip() for p in raw["seed_from"] if str(p).strip()]
+    if "allow_cow_fallback" in raw and raw["allow_cow_fallback"] is not None:
+        coerced_fb = _coerce_opt_bool(raw["allow_cow_fallback"])
+        if coerced_fb is not None:
+            out["allow_cow_fallback"] = coerced_fb
     return out
 
 
@@ -866,13 +879,34 @@ def validate_worktree_config(cfg: dict[str, Any] | None) -> list[str]:
         "squash_merge_check",
         "max_worktrees",
         "stale_dirty_hours",
+        "clone_mode",
+        "seed_from",
+        "allow_cow_fallback",
     }
     unknown = sorted(k for k in raw if str(k) not in known)
     if unknown:
         errors.append(f"worktree has unknown key(s): {', '.join(str(k) for k in unknown)}")
-    for bk in ("enabled", "squash_merge_check"):
+    for bk in ("enabled", "squash_merge_check", "allow_cow_fallback"):
         if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
             errors.append(f"worktree.{bk} must be a boolean")
+    if "clone_mode" in raw and raw["clone_mode"] is not None:
+        cm = raw["clone_mode"]
+        if not isinstance(cm, str) or cm.strip().lower() not in ("standard", "cow"):
+            errors.append("worktree.clone_mode must be 'standard' or 'cow'")
+    if "seed_from" in raw and raw["seed_from"] is not None:
+        sf = raw["seed_from"]
+        if not isinstance(sf, list) or not all(isinstance(item, str) for item in sf):
+            errors.append("worktree.seed_from must be a list of strings")
+        else:
+            for item in sf:
+                s_item = item.strip()
+                if (
+                    not s_item
+                    or s_item.startswith(("/", "~", "-"))
+                    or ".." in Path(s_item).parts
+                    or any(ch in s_item for ch in ("*", "?", "[", "\x00"))
+                ):
+                    errors.append(f"worktree.seed_from contains unsafe path: {item!r}")
     if "root" in raw and raw["root"] is not None:
         if not isinstance(raw["root"], str):
             errors.append("worktree.root must be a string or null")
@@ -7063,4 +7097,172 @@ def validate_housekeeping_config(cfg: dict[str, Any] | None) -> list[str]:
             for bk in defaults:
                 if bk in sec and sec[bk] is not None and not isinstance(sec[bk], bool):
                     errors.append(f"housekeeping.{sec_name}.{bk} must be a boolean")
+    return errors
+
+
+VALID_PREFLIGHT_MODES: tuple[str, ...] = ("light", "off", "deep")
+VALID_PREFLIGHT_BLOCK_ON: tuple[str, ...] = ("hard_only", "warn_only")
+VALID_ADOPTION_PROFILES: tuple[str, ...] = ("light", "full")
+
+
+def load_preflight_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Parse optional ``preflight:`` configuration block with safe v2.4.0 defaults."""
+    defaults: dict[str, Any] = {
+        "mode": "light",
+        "block_on": "hard_only",
+    }
+    if cfg is None:
+        try:
+            cfg = load_config()
+        except SwarmCNSConfigError:
+            cfg = {}
+    if not isinstance(cfg, Mapping):
+        return defaults
+    raw = cfg.get("preflight")
+    if not isinstance(raw, Mapping):
+        return defaults
+    out = dict(defaults)
+    mode = str(raw.get("mode") or "").strip().lower()
+    if mode in VALID_PREFLIGHT_MODES:
+        out["mode"] = mode
+    block_on = str(raw.get("block_on") or "").strip().lower()
+    if block_on in VALID_PREFLIGHT_BLOCK_ON:
+        out["block_on"] = block_on
+    return out
+
+
+def validate_preflight_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``preflight:`` block in ``cns_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("preflight")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["preflight must be a mapping"]
+    errors: list[str] = []
+    known = {"mode", "block_on"}
+    unknown = sorted(str(k) for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"preflight has unknown key(s): {', '.join(unknown)}")
+    if "mode" in raw and raw["mode"] is not None:
+        m = raw["mode"]
+        if not isinstance(m, str) or m.strip().lower() not in VALID_PREFLIGHT_MODES:
+            errors.append(f"preflight.mode must be one of {', '.join(VALID_PREFLIGHT_MODES)}")
+    if "block_on" in raw and raw["block_on"] is not None:
+        b = raw["block_on"]
+        if not isinstance(b, str) or b.strip().lower() not in VALID_PREFLIGHT_BLOCK_ON:
+            errors.append(f"preflight.block_on must be one of {', '.join(VALID_PREFLIGHT_BLOCK_ON)}")
+    return errors
+
+
+def load_adoption_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Parse optional ``adoption:`` configuration block (Light vs Full profile)."""
+    defaults: dict[str, Any] = {"profile": "light"}
+    if cfg is None:
+        try:
+            cfg = load_config()
+        except SwarmCNSConfigError:
+            cfg = {}
+    if not isinstance(cfg, Mapping):
+        return defaults
+    raw = cfg.get("adoption")
+    if not isinstance(raw, Mapping):
+        return defaults
+    out = dict(defaults)
+    prof = str(raw.get("profile") or "").strip().lower()
+    if prof in VALID_ADOPTION_PROFILES:
+        out["profile"] = prof
+    return out
+
+
+def validate_adoption_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``adoption:`` block in ``cns_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("adoption")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["adoption must be a mapping"]
+    errors: list[str] = []
+    unknown = sorted(str(k) for k in raw if str(k) not in {"profile"})
+    if unknown:
+        errors.append(f"adoption has unknown key(s): {', '.join(unknown)}")
+    if "profile" in raw and raw["profile"] is not None:
+        p = raw["profile"]
+        if not isinstance(p, str) or p.strip().lower() not in VALID_ADOPTION_PROFILES:
+            errors.append(f"adoption.profile must be one of {', '.join(VALID_ADOPTION_PROFILES)}")
+    return errors
+
+
+def load_shared_additive_paths_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Parse optional ``shared_additive_paths`` and ``merge_driver`` config."""
+    defaults: dict[str, Any] = {
+        "shared_additive_paths": [],
+        "merge_driver": {"enabled": False, "argv": [], "timeout_seconds": 30},
+    }
+    if cfg is None:
+        try:
+            cfg = load_config()
+        except SwarmCNSConfigError:
+            cfg = {}
+    if not isinstance(cfg, Mapping):
+        return defaults
+    out = {
+        "shared_additive_paths": [],
+        "merge_driver": dict(defaults["merge_driver"]),
+    }
+    raw_paths = cfg.get("shared_additive_paths")
+    if isinstance(raw_paths, (list, tuple)):
+        out["shared_additive_paths"] = [str(p).strip() for p in raw_paths if str(p).strip()]
+    raw_md = cfg.get("merge_driver")
+    if isinstance(raw_md, Mapping):
+        en = _coerce_opt_bool(raw_md.get("enabled"))
+        if en is not None:
+            out["merge_driver"]["enabled"] = en
+        argv = raw_md.get("argv")
+        if isinstance(argv, (list, tuple)):
+            out["merge_driver"]["argv"] = [str(a) for a in argv if str(a).strip()]
+        ts = raw_md.get("timeout_seconds")
+        if ts is not None and not isinstance(ts, bool):
+            try:
+                out["merge_driver"]["timeout_seconds"] = max(1, min(30, int(ts)))
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def validate_shared_additive_paths_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``shared_additive_paths`` and ``merge_driver`` config."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    errors: list[str] = []
+    raw_paths = cfg.get("shared_additive_paths")
+    if raw_paths is not None:
+        if not isinstance(raw_paths, list) or not all(isinstance(p, str) for p in raw_paths):
+            errors.append("shared_additive_paths must be a list of strings")
+    raw_md = cfg.get("merge_driver")
+    if raw_md is not None and raw_md != {}:
+        if not isinstance(raw_md, dict):
+            errors.append("merge_driver must be a mapping")
+        else:
+            unknown = sorted(str(k) for k in raw_md if str(k) not in {"enabled", "argv", "timeout_seconds"})
+            if unknown:
+                errors.append(f"merge_driver has unknown key(s): {', '.join(unknown)}")
+            if "enabled" in raw_md and raw_md["enabled"] is not None and not isinstance(raw_md["enabled"], bool):
+                errors.append("merge_driver.enabled must be a boolean")
+            if "argv" in raw_md and raw_md["argv"] is not None:
+                if not isinstance(raw_md["argv"], list) or not all(isinstance(x, str) for x in raw_md["argv"]):
+                    errors.append("merge_driver.argv must be a list of strings")
+            if "timeout_seconds" in raw_md and raw_md["timeout_seconds"] is not None:
+                ts = raw_md["timeout_seconds"]
+                if isinstance(ts, bool) or not isinstance(ts, (int, float)) or float(ts) <= 0 or float(ts) > 30:
+                    errors.append("merge_driver.timeout_seconds must be a number between 1 and 30")
     return errors

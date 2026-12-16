@@ -869,13 +869,16 @@ def _build_repo_config_yaml(
     cross_model: bool,
     push_policy: str = "no_push",
     repo_posture: str = "private_may_publish",
+    profile: str = "light",
 ) -> str:
     safe_tool_path = validate_tool_path(tool_path)
     raw_name = repo_root.name or "project"
     repo_id = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_name).strip("-") or "project"
+    clean_profile = "full" if str(profile or "").strip().lower() == "full" else "light"
+    eff_cm = True if (clean_profile == "full" and cross_model is not False) else bool(cross_model)
 
     skeptic_cfg: dict[str, Any]
-    if cross_model:
+    if eff_cm:
         skeptic_cfg = {
             "auto_on_done": True,
             "require_different_agent": True,
@@ -889,6 +892,7 @@ def _build_repo_config_yaml(
     cfg_obj: dict[str, Any] = {
         "repo_id": repo_id,
         "approval_authority": "Project Owner",
+        "adoption": {"profile": clean_profile},
         "epic_id": {
             "pattern": r"^EPIC_(?P<num>\d+)_(?P<suffix>[A-Z0-9]{3})$",
             "allow_lowercase_folder": False,
@@ -898,8 +902,9 @@ def _build_repo_config_yaml(
         "privacy": {
             "repo_posture": repo_posture,
         },
-        "worktree": {"enabled": False},
-        "validate": {"worktree_check": False, "plugins": ["optional_audit", "paper_changes"]},
+        "preflight": {"mode": "light", "block_on": "hard_only"},
+        "worktree": {"enabled": clean_profile == "full"},
+        "validate": {"worktree_check": clean_profile == "full", "plugins": ["optional_audit", "paper_changes"]},
         "render": {"plugins": ["optional_audit", "paper_changes"]},
         "brief": {"footer_template": "portable"},
         "tool_path": safe_tool_path,
@@ -953,6 +958,7 @@ def _copy_framework_into_repo(
     cross_model: bool,
     push_policy: str = "no_push",
     repo_posture: str = "private_may_publish",
+    profile: str = "light",
 ) -> list[str]:
     """Atomically copy SwarmCNS framework files into ``target_root/cns/`` (or existing legacy ``eos/``) and write ``CNS_MANIFEST.json``."""
     fw_dir = resolve_framework_dir()
@@ -1030,6 +1036,7 @@ def _copy_framework_into_repo(
             cross_model=cross_model,
             push_policy=push_policy,
             repo_posture=repo_posture,
+            profile=profile,
         )
         atomic_write_text(cfg_dest, cfg_text, encoding="utf-8")
         written.append(f"{runtime_rel}/cns_repo_config.yaml")
@@ -1362,6 +1369,7 @@ def run_repo_init(
     scan_todos: bool = False,
     cross_model: bool | None = None,
     posture: str | None = None,
+    profile: str = "light",
     no_open: bool = False,
     allow_non_git: bool = False,
     tool_path: str = "cns/epic.py",
@@ -1377,6 +1385,15 @@ def run_repo_init(
 ) -> dict[str, Any]:
     """Run 10-second Repo X-Ray and reversible onboarding (or dry-run / trial / uninstall)."""
     validate_tool_path(tool_path)
+    clean_profile = str(profile or "light").strip().lower()
+    if clean_profile not in ("light", "full"):
+        return {
+            "ok": False,
+            "status": "refused",
+            "exit_code": 2,
+            "gate": "refuse_invalid_profile",
+            "error": f"Invalid --profile {profile!r}; expected 'light' or 'full'.",
+        }
     explicit_posture: str | None = None
     if posture is not None:
         clean_posture = str(posture).strip().lower()
@@ -1560,7 +1577,9 @@ def run_repo_init(
 
     # Resolve interactive confirmations & Cross-Model Writer != Auditor opt-in
     if cross_model is None:
-        if eff_tty and init_mode == "interactive":
+        if clean_profile == "full":
+            eff_cross_model = True
+        elif eff_tty and init_mode == "interactive":
             cm_ans = prompt_reader(
                 "Enable Cross-Model Writer != Auditor QA (`skeptic.require_different_model_family: true`)? [y/N]: "
             )
@@ -1714,6 +1733,7 @@ def run_repo_init(
         cross_model=eff_cross_model,
         push_policy="no_push",
         repo_posture=eff_posture,
+        profile=clean_profile,
     )
     if _ensure_gitignore_entries(target_root):
         written_files.append(".gitignore")
@@ -1806,7 +1826,13 @@ def run_repo_init(
         "original_repo_root": str(resolved_root),
         "trial": bool(trial),
         "trial_dir": trial_dir_str,
+        "profile": clean_profile,
         "cross_model": eff_cross_model,
+        "cross_model_hint": (
+            None
+            if eff_cross_model or is_hint_dismissed(target_root, "cross_model_qa")
+            else CROSS_MODEL_DISCOVERY_HINT
+        ),
         "repo_posture": eff_posture,
         "posture_info": posture_info,
         "posture_pin": pin_result,
@@ -1939,10 +1965,283 @@ def format_init_summary(result: dict[str, Any]) -> str:
         lines.append("    1. Launch live UI:   cns ui --port 8766")
         lines.append(f"    2. View ready cards: cns ready --epic {epic_dir}")
         lines.append("    3. Wire IDE / MCP:   cns mcp config --client <claude|cursor|codex|antigravity>")
+    if result.get("profile"):
+        lines.append(f"  Profile:        {result['profile']}")
+    if result.get("cross_model_hint"):
+        lines.append(f"  Tip:            {result['cross_model_hint']}")
     advisory = str(result.get("autopilot_advisory") or AUTOPILOT_COST_ADVISORY).strip()
     if advisory:
         lines.append(f"  Cost guardrail: {advisory}")
     return "\n".join(lines)
+
+
+CROSS_MODEL_DISCOVERY_HINT = (
+    "Enable cross-model Writer != Auditor QA (`cns upgrade-profile full --apply` "
+    "or set `skeptic.require_different_model_family: true`). "
+    "Dismiss: `cns hints dismiss cross_model_qa`"
+)
+
+JIT_HINT_CATALOG: dict[str, dict[str, str]] = {
+    "cross_model_qa": {
+        "title": "Cross-Model Writer != Auditor QA",
+        "text": CROSS_MODEL_DISCOVERY_HINT,
+    },
+    "preflight_cross_epic": {
+        "title": "Two-Tier Cross-Epic Preflight Gate",
+        "text": (
+            "Run `cns preflight --epics <E1> <E2>` before multi-epic swarms to catch collisions in <200ms. "
+            "Dismiss: `cns hints dismiss preflight_cross_epic`"
+        ),
+    },
+    "worktree_parallel": {
+        "title": "Isolated Git Worktrees",
+        "text": (
+            "Running multiple cards in parallel? Isolate workers with `cns upgrade-profile full --apply` "
+            "or `cns worktree spawn`. Dismiss: `cns hints dismiss worktree_parallel`"
+        ),
+    },
+    "full_profile_upgrade": {
+        "title": "Upgrade from Light to Full Profile",
+        "text": (
+            "Ready for cross-model QA and worktree isolation? Preview with `cns upgrade-profile full --dry-run`. "
+            "Dismiss: `cns hints dismiss full_profile_upgrade`"
+        ),
+    },
+}
+
+HINTS_STATE_FILENAME = "hints_state.json"
+HINTS_GLOBAL_COOLDOWN_SECONDS = 86400
+HINTS_MAX_AUTO_SHOWS = 3
+
+
+def hints_state_path(repo_root: Path | str) -> Path:
+    root = Path(repo_root).expanduser().resolve()
+    return cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local") / HINTS_STATE_FILENAME
+
+
+def load_hints_state(repo_root: Path | str) -> dict[str, Any]:
+    path = hints_state_path(repo_root)
+    base: dict[str, Any] = {
+        "schema_version": 1,
+        "global_last_shown_epoch": 0.0,
+        "hints": {},
+    }
+    if not path.is_file() or path.is_symlink():
+        return base
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return base
+    if not isinstance(raw, dict):
+        return base
+    out = dict(base)
+    out["global_last_shown_epoch"] = float(raw.get("global_last_shown_epoch") or 0.0)
+    hints = raw.get("hints")
+    out["hints"] = dict(hints) if isinstance(hints, dict) else {}
+    return out
+
+
+def _save_hints_state(repo_root: Path | str, state: dict[str, Any]) -> Path:
+    path = hints_state_path(repo_root)
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlinked hints state file: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return path
+
+
+def is_hint_dismissed(repo_root: Path | str, hint_id: str) -> bool:
+    state = load_hints_state(repo_root)
+    entry = (state.get("hints") or {}).get(str(hint_id))
+    if not isinstance(entry, dict):
+        return False
+    return bool(entry.get("dismissed", False))
+
+
+def dismiss_hint(repo_root: Path | str, hint_id: str) -> dict[str, Any]:
+    state = load_hints_state(repo_root)
+    hints = dict(state.get("hints") or {})
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    targets = list(JIT_HINT_CATALOG.keys()) if str(hint_id).strip().lower() == "all" else [str(hint_id).strip()]
+    for tid in targets:
+        if not tid:
+            continue
+        cur = dict(hints.get(tid) or {})
+        cur["dismissed"] = True
+        cur["dismissed_at"] = now_iso
+        hints[tid] = cur
+    state["hints"] = hints
+    _save_hints_state(repo_root, state)
+    return {"ok": True, "dismissed": targets, "state": state}
+
+
+def reset_hints(repo_root: Path | str) -> dict[str, Any]:
+    state = {"schema_version": 1, "global_last_shown_epoch": 0.0, "hints": {}}
+    _save_hints_state(repo_root, state)
+    return {"ok": True, "state": state}
+
+
+def maybe_emit_jit_hint(
+    repo_root: Path | str,
+    hint_id: str,
+    *,
+    is_tty: bool = True,
+    json_mode: bool = False,
+    quiet: bool = False,
+    no_hints: bool = False,
+    now_epoch: float | None = None,
+    bypass_cooldown: bool = False,
+) -> str | None:
+    """Return a single quiet JIT discovery hint line if allowed by anti-nagging rules, else None."""
+    if json_mode or quiet or no_hints or not is_tty or os.environ.get("CI"):
+        return None
+    meta = JIT_HINT_CATALOG.get(hint_id)
+    if not meta:
+        return None
+    import time as _time
+
+    now = float(now_epoch) if now_epoch is not None else _time.time()
+    state = load_hints_state(repo_root)
+    hints = dict(state.get("hints") or {})
+    entry = dict(hints.get(hint_id) or {})
+    if entry.get("dismissed"):
+        return None
+    shown_count = int(entry.get("shown_count") or 0)
+    if shown_count >= HINTS_MAX_AUTO_SHOWS:
+        return None
+    last_global = float(state.get("global_last_shown_epoch") or 0.0)
+    if not bypass_cooldown and last_global > 0 and (now - last_global) < HINTS_GLOBAL_COOLDOWN_SECONDS:
+        return None
+
+    entry["shown_count"] = shown_count + 1
+    entry["last_shown_epoch"] = now
+    hints[hint_id] = entry
+    state["hints"] = hints
+    state["global_last_shown_epoch"] = now
+    try:
+        _save_hints_state(repo_root, state)
+    except OSError:
+        pass
+    return meta["text"]
+
+
+def upgrade_repo_profile(
+    repo_root: Path | str,
+    target_profile: str,
+    *,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Preview or reversibly apply a Light <-> Full adoption profile transition.
+
+    Never deletes any `_cns/` / `_eos/` cards, decisions, receipts, or modules.
+    Writes a `0o600` backup under `.cns-local/profile_backup_<ts>.yaml` before applying.
+    """
+    clean_target = str(target_profile or "").strip().lower()
+    if clean_target not in ("light", "full"):
+        return {
+            "ok": False,
+            "exit_code": 2,
+            "error": f"Invalid target profile {target_profile!r}; expected 'light' or 'full'.",
+        }
+    root = Path(repo_root).expanduser().resolve()
+    cfg_path = cns_config.resolve_repo_config_file(root)
+    if cfg_path is None:
+        cfg_path = root / "cns" / "cns_repo_config.yaml"
+    if cfg_path.is_symlink():
+        return {"ok": False, "exit_code": 2, "error": f"Refusing symlinked config path: {cfg_path}"}
+
+    if cfg_path.is_file():
+        raw_text = cfg_path.read_text(encoding="utf-8")
+        loaded = cns_config.yaml_safe_load(raw_text) or {}
+        if not isinstance(loaded, dict):
+            return {"ok": False, "exit_code": 2, "error": f"Config file is not a YAML mapping: {cfg_path}"}
+    else:
+        raw_text = ""
+        loaded = {}
+
+    before_profile = str((loaded.get("adoption") or {}).get("profile") or "light").strip().lower()
+    updated = json.loads(json.dumps(loaded))
+    updated.setdefault("adoption", {})
+    if not isinstance(updated["adoption"], dict):
+        updated["adoption"] = {}
+    updated["adoption"]["profile"] = clean_target
+
+    updated.setdefault("preflight", {})
+    if isinstance(updated["preflight"], dict):
+        updated["preflight"].setdefault("mode", "light")
+        updated["preflight"].setdefault("block_on", "hard_only")
+
+    updated.setdefault("skeptic", {})
+    if not isinstance(updated["skeptic"], dict):
+        updated["skeptic"] = {}
+    updated.setdefault("worktree", {})
+    if not isinstance(updated["worktree"], dict):
+        updated["worktree"] = {}
+    updated.setdefault("validate", {})
+    if not isinstance(updated["validate"], dict):
+        updated["validate"] = {}
+
+    if clean_target == "full":
+        updated["skeptic"]["auto_on_done"] = True
+        updated["skeptic"]["require_different_agent"] = True
+        updated["skeptic"]["require_different_model_family"] = True
+        updated["worktree"]["enabled"] = True
+        updated["validate"]["worktree_check"] = True
+    else:
+        updated["skeptic"]["require_different_model_family"] = False
+        updated["worktree"]["enabled"] = False
+        updated["validate"]["worktree_check"] = False
+
+    changes: list[dict[str, Any]] = []
+    for section, keys in (
+        ("adoption", ("profile",)),
+        ("skeptic", ("auto_on_done", "require_different_agent", "require_different_model_family")),
+        ("worktree", ("enabled",)),
+        ("validate", ("worktree_check",)),
+        ("preflight", ("mode", "block_on")),
+    ):
+        old_sec = loaded.get(section) if isinstance(loaded.get(section), dict) else {}
+        new_sec = updated.get(section) if isinstance(updated.get(section), dict) else {}
+        for k in keys:
+            if old_sec.get(k) != new_sec.get(k):
+                changes.append({"key": f"{section}.{k}", "before": old_sec.get(k), "after": new_sec.get(k)})
+
+    backup_path: str | None = None
+    if apply:
+        local_dir = cns_config.resolve_repo_state_dir(root, ".cns-local", ".eos-local")
+        local_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        b_path = local_dir / f"profile_backup_{ts}.yaml"
+        if cfg_path.is_file():
+            atomic_write_text(b_path, raw_text, encoding="utf-8")
+            try:
+                os.chmod(b_path, 0o600)
+            except OSError:
+                pass
+            backup_path = str(b_path)
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(
+            cfg_path,
+            yaml.safe_dump(updated, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+    return {
+        "ok": True,
+        "exit_code": 0,
+        "applied": bool(apply),
+        "config_path": str(cfg_path),
+        "before_profile": before_profile,
+        "target_profile": clean_target,
+        "changes": changes,
+        "backup_path": backup_path,
+        "reversible": True,
+        "cards_deleted": 0,
+    }
 
 
 __all__ = [

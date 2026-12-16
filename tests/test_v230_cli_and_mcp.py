@@ -716,17 +716,17 @@ def test_cli_blueprint_digest_service_and_status_hint(
 def test_mcp_v230_tools_profiles_overview_privacy_and_human_walls(tmp_path: Path) -> None:
     repo, ep = _setup_repo(tmp_path, name="v230_mcp_repo")
 
-    # 1. Registry counts: CORE stays strictly at 20, total 78 -> 83
+    # 1. Registry counts: CORE stays strictly at 20, total 84 -> 85
     assert len(cns_mcp.CORE_PROFILE_TOOLS) == 20
-    assert len(cns_mcp.TOOL_REGISTRY) == 84
+    assert len(cns_mcp.TOOL_REGISTRY) == 85
 
     expected_counts = {
-        "readonly": 41,
-        "owner_readonly": 41,
+        "readonly": 42,
+        "owner_readonly": 42,
         "inbox_only": 2,
         "core": 20,
-        "cos": 82,
-        "full": 84,
+        "cos": 83,
+        "full": 85,
     }
     listed_by_profile: dict[str, set[str]] = {}
     for prof, expected in expected_counts.items():

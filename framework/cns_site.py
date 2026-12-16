@@ -1629,6 +1629,7 @@ def render_site_html(
         "card_attempts_api": f"{prefix}/card/attempts" if is_live else None,
         "card_rewind_api": f"{prefix}/card/rewind" if is_write else None,
         "dirty_diff_api": f"{prefix}/card/dirty-diff" if is_live else None,
+        "dirty_diff_triage_api": f"{prefix}/card/dirty-diff/triage" if is_write else None,
         "worktrees_api": f"{prefix}/worktrees" if is_live else None,
         "worktrees_gc_api": f"{prefix}/worktrees/gc" if is_write else None,
         "finops_leaderboard_api": f"{prefix}/finops/leaderboard" if is_live else None,
@@ -4815,6 +4816,20 @@ def _enrich_settings_payload(payload: dict[str, Any], *, repo_root: Path | str |
         for name in sorted(env_names)
     }
     out["extension_tabs"] = _collect_extension_tabs_for_repo(repo_root)
+    pf_cfg: dict[str, Any] = {"mode": "light", "block_on": "hard_only"}
+    if repo_root is not None:
+        try:
+            rr = Path(repo_root).expanduser().resolve()
+            cfg_p = cns_config.resolve_repo_config_file(rr)
+            loaded_c = (
+                cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8"))
+                if (cfg_p is not None and cfg_p.is_file() and not cfg_p.is_symlink())
+                else {}
+            )
+            pf_cfg = cns_config.load_preflight_config(loaded_c if isinstance(loaded_c, dict) else {})
+        except Exception:  # noqa: BLE001
+            pf_cfg = {"mode": "light", "block_on": "hard_only"}
+    out["preflight"] = pf_cfg
     return out
 
 
@@ -10362,8 +10377,40 @@ def create_live_server(
                             },
                         )
                         return
+                if isinstance(body.get("preflight"), dict):
+                    pf_in = dict(body["preflight"])
+                    pf_errs = cns_config.validate_preflight_config({"preflight": pf_in})
+                    if pf_errs:
+                        self._send_json(400, {"error": "invalid_preflight_settings", "message": "; ".join(pf_errs)})
+                        return
+                    cfg_p = cns_config.resolve_repo_config_file(ctx.repo_root)
+                    if cfg_p is None:
+                        cfg_p = ctx.repo_root / "cns" / "cns_repo_config.yaml"
+                    if cfg_p.is_symlink():
+                        self._send_json(403, {"error": "symlink_config", "message": "Refusing symlinked repo config"})
+                        return
+                    cur_cfg = (
+                        cns_config.yaml_safe_load(cfg_p.read_text(encoding="utf-8"))
+                        if cfg_p.is_file()
+                        else {}
+                    )
+                    if not isinstance(cur_cfg, dict):
+                        cur_cfg = {}
+                    norm_pf = cns_config.load_preflight_config({"preflight": pf_in})
+                    cur_cfg["preflight"] = norm_pf
+                    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+                    import yaml as _yaml_pf  # noqa: PLC0415
+                    from _atomic import atomic_write_text as _awt_pf  # noqa: PLC0415
+
+                    _awt_pf(cfg_p, _yaml_pf.safe_dump(cur_cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+                    body_for_chat = {k: v for k, v in body.items() if k != "preflight"}
+                else:
+                    body_for_chat = body
                 try:
-                    updated = cns_chat_store.save_settings(ctx.repo_root, body, scope=scope)
+                    if any(k not in ("scope",) for k in body_for_chat):
+                        updated = cns_chat_store.save_settings(ctx.repo_root, body_for_chat, scope=scope)
+                    else:
+                        updated = cns_chat_store.load_settings(ctx.repo_root)
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_settings", "message": str(exc)})
                     return
@@ -11448,6 +11495,49 @@ def create_live_server(
                 ctx.invalidate_cache()
                 fresh = ctx.get_snapshot(force=True, lite=True)
                 self._send_json(200, {"ok": True, "result": rec_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/card/dirty-diff/triage":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "triage dirty reclaim snapshots")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "actor"))
+                epic_id = str(body.get("epic_id") or body.get("epic") or "").strip()
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                status_val = str(body.get("status") or "").strip().lower()
+                snap_id = body.get("snapshot_id") or "latest"
+                note_val = str(body.get("note") or "").strip()
+                if not epic_id or not card_id or status_val not in ("pending", "kept", "discarded"):
+                    self._send_json(
+                        400,
+                        {"error": "invalid_triage_request", "message": "Provide epic_id, card_id, and status (pending|kept|discarded)."},
+                    )
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                try:
+                    import cns_diff as _cns_diff_tr  # noqa: PLC0415
+
+                    tr_res = _cns_diff_tr.set_reclaim_diff_triage(
+                        ctx.repo_root,
+                        epic_id,
+                        card_id,
+                        snap_id,
+                        status=status_val,
+                        actor=actor_handle,
+                        note=note_val,
+                    )
+                except (ValueError, FileNotFoundError, OSError) as exc:
+                    self._send_json(400, {"error": "triage_error", "message": str(exc)})
+                    return
+                self._send_json(200, {"ok": True, **tr_res})
                 return
 
             if route_path == "/api/card/move-to-private":

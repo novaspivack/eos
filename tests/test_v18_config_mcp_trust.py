@@ -324,14 +324,14 @@ def test_inbox_only_profile_is_strictly_blind_write_only_and_preserves_eos_inbox
     cos_srv = cns_mcp.EosMcpServer(repo, profile="cos")
     full_srv = cns_mcp.EosMcpServer(repo, profile="full")
 
-    # Exact tool counts: readonly=40, owner_readonly=40, inbox_only=2, cos=81, full=83
-    assert len(ro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]) == 41
-    assert len(oro_srv.handle_message({"jsonrpc": "2.0", "id": 11, "method": "tools/list"})["result"]["tools"]) == 41
+    # Exact tool counts: readonly=42, owner_readonly=42, inbox_only=2, cos=83, full=85
+    assert len(ro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]) == 42
+    assert len(oro_srv.handle_message({"jsonrpc": "2.0", "id": 11, "method": "tools/list"})["result"]["tools"]) == 42
     inbox_tools = inbox_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in inbox_tools] == ["cns_intake_add", "cns_intake_resolve"]
     assert all(t["annotations"]["effect_class"] == "change" for t in inbox_tools)
-    assert len(cos_srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]) == 82
-    assert len(full_srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]) == 84
+    assert len(cos_srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]) == 83
+    assert len(full_srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]) == 85
 
     # Blind write-only: zero resources or prompts exposed or readable
     assert inbox_srv.handle_message({"jsonrpc": "2.0", "id": 5, "method": "resources/list"})["result"]["resources"] == []

@@ -27,6 +27,14 @@ from zoneinfo import ZoneInfo
 import yaml
 
 
+def _compute_knowledge_coverage(root: Path, *, exclude_private: bool = False) -> dict[str, Any]:
+    try:
+        import knowledge as _kg_mod
+    except ImportError:
+        from . import knowledge as _kg_mod
+    return _kg_mod.compute_provenance_coverage(root, exclude_private=exclude_private, limit=20)
+
+
 def _module_hooks_by_name_or_empty(repo_root: Path | None = None) -> list[tuple[str, Any]]:
     """``[(name, hooks_mod), ...]`` of enabled optional modules; [] when none is enabled or unreadable."""
     try:
@@ -4469,6 +4477,7 @@ def _collect_repo_snapshot_impl(
         "knowledge": {
             "nodes": list(kg_nodes.values()),
             "edges": dedup_kg_edges,
+            "coverage": _compute_knowledge_coverage(root, exclude_private=exclude_private),
         },
         "audit": {
             "stale_evidence": stale_evidence_out,

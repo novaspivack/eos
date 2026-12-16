@@ -112,6 +112,7 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "cns_extensions.py",
     "cns_ambient.py",
     "cns_openapi.py",
+    "cns_preflight.py",
     "_atomic.py",
 )
 
@@ -233,10 +234,12 @@ _BIDI_OR_TAG_RE = re.compile(
 )
 
 _HOST_SENSITIVE_MOUNT_RE = re.compile(
-    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\}|\$\{localEnv:USERPROFILE\})(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos)(?:/|\\|,|;|:|\"|'|\s|$)"
+    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\}|\$\{localEnv:USERPROFILE\})(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos|cns|colima)(?:/|\\|,|;|:|\"|'|\s|$)"
     r"|(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\}|\$\{localEnv:USERPROFILE\})(?:,|;|:|\"|'|\s|$)"
     r"|(?:source|src)\s*=\s*/(?:\s|,|;|:|\"|'|$)"
-    r"|/(?:var/)?run/docker\.sock",
+    r"|/(?:var/)?run/(?:docker|containerd)\.sock"
+    r"|/\.colima/[^\"'\s,;:]*/docker\.sock"
+    r"|\bCOLIMA_HOME\b",
     re.IGNORECASE,
 )
 
@@ -789,7 +792,13 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
         if has_compose or re.search(r'"dockerComposeFile"\s*:', search_corpus):
             critical.append(f"{dc_rel} references external `dockerComposeFile` (can bypass container mount/privilege restrictions)")
         if _HOST_SENSITIVE_MOUNT_RE.search(search_corpus):
-            critical.append(f"{dc_rel} mounts sensitive host credentials, $HOME, rootfs, or docker.sock into container")
+            critical.append(f"{dc_rel} mounts sensitive host credentials, $HOME, rootfs, or docker/colima/containerd socket into container")
+        if re.search(r'"capAdd"\s*:\s*\[', search_corpus) or "--cap-add" in search_corpus:
+            critical.append(f"{dc_rel} requests extra Linux capabilities (`capAdd` / `--cap-add`)")
+        if re.search(r'"remoteUser"\s*:\s*"(?:root|0)"', search_corpus, re.IGNORECASE) or re.search(r'"containerUser"\s*:\s*"(?:root|0)"', search_corpus, re.IGNORECASE):
+            critical.append(f"{dc_rel} configures root container user (`remoteUser`/`containerUser: root`)")
+        if re.search(r'0\.0\.0\.0:\d+', search_corpus) or "--network=host" in search_corpus or "--net=host" in search_corpus:
+            critical.append(f"{dc_rel} exposes non-loopback `0.0.0.0` port bind or `--network=host`")
 
     mcp_candidates = (
         *REPO_MCP_CONFIG_CANDIDATES,
