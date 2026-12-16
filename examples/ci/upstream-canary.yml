@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: Apache-2.0
+# Licensed under the Apache License, Version 2.0 (see LICENSE).
+#
+# SwarmCNS Weekly Upstream Drift & Isolated Live-SDK Canary Workflow (Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/upstream-canary.yml
+#
+# Runs on a weekly schedule (Mondays 07:00 UTC) and manual workflow_dispatch.
+# Strictly isolated from core CI (never runs on push or pull_request) and never
+# adds third-party SDK dependencies to SwarmCNS core.
+#
+# Security & Hygiene Invariants:
+# - Strictly read-only (`permissions: { contents: read }`).
+# - Zero `pull_request_target`, zero `curl | sh`, zero unpinned action tags.
+# - All workflow inputs and matrix metadata bound strictly via `env:`.
+# - Third-party actions pinned strictly to 40-char commit SHAs.
+name: Upstream Drift & SDK Canary
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      fail_on_drift:
+        description: "Fail the drift-check job when actionable upstream drift is detected"
+        required: false
+        default: "false"
+        type: string
+      sdks:
+        description: "SDK canary lanes to run ('all' or comma-separated subset of langgraph,crewai,google-adk,openai-agents)"
+        required: false
+        default: "all"
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  upstream-drift-check:
+    name: Read-only cns upstream check
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      FAIL_ON_DRIFT: ${{ inputs.fail_on_drift || 'false' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only core SwarmCNS runtime dependency)
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
+
+      - name: Run read-only cns upstream check --json and write summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          cns_cli = next(
+              (
+                  p
+                  for p in (repo_root / "cns" / "epic.py", repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py")
+                  if p.is_file()
+              ),
+              None,
+          )
+          if cns_cli is not None:
+              cmd = [sys.executable, str(cns_cli), "upstream", "check", "--json"]
+          else:
+              cns_bin = shutil.which("cns")
+              if not cns_bin:
+                  print("ERROR: Could not locate cns/epic.py, eos/epic.py, framework/epic.py, or `cns` CLI.", file=sys.stderr)
+                  sys.exit(1)
+              cmd = [cns_bin, "upstream", "check", "--json"]
+
+          proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+          report_path = repo_root / "upstream-drift-report.json"
+          if proc.stdout.strip():
+              report_path.write_text(proc.stdout, encoding="utf-8")
+
+          try:
+              data = json.loads(proc.stdout)
+          except json.JSONDecodeError as exc:
+              print(f"ERROR: `cns upstream check --json` emitted invalid JSON: {exc}", file=sys.stderr)
+              print(proc.stdout)
+              print(proc.stderr, file=sys.stderr)
+              sys.exit(proc.returncode or 1)
+
+          summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+          lines = [
+              "## Upstream Drift Radar Summary",
+              "",
+              f"- **Enabled:** `{data.get('enabled', False)}`",
+              f"- **Status:** `{data.get('status', 'unknown')}`",
+              f"- **Checked:** `{data.get('checked', 0)}` | **Actionable:** `{data.get('actionable', 0)}` | **Clean:** `{data.get('clean', 0)}` | **Errors:** `{data.get('errors', 0)}`",
+              "",
+          ]
+          results = data.get("results") or []
+          if results:
+              lines.extend(
+                  [
+                      "| Watch ID | Status | Latest | Audited | Bump | Severity | Gate |",
+                      "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+                  ]
+              )
+              for row in results:
+                  lines.append(
+                      f"| `{row.get('id', '')}` | `{row.get('status', '')}` | "
+                      f"`{row.get('latest_version') or '-'}` | `{row.get('last_audited_version') or '-'}` | "
+                      f"`{row.get('bump_kind', '-')}` | `{row.get('severity', '-')}` | `{row.get('gate_decision', '-')}` |"
+                  )
+          else:
+              lines.append("_No enabled watches executed (upstream_watch.enabled is false or watches list is empty)._")
+
+          if summary_file:
+              with open(summary_file, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+
+          fail_on_drift = os.environ.get("FAIL_ON_DRIFT", "false").strip().lower() == "true"
+          if proc.returncode != 0:
+              sys.exit(proc.returncode)
+          if fail_on_drift and int(data.get("actionable", 0) or 0) > 0:
+              print(f"ERROR: fail_on_drift=true and {data.get('actionable')} actionable drift item(s) detected.", file=sys.stderr)
+              sys.exit(2)
+          PY
+
+      - name: Upload upstream drift JSON report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-drift-report
+          path: upstream-drift-report.json
+          if-no-files-found: warn
+
+  sdk-canary:
+    name: Isolated SDK Canary (${{ matrix.sdk }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk:
+          - langgraph
+          - crewai
+          - google-adk
+          - openai-agents
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CANARY_SDK: ${{ matrix.sdk }}
+      CANARY_SDKS: ${{ inputs.sdks || 'all' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Run isolated SDK canary in a dedicated virtualenv
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          import venv
+          from pathlib import Path
+
+          sdk = os.environ["CANARY_SDK"].strip()
+          raw_sdks = os.environ.get("CANARY_SDKS", "all").strip().lower()
+          selected = {tok.strip() for tok in raw_sdks.split(",") if tok.strip()}
+          if "all" not in selected and sdk not in selected:
+              print(f"Skipping SDK canary '{sdk}' (not in CANARY_SDKS={raw_sdks!r}).")
+              raise SystemExit(0)
+
+          packages_by_sdk = {
+              "langgraph": ["langgraph", "langchain-mcp-adapters"],
+              "crewai": ["crewai", "crewai-tools", "mcp"],
+              "google-adk": ["google-adk", "mcp"],
+              "openai-agents": ["openai-agents", "mcp"],
+          }
+          smoke_by_sdk = {
+              "langgraph": (
+                  "from langchain_mcp_adapters.client import MultiServerMCPClient\n"
+                  "from langgraph.graph import END, START, StateGraph\n"
+                  "from langgraph.checkpoint.memory import MemorySaver\n"
+                  "from langgraph.types import interrupt\n"
+                  "print('OK: langgraph + langchain-mcp-adapters imports verified.')\n"
+              ),
+              "crewai": (
+                  "from crewai import Agent, Crew, Process, Task\n"
+                  "from crewai_tools import MCPServerAdapter\n"
+                  "from mcp import StdioServerParameters\n"
+                  "print('OK: crewai + crewai-tools + mcp imports verified.')\n"
+              ),
+              "google-adk": (
+                  "from google.adk.agents import LlmAgent\n"
+                  "from google.adk.tools.mcp_tool.mcp_toolset import MCPToolset\n"
+                  "from mcp import StdioServerParameters\n"
+                  "print('OK: google-adk + mcp imports verified.')\n"
+              ),
+              "openai-agents": (
+                  "from agents import Agent\n"
+                  "from agents.mcp import MCPServerStdio\n"
+                  "print('OK: openai-agents + mcp imports verified.')\n"
+              ),
+          }
+
+          venv_dir = Path(f".venv-canary-{sdk}").resolve()
+          venv.create(venv_dir, with_pip=True)
+          vpy = str(venv_dir / "bin" / "python")
+
+          subprocess.run([vpy, "-m", "pip", "install", "--upgrade", "pip"], check=True)
+          subprocess.run([vpy, "-m", "pip", "install", *packages_by_sdk[sdk]], check=True)
+          subprocess.run([vpy, "-c", smoke_by_sdk[sdk]], check=True)
+          PY

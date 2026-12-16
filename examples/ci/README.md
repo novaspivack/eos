@@ -29,6 +29,7 @@ All templates in this directory are licensed under [`Apache-2.0`](LICENSE).
 | [`cns-intake-web.yml`](cns-intake-web.yml) | Cloudflare Turnstile Web Contact Form (`cns-intake-web`) HMAC-verified inbox dispatch. | `repository_dispatch`, `verify_cloudflare_hmac_envelope`, `cns intake add --source-channel web_turnstile`. |
 | [`cns-eval-regression-gate.yml`](cns-eval-regression-gate.yml) | Frozen golden eval regression gate (score, p95 latency, cost bounds). | `pull_request` + `workflow_dispatch`, `contents: read`, 40-char SHA pinned. |
 | [`cns-hygiene-docs-sweep.yml`](cns-hygiene-docs-sweep.yml) | Weekly read-only hygiene, stale, privacy, rule-lint, doctor, and link sweep. | `schedule` + `workflow_dispatch`, `contents: read`, 40-char SHA pinned. |
+| [`upstream-canary.yml`](upstream-canary.yml) | Weekly read-only upstream drift check (`cns upstream check --json`) and isolated 4-SDK canary matrix (`langgraph`, `crewai`, `google-adk`, `openai-agents`). | `schedule` (`0 7 * * 1`) + `workflow_dispatch`, `contents: read`, `env:`-bound inputs, 40-char SHA pinned, isolated per-lane venvs. |
 
 [↑ Back to Top](#table-of-contents)
 

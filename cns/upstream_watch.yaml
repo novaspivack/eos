@@ -1,0 +1,169 @@
+schema_version: 1
+upstream_watch:
+  enabled: true
+  remediation_mode: approve_pr
+  check_interval_hours: 24
+  include_prereleases: false
+  card_severity_default: P2
+  watches:
+    - id: claude-code
+      display_name: "Claude Code"
+      source_type: github_releases_atom
+      url: "https://github.com/anthropics/claude-code/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - plugins/claude-swarmcns/.claude-plugin/plugin.json
+        - plugins/claude-swarmcns/README.md
+        - framework/cns_clients.py
+
+    - id: openai-codex
+      display_name: "OpenAI Codex CLI"
+      source_type: github_releases_atom
+      url: "https://github.com/openai/codex/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - plugins/agent-plugin/plugin.json
+        - scripts/install_plugin.py
+        - framework/cns_clients.py
+
+    - id: gemini-cli
+      display_name: "Google Gemini CLI"
+      source_type: github_releases_atom
+      url: "https://github.com/google-gemini/gemini-cli/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/google-workspace-gemini-cns.md
+        - framework/cns_clients.py
+
+    - id: hermes-agent
+      display_name: "Hermes Agent"
+      source_type: github_releases_atom
+      url: "https://github.com/NousResearch/hermes-agent/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - plugins/hermes-swarmcns/plugin.yaml
+        - plugins/hermes-swarmcns/__init__.py
+        - examples/integrations/hermes-plugin-catalog-swarmcns.yaml
+
+    - id: opencode
+      display_name: "OpenCode"
+      source_type: github_releases_atom
+      url: "https://github.com/anomalyco/opencode/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/opencode-cns-integration.md
+        - scripts/install_plugin.py
+        - framework/cns_clients.py
+
+    - id: cline
+      display_name: "Cline"
+      source_type: github_releases_atom
+      url: "https://github.com/cline/cline/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/cline-roo-cns-integration.md
+        - scripts/install_plugin.py
+        - framework/cns_clients.py
+
+    - id: roo-code
+      display_name: "Roo Code"
+      source_type: github_releases_atom
+      url: "https://github.com/RooCodeInc/Roo-Code/releases.atom"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/cline-roo-cns-integration.md
+        - scripts/install_plugin.py
+        - framework/cns_clients.py
+
+    - id: mcp-spec
+      display_name: "Model Context Protocol (MCP) Spec"
+      source_type: github_releases_atom
+      url: "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom"
+      last_audited_version: "2025-06-18"
+      version_scheme: calver
+      filter_mode: major_minor
+      severity: P1
+      owned_adapters:
+        - framework/cns_mcp.py
+        - server.json
+
+    - id: acp-spec
+      display_name: "Agent Client Protocol (ACP) Spec"
+      source_type: github_releases_atom
+      url: "https://github.com/agentclientprotocol/agent-client-protocol/releases.atom"
+      last_audited_version: "2025-03-26"
+      version_scheme: calver
+      filter_mode: major_minor
+      severity: P1
+      owned_adapters:
+        - framework/cns_acp.py
+        - examples/integrations/the-harness-and-acp.md
+
+    - id: langgraph
+      display_name: "LangGraph SDK"
+      source_type: pypi_json
+      url: "https://pypi.org/pypi/langgraph/json"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/agent-frameworks/langgraph/swarmcns_langgraph_worker.py
+        - examples/ci/upstream-canary.yml
+
+    - id: langchain-mcp-adapters
+      display_name: "LangChain MCP Adapters"
+      source_type: pypi_json
+      url: "https://pypi.org/pypi/langchain-mcp-adapters/json"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/agent-frameworks/langgraph/swarmcns_langgraph_worker.py
+        - examples/ci/upstream-canary.yml
+
+    - id: crewai
+      display_name: "CrewAI SDK"
+      source_type: pypi_json
+      url: "https://pypi.org/pypi/crewai/json"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/agent-frameworks/crewai/swarmcns_crewai_worker.py
+        - examples/ci/upstream-canary.yml
+
+    - id: google-adk
+      display_name: "Google ADK"
+      source_type: pypi_json
+      url: "https://pypi.org/pypi/google-adk/json"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/agent-frameworks/google_adk/swarmcns_adk_worker.py
+        - examples/ci/upstream-canary.yml
+
+    - id: openai-agents
+      display_name: "OpenAI Agents SDK"
+      source_type: pypi_json
+      url: "https://pypi.org/pypi/openai-agents/json"
+      version_scheme: semver
+      filter_mode: major_minor
+      severity: P2
+      owned_adapters:
+        - examples/integrations/agent-frameworks/openai_agents/swarmcns_openai_worker.py
+        - examples/ci/upstream-canary.yml

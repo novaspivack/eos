@@ -1,0 +1,245 @@
+name: Upstream Drift & Live-SDK Canary
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      sdks:
+        description: "SDK canary lanes to run ('all' or comma-separated subset of langgraph,crewai,google-adk,openai-agents)"
+        required: false
+        default: "all"
+        type: string
+      fail_on_drift:
+        description: "Fail the drift-check job when actionable upstream drift is detected"
+        required: false
+        default: "false"
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  upstream-drift-check:
+    name: Upstream Drift Radar Check (read-only)
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      FAIL_ON_DRIFT: ${{ inputs.fail_on_drift || 'false' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (core dependency only)
+        run: python -m pip install -r requirements.txt
+
+      - name: Run read-only upstream drift check and publish summary
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          proc = subprocess.run(
+              [sys.executable, "framework/epic.py", "upstream", "check", "--json"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          report_path = repo_root / "upstream-drift-report.json"
+          if proc.stdout.strip():
+              report_path.write_text(proc.stdout, encoding="utf-8")
+
+          try:
+              data = json.loads(proc.stdout)
+          except json.JSONDecodeError as exc:
+              print(f"ERROR: upstream check did not return valid JSON: {exc}", file=sys.stderr)
+              print(proc.stdout)
+              print(proc.stderr, file=sys.stderr)
+              sys.exit(proc.returncode or 1)
+
+          lines = [
+              "## SwarmCNS Upstream Drift Radar (Dogfood Canary)",
+              "",
+              f"- **Enabled:** `{data.get('enabled', False)}` | **Mode:** `{data.get('remediation_mode', 'report_only')}`",
+              f"- **Checked:** `{data.get('checked', 0)}` | **Actionable:** `{data.get('actionable', 0)}` | **Clean:** `{data.get('clean', 0)}` | **Errors:** `{data.get('errors', 0)}`",
+              "",
+              "| Watch ID | Display Name | Status | Latest | Audited | Bump | Severity | Gate |",
+              "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+          ]
+          for row in data.get("results") or []:
+              lines.append(
+                  f"| `{row.get('id', '')}` | {row.get('display_name', '')} | `{row.get('status', '')}` | "
+                  f"`{row.get('latest_version') or '-'}` | `{row.get('last_audited_version') or '-'}` | "
+                  f"`{row.get('bump_kind', '-')}` | `{row.get('severity', '-')}` | `{row.get('gate_decision', '-')}` |"
+              )
+
+          summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_file:
+              with open(summary_file, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+
+          fail_on_drift = os.environ.get("FAIL_ON_DRIFT", "false").strip().lower() == "true"
+          if proc.returncode != 0:
+              sys.exit(proc.returncode)
+          if fail_on_drift and int(data.get("actionable", 0) or 0) > 0:
+              print(f"ERROR: fail_on_drift=true and {data.get('actionable')} actionable drift item(s) detected.", file=sys.stderr)
+              sys.exit(2)
+          PY
+
+      - name: Upload upstream drift JSON artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swarmcns-upstream-drift-report
+          path: upstream-drift-report.json
+          if-no-files-found: warn
+
+  sdk-canary:
+    name: Live-SDK Canary (${{ matrix.sdk }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk:
+          - langgraph
+          - crewai
+          - google-adk
+          - openai-agents
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CANARY_SDK: ${{ matrix.sdk }}
+      CANARY_SDKS: ${{ inputs.sdks || 'all' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Run isolated Live-SDK canary lane
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import venv
+          from pathlib import Path
+
+          sdk = os.environ["CANARY_SDK"].strip()
+          raw_sdks = os.environ.get("CANARY_SDKS", "all").strip().lower()
+          selected = {tok.strip() for tok in raw_sdks.split(",") if tok.strip()}
+          if "all" not in selected and sdk not in selected:
+              print(f"Skipping Live-SDK canary '{sdk}' (CANARY_SDKS={raw_sdks!r}).")
+              raise SystemExit(0)
+
+          packages_by_sdk = {
+              "langgraph": ["langgraph", "langchain-mcp-adapters"],
+              "crewai": ["crewai", "crewai-tools", "mcp"],
+              "google-adk": ["google-adk", "mcp"],
+              "openai-agents": ["openai-agents", "mcp"],
+          }
+
+          checks_by_sdk = {
+              "langgraph": """
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("examples/integrations/agent-frameworks/langgraph").resolve()))
+          from langchain_mcp_adapters.client import MultiServerMCPClient
+          from langgraph.graph import END, START, StateGraph
+          from langgraph.checkpoint.memory import MemorySaver
+          from langgraph.types import interrupt
+          from swarmcns_langgraph_worker import (
+              build_langgraph_mcp_server_config,
+              extract_structured_content,
+              inspect_outcome_for_human_gate,
+          )
+          assert callable(MultiServerMCPClient) and callable(StateGraph) and callable(MemorySaver) and callable(interrupt)
+          assert START is not None and END is not None
+          cfg = build_langgraph_mcp_server_config(".")
+          assert cfg["swarmcns"]["transport"] == "stdio" and "--profile" in cfg["swarmcns"]["args"]
+          sc = extract_structured_content({"structuredContent": {"outcome_state": "ok", "count": 1}})
+          assert sc == {"outcome_state": "ok", "count": 1}
+          gate = inspect_outcome_for_human_gate({"outcome_state": "needs_human", "message": "approval needed"})
+          assert gate["needs_human"] is True and gate["outcome_state"] == "needs_human"
+          print("OK: langgraph canary passed.")
+          """,
+              "crewai": """
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("examples/integrations/agent-frameworks/crewai").resolve()))
+          from crewai import Agent, Crew, Process, Task
+          from crewai_tools import MCPServerAdapter
+          from mcp import StdioServerParameters
+          from swarmcns_crewai_worker import (
+              build_crewai_mcp_server_params,
+              validate_dual_role_handles,
+          )
+          assert all(callable(x) for x in (Agent, Crew, Task, MCPServerAdapter, StdioServerParameters))
+          assert Process.sequential is not None
+          ro = build_crewai_mcp_server_params(".", profile="readonly", agent_handle="crewai-auditor")
+          core = build_crewai_mcp_server_params(".", profile="core", agent_handle="crewai-builder")
+          assert ro["args"][ro["args"].index("--profile") + 1] == "readonly"
+          assert core["args"][core["args"].index("--profile") + 1] == "core"
+          assert validate_dual_role_handles("crewai-builder", "crewai-auditor") == ("crewai-builder", "crewai-auditor")
+          _ = StdioServerParameters(**ro)
+          print("OK: crewai canary passed.")
+          """,
+              "google-adk": """
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("examples/integrations/agent-frameworks/google_adk").resolve()))
+          from google.adk.agents import LlmAgent
+          from google.adk.tools.mcp_tool.mcp_toolset import MCPToolset
+          from mcp import StdioServerParameters
+          from swarmcns_adk_worker import build_adk_swarmcns_agent, classify_tool_annotations
+          assert all(callable(x) for x in (LlmAgent, MCPToolset, StdioServerParameters))
+          built = build_adk_swarmcns_agent(repo_root=".")
+          assert built["agent"] is not None and built["toolset"] is not None
+          ro_cls = classify_tool_annotations({"readOnlyHint": True, "destructiveHint": False, "effect_class": "read"})
+          wr_cls = classify_tool_annotations({"readOnlyHint": False, "destructiveHint": True, "effect_class": "send"})
+          assert ro_cls["auto_approve"] is True and wr_cls["requires_human_confirmation"] is True
+          print("OK: google-adk canary passed.")
+          """,
+              "openai-agents": """
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("examples/integrations/agent-frameworks/openai_agents").resolve()))
+          from agents import Agent
+          from agents.mcp import MCPServerStdio
+          from swarmcns_openai_worker import build_openai_swarmcns_agents, make_cns_tool_filter
+          assert callable(Agent) and callable(MCPServerStdio)
+          built = build_openai_swarmcns_agents(repo_root=".")
+          assert built["builder"] is not None and built["auditor"] is not None
+          core_filter = make_cns_tool_filter("core")
+          ro_filter = make_cns_tool_filter("readonly")
+          assert core_filter(None, {"name": "cns_claim", "annotations": {"readOnlyHint": False}}) is True
+          assert core_filter(None, {"name": "cns_trust_approve", "annotations": {"readOnlyHint": False}}) is False
+          assert ro_filter(None, {"name": "cns_overview", "annotations": {"readOnlyHint": True}}) is True
+          assert ro_filter(None, {"name": "cns_claim", "annotations": {"readOnlyHint": False}}) is False
+          print("OK: openai-agents canary passed.")
+          """,
+          }
+
+          venv_dir = Path(f".venv-canary-{sdk}").resolve()
+          venv.create(venv_dir, with_pip=True)
+          vpy = str(venv_dir / "bin" / "python")
+
+          subprocess.run([vpy, "-m", "pip", "install", "--upgrade", "pip"], check=True)
+          subprocess.run([vpy, "-m", "pip", "install", *packages_by_sdk[sdk]], check=True)
+          subprocess.run([vpy, "-c", checks_by_sdk[sdk]], check=True)
+          PY
