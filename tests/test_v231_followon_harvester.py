@@ -611,7 +611,7 @@ def test_board_poll_inprocess_sweep_under_50ms_and_zero_noise_when_solo(tmp_path
 
 def test_mcp_cns_release_with_followons_and_core_count_unchanged(tmp_path: Path) -> None:
     assert len(cns_mcp.CORE_PROFILE_TOOLS) == 20
-    assert len(cns_mcp.TOOL_REGISTRY) == 84
+    assert len(cns_mcp.TOOL_REGISTRY) == 85
 
     repo = _init_git_repo(tmp_path, name="mcp_release_repo")
     srv = cns_mcp.EosMcpServer(repo, profile="core", agent="worker-mcp")
@@ -809,5 +809,39 @@ def test_board_poll_expired_lease_classified_as_idle_and_cold_start_tail_seeks(
     stored = cns_followon.list_followons(repo)
     titles = [it["title"] for it in stored]
     assert "Capture tail-seek follow-on item cleanly" in titles
+
+
+def test_extract_followons_skips_informational_status_and_meta_choice_noise() -> None:
+    """EPIC_042_SWX/BUG-03: skip status/meta-choice noise while preserving real actionable follow-ons."""
+    sample = """
+## Follow-on tasks (explicit + implied)
+- No workspace git changes: working tree clean.
+- No git changes in this session.
+- **Status:** Working tree clean (no modified files).
+- Workspace is clean.
+- Nothing left to commit on main.
+- Pending your choice above: push now or hold for release gate.
+- Awaiting your choice on retention window.
+- Waiting for your decision above before deploying.
+- See the Decisions for you section above.
+- **Explicit:** Add preflight CLI wiring to epic.py
+- **Decision:** Choose default retention window (30d vs 90d)
+- **Bug:** Fix git changes diff truncation on empty commits
+- Verify working tree clean check in doctor command
+- Pending review of PR #42 before merge
+"""
+    extracted = cns_followon.extract_followons_from_text(sample)
+    titles = [it["title"] for it in extracted]
+    assert titles == [
+        "Add preflight CLI wiring to epic.py",
+        "Choose default retention window (30d vs 90d)",
+        "Fix git changes diff truncation on empty commits",
+        "Verify working tree clean check in doctor command",
+        "Pending review of PR #42 before merge",
+    ]
+    by_title = {it["title"]: it for it in extracted}
+    assert by_title["Add preflight CLI wiring to epic.py"]["kind"] == "explicit"
+    assert by_title["Choose default retention window (30d vs 90d)"]["kind"] == "decision"
+    assert by_title["Fix git changes diff truncation on empty commits"]["kind"] == "bug"
 
 

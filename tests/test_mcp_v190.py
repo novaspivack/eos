@@ -187,7 +187,7 @@ def test_v190_mcp_profile_matrix_exact_counts_and_boundaries(tmp_path: Path) -> 
             assert top != "modules", f"Forbidden framework->modules from-import: {mod}"
             assert top not in forbidden_net, f"Forbidden network from-import: {mod}"
 
-    assert len(cns_mcp.TOOL_REGISTRY) == 84
+    assert len(cns_mcp.TOOL_REGISTRY) == 85
     for spec in cns_mcp.TOOL_REGISTRY.values():
         assert spec.input_schema["type"] == "object"
         assert spec.input_schema["additionalProperties"] is False
@@ -202,12 +202,12 @@ def test_v190_mcp_profile_matrix_exact_counts_and_boundaries(tmp_path: Path) -> 
         listed_by_profile[prof] = {t["name"] for t in tools}
 
     assert counts == {
-        "readonly": 41,
-        "owner_readonly": 41,
+        "readonly": 42,
+        "owner_readonly": 42,
         "inbox_only": 2,
         "core": len(cns_mcp.CORE_PROFILE_TOOLS),
-        "cos": 82,
-        "full": 84,
+        "cos": 83,
+        "full": 85,
     }
     assert listed_by_profile["inbox_only"] == {"cns_intake_add", "cns_intake_resolve"}
 

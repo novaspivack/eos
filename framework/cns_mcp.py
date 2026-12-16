@@ -185,6 +185,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_digest
 
 try:
+    import cns_preflight
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_preflight
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -3245,6 +3250,31 @@ def _tool_validate(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
         "warnings": warnings_out,
         "info": info_out,
     }
+
+
+def _tool_preflight_check(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private_req = _resolve_exclude_private_req(server, args)
+    sec_ctx = _security_context(server.repo_root)
+    gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "core", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = gate == "filter_private"
+    return cns_preflight.run_preflight_check(
+        server.repo_root,
+        cards=args.get("cards"),
+        epics=args.get("epics"),
+        specs=args.get("specs"),
+        mode=args.get("mode"),
+        block_on=args.get("block_on"),
+        skip_preflight=bool(args.get("skip_preflight", False)),
+        force_preflight=bool(args.get("force_preflight", False)),
+        receipt_token=args.get("receipt_token"),
+        exclude_private=exclude_private,
+        deep=bool(args.get("deep", False)),
+    )
 
 
 def _tool_check_rules(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -8695,6 +8725,67 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_validate,
+        ),
+        McpToolSpec(
+            name="cns_preflight_check",
+            tier="read",
+            effect_class="read",
+            idempotent_hint=True,
+            open_world_hint=False,
+            description=(
+                "Run Two-Tier Batch & Cross-Epic Preflight Coherence Gate (Tier 1 Light <200ms or Tier 2 Deep) "
+                "returning deterministic preflight_ok:<sha16> receipt, hard blockers, and soft warnings."
+            ),
+            input_schema=_schema(
+                {
+                    "cards": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional card IDs or EPIC_ID/CARD_ID UIDs to check.",
+                    },
+                    "epics": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional epic IDs or repo-relative epic paths to check.",
+                    },
+                    "specs": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional spec IDs or paths to filter target cards.",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["light", "deep", "off"],
+                        "description": "Override preflight mode (light | deep | off).",
+                    },
+                    "block_on": {
+                        "type": "string",
+                        "enum": ["hard_only", "warn_only"],
+                        "description": "Override blocking policy (hard_only | warn_only).",
+                    },
+                    "skip_preflight": {
+                        "type": "boolean",
+                        "description": "Skip preflight checks when explicitly requested (default: false).",
+                    },
+                    "force_preflight": {
+                        "type": "boolean",
+                        "description": "Ignore cached receipt_token and re-evaluate live (default: false).",
+                    },
+                    "receipt_token": {
+                        "type": "string",
+                        "description": "Optional preflight_ok:<sha16> receipt token to validate against live state.",
+                    },
+                    "deep": {
+                        "type": "boolean",
+                        "description": "Run Tier 2 Deep cross-seam checks (default: false).",
+                    },
+                    "exclude_private": {
+                        "type": "boolean",
+                        "description": "Exclude private streams/epics/cards before building graphs or hashing receipt (PRIV-06).",
+                    },
+                }
+            ),
+            handler=_tool_preflight_check,
         ),
         McpToolSpec(
             name="cns_check_rules",

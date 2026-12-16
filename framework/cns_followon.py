@@ -250,7 +250,33 @@ _NOOP_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"^no\s+(?:further\s+|remaining\s+|additional\s+)?(?:tasks?|items?|actions?)(?:\s+(?:found|needed|required))?\.?$",
         re.IGNORECASE,
     ),
-    re.compile(r"^nothing(?:\s+(?:further|remaining|left|to\s+follow\s+up))?\.?$", re.IGNORECASE),
+    re.compile(r"^nothing(?:\s+(?:further|remaining|left(?:\s+to\b.*)?|to\s+follow\s+up))?\.?$", re.IGNORECASE),
+    re.compile(
+        r"^no\s+(?:workspace\s+|local\s+|uncommitted\s+)?git\s+changes\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^no\s+(?:workspace\s+|local\s+|uncommitted\s+|code\s+)?changes\s+"
+        r"(?:detected|found|made|needed|required|to\s+commit)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:(?:git\s+)?working\s+tree(?:\s+is)?\s+clean|workspace(?:\s+is)?\s+clean|git\s+status(?:\s+is)?\s+clean)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:pending|awaiting|waiting\s+(?:for|on))\s+(?:your|the\s+user'?s?|owner'?s?|human'?s?)\s+"
+        r"(?:choice|decision|approval|input|reply|response)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:pending|awaiting|waiting\s+(?:for|on))\s+(?:choice|decision)\s+(?:above|below)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:see|refer\s+to)\s+(?:the\s+)?(?:decisions?\s+for\s+you|open\s+decisions?)\s+(?:section\s+)?above\b",
+        re.IGNORECASE,
+    ),
 )
 _HOME_TAIL_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+)(?=/|\b|$)")
 _INPROC_LOCKS_GUARD = threading.Lock()
@@ -1193,7 +1219,12 @@ def _is_noop_followon_text(text: str) -> bool:
     clean = " ".join(str(text or "").strip().split())
     if not clean:
         return True
-    return any(pat.match(clean) for pat in _NOOP_PATTERNS)
+    if any(pat.match(clean) for pat in _NOOP_PATTERNS):
+        return True
+    stripped_status = re.sub(r"^(?:git\s+status|status)\s*:\s*", "", clean, flags=re.IGNORECASE).strip()
+    if stripped_status and stripped_status != clean:
+        return any(pat.match(stripped_status) for pat in _NOOP_PATTERNS)
+    return False
 
 
 def _is_already_filed_bullet(raw: str) -> bool:
