@@ -63,6 +63,31 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.5.0 verification (Opt-In Zero-Noise Upstream Ecosystem Drift Radar, Graduated Auto-Maintenance, Live-SDK Canary CI, 14-Locale Dashboard UI, Lean 4 `#78` & Ubuntu CI Reliability Fixes)
+
+Verified 2026-12-16 on macOS across the full parallel pytest suite, formal Lean 4 (`78` modules) and TLA+ (`26/26` configs) suites, `$0` Sim-Lab, Zero-Mock Stranger CLI E2E, static AST/i18n/privacy/rules/stale/supply-chain invariants, 4-round Cold Independent Read-Only `@verifier` audits, and Gate 5B live real-browser QA:
+
+- **Full Pytest Suite & Targeted Regressions:**
+  - Full parallel suite (`pytest -q -n auto --dist worksteal`): `3,336` passed, `1` skipped, `5` failures surfaced (`test_pr_proof_cli_mcp` MCP count `42 -> 43`, `test_v224_grokbot_cli_fixes` `extra_fingerprint` in `KNOWN_CARD_FIELDS`, `test_portfolio_and_ui_v10` `clean_unvendored` status on config-only `cns/`, plus 2 local CPU-contention timing assertions under 32-worker saturation) -> all 5 fixed and re-verified (`41 passed` + `74 passed` across upstream, trust, MCP, intake, preflight, fastpath, portfolio, and rebrand suites; `0` failures).
+  - Gate 3B `$0` Digital-Twin Sim-Lab (`epic.py sim-lab --json`): `6/6` scenarios passed (`7.58s`, `$0.00`, weighted score `1.0`).
+  - Gate 3B Zero-Mock Stranger CLI E2E (`tests/test_stranger_cli_e2e.py`): `5 passed` (`87.60s`).
+  - `BUG-01` Ubuntu CI flake hardening (`tests/test_housekeep_v221.py`, `tests/test_swarm_scale_sim_v21.py`, `tests/test_doctor_doc18.py`): `24 passed` (`172.40s`).
+- **Formal Verification & Static Ratchets:**
+  - Lean 4 (`lake --dir formal/lean build` + `scripts/export_cns_tables_to_lean.py --check`): **78 modules / 683 public theorems / 180 private / 863 total theorems (`0 sorry`, `0 axiom`)**, including `#78` `UpstreamDriftGateMatrix.lean` (`256` states, `8` booleans, `9` decisions, `9` `decide` theorems).
+  - TLA+ / TLC (`scripts/run_tlc.py`): `26/26` configs PASS (`13` models, `2,995,268` Fixed states, all `13` `_Buggy.cfg` counterexamples triggered).
+  - `scripts/check_cns_invariants.py`: PASS (`0` errors; `cns_upstream.py` in `_V190_SANCTIONED_NETWORK_FILES` & `expected_core`, `upstream_state.json` in `_V190_NEVER_TRACKED_FILES`, `check_v250_upstream_invariants` banning bare `urlopen()`/`ET.fromstring`/`ET.parse`, 13 manifests synced to `2.5.0`, `2,712` UI keys × `14` locales, `14/14` `docs/i18n/` SHA-256 parity).
+  - `epic.py check-rules --strict` (`0` errors, `0` warnings), `epic.py check-privacy --strict` (`0` errors, `0` warnings), `epic.py stale --strict` (`0` stale), `epic.py verify-repo --strict` (`clean_unvendored`, `0` critical / `0` warnings), `epic.py validate --strict --epic examples/EPIC_001_DEM` & `specs/EPIC_050_UWD`: all PASS.
+- **Gate 5B Live Local E2E & Real-Browser QA (`http://127.0.0.1:8795/`):**
+  - Clean disposable `install.py --upgrade` check: exited `0` in `6.70s` (under parallel load) and verified `cns/upstream_watch.yaml` is never copied into consuming repos while consumer watches are preserved untouched.
+  - Live CLI smoke (`cns upstream init --dry-run`, `status --json`, `check --offline --json`, `sweep --offline --json`, `cns next --json`): all exit `0`, zero network calls offline.
+  - Real-Browser QA (Desktop `1440×900` EN, Desktop `1440×900` Arabic `ar` RTL, Mobile `390×844` EN): initial load `4.15s` (`< 5s`), **`0` console errors**, **`0` HTTP `4xx`/`5xx`**, `6.5s` Auto-Refresh stability window (`7/7` HTTP `200`, `0` flicker/reload), Overview `#overviewUpstreamRadarHost` & Settings `#settingsUpstreamWatchMount` verified visually via PNG inspection, Arabic `<html dir="rtl" lang="ar">` with LTR-isolated `<code dir="ltr">` CLI blocks verified, Mobile `390×844` zero horizontal overflow (`375px <= 390px`).
+- **Cold Independent Read-Only `@verifier` Audits (`Gemini 4 Neon (High)`):**
+  - Rounds 1–3 surfaced and verified fixes for `master_policy.yaml` monotonic sweep ceiling, offline/`304` `hold_for_human` persistence, `sweep` fenced release notes propagation, `PRIV-06` `exclude_private` redaction/probing guards on `POST /api/upstream/{check,ack}`, `app.js` deduplication & button error re-enable, `cns_trust.py` dual `cns/`+`eos/` & `__pycache__` symlink hardening, and doc/rules alignment.
+  - Round 4 final delta audit (`a9913d8`): **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested Limits:** Live weekly GitHub Actions `.github/workflows/upstream-canary.yml` SDK installations (`langgraph`, `crewai`, `google-adk`, `openai-agents`) execute on GitHub Actions Linux runners on Monday cron or manual `workflow_dispatch` rather than local offline pytest.
+
+---
+
 ## v2.4.1 verification (MCP/CLI Claim Overlap Warnings, `strict_path_locks` Front-Door Docs, `PRIV-06`-Safe Export `source_id` Stamps & Parallel CI Isolation)
 
 Verified 2026-12-16 on macOS across targeted and broad regression suites (`270 passed, 0 failed`), static AST/i18n/privacy/rules/stale/Lean invariants, live CLI smoke checks, and a two-round Cold Independent Read-Only `@verifier-v241` audit:

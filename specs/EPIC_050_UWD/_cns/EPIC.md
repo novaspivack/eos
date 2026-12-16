@@ -1,7 +1,7 @@
 ---
 id: EPIC_050_UWD
 title: "Opt-In 3-Layer Upstream Ecosystem Drift Radar (CLIs, Protocols, APIs & Zero-Dep Connectors)"
-status: active
+status: complete
 scope: "Opt-In 3-Layer Upstream Ecosystem Drift Radar (CLIs, Protocols, APIs & Zero-Dep Connectors) (replace with one line: what this epic is the authority for)"
 supersedes: []
 superseded_by: []

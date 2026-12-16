@@ -1,6 +1,6 @@
 # Opt-In 3-Layer Upstream Ecosystem Drift Radar (CLIs, Protocols, APIs & Zero-Dep Connectors): live state
 
-Last checkpoint: **2026-12-16 16:41 ET** (`_cns/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-16 17:32 ET** (`_cns/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 
