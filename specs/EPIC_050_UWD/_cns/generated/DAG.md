@@ -9,6 +9,7 @@
 #### Stream (no stream)
 
 - [S1-01](../work/S1-01.md) — Opt-in cns/upstream_watch.yaml schema, $0 deterministic drift poller (cns_upstream.py), consuming-repo core-boundary guard & Lean 4 #78 matrix
+- [BUG-01](../work/BUG-01.md) — Harden 2 Ubuntu CI runner timing/cleanup flakes (test_housekeep_v221.py & scale_sim.py)
 
 ## In progress
 
@@ -39,6 +40,9 @@ graph TD
     S1_02["S1-02 · CLI (cns upstream init|check|ack|status), read-only MCP too…"]:::todo
     S1_03["S1-03 · Reusable weekly isolated Live-SDK Canary CI template & Swar…"]:::todo
     S1_04["S1-04 · Docs, Handbook, Assistant Knowledge, 14-locale Dashboard vi…"]:::todo
+  end
+  subgraph stage_BUG [BUG]
+    BUG_01["BUG-01 · Harden 2 Ubuntu CI runner timing/cleanup flakes (test_house…"]:::todo
   end
   S1_01 --> S1_02
   S1_01 --> S1_03
