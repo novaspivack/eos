@@ -113,6 +113,7 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "cns_ambient.py",
     "cns_openapi.py",
     "cns_preflight.py",
+    "cns_upstream.py",
     "_atomic.py",
 )
 
@@ -132,6 +133,7 @@ PRESERVED_UNHASHED_EOS_FILES: frozenset[str] = frozenset(
         "mandates.yaml",
         "constitution.yaml",
         "constitution.md",
+        "upstream_watch.yaml",
     }
 )
 

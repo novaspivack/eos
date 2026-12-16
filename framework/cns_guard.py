@@ -115,6 +115,8 @@ _PROTECTED_IMMUTABLE_FRAGMENTS: tuple[str, ...] = (
     "cns_guard.py",
     "cns_repo_config.yaml",
     "cns_local_streams.yaml",
+    "cns/upstream_watch.yaml",
+    "eos/upstream_watch.yaml",
     ".cns-local/privacy_policy.yaml",
     ".eos-local/privacy_policy.yaml",
     "repo_privacy_ledger.json",

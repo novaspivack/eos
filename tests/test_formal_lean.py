@@ -801,8 +801,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 77
-    assert len(exporter.generate_lean_files()) == 77
+    assert len(all_mods) == 78
+    assert len(exporter.generate_lean_files()) == 78
     assert re.search(r"^import\s+CnsFormal\.HebbianSignalGateMatrix\s*$", root_lean, flags=re.MULTILINE)
     assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 

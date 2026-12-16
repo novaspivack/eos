@@ -7348,3 +7348,99 @@ def format_source_id(
     if clean_ref:
         return f"{clean_repo}@{clean_sha}:{clean_kind}/{clean_ref}"
     return f"{clean_repo}@{clean_sha}:{clean_kind}"
+
+
+VALID_UPSTREAM_REMEDIATION_MODES: tuple[str, ...] = ("report_only", "approve_pr", "autopilot_patch")
+_UPSTREAM_MODE_RANK: dict[str, int] = {m: i for i, m in enumerate(VALID_UPSTREAM_REMEDIATION_MODES)}
+
+
+def load_upstream_watch_config(
+    repo_root: Path | str | None = None,
+    cfg: Mapping[str, Any] | None = None,
+    *,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load ``upstream_watch:`` policy clamps with monotonic OFF enforcement from ``master_policy.yaml`` and ``cns_repo_config.yaml``."""
+    resolved_root: Path | None = None
+    if cfg is not None:
+        raw_repo_cfg: Mapping[str, Any] = cfg
+    elif isinstance(repo_root, Mapping):
+        raw_repo_cfg = repo_root
+    elif repo_root is not None:
+        resolved_root = Path(repo_root).expanduser().resolve()
+        raw_repo_cfg = load_repo_config(repo_root=resolved_root)
+    else:
+        raw_repo_cfg = {}
+
+    raw_uw_cfg = raw_repo_cfg.get("upstream_watch") if isinstance(raw_repo_cfg, Mapping) else None
+    repo_uw = dict(raw_uw_cfg) if isinstance(raw_uw_cfg, Mapping) else {}
+
+    watch_manifest: dict[str, Any] = {}
+    if resolved_root is not None:
+        mf_path = resolve_runtime_file(resolved_root, "upstream_watch.yaml")
+        if mf_path.is_file() and not mf_path.is_symlink():
+            try:
+                loaded_mf = yaml_safe_load(mf_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_mf, Mapping):
+                    inner = loaded_mf.get("upstream_watch")
+                    watch_manifest = dict(inner) if isinstance(inner, Mapping) else dict(loaded_mf)
+            except (OSError, UnicodeDecodeError, yaml.YAMLError):
+                watch_manifest = {}
+
+    mp_in = dict(master_policy) if isinstance(master_policy, Mapping) else master_policy
+    mp = _resolve_master_policy_for_clamp(mp_in)
+    mp_uw_raw = mp.get("upstream_watch")
+    mp_uw = dict(mp_uw_raw) if isinstance(mp_uw_raw, Mapping) else {}
+
+    enabled = False
+    for src in (watch_manifest, repo_uw):
+        if "enabled" in src and src["enabled"] is not None:
+            coerced = _coerce_opt_bool(src["enabled"])
+            if coerced is not None:
+                enabled = coerced
+
+    clamped_off = False
+    if "enabled" in repo_uw and repo_uw["enabled"] is not None:
+        if _coerce_opt_bool(repo_uw["enabled"]) is False:
+            enabled = False
+            clamped_off = True
+    if "enabled" in mp_uw and mp_uw["enabled"] is not None:
+        if _coerce_opt_bool(mp_uw["enabled"]) is False:
+            enabled = False
+            clamped_off = True
+    if _coerce_opt_bool(mp.get("upstream_watch_enabled")) is False:
+        enabled = False
+        clamped_off = True
+
+    remediation_mode = "report_only"
+    if isinstance(watch_manifest.get("remediation_mode"), str):
+        cand = watch_manifest["remediation_mode"].strip()
+        if cand in _UPSTREAM_MODE_RANK:
+            remediation_mode = cand
+    if isinstance(repo_uw.get("remediation_mode"), str):
+        cand = repo_uw["remediation_mode"].strip()
+        if cand in _UPSTREAM_MODE_RANK:
+            if not watch_manifest or _UPSTREAM_MODE_RANK[cand] < _UPSTREAM_MODE_RANK[remediation_mode]:
+                remediation_mode = cand
+
+    clamped_mode = False
+    for clamp_src in (repo_uw.get("remediation_mode"), mp_uw.get("remediation_mode"), mp.get("upstream_watch_remediation_mode")):
+        if clamp_src is not None:
+            if isinstance(clamp_src, str) and clamp_src.strip() in _UPSTREAM_MODE_RANK:
+                clamp_m = clamp_src.strip()
+                if _UPSTREAM_MODE_RANK[clamp_m] < _UPSTREAM_MODE_RANK[remediation_mode]:
+                    remediation_mode = clamp_m
+                    clamped_mode = True
+            else:
+                remediation_mode = "report_only"
+                clamped_mode = True
+
+    if clamped_off:
+        remediation_mode = "report_only"
+
+    return {
+        "enabled": enabled,
+        "remediation_mode": remediation_mode,
+        "clamped_off": clamped_off,
+        "clamped_mode": clamped_mode,
+    }

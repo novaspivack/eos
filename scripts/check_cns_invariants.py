@@ -3534,6 +3534,7 @@ def check_v180_verifier_r1_core_ratchets(
 _V190_SANCTIONED_NETWORK_FILES: frozenset[str] = frozenset({
     "framework/cns_remote_transport.py",
     "framework/cns_webhooks.py",
+    "framework/cns_upstream.py",
     "framework/cns_site.py",
     "framework/cns_recall.py",
     "framework/cns_control.py",
@@ -3694,6 +3695,7 @@ _V190_NEVER_TRACKED_FILES: frozenset[str] = frozenset({
     "related_repos.yaml",
     "followons.json",
     "followons_archive.jsonl",
+    "upstream_state.json",
     "STRATEGY_BRIEF.md",
 })
 
@@ -4248,6 +4250,7 @@ _V191_NO_SILENT_EXCEPT_MODULES: tuple[str, ...] = (
     "framework/_atomic.py",
     "framework/cns_chain.py",
     "framework/cns_followon.py",
+    "framework/cns_upstream.py",
 )
 
 _V191_NO_SILENT_EXCEPT_GUARD_FUNCS: dict[str, tuple[str, ...]] = {
@@ -5353,6 +5356,95 @@ def check_v230_chain_followon_ratchets(
             errors.append("v2.3.0 .gitignore ratchet violation: .gitignore must ignore STRATEGY_BRIEF.md")
 
 
+def check_v250_upstream_invariants(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: v2.5.0 Upstream Drift Radar SSRF opener, Expat-only XML parsing, and manifest/L0 immutability."""
+    up_path = repo_root / "framework" / "cns_upstream.py"
+    if not up_path.is_file():
+        errors.append("v2.5.0 upstream ratchet violation: missing framework/cns_upstream.py")
+        return
+
+    rel = _rel(up_path, repo_root) if up_path.is_relative_to(repo_root) else str(up_path)
+    tree = _parsed_ast(up_path, ast_cache)
+    banned_xml_roots = ("xml.etree", "xml.dom", "xml.sax")
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if any(alias.name == r or alias.name.startswith(r + ".") for r in banned_xml_roots):
+                    errors.append(
+                        f"v2.5.0 XML-hardening violation: {rel}:{node.lineno} imports {alias.name!r} "
+                        "(must use xml.parsers.expat with DOCTYPE/ENTITY rejection)"
+                    )
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if any(node.module == r or node.module.startswith(r + ".") for r in banned_xml_roots):
+                errors.append(
+                    f"v2.5.0 XML-hardening violation: {rel}:{node.lineno} from-imports {node.module!r} "
+                    "(must use xml.parsers.expat with DOCTYPE/ENTITY rejection)"
+                )
+        elif isinstance(node, ast.Call):
+            dotted = _ast_call_target_name(node.func)
+            full_parts: list[str] = []
+            cur: ast.AST | None = node.func
+            while isinstance(cur, ast.Attribute):
+                full_parts.append(cur.attr)
+                cur = cur.value
+            if isinstance(cur, ast.Name):
+                full_parts.append(cur.id)
+            full_dotted = ".".join(reversed(full_parts))
+            if full_dotted in ("urllib.request.urlopen", "urlopen") or dotted == "urlopen":
+                errors.append(
+                    f"v2.5.0 SSRF ratchet violation: {rel}:{node.lineno} calls bare "
+                    f"{full_dotted or dotted}() instead of build_upstream_opener().open()"
+                )
+            if full_dotted in ("ET.fromstring", "ET.parse", "ElementTree.fromstring", "ElementTree.parse") or dotted in (
+                "fromstring",
+                "fromstringlist",
+            ):
+                errors.append(
+                    f"v2.5.0 XML-hardening violation: {rel}:{node.lineno} calls {full_dotted or dotted}() "
+                    "(must use Expat parser with DOCTYPE/ENTITY rejection)"
+                )
+
+    trust_path = repo_root / "framework" / "cns_trust.py"
+    if trust_path.is_file():
+        t_tree = _parsed_ast(trust_path, ast_cache)
+        core_req = _extract_top_level_str_set(t_tree, "CORE_REQUIRED_EOS_FILES") or set()
+        if "cns_upstream.py" not in core_req:
+            errors.append("v2.5.0 trust-sync violation: CORE_REQUIRED_EOS_FILES omits 'cns_upstream.py'")
+        pres = _extract_top_level_str_set(t_tree, "PRESERVED_UNHASHED_EOS_FILES") or set()
+        if "upstream_watch.yaml" not in pres:
+            errors.append("v2.5.0 trust-sync violation: PRESERVED_UNHASHED_EOS_FILES omits 'upstream_watch.yaml'")
+
+    install_path = repo_root / "scripts" / "install.py"
+    if install_path.is_file():
+        i_tree = _parsed_ast(install_path, ast_cache)
+        pkg_assets = _extract_top_level_str_set(i_tree, "REQUIRED_PACKAGED_RUNTIME_ASSETS") or set()
+        if "cns_upstream.py" not in pkg_assets:
+            errors.append("v2.5.0 packaging-sync violation: REQUIRED_PACKAGED_RUNTIME_ASSETS omits 'cns_upstream.py'")
+
+    mandates_path = repo_root / "framework" / "cns_mandates.py"
+    if mandates_path.is_file():
+        m_tree = _parsed_ast(mandates_path, ast_cache)
+        for const_name in ("CONSTITUTIONAL_IMMUTABLE_PATHS", "UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS"):
+            cset = _extract_top_level_str_set(m_tree, const_name) or set()
+            for req in ("cns/upstream_watch.yaml", "eos/upstream_watch.yaml"):
+                if req not in cset:
+                    errors.append(f"v2.5.0 L0-immutability violation: {const_name} omits {req!r}")
+
+    guard_path = repo_root / "framework" / "cns_guard.py"
+    if guard_path.is_file():
+        g_tree = _parsed_ast(guard_path, ast_cache)
+        frags = _extract_top_level_str_set(g_tree, "_PROTECTED_IMMUTABLE_FRAGMENTS") or set()
+        for req in ("cns/upstream_watch.yaml", "eos/upstream_watch.yaml"):
+            if req not in frags:
+                errors.append(f"v2.5.0 guard-immutability violation: _PROTECTED_IMMUTABLE_FRAGMENTS omits {req!r}")
+
+
 def check_v1100_release_doc_and_formal_guards(
     errors: list[str],
     *,
@@ -5641,6 +5733,7 @@ def main() -> int:
     check_v210_routing_gc_extension_ratchets(errors, ast_cache=ast_cache)
     check_v223_ambient_post_guards(errors, ast_cache=ast_cache)
     check_v230_chain_followon_ratchets(errors, ast_cache=ast_cache)
+    check_v250_upstream_invariants(errors, ast_cache=ast_cache)
     check_v1100_release_doc_and_formal_guards(errors)
     check_cns_brand_token_ratchet(errors)
     check_legacy_eos_doc_stragglers(errors)

@@ -75,3 +75,4 @@ import CnsFormal.PreflightCoherenceGateMatrix
 import CnsFormal.WorktreeCowSeedGateMatrix
 import CnsFormal.StaleRerunGateMatrix
 import CnsFormal.DevcontainerQaGateMatrix
+import CnsFormal.UpstreamDriftGateMatrix
