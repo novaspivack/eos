@@ -105,8 +105,8 @@ def _write_tree(base: Path, files: dict[str, str]) -> Path:
 def test_lean_41_modules_and_5_new_matrices_plus_20_state_mcp_live_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 77
-    assert len(exporter.generate_lean_files()) == 77
+    assert len(all_mods) == 78
+    assert len(exporter.generate_lean_files()) == 78
 
     for lean_file in sorted(LEAN_DIR.rglob("*.lean")):
         txt = lean_file.read_text(encoding="utf-8")

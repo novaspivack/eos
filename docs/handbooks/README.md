@@ -7,7 +7,7 @@ Step-by-step, copy-pasteable operational playbooks for **SwarmCNS** — **the ag
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 46 Handbooks by Domain](#all-46-handbooks-by-domain)
+2. [All 47 Handbooks by Domain](#all-47-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -153,7 +153,7 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-## All 46 Handbooks by Domain
+## All 47 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -224,6 +224,7 @@ python3 framework/epic.py sim-lab --json
 44. **[Composable Workflows, Named Teams, Specialist Personas & Hybrid Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt into four progressive orchestration layers without adding overhead to SwarmCNS's lightweight core: `13` read-only/doc-scoped specialist personas (`is_safe_non_code_path()` containment, `product-onramp`, bounded `docs/REPO_MAP.md`), `5` named agent teams with first-class `human` / `human:<handle>` seats (`awaiting: human` Autopilot shield), Hybrid Dialectical Panels (`6` archetypes, `8` `panel_format` modes, `3` seat sources including live human Moderator/Member turns, `/cns-panel`), and pure-YAML composable workflows (`include_workflow:`, `max_depth <= 6`, `<= 40` cards, `research-to-spec` / `full-sdlc-delivery` / `iterative-refinement-loop` / `design-to-delivery`, `epic.py loop evaluate`, `epic.py methodology recommend`, `/cns-flow`).
 45. **[Quality Gates, Remote Leases, Fork Mode & Hygiene Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Opt into symmetric `plan_gate` & `qa_gate` (globally OFF by default, monotonic per-spec/surface/card escalation, SHA-256-bound QA playbooks, pluggable methodologies, Gherkin AC, human-only `human_review`, exit codes `3/4/5`), read-only network-denied `epic.py sandbox reviewer`, `approved_base_commit` monotonic PR proofs + SLSA provenance, cross-machine Remote Git CAS Leases (`epic.py lease`), turnkey `epic.py gh work-issue` + `cns-fork-coordinator.yml`, `PreToolUse` Card Guard + stream enrichment/`--auto-link`, `$0` `backlog hygiene`, dry-run `bulk`, `$0` `digest`, and `related_repos` + offline-first `deps check`.
 46. **[External Bots & Automated Streams Handbook](EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)** — Connect external AI assistants and bots (Grok, Dot, Duet, OpenClaw, Slack/Discord bots, custom scripts) to SwarmCNS via `inbox_only` / `owner_readonly` / `core` MCP and multi-stream routing (`cns_routing.yaml`) to monitor X/social posts, bookmarks, email, support, sales/CRM inbounds, and industry intel—and close their own replied items cleanly with `cns_intake_resolve` / `cns intake resolve`.
+47. **[Upstream Drift Radar & Graduated Auto-Maintenance Handbook](UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)** — Opt into zero-noise `$0` monitoring (`cns upstream init|check|ack|status|sweep`, read-only MCP `cns_upstream_status`) for external CLIs, MCP/ACP/OpenAPI protocols, and zero-dep SDK adapters (complementing Dependabot/Renovate) with hard consuming-repo core-boundary protection (`Lean 4 #78`), deduplicated `#1 Inbox` carding, graduated remediation (`report_only` / `approve_pr` / `autopilot_patch`), a `$0` sidecar, weekly isolated Live-SDK Canary CI (`upstream-canary.yml`), and 14-locale Dashboard Settings & Overview Radar controls.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -279,6 +280,7 @@ python3 framework/epic.py sim-lab --json
 | Opt into `13` specialist personas, `5` named teams with human seats, Hybrid Dialectical Panels (`/cns-panel`), or composable workflows (`/cns-flow`) | [WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) |
 | Opt into `plan_gate`/`qa_gate`, `sandbox reviewer`, Remote CAS Leases, Fork Mode (`gh work-issue`), `$0` `backlog hygiene`/`digest`, `bulk`, or `deps check` | [QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) |
 | Connect external bots (Grok, Dot, Duet, OpenClaw, social/bookmark/email watchers) to automated coding & non-coding streams (`cns_intake_add`/`cns_intake_resolve`) | [EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md](EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md) |
+| Opt into `$0` Upstream Drift Radar (`cns upstream`), graduated Draft PR maintenance, or weekly Live-SDK Canary CI | [UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md](UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md) |
 
 ---
 

@@ -26,7 +26,7 @@ def _git(repo: Path, *args: str) -> None:
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
     """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.3 capabilities."""
-    assert CNS_VERSION == "2.4.1"
+    assert CNS_VERSION == "2.5.0"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,7 +46,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "77 Lean 4 modules with `674` public theorems",
+        "78 Lean 4 modules with `683` public theorems",
         "AmbientConflictGateMatrix.lean",
         "OpenApiCallGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
@@ -75,7 +75,11 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "cns_followon_resolve",
         "cns_strategy_digest",
         "cns_next_batch",
-        "42/42/2/20/83/85",
+        "43/43/2/20/84/86",
+        "cns_upstream_status",
+        "framework/cns_upstream.py",
+        "UpstreamDriftGateMatrix.lean",
+        "cns upstream init",
         "cns next",
         "cns review",
         "framework/cns_review.py",
@@ -122,7 +126,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,673",
+        "2,712",
         "cns_followon_harvest.py",
         "execution_state",
         "release --followon",
@@ -131,7 +135,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "repo_scan_scope",
         "fast_filed",
         "unclaimed_watchdog_anchor",
-        "110` Q&A",
+        "112` Q&A",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
         "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md",
@@ -258,7 +262,8 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "46` step-by-step operational handbooks",
+        "47` step-by-step operational handbooks",
+        "UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md",
         "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
         "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
         "KNOWLEDGE_FACTORY_HANDBOOK.md",
@@ -322,9 +327,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-21",
-        "`42` readonly / `42` owner_readonly / `2` inbox_only / `20` core / `83` cos / `85` full",
-        "77 Lean 4",
-        "674",
+        "`43` readonly / `43` owner_readonly / `2` inbox_only / `20` core / `84` cos / `86` full",
+        "78 Lean 4",
+        "683",
+        "UpstreamDriftGateMatrix.lean",
+        "cns_upstream_status",
         "PreflightCoherenceGateMatrix.lean",
         "DevcontainerQaGateMatrix.lean",
         "cns_preflight_check",
@@ -343,7 +350,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "46 operational handbooks",
+        "47 operational handbooks",
         "eos guard",
         "DestructiveGuardGateMatrix.lean",
         "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
@@ -365,7 +372,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "cns_yaml_fallback.py",
-        "2,673",
+        "2,712",
         "cns_followon_harvest.py",
         "execution_state",
         "release --followon",
@@ -379,7 +386,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "record_usage_events_batch",
         "v1.10.1",
         "epic.py find",
-        "110 FAQs",
+        "112 FAQs",
         "24` blueprints",
         "28` card templates",
         "13` optional specialist personas",
@@ -590,7 +597,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "How do the core MCP profile, cns-mcp, and cns_extensions SPI work?",
         writable=False,
     )
-    for tok in ("CORE_PROFILE_TOOLS", "20", "42/42/2/20/83/85", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
+    for tok in ("CORE_PROFILE_TOOLS", "20", "43/43/2/20/84/86", "cns_card_status", "cns_extensions", "HUMAN_ONLY_ESCAPE_TOOLS"):
         assert tok.lower() in res_core_ext["reply"].lower(), f"Missing {tok!r}: {res_core_ext['reply']}"
 
     res_housekeep = cns_control.handle_chat_message(
@@ -605,7 +612,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "576",
         "cns_housekeep_plan",
         "cns_housekeep_run",
-        "42/42/2/20/83/85",
+        "43/43/2/20/84/86",
     ):
         assert tok.lower() in res_housekeep["reply"].lower(), f"Missing {tok!r}: {res_housekeep['reply']}"
 
@@ -663,3 +670,22 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     )
     for tok in ("cns digest --strategy", "STRATEGY_BRIEF.md", "cns_strategy_digest", "PRIV-06"):
         assert tok.lower() in res_strat["reply"].lower(), f"Missing {tok!r}: {res_strat['reply']}"
+
+    res_upstream = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How does cns upstream drift radar work?",
+        writable=False,
+    )
+    for tok in (
+        "cns_upstream.py",
+        "cns upstream init",
+        "enabled: false",
+        "checked_clean",
+        "validate_owned_adapters()",
+        "UpstreamDriftGateMatrix.lean",
+        "cns_upstream_status",
+        "43/43/2/20/84/86",
+        "47 operational handbooks",
+    ):
+        assert tok.lower() in res_upstream["reply"].lower(), f"Missing {tok!r}: {res_upstream['reply']}"

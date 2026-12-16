@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| BUG | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **5** | **0** | **0** | **0** | **0** | **0** | **0** | **5** |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| BUG | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **5** | **0** | **0** | **0** | **5** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 050_000_UWD_MASTER_ORCHESTRATION | 050_000_UWD_MASTER_ORCHESTRATION: 0 of 4 done | — | — | S1-01, S1-02, S1-03, S1-04 |
+| 050_000_UWD_MASTER_ORCHESTRATION | 050_000_UWD_MASTER_ORCHESTRATION: 4 of 4 done | — | — | S1-01, S1-02, S1-03, S1-04 |
 
 ## Cards
 
@@ -24,13 +24,13 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Opt-in cns/upstream_watch.yaml schema, $0 deterministic drift poller (cns_upstream.py), consuming-repo core-boundary guard & Lean 4 #78 matrix | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | CLI (cns upstream init\|check\|ack\|status), read-only MCP tool (cns_upstream_status keeping core=20) & deduplicated auto-carding | todo | — | — | — | — | S1-01 |
-| [S1-03](../work/S1-03.md) | Reusable weekly isolated Live-SDK Canary CI template & SwarmCNS maintainer dogfood watch (15+ IDEs, Agent SDKs & MCP) | todo | — | — | — | — | S1-01, S1-02 |
-| [S1-04](../work/S1-04.md) | Docs, Handbook, Assistant Knowledge, 14-locale Dashboard visibility & full Gate 5 verification | todo | — | — | — | — | S1-01, S1-02, S1-03 |
+| [S1-01](../work/S1-01.md) | Opt-in cns/upstream_watch.yaml schema, $0 deterministic drift poller (cns_upstream.py), consuming-repo core-boundary guard & Lean 4 #78 matrix | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | CLI (cns upstream init\|check\|ack\|status), read-only MCP tool (cns_upstream_status keeping core=20) & deduplicated auto-carding | done | — | — | — | — | S1-01 |
+| [S1-03](../work/S1-03.md) | Reusable weekly isolated Live-SDK Canary CI template & SwarmCNS maintainer dogfood watch (15+ IDEs, Agent SDKs & MCP) | done | — | — | — | — | S1-01, S1-02 |
+| [S1-04](../work/S1-04.md) | Docs, Handbook, Assistant Knowledge, 14-locale Dashboard visibility & full Gate 5 verification | done | — | — | — | — | S1-01, S1-02, S1-03 |
 
 ### BUG
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [BUG-01](../work/BUG-01.md) | Harden 2 Ubuntu CI runner timing/cleanup flakes (test_housekeep_v221.py & scale_sim.py) | todo | — | — | — | — | — |
+| [BUG-01](../work/BUG-01.md) | Harden 2 Ubuntu CI runner timing/cleanup flakes (test_housekeep_v221.py & scale_sim.py) | done | — | — | — | — | — |

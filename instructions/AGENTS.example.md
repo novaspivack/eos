@@ -162,3 +162,4 @@ Use the normal primary checkout for serial solo work, and do **not** nest manual
   4. When using *"Fork in New Git Worktree"*, follow §8.4 Git Worktree Discipline (`claim --worktree`, `epic.py worktree` / `rewind` / `top`, keep `_cns/` checkpoints on primary checkout, merge & verify ancestry before `done`, and check `DOC-08`).
 
 Use `epic.py worktree` (`list|spawn|bind|check|gc`) and `epic.py rewind` for native worktree & pre-claim rollback workflows (`examples/worktrees/README.md` retains legacy preview helpers). `--clear-agent` retains branch/path metadata; `--clear-worktree` clears metadata after verified merge/gc.
+- **Streams, `wait-card`, `push_policy` & Upstream Radar:** Stream routing/prefix settings stay under `L0`; use `$0` `cns wait-card` instead of polling; respect `push_policy: no_push`; `cns upstream` stays opt-in (`enabled: false` default, core-boundary guarded).

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 134fc168c8a6635327a3da38559815188ce914734947d4ebfb676322578b86a4 -->
+<!-- cns-i18n-source-sha256: 7054556e75831c9068fd2f7b67ee4e2fa048d73024ce95f96e6e6bd6af48bcc2 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Le Système Nerveux Central pour Agents de Code IA](../../docs/images/swarmcns-cover.png)
 
@@ -17,7 +17,7 @@
 
 Dites *"card this in your CNS"* dans n'importe quel agent de code — **SwarmCNS™ (`CNS`)** (`pip install swarmcns`, CLI : `cns` / `swarmcns`) connecte les agents IA que vous payez déjà à travers chats, IDE et machines via de simples fichiers Git. Vos modèles et IDE sont les **cerveaux** ; SwarmCNS est le **Système Nerveux Central** qui les relie avec une **Mémoire** persistante, des **Nerfs & Sens** en direct, des **Réflexes de Sécurité** à `$0` et une **Orchestration Avancée** optionnelle — sans serveur cloud, sans base de données et sans clé API obligatoire.
 
-[Démarrage Rapide](QUICKSTART.fr.md) · [Installation & Plugins](../../docs/INSTALLATION.md) · [Référence CLI](../../docs/CLI_REFERENCE.md) · [Tour du Tableau de Bord](../../docs/DASHBOARD_TOUR.md) · [Carte Plateforme](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matrice Comparative](../../docs/COMPARISON_MATRIX.md) · [Manuels (46 Guides)](../../docs/handbooks/README.md) · [FAQ (109 Q&R)](../../docs/FAQ.md) · [Sécurité](../../SECURITY.md) · [Vérification](../../docs/VERIFICATION.md)
+[Démarrage Rapide](QUICKSTART.fr.md) · [Installation & Plugins](../../docs/INSTALLATION.md) · [Référence CLI](../../docs/CLI_REFERENCE.md) · [Tour du Tableau de Bord](../../docs/DASHBOARD_TOUR.md) · [Carte Plateforme](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matrice Comparative](../../docs/COMPARISON_MATRIX.md) · [Manuels (47 Guides)](../../docs/handbooks/README.md) · [FAQ (112 Q&R)](../../docs/FAQ.md) · [Sécurité](../../SECURITY.md) · [Vérification](../../docs/VERIFICATION.md)
 
 **Suivez-nous sur X :** **[@swarmcns](https://x.com/swarmcns)** · **[@novaspivack](https://x.com/novaspivack)** | **Étoile, inscription & flux :** **[Star sur GitHub](https://github.com/swarmcns/swarmcns)** · **[updates.swarmcns.ai](https://updates.swarmcns.ai)** ([Atom Annonces](https://updates.swarmcns.ai/feed.atom) · [Atom Releases](https://github.com/swarmcns/swarmcns/releases.atom) · [Discussions](https://github.com/swarmcns/swarmcns/discussions))
 
@@ -67,7 +67,7 @@ Les swarms intégrés d'Antigravity, Claude Code, Codex et Cursor sont éphémè
 Ensemble, ces couches résolvent les sept défaillances réelles de l'ingénierie multi-agents :
 
 - **Dégradation du contexte & amnésie :** Les resets effacent les décisions — SwarmCNS conserve `DECISIONS.md`, GraphRAG `cns recall` et la Mémoire Négative `cns rewind` dans Git.
-- **Collisions d'agents & dérive de branches :** Les sessions parallèles s'écrasent mutuellement — claims atomiques, verrous `owns_paths`, worktrees liés et `ForkedSessionError` bloquent les conflits avant le merge.
+- **Collisions d'agents & dérive de branches :** Les sessions parallèles s'écrasent mutuellement — claims atomiques, refus strict des chevauchements `owns_paths` dans le même arbre de travail (plus `strict_path_locks: true` / `--strict-paths` pour refuser aussi les chevauchements entre worktrees distincts), worktrees liés et `ForkedSessionError` bloquent les conflits avant le merge.
 - **Faux « terminé » non vérifiés :** Les agents crient victoire sans relancer les tests — SwarmCNS exige des reçus `Owned Files SHA-256`, Holdouts aveugles et revue `Writer != Auditor`.
 - **Coûts incontrôlés & boucles silencieuses :** Les agents brûlent des tokens en boucle — coupe-circuits, plafonds budgétaires, quarantaine et watchdogs stoppent le gaspillage.
 - **Dépendance cloud & IDE unique :** Plutôt qu'un SaaS ou un harnais unique, 100 % de l'état vit dans Git sans serveur, base ni clé API.
@@ -81,11 +81,11 @@ Comparez avec les usines cloud et frameworks dans la **[Matrice Comparative (`do
 ## Capacités Révolutionnaires
 
 - **Metaswarms Multi-IDE & Découverte Ambiante en Git Pur :** Coordonnez Claude Code, Codex, Antigravity, Cursor (Grok Build), Gemini CLI et OpenClaw sur un même dépôt avec **Découverte Ambiante entre Chats**, négociation pré-édition et arbitrage à porte-parole unique (`cns ambient`) — sans serveur cloud, sans DB et sans clé API ([Manuel Metaswarm Local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
-- **Vérification Formelle & Test Labs en Conditions Réelles :** Nous avons lancé 20 à 50 agents simultanés — en injectant pannes, contention de verrous, cartes toxiques et arrêts d'urgence en pleine vague — avec **zéro claim perdu, zéro corruption, arrêt en `<= 5s` et latence p95 `<40ms`** (`8/8` suites de l'Autopilot Test Lab, `cns sim-lab`). Sous le capot, de vraies preuves mathématiques : **`77` modules Lean 4 sans `sorry` (`854` théorèmes)**, **`13` modèles TLA+ (`26` configs, `2,99M+` états)** et cliquets AST `<1s` ([docs/VERIFICATION.md](../../docs/VERIFICATION.md)).
+- **Vérification Formelle & Test Labs en Conditions Réelles :** Nous avons lancé 20 à 50 agents simultanés — en injectant pannes, contention de verrous, cartes toxiques et arrêts d'urgence en pleine vague — avec **zéro claim perdu, zéro corruption, arrêt en `<= 5s` et latence p95 `<40ms`** (`8/8` suites de l'Autopilot Test Lab, `cns sim-lab`). Sous le capot, de vraies preuves mathématiques : **`78` modules Lean 4 sans `sorry` (`863` théorèmes)**, **`13` modèles TLA+ (`26` configs, `2,99M+` états)** et cliquets AST `<1s` ([docs/VERIFICATION.md](../../docs/VERIFICATION.md)).
 - **Chaînes d'Orchestrateur Unique, Suivis Durables & Orchestration Opt-In :** Travaillez sans cérémonie en solo ou pilotez des **Chaînes d'Essaims en Arrière-Plan** multi-flux (`cns chain`) et un **Registre de Suivis** zéro-perte (`cns followon`) entre Chat, Dashboard et **Autopilot v2** — avec **`13` Personas Spécialistes**, **`5` Équipes**, **Workflows Composables** (`/cns-flow`), **Panels Dialectiques** (`/cns-panel`), **Blueprints YAML** (`24` boucles : `19` ingénierie + `5` verticaux / `28` modèles), **Constitution Layer 0.5**, baux CAS distants et **Auto-entretien `$0`** (`cns housekeep`) ([Manuel Cycle Autonome](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)).
 - **GraphRAG Local, Recherche `<100ms` & Synthèse Stratégique Locale :** Retrouvez correctifs, décisions et contradictions instantanément via SQLite FTS5 + Personalized PageRank (`cns recall`), `cns find` et des **Synthèses Stratégiques** strictement locales à la demande (`cns digest --strategy`) ([Manuel Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
 - **Hub de Bots Externes, Multi-Flux & OpenAPI 3.x Au-Delà du Code :** Routez X, e-mail, CRM, support et specs **OpenAPI 3.x gouvernées** avec dry-run par défaut (`cns openapi`) via `cns_routing.yaml`, `cns_intake_add` / `cns_intake_resolve` et webhooks signés ([Manuel Bots Externes](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)).
-- **Dashboard Offline 14 Langues, FinOps & Serveur MCP/ACP Compact :** UI sans CDN (Plan Métro, cockpit Chaînes & Suivis, Graphe de Connaissances, résolution des Conflits Ambiants, RTL arabe/hébreu), FinOps par carte, SPI `cns_extensions`, `cns acp serve` et **`85` outils MCP** (`core` compact de `20` par défaut) ([Manuel MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+- **Dashboard Offline 14 Langues, FinOps & Serveur MCP/ACP Compact :** UI sans CDN (`2,712` clés UI × `14` langues incl. RTL arabe/hébreu, Plan Métro, cockpit Chaînes & Suivis, Graphe de Connaissances, résolution des Conflits Ambiants, Radar de Dérive Upstream), FinOps par carte, SPI `cns_extensions`, `cns acp serve` et **`86` outils MCP** (`core` compact de `20` par défaut) ([Manuel MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
 - **Confidentialité Zero-Trust (`PRIV-06`) & Liberté Fair Source :** Quatre postures de confidentialité, sandboxing OCI et `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge — **100 % gratuit en interne** pour particuliers, chercheurs et entreprises ([SECURITY.md](../../SECURITY.md) · [docs/LICENSING.md](../../docs/LICENSING.md)).
 
 ---
@@ -113,7 +113,7 @@ cns ui
 
 Ou collez le **[Prompt de Démarrage](../../instructions/GET_STARTED_PROMPT.md)** dans n'importe quel agent (ou essayez sur une copie isolée via le **[Prompt Dry Run](../../instructions/DRY_RUN_PROMPT.md)**). Voir **[QUICKSTART](QUICKSTART.fr.md)** et **[docs/INSTALLATION.md](../../docs/INSTALLATION.md)** pour les plugins et mises à niveau sûres.
 
-**Compatible avec :** Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI · Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · Nous Research Hermes · LangGraph · CrewAI · PydanticAI · et tout client MCP ou ACP.
+**Compatible avec :** Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI · Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · Nous Research Hermes · LangGraph · CrewAI · Google ADK · OpenAI Agents SDK · PydanticAI · et tout client MCP ou ACP.
 
 ---
 
@@ -142,17 +142,21 @@ Ou collez le **[Prompt de Démarrage](../../instructions/GET_STARTED_PROMPT.md)*
 
 | Capacité | Ce Que SwarmCNS Apporte | Détails |
 | :--- | :--- | :--- |
-| **Vérification Formelle & Test Labs** | **77 modules Lean 4** (`674` théorèmes publics / `854` au total, `0 sorry`), **13 modèles TLA+** (`26` configs, `2,99M+` états), cliquets AST `<1s`, **Autopilot Test Lab** `$0` (`8/8` suites, `36/36` checks, `cns sim-lab`) et **Simulation 20–50 Agents** (`0` double-claim, `0` corruption, `0` perte, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Manuel Vérification Formelle](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
-| **Serveur MCP & ACP Natif** | MCP `stdio` et HTTP loopback sans dépendance (**`85` outils sur `6` profils** : `core` `20` par défaut, `readonly` `42`, `owner_readonly` `42`, `inbox_only` `2`, `cos` `83`, `full` `85`), `16` presets client et `cns acp serve`. | [Manuel MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Profils MCP](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
+| **Vérification Formelle & Test Labs** | **78 modules Lean 4** (`683` théorèmes publics / `863` au total, `0 sorry`), **13 modèles TLA+** (`26` configs, `2,99M+` états), cliquets AST `<1s`, **Autopilot Test Lab** `$0` (`8/8` suites, `36/36` checks, `cns sim-lab`) et **Simulation 20–50 Agents** (`0` double-claim, `0` corruption, `0` perte, `p95 <= 36ms`). | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [Manuel Vérification Formelle](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
+| **Serveur MCP & ACP Natif** | MCP `stdio` et HTTP loopback sans dépendance (**`86` outils sur `6` profils** : `core` `20` par défaut, `readonly` `43`, `owner_readonly` `43`, `inbox_only` `2`, `cos` `84`, `full` `86`), `16` presets client, recettes de frameworks (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`) et `cns acp serve`. | [Manuel MCP Chief of Staff](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Profils MCP](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **Plugins IDE Officiels & Upgrades** | Installation **3 couches sans conflit** sur **10 écosystèmes IDE** + **6 marketplaces** (`17` commandes `/cns*`, `18` skills, `0` surcoût de contexte) et `--upgrade` en `<5s`. | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [Manuel Plugins IDE](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **GraphRAG Local & Recherche Rapide** | SQLite FTS5 `0o600` + graphe 2-hop (`cns recall`) et `cns find`, rafraîchissement incrémental `<100ms` et partitionnement strict `PRIV-06`. | [Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Manuel Recall](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
-| **Modules, Blueprints & `cns_extensions` SPI** | Noyau léger (`PyYAML` + stdlib), `8` modules optionnels, `28` modèles, `24` blueprints (`19` ingénierie + `5` verticaux), `13` personas, `5` équipes, `4` workflows et `46` Manuels Opérationnels. | [Carte Plateforme](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [46 Manuels](../../docs/handbooks/README.md) |
+| **Modules, Blueprints & `cns_extensions` SPI** | Noyau léger (`PyYAML` + stdlib), `8` modules optionnels, `28` modèles, `24` blueprints (`19` ingénierie + `5` verticaux), `13` personas, `5` équipes, `4` workflows et `47` Manuels Opérationnels. | [Carte Plateforme](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [47 Manuels](../../docs/handbooks/README.md) |
 
 ---
 
-## Nouveautés dans `v2.4.1`
+## Nouveautés dans `v2.5.0`
 
-- **Finitions Communautaires — Avertissements MCP `cns_claim`, `strict_path_locks` et Tampons `source_id` (`v2.4.1`) :** Retourne directement les avertissements de chevauchement inter-worktrees dans le JSON de MCP `cns_claim` et CLI `cns claim --json` (en plus de `stderr`), met en avant `strict_path_locks: true` / `--strict-paths` dans la documentation (les chevauchements sur un même arbre sont déjà refusés par défaut), ajoute des tampons compacts `source_id` conformes à `PRIV-06` (`<repo_id>@<short_sha>:<artifact>`) aux sorties exportées (`cns check-pr`, `cns brief`, `cns recall`, `cns digest`, `cns replay`, `cns site export-public`) et accélère la CI avec `--dist worksteal` + 3 shards macOS ([`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)).
+- **Radar de Dérive Upstream Zéro-Bruit Opt-In & Auto-Maintenance Graduée (`v2.5.0`) :** Surveille sur option (désactivé par défaut) les CLI externes sans dépendance, spécifications MCP, intégrations IDE et adaptateurs SDK, filtre le bruit des sorties courantes afin que seules les dérives cassantes, protocolaires ou de sécurité ouvrent des alertes dédupliquées en boîte de réception, protège les dépôts consommateurs par des garde-fous stricts de frontière de noyau et Lean 4 (`78` modules / `683` publics / `863` théorèmes au total) sur les modes `report_only`, `approve_pr` et `autopilot_patch` source uniquement, ajoute une CI hebdomadaire isolée Live-SDK Canary (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), ajoute l'outil MCP en lecture seule `cns_upstream_status` (`86` outils au total tout en gardant `core=20`), ajoute les contrôles Radar dans le Dashboard 14 langues et améliore la fiabilité CI Ubuntu ([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [Manuel Radar de Dérive Upstream](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
+
+### Versions Récentes
+
+- **Finitions Communautaires — Avertissements MCP `cns_claim`, `strict_path_locks` et Tampons `source_id` (`v2.4.1`) :** Retourne directement les avertissements de chevauchement inter-worktrees et de chemins additifs partagés dans les réponses de MCP `cns_claim` et CLI `cns claim --json`, met en avant `strict_path_locks: true`, ajoute des tampons `source_id` conformes à `PRIV-06` aux artefacts exportés et accélère la CI macOS ([`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)).
 
 - **Porte de Cohérence Preflight à Deux Niveaux, Adoption Légère, Ergonomie d'Essaim, Interopérabilité de Frameworks et QA Locale Devcontainer (`v2.4.0`) :** Ajoute des contrôles de cohérence inter-épiques en `<200ms` (`cns preflight` / MCP `cns_preflight_check`, `85` outils MCP en gardant `core=20`), les profils `cns init --profile light|full` + `cns upgrade-profile` réversible et des indices discrets `cns hints`, les outils quotidiens et de provenance (`cns today`, `cns find --since`, `cns knowledge coverage`, pondération de provenance dans recall, triage des correctifs récupérés, `reads_paths` + `cns stale --rerun` optionnel, amorçage CoW des worktrees, `shared_additive_paths` + hooks merge-driver, garde anti-rebase au réveil), des recettes sans dépendance cœur pour **LangGraph, CrewAI, Google ADK et OpenAI Agents SDK** ([examples/integrations/agent-frameworks/](../../examples/integrations/agent-frameworks/README.md)), la QA éphémère locale Docker/Colima Devcontainer (`cns qa-gate devcontainer`) et `4` nouvelles matrices Lean 4 (`77` modules / `674` publics / `854` au total, `0 sorry`) ([`CHANGELOG.md#240--2026-12-16`](../../CHANGELOG.md#240--2026-12-16)).
 - **Durcissement du Parcours Hebbien GraphRAG Confirmé par l'Usage (`v2.3.3`) :** Remplace l'auto-renforcement à la simple requête par une co-activation réelle et une confirmation d'usage — les renforcements à la requête s'appliquent uniquement aux ponts ancre-à-ancre directement trouvés, les voisins non visités attendent dans une fenêtre de 15 minutes partitionnée `PRIV-06` confirmée à l'ouverture (`cns brief`, MCP `cns_card_read`, Dashboard `/api/doc`) ou à la citation lors de la clôture (`cns release --status done`), les appels internes passent `reinforce=False`, et la porte de signal à 64 états est prouvée en Lean 4 ([`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)).
@@ -178,6 +182,7 @@ Ou collez le **[Prompt de Démarrage](../../instructions/GET_STARTED_PROMPT.md)*
 | `cns release S1-01 --agent a1 --status done --note "Tests green" --epic specs/EPIC_001_APP` | Libérer le verrou et marquer la tâche terminée |
 | `cns recall "auth token" --limit 8` / `cns digest --strategy` | Rechercher la mémoire GraphRAG locale ou générer un brief stratégique local |
 | `cns chain status` / `cns followon list` / `cns doctor` | Inspecter les chaînes d'essaims, le registre de suivis ou `DOC-01`..`DOC-21` |
+| `cns upstream status` / `cns upstream check --dry-run` | Inspecter les veilles opt-in d'écosystèmes externes sans bruit |
 
 ```sh
 # Boucle quotidienne en 4 commandes (ou `cns ui` pour le Dashboard en direct)
@@ -186,10 +191,11 @@ cns claim S1-01 --agent agent-1 --epic specs/EPIC_001_APP --owns-paths src/app.p
 cns release S1-01 --agent agent-1 --status done --note "Tests green" --epic specs/EPIC_001_APP
 cns checkpoint --epic specs/EPIC_001_APP
 
-# Chaînes d'orchestrateur unique, suivis durables & brief stratégique local
+# Chaînes d'orchestrateur unique, suivis durables, brief stratégique local & radar upstream optionnel
 cns chain status
 cns followon list
 cns digest --strategy
+cns upstream status
 ```
 
 Retrouvez chaque sous-commande, opération board, sandbox et option MCP dans la **[Référence CLI (`docs/CLI_REFERENCE.md`)](../../docs/CLI_REFERENCE.md)**.
@@ -208,7 +214,7 @@ Retrouvez chaque sous-commande, opération board, sandbox et option MCP dans la 
 
 SwarmCNS est né de l'écriture d'environ **15 millions de lignes de code agentique** sous Cursor, Claude Code, Codex et Antigravity — puis s'est développé en utilisant SwarmCNS lui-même pour orchestrer des Metaswarms multi-IDE sur son propre dépôt. Créé et maintenu par **Nova Spivack**, co-construit avec :
 
-1. **Antigravity** — Bâtisseur principal et orchestrateur Metaswarm de `v0.1` à `v2.4.0` pour le CLI Git, le serveur MCP, le Dashboard local, les modules et la vérification formelle.
+1. **Antigravity** — Bâtisseur principal et orchestrateur Metaswarm de `v0.1` à `v2.5.0` pour le CLI Git, le serveur MCP, le Dashboard local, les modules et la vérification formelle.
 2. **Claude Code** — Codéveloppement multi-IDE, contributions Theory & Reasoning et tests multi-sessions.
 3. **Codex** — Tests de coordination multi-IDE, raffinement CLI et revues de code.
 4. **Grok Build (ex-Cursor)** — Tests de coordination, intégration workspace et itérations UI.

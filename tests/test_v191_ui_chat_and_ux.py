@@ -242,12 +242,12 @@ def test_cns_control_assistant_counts_refreshed(tmp_path: Path) -> None:
     res_new = cns_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
     assert "28 templates" in res_new["reply"]
     assert "24 blueprints" in res_new["reply"]
-    assert "46 operational handbooks" in res_new["reply"]
+    assert "47 operational handbooks" in res_new["reply"]
 
     res_des = cns_control.handle_chat_message(repo, snap, "Tell me about /cns-design", writable=False)
     assert "28 templates" in res_des["reply"]
     assert "24 blueprints" in res_des["reply"]
-    assert "46 operational handbooks" in res_des["reply"]
+    assert "47 operational handbooks" in res_des["reply"]
 
 
 # ---------------------------------------------------------------------------

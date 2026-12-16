@@ -1,6 +1,6 @@
 # SwarmCNS™ — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 110 most common questions about **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v2.3.3` **Utility-Confirmed Hebbian GraphRAG Traversal Hardening (`evaluate_hebbian_signal_gate` Lean 4 `#73`, 15m follow-up open & release citation confirmation, anchor-only co-activation)**, `v2.3.2` **Unified Next-Batch Triage Audit (`cns next`), Reviewed-vs-Draft Working Notes (`cns review`, `cns recall --reviewed-only`), Dashboard What's New Post-Upgrade Banner & Experiments Hardware Filter**, `v2.3.1` **Idle/Planned vs. Running Operational Clarity, Mechanical Interactive-Chat Follow-On Harvester (`Stop` hook + `<50ms` `PreInvocation` sweeper + `cns release --followon`), and `v2.3.0` Single-Orchestrator Background Swarm Chains (`cns chain`), Durable Structured Follow-On Ledger (`cns followon`) across Chat ↔ 14-locale Dashboard ↔ Autopilot v2, `5` Non-Engineering Vertical Starter Blueprints (`24` blueprints total), Local-Only Strategy Digest (`cns digest --strategy`), and `84` MCP tools (`41/41/2/20/82/84`)**, `v1.10.0` **lightweight core by default + 100% opt-in 4-Layer Stack (`13` Specialist Personas with read-only containment & `product-onramp`, `5` Named Agent Teams with human participant seats, Hybrid Dialectical Panels `/cns-panel` & `8`-strategy Breakthrough Discovery, and Composable & Bounded-Recursive Workflows `/cns-flow` + `loop evaluate`), `PreToolUse` `cns_card_guard.py` + `stream_settings.<stream>.enrichment` + `$0` `--auto-link`, opt-in symmetric `plan_gate` & `qa_gate` (exit codes `3/4/5`), Remote Git CAS Leases (`epic.py lease`), Approved-Base Monotonic PR Proof + SLSA Build Provenance, GitHub Issues `gh work-issue` & Outside-Contributor Fork Mode (`--fork`), read-only `sandbox reviewer`, `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, `related_repos` & offline-first `deps check`, Autopilot persona/model/methodology routing & bounded `--kind consult`, optional Gherkin AC, optional per-task Model Routing (`cns models` + OpenRouter), opt-in External Skill Catalogs, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), and MCP `2025-06-18` (`core` 20-tool default and creator-scoped `cns_intake_resolve` + `cns_autopilot_report`, `ToolAnnotations` + `structuredContent`)**, alongside posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `cns audit-public`, fast-path `cns new --private --auto-id`), `46` operational handbooks, `cns guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `cns service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`cns/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@swarmcns.ai` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-21`, customizable Release Playbooks, `/cns-design`, `/cns-govern` & `/cns-autopilot`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `cns_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `cns skills`, `cns acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `cns rewind`, `cns top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `cns replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `cns://` resources, 14-language RTL Dashboard, webhooks, IDE plugins (`17` slash commands / `18` `Apache-2.0` skills), tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 112 most common questions about **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v2.5.0` **Opt-In Zero-Noise Upstream Ecosystem Drift Radar (`cns upstream init|check|ack|status|sweep`), Graduated Auto-Maintenance (`report_only` / `approve_pr` / `autopilot_patch`), Weekly Isolated Live-SDK Canary CI (`langgraph` / `crewai` / `google-adk` / `openai-agents`), Lean 4 `#78` (`UpstreamDriftGateMatrix.lean`, `256` states), `86` MCP tools (`43/43/2/20/84/86` adding `cns_upstream_status`), and 14-Locale Dashboard Radar UI (`2,712` UI keys)**, `v2.3.3` **Utility-Confirmed Hebbian GraphRAG Traversal Hardening (`evaluate_hebbian_signal_gate` Lean 4 `#73`, 15m follow-up open & release citation confirmation, anchor-only co-activation)**, `v2.3.2` **Unified Next-Batch Triage Audit (`cns next`), Reviewed-vs-Draft Working Notes (`cns review`, `cns recall --reviewed-only`), Dashboard What's New Post-Upgrade Banner & Experiments Hardware Filter**, `v2.3.1` **Idle/Planned vs. Running Operational Clarity, Mechanical Interactive-Chat Follow-On Harvester (`Stop` hook + `<50ms` `PreInvocation` sweeper + `cns release --followon`), and `v2.3.0` Single-Orchestrator Background Swarm Chains (`cns chain`), Durable Structured Follow-On Ledger (`cns followon`) across Chat ↔ 14-locale Dashboard ↔ Autopilot v2, `5` Non-Engineering Vertical Starter Blueprints (`24` blueprints total), Local-Only Strategy Digest (`cns digest --strategy`), and `84` MCP tools (`41/41/2/20/82/84`)**, `v1.10.0` **lightweight core by default + 100% opt-in 4-Layer Stack (`13` Specialist Personas with read-only containment & `product-onramp`, `5` Named Agent Teams with human participant seats, Hybrid Dialectical Panels `/cns-panel` & `8`-strategy Breakthrough Discovery, and Composable & Bounded-Recursive Workflows `/cns-flow` + `loop evaluate`), `PreToolUse` `cns_card_guard.py` + `stream_settings.<stream>.enrichment` + `$0` `--auto-link`, opt-in symmetric `plan_gate` & `qa_gate` (exit codes `3/4/5`), Remote Git CAS Leases (`epic.py lease`), Approved-Base Monotonic PR Proof + SLSA Build Provenance, GitHub Issues `gh work-issue` & Outside-Contributor Fork Mode (`--fork`), read-only `sandbox reviewer`, `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, `related_repos` & offline-first `deps check`, Autopilot persona/model/methodology routing & bounded `--kind consult`, optional Gherkin AC, optional per-task Model Routing (`cns models` + OpenRouter), opt-in External Skill Catalogs, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), and MCP `2025-06-18` (`core` 20-tool default and creator-scoped `cns_intake_resolve` + `cns_autopilot_report`, `ToolAnnotations` + `structuredContent`)**, alongside posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `cns audit-public`, fast-path `cns new --private --auto-id`), `47` operational handbooks, `cns guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `cns service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`cns/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@swarmcns.ai` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-21`, customizable Release Playbooks, `/cns-design`, `/cns-govern` & `/cns-autopilot`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `cns_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `cns skills`, `cns acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `cns rewind`, `cns top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `cns replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `cns://` resources, 14-language RTL Dashboard, webhooks, IDE plugins (`17` slash commands / `18` `Apache-2.0` skills), tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -133,6 +133,8 @@ Practical, code-grounded answers to the 110 most common questions about **SwarmC
   108. [How does the Durable Follow-On Ledger (`cns followon`) keep Chat, Dashboard, and Autopilot v2 in sync?](#108-how-does-the-durable-follow-on-ledger-cns-followon-keep-chat-dashboard-and-autopilot-v2-in-sync)
   109. [How do the 5 vertical starter blueprints and local-only `cns digest --strategy` keep confidential strategy out of public Git?](#109-how-do-the-5-vertical-starter-blueprints-and-local-only-cns-digest---strategy-keep-confidential-strategy-out-of-public-git)
   110. [How do `cns migrate` rollback and legacy `EOS_*` key compatibility work?](#110-how-do-cns-migrate-rollback-and-legacy-eos_-key-compatibility-work)
+  111. [How does Upstream Drift Radar differ from Dependabot/Renovate, and is it off by default?](#111-how-does-upstream-drift-radar-differ-from-dependabotrenovate-and-is-it-off-by-default)
+  112. [How do graduated remediation modes (`report_only`, `approve_pr`, `autopilot_patch`) stay safe and protect consuming repos?](#112-how-do-graduated-remediation-modes-report_only-approve_pr-autopilot_patch-stay-safe-and-protect-consuming-repos)
 
 ---
 
@@ -1377,7 +1379,7 @@ python3 cns/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 ### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
 
 - **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `cns purge` remains strictly human-only.
-- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `85` typed tools (`42` `readonly` / `42` `owner_readonly` / `2` `inbox_only` / `20` `core` / `83` `cos` / `85` `full` — `42/42/2/20/83/85`) with complete `ToolAnnotations` (`openWorldHint: false` on `80` offline tools / `true` on `5` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `86` typed tools (`43` `readonly` / `43` `owner_readonly` / `2` `inbox_only` / `20` `core` / `84` `cos` / `86` `full` — `43/43/2/20/84/86`) with complete `ToolAnnotations` (`openWorldHint: false` on `81` offline tools / `true` on `5` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1572,7 +1574,7 @@ cns doctor --fix
 To minimize LLM context-window overhead while keeping full Chief of Staff capabilities available on demand, SwarmCNS now exposes **6 MCP profiles** (`core`, `readonly`, `owner_readonly`, `inbox_only`, `cos`, `full`):
 
 - **Compact `core` Default (20 Tools):** Running the MCP server without `--profile` loads the 20 highest-signal tools (`CORE_PROFILE_TOOLS` in `framework/cns_mcp.py`: `8` read, `2` intake [`cns_intake_add`, `cns_intake_resolve`], `8` CoS write [`cns_card_status`, `cns_card_archive`], `2` claim/release), cutting schema token footprint dramatically for everyday agent sessions.
-- **Full Profile Selection:** Switch to the Chief of Staff surface (`81` tools), unrestricted `full` (`83` tools), blind/creator-scoped `inbox_only` (`2` tools), or read-only modes (`40` tools) when needed:
+- **Full Profile Selection:** Switch to the Chief of Staff surface (`84` tools), unrestricted `full` (`86` tools), blind/creator-scoped `inbox_only` (`2` tools), or read-only modes (`43` tools) when needed:
 
 ```bash
 cns-mcp
@@ -1586,7 +1588,7 @@ cns-mcp --profile cos
 cns-mcp --profile full
 ```
 
-See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 83-tool matrix.
+See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 86-tool matrix.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1680,8 +1682,45 @@ cns migrate --dry-run
 cns migrate --apply
 ```
 
+### 111. How does Upstream Drift Radar differ from Dependabot/Renovate, and is it off by default?
+
+Dependabot and Renovate already track packages declared in `pyproject.toml`, `package.json`, and lockfiles. SwarmCNS Upstream Drift Radar (`framework/cns_upstream.py`) fills the orthogonal gap around **zero-dependency external ecosystem surfaces**—CLI flags, MCP `2025-06-18` protocol specs, IDE hook formats, HTTP APIs, GitHub Releases/Atom feeds, and framework integration adapters—where no lockfile pin exists.
+
+- **Strictly Opt-In Default-OFF:** A repository does nothing and makes zero network requests until an operator explicitly creates `cns/upstream_watch.yaml` (via `cns upstream init`) with `enabled: true`. Default mode is disabled (`enabled: false`), and `check --dry-run` works offline with `--fixtures` for CI and local testing.
+- **Zero-Noise `checked_clean` Filter:** Routine non-breaking patch releases and untouched documentation churn stay recorded cleanly in `0o600` `.cns-local/upstream_state.json` without opening cards or notifying operators; only actionable drift (`breaking_or_deprecation`, `protocol_or_cli`, `security_advisory`, or `any`) crosses into deduplicated Stream `#1 Inbox` items and `cns next`.
+
+```sh
+python3 cns/epic.py upstream init --dry-run
+```
+
+```sh
+python3 cns/epic.py upstream status --json
+```
+
+See the [Upstream Drift Radar & Auto-Maintenance Handbook](handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md) for full details.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/swarmcns/swarmcns/discussions), email private support at [support@swarmcns.ai](mailto:support@swarmcns.ai), browse the 46 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+### 112. How do graduated remediation modes (`report_only`, `approve_pr`, `autopilot_patch`) stay safe and protect consuming repos?
+
+Every upstream watch run evaluates `evaluate_upstream_drift_gate()`, exhaustively machine-checked across all `256` boolean states in Lean 4 `#78` (`UpstreamDriftGateMatrix.lean`, `0 sorry`, `0 axiom`), enforcing strict separation between detection and code changes:
+
+1. **Three Graduated Modes (`remediation_mode`):** `report_only` (default) only updates state and emits `#1 Inbox` / `cns next` reports; `approve_pr` queues a human-gated PR proposal (`wait_human_pr`) without editing files; `autopilot_patch` is reserved strictly for verified SwarmCNS source repositories with green preflight, an enabled watch config, non-paused board, and clean adapter boundaries.
+2. **Hard Consuming-Repo Core-Boundary Protection:** In consuming repositories, `validate_owned_adapters()` rejects any watch targeting core SwarmCNS files (`framework/`, `cns/epic.py`, `.cns-board/`, `formal/`), and the Lean 4 gate forces `autopilot_patch` on consuming repos to degrade fail-closed to `wait_human_pr` / `reject_core_mutation_boundary`.
+3. **SSRF, Expat XML & `0o600` State Protections:** Outbound checks enforce pinned-IP HTTPS redirects, block private/loopback/metadata IP ranges, parse Atom/RSS feeds safely via `xml.parsers.expat` (`disallow DOCTYPE`), and store local state under `0o600` `.cns-local/` with POSIX `flock` locking.
+
+```sh
+python3 cns/epic.py upstream check --card --json
+```
+
+```sh
+python3 cns/epic.py upstream ack <watch_id> --version <tag>
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/swarmcns/swarmcns/discussions), email private support at [support@swarmcns.ai](mailto:support@swarmcns.ai), browse the 47 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

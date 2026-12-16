@@ -5,8 +5,8 @@ title: SwarmCNS
 repo: https://github.com/swarmcns/swarmcns
 sha: "<PINNED_40_CHAR_RELEASE_COMMIT_SHA>"
 subdir: plugins/agent-plugin
-version: "2.4.1"
-description: "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP tools (core 20, readonly 42, owner_readonly 42, inbox_only 2, cos 83, full 85) for AI agents and swarms. Portable Agent Plugins v1 package (plugin.json + mcp.json + skills/), configuration only. Disclosure: runs the user's locally installed `cns` CLI (`cns mcp serve --profile cos`) over stdio against local Git repositories; zero network calls, zero telemetry, zero credential harvesting; requires prior one-time local installation of SwarmCNS (`pip install swarmcns` or `scripts/install_global.py` with `~/.cns/bin` on `PATH`)."
+version: "2.5.0"
+description: "SwarmCNS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP tools (core 20, readonly 43, owner_readonly 43, inbox_only 2, cos 84, full 86) for AI agents and swarms. Portable Agent Plugins v1 package (plugin.json + mcp.json + skills/), configuration only. Disclosure: runs the user's locally installed `cns` CLI (`cns mcp serve --profile cos`) over stdio against local Git repositories; zero network calls, zero telemetry, zero credential harvesting; requires prior one-time local installation of SwarmCNS (`pip install swarmcns` or `scripts/install_global.py` with `~/.cns/bin` on `PATH`)."
 maintainer: Nova Spivack
 tier: community
 category: automation

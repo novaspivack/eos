@@ -4,12 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Opt-in cns/upstream_watch.yaml schema, $0 deterministic drift poller (cns_upstream.py), consuming-repo core-boundary guard & Lean 4 #78 matrix
-- [BUG-01](../work/BUG-01.md) — Harden 2 Ubuntu CI runner timing/cleanup flakes (test_housekeep_v221.py & scale_sim.py)
+_None._
 
 ## In progress
 
@@ -25,29 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Opt-in cns/upstream_watch.yaml schema, $0 deterministic dri…"]:::todo
-    S1_02["S1-02 · CLI (cns upstream init|check|ack|status), read-only MCP too…"]:::todo
-    S1_03["S1-03 · Reusable weekly isolated Live-SDK Canary CI template & Swar…"]:::todo
-    S1_04["S1-04 · Docs, Handbook, Assistant Knowledge, 14-locale Dashboard vi…"]:::todo
-  end
-  subgraph stage_BUG [BUG]
-    BUG_01["BUG-01 · Harden 2 Ubuntu CI runner timing/cleanup flakes (test_house…"]:::todo
-  end
-  S1_01 --> S1_02
-  S1_01 --> S1_03
-  S1_02 --> S1_03
-  S1_01 --> S1_04
-  S1_02 --> S1_04
-  S1_03 --> S1_04
-```
+_No open cards._

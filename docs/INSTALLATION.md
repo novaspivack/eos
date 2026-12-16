@@ -193,7 +193,7 @@ python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 
 ## Supported MCP Clients & 1-Command Client Setup
 
-SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`cns mcp serve` / `cns-mcp`) across `6` least-privilege profiles (`core` 20 tools by default, `readonly` 42, `owner_readonly` 42, `inbox_only` 2, `cos` 83, `full` 85) and `16` `--client` presets ([Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [CLI Reference](CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers)):
+SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`cns mcp serve` / `cns-mcp`) across `6` least-privilege profiles (`core` 20 tools by default, `readonly` 43, `owner_readonly` 43, `inbox_only` 2, `cos` 84, `full` 86) and `16` `--client` presets ([Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [CLI Reference](CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers)):
 
 | Category | Compatible Clients & Hubs | Config Preset / Target |
 | :--- | :--- | :--- |

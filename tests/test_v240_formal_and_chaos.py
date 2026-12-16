@@ -75,8 +75,8 @@ def test_v240_lean_export_check_and_zero_sorry_axiom() -> None:
         assert not re.search(r"\baxiom\b", txt), f"Found axiom in {lean_path}"
 
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 77
-    assert len(exporter.generate_lean_files()) == 77
+    assert len(all_mods) == 78
+    assert len(exporter.generate_lean_files()) == 78
 
 
 def test_preflight_coherence_gate_matrix_74_exhaustive_parity() -> None:

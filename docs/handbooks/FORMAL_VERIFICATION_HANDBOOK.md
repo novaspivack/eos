@@ -246,9 +246,9 @@ Never transcribe a policy table into Lean by hand. Instead, follow a four-step p
 3. **Prove invariants with `decide`:** Finite `inductive` enums (`deriving DecidableEq, Repr, BEq`) let Lean's kernel check every case exhaustively with zero hand-written proof scripts.
 4. **Gate CI on `--check` + `lake build`:** Any edit to a Python policy gate without regenerating and recompiling Lean fails `--check` immediately.
 
-#### Current Verification Scale (`73` Lean 4 Modules / `638` Public Theorems)
+#### Current Verification Scale (`78` Lean 4 Modules / `683` Public Theorems)
 
-SwarmCNS currently verifies **`638` public machine-checked theorems** (`180` private, `818` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`73` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 73-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The nine foundational modules below illustrate the auto-export pattern:
+SwarmCNS currently verifies **`683` public machine-checked theorems** (`180` private, `863` total theorems, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles cleanly) across **`78` Lean 4 modules** in `formal/lean/CnsFormal/` (see the complete 78-module catalog in [Verification Record — Formal Inventory](../VERIFICATION.md#formal-proof--benchmark-inventory)). The modules below illustrate the auto-export pattern:
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |
@@ -261,6 +261,7 @@ SwarmCNS currently verifies **`638` public machine-checked theorems** (`180` pri
 | **`PortfolioHttpGateMatrix.lean`** | `5` | `144` states | `cns_site.evaluate_portfolio_http_gate` | Invalid Host/Origin fails closed; untrusted/read-only repos and cross-repo CSRF mismatches never mutate |
 | **`LeanProofAuditMatrix.lean`** | `5` | `48` states | `lean_audit.evaluate_lean_proof_audit_gate` | `sorryAx`, `native_decide`, custom axioms, unallowlisted metaprogramming, protected spec edits, and unsandboxed runs never silently `accept` |
 | **`OrchestratorAuthorityMatrix.lean`** | `10` *(+ `9` bridge lemmas)* | `1,296` states | `cns_orchestrator.evaluate_orchestrator_authority_gate` | Monotonic Master→Parent→Project policy inheritance, bounded-depth/cycle termination at Root Human, and unconditional denial of human-only escapes at every depth |
+| **`UpstreamDriftGateMatrix.lean`** *(module #78)* | `9` | `256` states | `cns_upstream.evaluate_upstream_drift_gate` | Strictly enforces opt-in enablement, board-pause/preflight safety, hard consuming-repo core-boundary protection, and graduated `report_only` / `approve_pr` / source-only `autopilot_patch` gates |
 
 ```sh
 # 1. Verify Lean files match live Python code (0 drift)

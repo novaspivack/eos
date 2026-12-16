@@ -2,7 +2,7 @@
 
 Visual walkthrough of the zero-CDN, 14-language local **SwarmCNS™ Dashboard** (`cns ui` / `epic.py site serve`). *All screenshots below come from the bundled synthetic **Demo Project** ([`examples/showcase-demo/`](../examples/showcase-demo/) — 16 epics, 152 cards, 38 decisions, and 353 Knowledge Graph nodes across 947 edges). Nothing in `examples/` is ever copied into your repo.*
 
-- **14-Language Localization & Full RTL:** Switch the Dashboard between English, Spanish, French, German, Portuguese, Japanese, Simplified & Traditional Chinese, Arabic (RTL), Korean, Hindi, Italian, Dutch, and Hebrew (RTL) from **Settings** across writable, read-only, and offline static builds — including localized `<cns-progress-map>` public embed widgets.
+- **14-Language Localization & Full RTL:** Switch the Dashboard between English, Spanish, French, German, Portuguese, Japanese, Simplified & Traditional Chinese, Arabic (RTL), Korean, Hindi, Italian, Dutch, and Hebrew (RTL) (`2,712` UI keys × `14` locales) from **Settings** across writable, read-only, and offline static builds — including localized `<cns-progress-map>` public embed widgets.
 - **Multi-Monitor Pop-Out & Dock-Back Tabs:** Click **`↗ Pop Out`** beside **Collapse All** to float any active tab (including **Modules**) into its own slim window with **`↙ Dock Back`** and live cross-window synchronization for themes, languages, and card or board updates.
 
 Launch the full interactive showcase locally in one command (see **[Demo Project & Collision Lab Handbook](handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)**):
@@ -27,13 +27,15 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 10. [Opt-In Autopilot v2 & Kill Switch](#opt-in-autopilot-v2--kill-switch)
 11. [Human Inbox & Message Reader Tray](#human-inbox--message-reader-tray)
 12. [Team Governance, Supply-Chain Trust & Hardware/Budget Caps](#team-governance-supply-chain-trust--hardwarebudget-caps)
-13. [Settings, Stream Governance & Optional Model Routing (`cns models`)](#settings-stream-governance--optional-model-routing-cns-models)
+13. [Settings, Stream Governance, Upstream Drift Radar & Optional Model Routing (`cns models`)](#settings-stream-governance-upstream-drift-radar--optional-model-routing-cns-models)
 14. [Instant `⌘K` / `Ctrl+K` Command Palette](#instant-k--ctrlk-command-palette)
 15. [Live Multi-Swarm Metaswarm Negotiation](#live-multi-swarm-metaswarm-negotiation)
 
 ---
 
 ## Overview & 3-Mode Live Progress Map
+
+Overview displays the 3-mode Live Progress Map, active-epic KPIs, the Next-Batch summary strip, and a compact **Upstream Drift Radar** card summarizing opt-in upstream watches (`Clean`, `Actionable`, or `Disabled (Opt-In)` with a quick **Configure Radar** link into Settings).
 
 ![SwarmCNS Dashboard Overview — Dark Mode](images/dashboard-overview.png)
 
@@ -171,9 +173,9 @@ From **Identity & Team Governance**, the Team Leader can issue 10-minute single-
 
 ---
 
-## Settings, Stream Governance & Optional Model Routing (`cns models`)
+## Settings, Stream Governance, Upstream Drift Radar & Optional Model Routing (`cns models`)
 
-Use SwarmCNS's built-in `$0` offline local mode, or configure optional per-task routing across Ollama, LM Studio (with 1-click model detection), OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI / Grok, Groq, Mistral, or a Custom OpenAI-Compatible endpoint (`12` presets) using environment variable names only — never raw API keys ([Model Routing & API Keys Handbook](handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [User Guide](USER_GUIDE.md)). Manage per-stream prefixes (`card_id_prefix`) and Quality Checks (`skeptic_policy`) in **Settings → Streams**.
+Use SwarmCNS's built-in `$0` offline local mode, or configure optional per-task routing across Ollama, LM Studio (with 1-click model detection), OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI / Grok, Groq, Mistral, or a Custom OpenAI-Compatible endpoint (`12` presets) using environment variable names only — never raw API keys ([Model Routing & API Keys Handbook](handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [User Guide](USER_GUIDE.md)). Manage per-stream prefixes (`card_id_prefix`) and Quality Checks (`skeptic_policy`) in **Settings → Streams**, and inspect or operate opt-in dependency/protocol watches in **Settings → Upstream Drift Radar** (**Refresh Status**, **Run Dry-Run Check**, and 1-click **Acknowledge** across all `14` RTL-safe UI locales and `2,712` keys; see [Upstream Drift Radar Handbook](handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
 
 ![SwarmCNS Dashboard Settings and Model Configuration](images/dashboard-settings.png)
 
