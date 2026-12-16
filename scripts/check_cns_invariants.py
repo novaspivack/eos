@@ -2062,6 +2062,7 @@ def check_v140_core_proof_trust_ratchets(
             "cns_v19_gates.py",
             "cns_cross_repo.py",
             "cns_mandates.py",
+            "cns_upstream.py",
             "_atomic.py",
         }
         if core_req_set is None:

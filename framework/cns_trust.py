@@ -938,6 +938,238 @@ def _verify_eos_manifest_and_files(
     warnings: list[str],
     os_junk: list[str] | None = None,
 ) -> tuple[bool, str]:
+    def _verify_single_cns_dir(cns_dir: Path, pkg_label: str) -> tuple[bool, str]:
+        manifest_path = cns_dir / MANIFEST_FILENAME
+        if not manifest_path.exists() and (cns_dir / "EOS_MANIFEST.json").exists():
+            manifest_path = cns_dir / "EOS_MANIFEST.json"
+        if trusted_manifest_path is not None:
+            eff_trusted: Path | None = Path(trusted_manifest_path)
+        elif include_global:
+            if global_home is not None:
+                gh_base = Path(global_home).expanduser()
+                mg_trusted = gh_base / ".cns" / "trusted" / "OFFICIAL_MANIFEST.json"
+                eos_trusted = gh_base / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json"
+                eff_trusted = mg_trusted if (mg_trusted.exists() or not eos_trusted.exists()) else eos_trusted
+            else:
+                eff_trusted = trusted_manifest_default_path()
+        else:
+            eff_trusted = None
+        if not manifest_path.is_file():
+            # Fail-closed against manifest-deletion attacks: check ALL symlinks FIRST
+            # (including __pycache__ symlinks). Only skip the missing-manifest warning
+            # when the directory contains strictly non-symlink regular preserved config
+            # files (no subdirs, no __pycache__, no detached .sig/manifest files).
+            disk_entries: list[Path] = []
+            has_symlink = False
+            has_unexpected_entry = False
+            for disk_file in sorted(cns_dir.rglob("*")):
+                if disk_file.is_symlink():
+                    has_symlink = True
+                    critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
+                    continue
+                if "__pycache__" in disk_file.parts:
+                    has_unexpected_entry = True
+                    continue
+                if disk_file.is_file():
+                    disk_entries.append(disk_file)
+                else:
+                    has_unexpected_entry = True
+            only_preserved_configs = (
+                not has_symlink
+                and not has_unexpected_entry
+                and bool(disk_entries)
+                and all(
+                    (entry.relative_to(cns_dir).as_posix() in PRESERVED_UNHASHED_EOS_FILES)
+                    and (entry.relative_to(cns_dir).as_posix() not in _CONFIG_ONLY_DISALLOWED_FILES)
+                    for entry in disk_entries
+                )
+            )
+            if only_preserved_configs:
+                return (False, "")
+            warnings.append(f"{pkg_label}/CNS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
+            if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
+                try:
+                    ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+                    ref_ver = str(ref_manifest.get("cns_version") or ref_manifest.get("eos_version") or "").strip()
+                    ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
+                    vendored_ver = ""
+                    for ver_fname in ("cns_version.py", "eos_version.py"):
+                        ver_file = cns_dir / ver_fname
+                        if ver_file.is_file() and not ver_file.is_symlink():
+                            m_ver = re.search(
+                                r'(?:CNS_VERSION|EOS_VERSION)\s*=\s*["\']([^"\']+)["\']',
+                                ver_file.read_text(encoding="utf-8", errors="replace"),
+                            )
+                            if m_ver:
+                                vendored_ver = m_ver.group(1).strip()
+                                break
+                    if isinstance(ref_hashes, dict) and (not vendored_ver or vendored_ver == ref_ver):
+                        checked_py: list[str] = []
+                        seen_py: set[str] = set()
+                        for core_file in CORE_REQUIRED_EOS_FILES:
+                            if core_file not in seen_py:
+                                seen_py.add(core_file)
+                                checked_py.append(core_file)
+                        for ref_rel in sorted(ref_hashes.keys()):
+                            if isinstance(ref_rel, str) and ref_rel.endswith(".py") and ref_rel not in seen_py:
+                                seen_py.add(ref_rel)
+                                checked_py.append(ref_rel)
+                        for core_file in checked_py:
+                            target = cns_dir / core_file
+                            ref_sha = ref_hashes.get(core_file)
+                            if target.is_file() and not target.is_symlink() and isinstance(ref_sha, str):
+                                actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+                                if actual_sha != ref_sha:
+                                    critical.append(
+                                        f"{pkg_label}/{core_file} SHA-256 differs from official trusted manifest "
+                                        f"(and {pkg_label}/CNS_MANIFEST.json was removed)"
+                                    )
+                except (OSError, json.JSONDecodeError):
+                    pass
+            return (False, "")
+
+        try:
+            manifest_bytes = manifest_path.read_bytes()
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            critical.append(f"{pkg_label}/{manifest_path.name} is corrupt or unreadable: {exc}")
+            return (False, "")
+
+        if not isinstance(manifest, dict):
+            critical.append(f"{pkg_label}/{manifest_path.name} must be a JSON object")
+            return (False, "")
+
+        cns_ver = str(manifest.get("cns_version") or manifest.get("eos_version") or "").strip()
+        upstream = str(manifest.get("upstream_repo") or "").strip()
+        allowed_upstreams = (OFFICIAL_UPSTREAM_REPO, LEGACY_UPSTREAM_REPO) if manifest_path.name == "EOS_MANIFEST.json" else (OFFICIAL_UPSTREAM_REPO,)
+        if upstream not in allowed_upstreams:
+            critical.append(
+                f"{pkg_label}/{manifest_path.name} upstream_repo is {upstream!r} (expected official {OFFICIAL_UPSTREAM_REPO!r})"
+            )
+
+        file_hashes = manifest.get("file_sha256")
+        if not isinstance(file_hashes, dict) or not file_hashes:
+            critical.append(f"{pkg_label}/{manifest_path.name} missing non-empty file_sha256 mapping")
+            return (False, cns_ver)
+
+        is_legacy_manifest = manifest_path.name == "EOS_MANIFEST.json"
+        for req_file in CORE_REQUIRED_EOS_FILES:
+            legacy_req = ("eos_" + req_file[len("cns_"):]) if req_file.startswith("cns_") else req_file
+            if req_file not in file_hashes and (not is_legacy_manifest or legacy_req not in file_hashes):
+                critical.append(f"{pkg_label}/{manifest_path.name} omits core security/runtime file {req_file!r}")
+
+        # 1. Verify every declared manifest file on disk
+        for rel_posix, exp_sha in sorted(file_hashes.items()):
+            if not isinstance(rel_posix, str) or not isinstance(exp_sha, str):
+                critical.append(f"{pkg_label}/{manifest_path.name} contains non-string path or hash")
+                continue
+            target = cns_dir / rel_posix
+            if target.is_symlink():
+                critical.append(f"{pkg_label}/{rel_posix} is a symlink (tampered framework file)")
+                continue
+            try:
+                resolved_target = target.resolve()
+                if not resolved_target.is_relative_to(cns_dir.resolve()):
+                    critical.append(f"{pkg_label}/{rel_posix} resolves outside {pkg_label}/")
+                    continue
+            except OSError:
+                critical.append(f"{pkg_label}/{rel_posix} path could not be resolved")
+                continue
+            if not target.is_file():
+                critical.append(f"{pkg_label}/{rel_posix} is missing from {pkg_label}/")
+                continue
+            actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+            if actual_sha != exp_sha:
+                critical.append(f"{pkg_label}/{rel_posix} SHA-256 mismatch (vendored EOS file was modified)")
+
+        # 2. Scan cns/eos for unexpected un-manifested executable/code files (e.g. planted .pth or rogue .py)
+        for disk_file in sorted(cns_dir.rglob("*")):
+            if disk_file.is_symlink():
+                critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
+                continue
+            if "__pycache__" in disk_file.parts:
+                continue
+            if not disk_file.is_file():
+                continue
+            rel_in_eos = disk_file.relative_to(cns_dir).as_posix()
+            if rel_in_eos in PRESERVED_UNHASHED_EOS_FILES or rel_in_eos.startswith("footers/"):
+                continue
+            if is_os_junk_filename(disk_file.name):
+                if os_junk is not None:
+                    os_junk.append(f"{pkg_label}/{rel_in_eos}")
+                continue
+            if rel_in_eos not in file_hashes:
+                if disk_file.suffix.lower() in EXECUTABLE_CODE_SUFFIXES:
+                    critical.append(f"Unexpected un-manifested code file {pkg_label}/{rel_in_eos} inside {pkg_label}/")
+                else:
+                    warnings.append(f"Un-manifested file {pkg_label}/{rel_in_eos} present inside {pkg_label}/")
+
+        # 3. Cross-verify against out-of-repo ~/.cns/trusted/OFFICIAL_MANIFEST.json (or ~/.eos/...) when available!
+        if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
+            try:
+                ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+                ref_ver = str(ref_manifest.get("cns_version") or ref_manifest.get("eos_version") or "").strip()
+                ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
+                if isinstance(ref_hashes, dict) and ref_ver == cns_ver:
+                    for rel_posix, ref_sha in sorted(ref_hashes.items()):
+                        if rel_posix.startswith("modules/") and not (cns_dir / rel_posix).exists():
+                            continue
+                        repo_sha = file_hashes.get(rel_posix)
+                        if repo_sha != ref_sha:
+                            critical.append(
+                                f"{pkg_label}/{rel_posix} digest in repo {manifest_path.name} does not match official "
+                                f"local reference manifest (~/.eos/trusted/OFFICIAL_MANIFEST.json for v{cns_ver})"
+                            )
+                elif ref_ver and cns_ver and ref_ver != cns_ver:
+                    warnings.append(
+                        f"Repo EOS version ({cns_ver}) differs from global trusted EOS ({ref_ver}); "
+                        f"use `~/.eos/bin/eos --repo <path>` so only your trusted v{ref_ver} code executes."
+                    )
+            except (OSError, json.JSONDecodeError):
+                warnings.append("Could not read local ~/.eos/trusted/OFFICIAL_MANIFEST.json for cross-verification")
+
+        # 4. Optional SSH detached signature verification (CNS_MANIFEST.json.sig + OFFICIAL_SIGNERS)
+        sig_path = cns_dir / MANIFEST_SIG_FILENAME
+        if global_home is not None:
+            gh_base = Path(global_home).expanduser()
+            eff_global_eos_home = (
+                (gh_base / ".eos")
+                if (not (gh_base / ".cns").exists() and (gh_base / ".eos").exists())
+                else (gh_base / ".cns")
+            )
+        else:
+            eff_global_eos_home = global_eos_home()
+        signers_candidates = (
+            [eff_global_eos_home / "trusted" / OFFICIAL_SIGNERS_FILENAME] if include_global else []
+        ) + [
+            cns_dir / OFFICIAL_SIGNERS_FILENAME,
+        ]
+        signers_file = next((p for p in signers_candidates if not p.is_symlink() and p.is_file()), None)
+        if check_signature and sig_path.is_file() and signers_file is not None:
+            proc = subprocess.run(
+                [
+                    "ssh-keygen",
+                    "-Y",
+                    "verify",
+                    "-f",
+                    str(signers_file),
+                    "-I",
+                    OFFICIAL_UPSTREAM_REPO,
+                    "-n",
+                    "eos-manifest",
+                    "-s",
+                    str(sig_path),
+                ],
+                input=manifest_bytes,
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+            if proc.returncode != 0:
+                critical.append("eos/CNS_MANIFEST.json.sig failed SSH cryptographic signature verification")
+
+        return (len(critical) == 0, cns_ver)
+
     any_verified = False
     verified_ver = ""
     had_dir_symlink = False
@@ -949,18 +1181,7 @@ def _verify_eos_manifest_and_files(
             continue
         if not cand_dir.exists():
             continue
-        dir_ok, dir_ver = _verify_single_cns_dir(
-            repo_root,
-            cand_dir,
-            pkg_name,
-            trusted_manifest_path=trusted_manifest_path,
-            include_global=include_global,
-            global_home=global_home,
-            check_signature=check_signature,
-            critical=critical,
-            warnings=warnings,
-            os_junk=os_junk,
-        )
+        dir_ok, dir_ver = _verify_single_cns_dir(cand_dir, pkg_name)
         if dir_ok:
             any_verified = True
         if dir_ver and not verified_ver:
@@ -968,251 +1189,6 @@ def _verify_eos_manifest_and_files(
     if had_dir_symlink:
         return (False, verified_ver)
     return (any_verified and len(critical) == 0, verified_ver)
-
-
-def _verify_single_cns_dir(
-    repo_root: Path,
-    cns_dir: Path,
-    pkg_label: str,
-    *,
-    trusted_manifest_path: Path | None,
-    include_global: bool = True,
-    global_home: Path | None = None,
-    check_signature: bool,
-    critical: list[str],
-    warnings: list[str],
-    os_junk: list[str] | None = None,
-) -> tuple[bool, str]:
-    manifest_path = cns_dir / MANIFEST_FILENAME
-    if not manifest_path.exists() and (cns_dir / "EOS_MANIFEST.json").exists():
-        manifest_path = cns_dir / "EOS_MANIFEST.json"
-    if trusted_manifest_path is not None:
-        eff_trusted: Path | None = Path(trusted_manifest_path)
-    elif include_global:
-        if global_home is not None:
-            gh_base = Path(global_home).expanduser()
-            mg_trusted = gh_base / ".cns" / "trusted" / "OFFICIAL_MANIFEST.json"
-            eos_trusted = gh_base / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json"
-            eff_trusted = mg_trusted if (mg_trusted.exists() or not eos_trusted.exists()) else eos_trusted
-        else:
-            eff_trusted = trusted_manifest_default_path()
-    else:
-        eff_trusted = None
-    if not manifest_path.is_file():
-        # Fail-closed against manifest-deletion attacks: check ALL symlinks FIRST
-        # (including __pycache__ symlinks). Only skip the missing-manifest warning
-        # when the directory contains strictly non-symlink regular preserved config
-        # files (no subdirs, no __pycache__, no detached .sig/manifest files).
-        disk_entries: list[Path] = []
-        has_symlink = False
-        has_unexpected_entry = False
-        for disk_file in sorted(cns_dir.rglob("*")):
-            if disk_file.is_symlink():
-                has_symlink = True
-                critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
-                continue
-            if "__pycache__" in disk_file.parts:
-                has_unexpected_entry = True
-                continue
-            if disk_file.is_file():
-                disk_entries.append(disk_file)
-            else:
-                has_unexpected_entry = True
-        only_preserved_configs = (
-            not has_symlink
-            and not has_unexpected_entry
-            and bool(disk_entries)
-            and all(
-                (entry.relative_to(cns_dir).as_posix() in PRESERVED_UNHASHED_EOS_FILES)
-                and (entry.relative_to(cns_dir).as_posix() not in _CONFIG_ONLY_DISALLOWED_FILES)
-                for entry in disk_entries
-            )
-        )
-        if only_preserved_configs:
-            return (False, "")
-        warnings.append(f"{pkg_label}/CNS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
-        if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
-            try:
-                ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
-                ref_ver = str(ref_manifest.get("cns_version") or ref_manifest.get("eos_version") or "").strip()
-                ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
-                vendored_ver = ""
-                for ver_fname in ("cns_version.py", "eos_version.py"):
-                    ver_file = cns_dir / ver_fname
-                    if ver_file.is_file() and not ver_file.is_symlink():
-                        m_ver = re.search(
-                            r'(?:CNS_VERSION|EOS_VERSION)\s*=\s*["\']([^"\']+)["\']',
-                            ver_file.read_text(encoding="utf-8", errors="replace"),
-                        )
-                        if m_ver:
-                            vendored_ver = m_ver.group(1).strip()
-                            break
-                if isinstance(ref_hashes, dict) and (not vendored_ver or vendored_ver == ref_ver):
-                    checked_py: list[str] = []
-                    seen_py: set[str] = set()
-                    for core_file in CORE_REQUIRED_EOS_FILES:
-                        if core_file not in seen_py:
-                            seen_py.add(core_file)
-                            checked_py.append(core_file)
-                    for ref_rel in sorted(ref_hashes.keys()):
-                        if isinstance(ref_rel, str) and ref_rel.endswith(".py") and ref_rel not in seen_py:
-                            seen_py.add(ref_rel)
-                            checked_py.append(ref_rel)
-                    for core_file in checked_py:
-                        target = cns_dir / core_file
-                        ref_sha = ref_hashes.get(core_file)
-                        if target.is_file() and not target.is_symlink() and isinstance(ref_sha, str):
-                            actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
-                            if actual_sha != ref_sha:
-                                critical.append(
-                                    f"{pkg_label}/{core_file} SHA-256 differs from official trusted manifest "
-                                    f"(and {pkg_label}/CNS_MANIFEST.json was removed)"
-                                )
-            except (OSError, json.JSONDecodeError):
-                pass
-        return (False, "")
-
-    try:
-        manifest_bytes = manifest_path.read_bytes()
-        manifest = json.loads(manifest_bytes.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        critical.append(f"{pkg_label}/{manifest_path.name} is corrupt or unreadable: {exc}")
-        return (False, "")
-
-    if not isinstance(manifest, dict):
-        critical.append(f"{pkg_label}/{manifest_path.name} must be a JSON object")
-        return (False, "")
-
-    cns_ver = str(manifest.get("cns_version") or manifest.get("eos_version") or "").strip()
-    upstream = str(manifest.get("upstream_repo") or "").strip()
-    allowed_upstreams = (OFFICIAL_UPSTREAM_REPO, LEGACY_UPSTREAM_REPO) if manifest_path.name == "EOS_MANIFEST.json" else (OFFICIAL_UPSTREAM_REPO,)
-    if upstream not in allowed_upstreams:
-        critical.append(
-            f"{pkg_label}/{manifest_path.name} upstream_repo is {upstream!r} (expected official {OFFICIAL_UPSTREAM_REPO!r})"
-        )
-
-    file_hashes = manifest.get("file_sha256")
-    if not isinstance(file_hashes, dict) or not file_hashes:
-        critical.append(f"{pkg_label}/{manifest_path.name} missing non-empty file_sha256 mapping")
-        return (False, cns_ver)
-
-    is_legacy_manifest = manifest_path.name == "EOS_MANIFEST.json"
-    for req_file in CORE_REQUIRED_EOS_FILES:
-        legacy_req = ("eos_" + req_file[len("cns_"):]) if req_file.startswith("cns_") else req_file
-        if req_file not in file_hashes and (not is_legacy_manifest or legacy_req not in file_hashes):
-            critical.append(f"{pkg_label}/{manifest_path.name} omits core security/runtime file {req_file!r}")
-
-    # 1. Verify every declared manifest file on disk
-    for rel_posix, exp_sha in sorted(file_hashes.items()):
-        if not isinstance(rel_posix, str) or not isinstance(exp_sha, str):
-            critical.append(f"{pkg_label}/{manifest_path.name} contains non-string path or hash")
-            continue
-        target = cns_dir / rel_posix
-        if target.is_symlink():
-            critical.append(f"{pkg_label}/{rel_posix} is a symlink (tampered framework file)")
-            continue
-        try:
-            resolved_target = target.resolve()
-            if not resolved_target.is_relative_to(cns_dir.resolve()):
-                critical.append(f"{pkg_label}/{rel_posix} resolves outside {pkg_label}/")
-                continue
-        except OSError:
-            critical.append(f"{pkg_label}/{rel_posix} path could not be resolved")
-            continue
-        if not target.is_file():
-            critical.append(f"{pkg_label}/{rel_posix} is missing from {pkg_label}/")
-            continue
-        actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
-        if actual_sha != exp_sha:
-            critical.append(f"{pkg_label}/{rel_posix} SHA-256 mismatch (vendored EOS file was modified)")
-
-    # 2. Scan cns/eos for unexpected un-manifested executable/code files (e.g. planted .pth or rogue .py)
-    for disk_file in sorted(cns_dir.rglob("*")):
-        if disk_file.is_symlink():
-            critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
-            continue
-        if "__pycache__" in disk_file.parts:
-            continue
-        if not disk_file.is_file():
-            continue
-        rel_in_eos = disk_file.relative_to(cns_dir).as_posix()
-        if rel_in_eos in PRESERVED_UNHASHED_EOS_FILES or rel_in_eos.startswith("footers/"):
-            continue
-        if is_os_junk_filename(disk_file.name):
-            if os_junk is not None:
-                os_junk.append(f"{pkg_label}/{rel_in_eos}")
-            continue
-        if rel_in_eos not in file_hashes:
-            if disk_file.suffix.lower() in EXECUTABLE_CODE_SUFFIXES:
-                critical.append(f"Unexpected un-manifested code file {pkg_label}/{rel_in_eos} inside {pkg_label}/")
-            else:
-                warnings.append(f"Un-manifested file {pkg_label}/{rel_in_eos} present inside {pkg_label}/")
-
-    # 3. Cross-verify against out-of-repo ~/.cns/trusted/OFFICIAL_MANIFEST.json (or ~/.eos/...) when available!
-    if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
-        try:
-            ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
-            ref_ver = str(ref_manifest.get("cns_version") or ref_manifest.get("eos_version") or "").strip()
-            ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
-            if isinstance(ref_hashes, dict) and ref_ver == cns_ver:
-                for rel_posix, ref_sha in sorted(ref_hashes.items()):
-                    if rel_posix.startswith("modules/") and not (cns_dir / rel_posix).exists():
-                        continue
-                    repo_sha = file_hashes.get(rel_posix)
-                    if repo_sha != ref_sha:
-                        critical.append(
-                            f"{pkg_label}/{rel_posix} digest in repo {manifest_path.name} does not match official "
-                            f"local reference manifest (~/.eos/trusted/OFFICIAL_MANIFEST.json for v{cns_ver})"
-                        )
-            elif ref_ver and cns_ver and ref_ver != cns_ver:
-                warnings.append(
-                    f"Repo EOS version ({cns_ver}) differs from global trusted EOS ({ref_ver}); "
-                    f"use `~/.eos/bin/eos --repo <path>` so only your trusted v{ref_ver} code executes."
-                )
-        except (OSError, json.JSONDecodeError):
-            warnings.append("Could not read local ~/.eos/trusted/OFFICIAL_MANIFEST.json for cross-verification")
-
-    # 4. Optional SSH detached signature verification (CNS_MANIFEST.json.sig + OFFICIAL_SIGNERS)
-    sig_path = cns_dir / MANIFEST_SIG_FILENAME
-    if global_home is not None:
-        gh_base = Path(global_home).expanduser()
-        eff_global_eos_home = (
-            (gh_base / ".eos")
-            if (not (gh_base / ".cns").exists() and (gh_base / ".eos").exists())
-            else (gh_base / ".cns")
-        )
-    else:
-        eff_global_eos_home = global_eos_home()
-    signers_candidates = (
-        [eff_global_eos_home / "trusted" / OFFICIAL_SIGNERS_FILENAME] if include_global else []
-    ) + [
-        cns_dir / OFFICIAL_SIGNERS_FILENAME,
-    ]
-    signers_file = next((p for p in signers_candidates if not p.is_symlink() and p.is_file()), None)
-    if check_signature and sig_path.is_file() and signers_file is not None:
-        proc = subprocess.run(
-            [
-                "ssh-keygen",
-                "-Y",
-                "verify",
-                "-f",
-                str(signers_file),
-                "-I",
-                OFFICIAL_UPSTREAM_REPO,
-                "-n",
-                "eos-manifest",
-                "-s",
-                str(sig_path),
-            ],
-            input=manifest_bytes,
-            capture_output=True,
-            check=False,
-            timeout=5,
-        )
-        if proc.returncode != 0:
-            critical.append("eos/CNS_MANIFEST.json.sig failed SSH cryptographic signature verification")
-
-    return (len(critical) == 0, cns_ver)
 
 
 _LEAN_IDENT_CHAR_RE = re.compile(r"[A-Za-z0-9_'\u0370-\u03ff\u1f00-\u1fff»]")
