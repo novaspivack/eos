@@ -34,9 +34,10 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -70,6 +71,18 @@ WORKTREE_RELEASE_GATE_DECISIONS: tuple[str, ...] = (
     "block_unmerged_worktree",
 )
 
+WORKTREE_COW_SEED_GATE_DECISIONS: tuple[str, ...] = (
+    "noop_disabled",
+    "deny_untrusted_seed_config",
+    "deny_active_git_op",
+    "deny_unsafe_seed_path",
+    "deny_symlink_escape",
+    "deny_secret_or_env_path",
+    "allow_cow_cloned",
+    "allow_safe_copy_fallback",
+    "deny_cow_unsupported_no_fallback",
+)
+
 WORKTREE_PROVIDERS: tuple[str, ...] = (
     "antigravity",
     "claude-code",
@@ -97,16 +110,65 @@ _FORBIDDEN_ALLOWLIST_PREFIXES: frozenset[str] = frozenset(
         "_cns",
         ".cns-board",
         ".cns-local",
+        ".cns-site",
+        ".cns-chat",
         "_eos",
         ".eos-board",
         ".eos-local",
+        ".eos-site",
+        ".eos-chat",
+        ".ssh",
+        ".aws",
+        ".kube",
+        ".gnupg",
     }
 )
+_COW_SECRET_EXACT_NAMES: frozenset[str] = frozenset(
+    {
+        ".env",
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        ".htpasswd",
+    }
+)
+_COW_SECRET_SUFFIXES: tuple[str, ...] = (".pem", ".key", ".p12")
+_COW_GLOB_CHARS: tuple[str, ...] = ("*", "?", "[", "]")
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _HEX_OID_RE = re.compile(r"^[0-9a-fA-F]{40,64}$")
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _GOOD_GPG_RE = re.compile(r"(?m)^\[GNUPG:\]\s*(?:GOODSIG|VALIDSIG)\b")
 _BAD_GPG_RE = re.compile(r"(?m)^\[GNUPG:\]\s*(?:BADSIG|ERRSIG|REVKEYSIG|EXPKEYSIG|EXPSIG|NO_PUBKEY)\b")
+
+
+def evaluate_worktree_cow_seed_gate(
+    cow_opted_in: bool,
+    repo_trusted_or_local_seed: bool,
+    paths_lexical_safe: bool,
+    no_symlink_escape: bool,
+    no_secret_or_env_match: bool,
+    no_active_git_op: bool,
+    cow_copy_succeeded: bool,
+    allow_safe_copy_fallback: bool,
+) -> dict[str, Any]:
+    """Pure 256-state finite gate for worktree copy-on-write seeding (Lean 4 decidable)."""
+    if not bool(cow_opted_in):
+        return {"decision": "noop_disabled", "allow": False}
+    if not bool(repo_trusted_or_local_seed):
+        return {"decision": "deny_untrusted_seed_config", "allow": False}
+    if not bool(no_active_git_op):
+        return {"decision": "deny_active_git_op", "allow": False}
+    if not bool(paths_lexical_safe):
+        return {"decision": "deny_unsafe_seed_path", "allow": False}
+    if not bool(no_symlink_escape):
+        return {"decision": "deny_symlink_escape", "allow": False}
+    if not bool(no_secret_or_env_match):
+        return {"decision": "deny_secret_or_env_path", "allow": False}
+    if bool(cow_copy_succeeded):
+        return {"decision": "allow_cow_cloned", "allow": True}
+    if bool(allow_safe_copy_fallback):
+        return {"decision": "allow_safe_copy_fallback", "allow": True}
+    return {"decision": "deny_cow_unsupported_no_fallback", "allow": False}
 
 
 def evaluate_worktree_release_gate(
@@ -328,8 +390,11 @@ def _detect_active_git_op_in_dir(git_dir: Path | None) -> str | None:
     if git_dir is None or not git_dir.is_dir():
         return None
     for marker in _ACTIVE_GIT_OP_MARKERS:
-        if (git_dir / marker).exists():
+        try:
+            os.lstat(git_dir / marker)
             return marker
+        except OSError:
+            continue
     return None
 
 
@@ -1252,6 +1317,24 @@ def _validate_safe_id_token(value: str, label: str) -> str:
     return clean
 
 
+def _is_secret_or_env_relpath(rel_path: str, *, include_env_variants: bool = True) -> bool:
+    """Return True if any path segment matches secret, credential, key, or internal CNS/Git dirs."""
+    norm = str(rel_path or "").strip().replace("\\", "/")
+    if not norm:
+        return False
+    parts = [p.lower() for p in norm.split("/") if p]
+    for seg in parts:
+        if seg in _FORBIDDEN_ALLOWLIST_PREFIXES or seg in _COW_SECRET_EXACT_NAMES:
+            if not include_env_variants and seg == ".env":
+                continue
+            return True
+        if include_env_variants and seg.startswith(".env."):
+            return True
+        if seg.endswith(_COW_SECRET_SUFFIXES):
+            return True
+    return False
+
+
 def _validate_allowlist_entry(raw_entry: str) -> str:
     if _has_control_chars(raw_entry):
         raise WorktreeError(f"Allowlist entry contains control characters: {raw_entry!r}")
@@ -1268,8 +1351,10 @@ def _validate_allowlist_entry(raw_entry: str) -> str:
     parts = [p for p in norm.split("/") if p]
     if not parts or any(p in ("..", ".") for p in parts):
         raise WorktreeError(f"Allowlist entry contains forbidden path traversal: {raw_entry!r}")
-    if parts[0] in _FORBIDDEN_ALLOWLIST_PREFIXES or ".git" in parts:
-        raise WorktreeError(f"Allowlist entry targets forbidden EOS/Git internal path: {raw_entry!r}")
+    if any(p.lower() in _FORBIDDEN_ALLOWLIST_PREFIXES for p in parts) or _is_secret_or_env_relpath(
+        norm, include_env_variants=False
+    ):
+        raise WorktreeError(f"Allowlist entry targets forbidden CNS/Git/secret path: {raw_entry!r}")
     return "/".join(parts)
 
 
@@ -1361,13 +1446,28 @@ def sync_worktree_env_allowlist(
         elif src.is_dir():
             copied_any = False
             skipped_any = False
-            for dirpath, _dirnames, filenames in os.walk(src, followlinks=False):
+            for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
                 dp = Path(dirpath)
+                dirnames[:] = [
+                    d
+                    for d in dirnames
+                    if not (dp / d).is_symlink()
+                    and not _is_secret_or_env_relpath(
+                        (dp / d).relative_to(primary).as_posix(),
+                        include_env_variants=True,
+                    )
+                ]
                 rel_sub = dp.relative_to(src)
                 dst_dir = dst / rel_sub
                 dst_dir.mkdir(parents=True, exist_ok=True)
                 for fname in filenames:
                     src_file = dp / fname
+                    if _is_secret_or_env_relpath(
+                        src_file.relative_to(primary).as_posix(),
+                        include_env_variants=True,
+                    ):
+                        skipped_any = True
+                        continue
                     dst_file = dst_dir / fname
                     if dst_file.exists() or dst_file.is_symlink():
                         skipped_any = True
@@ -1385,6 +1485,518 @@ def sync_worktree_env_allowlist(
     return {"present": True, "copied": copied, "skipped": skipped}
 
 
+def _validate_cow_seed_lexical_path(raw_entry: Any) -> str:
+    """Validate lexical safety of a single ``seed_paths`` entry before any filesystem access."""
+    if not isinstance(raw_entry, str):
+        raise WorktreeError(f"COW seed path must be a string (got {type(raw_entry).__name__})")
+    if _has_control_chars(raw_entry):
+        raise WorktreeError(f"COW seed path contains control characters: {raw_entry!r}")
+    stripped = raw_entry.strip()
+    if not stripped:
+        raise WorktreeError("COW seed path must not be empty")
+    if stripped.startswith("-"):
+        raise WorktreeError(f"COW seed path must not start with '-': {raw_entry!r}")
+    norm = stripped.replace("\\", "/")
+    if norm.startswith("/") or norm.startswith("~") or _WINDOWS_DRIVE_RE.match(norm):
+        raise WorktreeError(f"COW seed path must be repo-relative (got {raw_entry!r})")
+    if any(ch in norm for ch in _COW_GLOB_CHARS):
+        raise WorktreeError(f"COW seed path must not contain glob wildcards: {raw_entry!r}")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    norm = norm.rstrip("/")
+    if not norm or norm == ".":
+        raise WorktreeError(f"COW seed path must name a concrete subpath (got {raw_entry!r})")
+    if norm.startswith("-"):
+        raise WorktreeError(f"COW seed path must not start with '-': {raw_entry!r}")
+    parts = [p for p in norm.split("/") if p]
+    if not parts or any(p in ("..", ".") for p in parts):
+        raise WorktreeError(f"COW seed path contains forbidden traversal: {raw_entry!r}")
+    return "/".join(parts)
+
+
+def _cow_copy_regular_file(
+    src_file: Path,
+    dst_file: Path,
+    *,
+    allow_fallback: bool,
+) -> tuple[str, bool]:
+    """Copy a single regular file using OS COW clone, falling back to ``shutil.copy2`` if allowed."""
+    cmd = (
+        ["cp", "-c", "--", str(src_file), str(dst_file)]
+        if sys.platform == "darwin"
+        else ["cp", "--reflink=auto", "--", str(src_file), str(dst_file)]
+    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+            timeout=30.0,
+        )
+        if proc.returncode == 0:
+            return ("cow", True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if allow_fallback:
+        shutil.copy2(src_file, dst_file, follow_symlinks=False)
+        return ("fallback", True)
+    return ("failed", False)
+
+
+def seed_worktree_cow(
+    src_root: Path | str,
+    dst_worktree: Path | str,
+    seed_paths: Sequence[str] | None,
+    *,
+    clone_mode: str = "standard",
+    repo_trusted: bool = True,
+    allow_fallback: bool = True,
+) -> dict[str, Any]:
+    """Safely seed non-secret directories/files into a linked worktree via OS copy-on-write.
+
+    100% no-op unless ``clone_mode == "cow"`` and ``seed_paths`` is non-empty.
+    """
+    eff_mode = str(clone_mode or "standard").strip().lower() or "standard"
+    raw_entries = list(seed_paths) if seed_paths is not None else []
+    if eff_mode != "cow" or not raw_entries:
+        gate = evaluate_worktree_cow_seed_gate(
+            cow_opted_in=False,
+            repo_trusted_or_local_seed=bool(repo_trusted),
+            paths_lexical_safe=True,
+            no_symlink_escape=True,
+            no_secret_or_env_match=True,
+            no_active_git_op=True,
+            cow_copy_succeeded=False,
+            allow_safe_copy_fallback=bool(allow_fallback),
+        )
+        return {
+            "ok": True,
+            "decision": gate["decision"],
+            "allow": gate["allow"],
+            "clone_mode": eff_mode,
+            "seeded": [],
+            "skipped": [],
+            "blocked_secrets": [],
+            "cow_files": 0,
+            "fallback_files": 0,
+            "active_git_op": None,
+        }
+
+    if not bool(repo_trusted):
+        gate = evaluate_worktree_cow_seed_gate(
+            cow_opted_in=True,
+            repo_trusted_or_local_seed=False,
+            paths_lexical_safe=True,
+            no_symlink_escape=True,
+            no_secret_or_env_match=True,
+            no_active_git_op=True,
+            cow_copy_succeeded=False,
+            allow_safe_copy_fallback=bool(allow_fallback),
+        )
+        return {
+            "ok": False,
+            "decision": gate["decision"],
+            "allow": gate["allow"],
+            "clone_mode": eff_mode,
+            "error": "Refusing COW seed from untrusted repository configuration",
+            "seeded": [],
+            "skipped": [],
+            "blocked_secrets": [],
+            "cow_files": 0,
+            "fallback_files": 0,
+            "active_git_op": None,
+        }
+
+    src_base = Path(src_root).expanduser()
+    dst_base = Path(dst_worktree).expanduser()
+    for candidate_dir in (src_base, dst_base):
+        if candidate_dir.is_dir():
+            gdir, _ = _fast_resolve_worktree_git_dirs(candidate_dir)
+            active_op = _detect_active_git_op_in_dir(gdir)
+            if active_op is not None:
+                gate = evaluate_worktree_cow_seed_gate(
+                    cow_opted_in=True,
+                    repo_trusted_or_local_seed=True,
+                    paths_lexical_safe=True,
+                    no_symlink_escape=True,
+                    no_secret_or_env_match=True,
+                    no_active_git_op=False,
+                    cow_copy_succeeded=False,
+                    allow_safe_copy_fallback=bool(allow_fallback),
+                )
+                return {
+                    "ok": False,
+                    "decision": gate["decision"],
+                    "allow": gate["allow"],
+                    "clone_mode": eff_mode,
+                    "error": f"Active Git operation in progress ({active_op}); COW seed refused",
+                    "seeded": [],
+                    "skipped": [],
+                    "blocked_secrets": [],
+                    "cow_files": 0,
+                    "fallback_files": 0,
+                    "active_git_op": active_op,
+                }
+
+    normalized_entries: list[str] = []
+    seen: set[str] = set()
+    for raw_item in raw_entries:
+        try:
+            rel = _validate_cow_seed_lexical_path(raw_item)
+        except WorktreeError as exc:
+            gate = evaluate_worktree_cow_seed_gate(
+                cow_opted_in=True,
+                repo_trusted_or_local_seed=True,
+                paths_lexical_safe=False,
+                no_symlink_escape=True,
+                no_secret_or_env_match=True,
+                no_active_git_op=True,
+                cow_copy_succeeded=False,
+                allow_safe_copy_fallback=bool(allow_fallback),
+            )
+            return {
+                "ok": False,
+                "decision": gate["decision"],
+                "allow": gate["allow"],
+                "clone_mode": eff_mode,
+                "error": str(exc),
+                "seeded": [],
+                "skipped": [],
+                "blocked_secrets": [],
+                "cow_files": 0,
+                "fallback_files": 0,
+                "active_git_op": None,
+            }
+        if rel not in seen:
+            seen.add(rel)
+            normalized_entries.append(rel)
+
+    if src_base.is_symlink() or dst_base.is_symlink() or not src_base.is_dir() or not dst_base.is_dir():
+        gate = evaluate_worktree_cow_seed_gate(
+            cow_opted_in=True,
+            repo_trusted_or_local_seed=True,
+            paths_lexical_safe=True,
+            no_symlink_escape=False,
+            no_secret_or_env_match=True,
+            no_active_git_op=True,
+            cow_copy_succeeded=False,
+            allow_safe_copy_fallback=bool(allow_fallback),
+        )
+        return {
+            "ok": False,
+            "decision": gate["decision"],
+            "allow": gate["allow"],
+            "clone_mode": eff_mode,
+            "error": "Source or destination worktree is missing or symlinked",
+            "seeded": [],
+            "skipped": [],
+            "blocked_secrets": [],
+            "cow_files": 0,
+            "fallback_files": 0,
+            "active_git_op": None,
+        }
+
+    resolved_src_root = _realpath_path(src_base)
+    resolved_dst_root = _realpath_path(dst_base)
+
+    # Check symlink escapes across all declared path prefixes before touching anything.
+    entry_pairs: list[tuple[str, Path, Path]] = []
+    for rel in normalized_entries:
+        parts = rel.split("/")
+        cur_src = src_base
+        cur_dst = dst_base
+        for part in parts:
+            cur_src = cur_src / part
+            cur_dst = cur_dst / part
+            if cur_src.is_symlink() or cur_dst.is_symlink():
+                gate = evaluate_worktree_cow_seed_gate(
+                    cow_opted_in=True,
+                    repo_trusted_or_local_seed=True,
+                    paths_lexical_safe=True,
+                    no_symlink_escape=False,
+                    no_secret_or_env_match=True,
+                    no_active_git_op=True,
+                    cow_copy_succeeded=False,
+                    allow_safe_copy_fallback=bool(allow_fallback),
+                )
+                return {
+                    "ok": False,
+                    "decision": gate["decision"],
+                    "allow": gate["allow"],
+                    "clone_mode": eff_mode,
+                    "error": f"Refusing symlink component in COW seed path {rel!r}",
+                    "seeded": [],
+                    "skipped": [],
+                    "blocked_secrets": [],
+                    "cow_files": 0,
+                    "fallback_files": 0,
+                    "active_git_op": None,
+                }
+        if cur_src.exists() and not _realpath_path(cur_src).is_relative_to(resolved_src_root):
+            gate = evaluate_worktree_cow_seed_gate(
+                cow_opted_in=True,
+                repo_trusted_or_local_seed=True,
+                paths_lexical_safe=True,
+                no_symlink_escape=False,
+                no_secret_or_env_match=True,
+                no_active_git_op=True,
+                cow_copy_succeeded=False,
+                allow_safe_copy_fallback=bool(allow_fallback),
+            )
+            return {
+                "ok": False,
+                "decision": gate["decision"],
+                "allow": gate["allow"],
+                "clone_mode": eff_mode,
+                "error": f"COW seed source {rel!r} escapes {resolved_src_root}",
+                "seeded": [],
+                "skipped": [],
+                "blocked_secrets": [],
+                "cow_files": 0,
+                "fallback_files": 0,
+                "active_git_op": None,
+            }
+        if cur_dst.exists() and not _realpath_path(cur_dst).is_relative_to(resolved_dst_root):
+            gate = evaluate_worktree_cow_seed_gate(
+                cow_opted_in=True,
+                repo_trusted_or_local_seed=True,
+                paths_lexical_safe=True,
+                no_symlink_escape=False,
+                no_secret_or_env_match=True,
+                no_active_git_op=True,
+                cow_copy_succeeded=False,
+                allow_safe_copy_fallback=bool(allow_fallback),
+            )
+            return {
+                "ok": False,
+                "decision": gate["decision"],
+                "allow": gate["allow"],
+                "clone_mode": eff_mode,
+                "error": f"COW seed destination {rel!r} escapes {resolved_dst_root}",
+                "seeded": [],
+                "skipped": [],
+                "blocked_secrets": [],
+                "cow_files": 0,
+                "fallback_files": 0,
+                "active_git_op": None,
+            }
+        entry_pairs.append((rel, cur_src, cur_dst))
+
+    # Reject declared entries targeting secret/env/internal paths.
+    for rel, _src, _dst in entry_pairs:
+        if _is_secret_or_env_relpath(rel, include_env_variants=True):
+            gate = evaluate_worktree_cow_seed_gate(
+                cow_opted_in=True,
+                repo_trusted_or_local_seed=True,
+                paths_lexical_safe=True,
+                no_symlink_escape=True,
+                no_secret_or_env_match=False,
+                no_active_git_op=True,
+                cow_copy_succeeded=False,
+                allow_safe_copy_fallback=bool(allow_fallback),
+            )
+            return {
+                "ok": False,
+                "decision": gate["decision"],
+                "allow": gate["allow"],
+                "clone_mode": eff_mode,
+                "error": f"Refusing secret or internal path in COW seed_from: {rel!r}",
+                "seeded": [],
+                "skipped": [],
+                "blocked_secrets": [rel],
+                "cow_files": 0,
+                "fallback_files": 0,
+                "active_git_op": None,
+            }
+
+    seeded: list[str] = []
+    skipped: list[dict[str, str]] = []
+    blocked_secrets: list[str] = []
+    cow_files = 0
+    fallback_files = 0
+
+    for rel, src_entry, dst_entry in entry_pairs:
+        try:
+            st_entry = os.lstat(src_entry)
+        except OSError:
+            skipped.append({"entry": rel, "reason": "missing"})
+            continue
+
+        if stat.S_ISLNK(st_entry.st_mode):
+            skipped.append({"entry": rel, "reason": "symlink"})
+            continue
+
+        if stat.S_ISREG(st_entry.st_mode):
+            if dst_entry.exists() or dst_entry.is_symlink():
+                skipped.append({"entry": rel, "reason": "exists"})
+                continue
+            dst_entry.parent.mkdir(parents=True, exist_ok=True)
+            mode_used, ok_copy = _cow_copy_regular_file(
+                src_entry, dst_entry, allow_fallback=bool(allow_fallback)
+            )
+            if not ok_copy:
+                gate = evaluate_worktree_cow_seed_gate(
+                    cow_opted_in=True,
+                    repo_trusted_or_local_seed=True,
+                    paths_lexical_safe=True,
+                    no_symlink_escape=True,
+                    no_secret_or_env_match=True,
+                    no_active_git_op=True,
+                    cow_copy_succeeded=False,
+                    allow_safe_copy_fallback=False,
+                )
+                return {
+                    "ok": False,
+                    "decision": gate["decision"],
+                    "allow": gate["allow"],
+                    "clone_mode": eff_mode,
+                    "error": f"COW copy failed for {rel!r} with fallback disabled",
+                    "seeded": seeded,
+                    "skipped": skipped,
+                    "blocked_secrets": blocked_secrets,
+                    "cow_files": cow_files,
+                    "fallback_files": fallback_files,
+                    "active_git_op": None,
+                }
+            if mode_used == "cow":
+                cow_files += 1
+            else:
+                fallback_files += 1
+            seeded.append(rel)
+            continue
+
+        if not stat.S_ISDIR(st_entry.st_mode):
+            skipped.append({"entry": rel, "reason": "non_regular"})
+            continue
+
+        copied_any = False
+        skipped_any = False
+        for dirpath, dirnames, filenames in os.walk(src_entry, followlinks=False):
+            dp = Path(dirpath)
+            if dp.is_symlink() or not _realpath_path(dp).is_relative_to(resolved_src_root):
+                dirnames[:] = []
+                continue
+
+            kept_dirs: list[str] = []
+            for dname in dirnames:
+                dpath = dp / dname
+                sub_rel = dpath.relative_to(src_base).as_posix()
+                if dpath.is_symlink():
+                    skipped.append({"entry": sub_rel, "reason": "symlink"})
+                    skipped_any = True
+                    continue
+                if _is_secret_or_env_relpath(sub_rel, include_env_variants=True):
+                    skipped.append({"entry": sub_rel, "reason": "secret_or_env_blocked"})
+                    blocked_secrets.append(sub_rel)
+                    skipped_any = True
+                    continue
+                kept_dirs.append(dname)
+            dirnames[:] = kept_dirs
+
+            rel_sub = dp.relative_to(src_entry)
+            dst_dir = dst_entry / rel_sub
+            if dst_dir.is_symlink():
+                continue
+            dst_dir.mkdir(parents=True, exist_ok=True)
+
+            for fname in filenames:
+                src_file = dp / fname
+                file_rel = src_file.relative_to(src_base).as_posix()
+                try:
+                    fst = os.lstat(src_file)
+                except OSError:
+                    skipped.append({"entry": file_rel, "reason": "missing"})
+                    skipped_any = True
+                    continue
+                if stat.S_ISLNK(fst.st_mode):
+                    skipped.append({"entry": file_rel, "reason": "symlink"})
+                    skipped_any = True
+                    continue
+                if not stat.S_ISREG(fst.st_mode):
+                    skipped.append({"entry": file_rel, "reason": "non_regular"})
+                    skipped_any = True
+                    continue
+                if _is_secret_or_env_relpath(file_rel, include_env_variants=True):
+                    skipped.append({"entry": file_rel, "reason": "secret_or_env_blocked"})
+                    blocked_secrets.append(file_rel)
+                    skipped_any = True
+                    continue
+                if not _realpath_path(src_file).is_relative_to(resolved_src_root):
+                    skipped.append({"entry": file_rel, "reason": "symlink_escape"})
+                    skipped_any = True
+                    continue
+
+                dst_file = dst_dir / fname
+                if dst_file.exists() or dst_file.is_symlink():
+                    skipped.append({"entry": file_rel, "reason": "exists"})
+                    skipped_any = True
+                    continue
+
+                mode_used, ok_copy = _cow_copy_regular_file(
+                    src_file, dst_file, allow_fallback=bool(allow_fallback)
+                )
+                if not ok_copy:
+                    gate = evaluate_worktree_cow_seed_gate(
+                        cow_opted_in=True,
+                        repo_trusted_or_local_seed=True,
+                        paths_lexical_safe=True,
+                        no_symlink_escape=True,
+                        no_secret_or_env_match=True,
+                        no_active_git_op=True,
+                        cow_copy_succeeded=False,
+                        allow_safe_copy_fallback=False,
+                    )
+                    return {
+                        "ok": False,
+                        "decision": gate["decision"],
+                        "allow": gate["allow"],
+                        "clone_mode": eff_mode,
+                        "error": f"COW copy failed for {file_rel!r} with fallback disabled",
+                        "seeded": seeded,
+                        "skipped": skipped,
+                        "blocked_secrets": blocked_secrets,
+                        "cow_files": cow_files,
+                        "fallback_files": fallback_files,
+                        "active_git_op": None,
+                    }
+                if mode_used == "cow":
+                    cow_files += 1
+                else:
+                    fallback_files += 1
+                copied_any = True
+
+        if copied_any:
+            seeded.append(rel)
+        elif skipped_any:
+            skipped.append({"entry": rel, "reason": "no_eligible_files"})
+
+    cow_succeeded = fallback_files == 0
+    gate = evaluate_worktree_cow_seed_gate(
+        cow_opted_in=True,
+        repo_trusted_or_local_seed=True,
+        paths_lexical_safe=True,
+        no_symlink_escape=True,
+        no_secret_or_env_match=True,
+        no_active_git_op=True,
+        cow_copy_succeeded=cow_succeeded,
+        allow_safe_copy_fallback=bool(allow_fallback),
+    )
+    return {
+        "ok": bool(gate["allow"]),
+        "decision": gate["decision"],
+        "allow": gate["allow"],
+        "clone_mode": eff_mode,
+        "seeded": seeded,
+        "skipped": skipped,
+        "blocked_secrets": blocked_secrets,
+        "cow_files": cow_files,
+        "fallback_files": fallback_files,
+        "active_git_op": None,
+    }
+
+
 def spawn_worktree(
     repo_root: Path | str,
     epic_id: str,
@@ -1398,6 +2010,10 @@ def spawn_worktree(
     card_uid: str | None = None,
     parent_branch: str | None = None,
     record_lineage: bool = True,
+    clone_mode: str | None = None,
+    seed_from: Sequence[str] | None = None,
+    repo_trusted: bool = True,
+    allow_cow_fallback: bool = True,
 ) -> dict[str, Any]:
     """Create a sibling worktree ``../<repo>-wt-<epic_slug>-<card_slug>-e<epoch>`` on ``<branch_prefix>/<epic_id>/<card_id>``."""
     primary = resolve_primary_repo_root(repo_root)
@@ -1462,6 +2078,25 @@ def spawn_worktree(
     if sync_allowlist:
         allowlist_res = sync_worktree_env_allowlist(primary, wt_dir)
 
+    eff_clone_mode = (
+        str(clone_mode if clone_mode is not None else cfg.get("clone_mode", "standard")).strip().lower()
+        or "standard"
+    )
+    raw_seed_from = seed_from if seed_from is not None else cfg.get("seed_from")
+    eff_seed_from = (
+        [str(x) for x in raw_seed_from if str(x or "").strip()]
+        if isinstance(raw_seed_from, (list, tuple))
+        else []
+    )
+    cow_seed_res = seed_worktree_cow(
+        primary,
+        wt_dir,
+        eff_seed_from,
+        clone_mode=eff_clone_mode,
+        repo_trusted=repo_trusted,
+        allow_fallback=allow_cow_fallback,
+    )
+
     resolved_wt = _realpath_path(wt_dir)
     eff_card_uid = (
         str(card_uid).strip()
@@ -1497,6 +2132,7 @@ def spawn_worktree(
         "provider": "eos",
         "primary_root": str(primary),
         "allowlist_sync": allowlist_res,
+        "cow_seed": cow_seed_res,
         "forked_from": forked_from,
     }
 
@@ -1515,6 +2151,10 @@ def spawn_chain_worktree(
     sync_allowlist: bool = True,
     parent_branch: str | None = None,
     record_lineage: bool = True,
+    clone_mode: str | None = None,
+    seed_from: Sequence[str] | None = None,
+    repo_trusted: bool = True,
+    allow_cow_fallback: bool = True,
 ) -> dict[str, Any]:
     """Spawn an isolated worktree for a SwarmCNS chain stream using ``branch_prefix="cns-chain"``.
 
@@ -1569,6 +2209,10 @@ def spawn_chain_worktree(
         card_uid=f"chain:{safe_chain}/{safe_stream}",
         parent_branch=eff_parent_branch,
         record_lineage=record_lineage,
+        clone_mode=clone_mode,
+        seed_from=seed_from,
+        repo_trusted=repo_trusted,
+        allow_cow_fallback=allow_cow_fallback,
     )
     res["chain_id"] = safe_chain
     res["stream_id"] = safe_stream

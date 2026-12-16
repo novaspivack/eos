@@ -42,8 +42,10 @@ import math
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -1508,7 +1510,11 @@ def orchestrator_status(
     }
 
 
-def _find_active_card_collisions(epics: list[epic_mod.Epic]) -> list[dict[str, Any]]:
+def _find_active_card_collisions(
+    epics: list[epic_mod.Epic],
+    *,
+    shared_additive_paths: Sequence[str] | None = None,
+) -> list[dict[str, Any]]:
     active_rows: list[dict[str, Any]] = []
     for ep in epics:
         cards, _ = epic_mod.load_cards(ep)
@@ -1542,15 +1548,21 @@ def _find_active_card_collisions(epics: list[epic_mod.Epic]) -> list[dict[str, A
             b = active_rows[j]
             if a["agent"] and b["agent"] and a["agent"] == b["agent"]:
                 continue
-            overlaps = cns_board.find_path_overlaps(a["owns_paths"], b["owns_paths"])
+            classified = cns_board.classify_path_overlaps(
+                a["owns_paths"],
+                b["owns_paths"],
+                shared_additive_paths=shared_additive_paths,
+            )
+            overlaps = classified["hard_overlaps"]
             if overlaps:
-                collisions.append(
-                    {
-                        "card_a": a,
-                        "card_b": b,
-                        "overlapping_paths": overlaps,
-                    }
-                )
+                row: dict[str, Any] = {
+                    "card_a": a,
+                    "card_b": b,
+                    "overlapping_paths": overlaps,
+                }
+                if classified["shared_additive_warnings"]:
+                    row["shared_additive_warnings"] = classified["shared_additive_warnings"]
+                collisions.append(row)
     return collisions
 
 
@@ -3268,6 +3280,344 @@ def _parse_claim_ts(raw: Any) -> float:
     return float("inf")
 
 
+ALLOWED_MERGE_DRIVER_BINARIES: frozenset[str] = frozenset({"mergiraf", "git-merge-file"})
+DISALLOWED_MERGE_DRIVER_BINARIES: frozenset[str] = frozenset(
+    {
+        "sh",
+        "bash",
+        "zsh",
+        "dash",
+        "ksh",
+        "fish",
+        "csh",
+        "tcsh",
+        "cmd",
+        "powershell",
+        "pwsh",
+        "python",
+        "python2",
+        "python3",
+        "node",
+        "nodejs",
+        "deno",
+        "bun",
+        "ruby",
+        "perl",
+        "php",
+        "env",
+        "eval",
+        "exec",
+        "xargs",
+        "sudo",
+        "su",
+        "awk",
+        "sed",
+    }
+)
+
+
+def _has_control_chars_str(val: str) -> bool:
+    return any(ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in val)
+
+
+def _fallback_standard_git_merge(
+    base_file: Path,
+    ours_file: Path,
+    theirs_file: Path,
+    out_file: Path,
+    *,
+    reason: str,
+    timeout_seconds: float,
+    blocked: bool = False,
+    driver_error: str | None = None,
+) -> dict[str, Any]:
+    """Run standard ``git merge-file -p`` 3-way fallback cleanly without shell execution."""
+    cmd = ["git", "merge-file", "-p", str(ours_file), str(base_file), str(theirs_file)]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+            timeout=timeout_seconds,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {
+            "ok": False,
+            "merged": False,
+            "conflicts": False,
+            "fallback": True,
+            "blocked": blocked,
+            "driver": "git-merge-file",
+            "reason": reason,
+            "error": str(exc),
+            "driver_error": driver_error,
+            "output_path": str(out_file),
+        }
+
+    if proc.returncode == 0:
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(proc.stdout, encoding="utf-8")
+        return {
+            "ok": True,
+            "merged": True,
+            "conflicts": False,
+            "fallback": True,
+            "blocked": blocked,
+            "driver": "git-merge-file",
+            "reason": reason,
+            "driver_error": driver_error,
+            "output_path": str(out_file),
+        }
+    if 1 <= proc.returncode <= 127:
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(proc.stdout, encoding="utf-8")
+        return {
+            "ok": False,
+            "merged": False,
+            "conflicts": True,
+            "conflict_count": int(proc.returncode),
+            "fallback": True,
+            "blocked": blocked,
+            "driver": "git-merge-file",
+            "reason": reason,
+            "driver_error": driver_error,
+            "output_path": str(out_file),
+        }
+    return {
+        "ok": False,
+        "merged": False,
+        "conflicts": False,
+        "fallback": True,
+        "blocked": blocked,
+        "driver": "git-merge-file",
+        "reason": reason,
+        "error": (proc.stderr or proc.stdout or f"git merge-file exited {proc.returncode}").strip(),
+        "driver_error": driver_error,
+        "output_path": str(out_file),
+    }
+
+
+def run_merge_driver_hook(
+    base_path: Path | str,
+    ours_path: Path | str,
+    theirs_path: Path | str,
+    output_path: Path | str,
+    *,
+    driver_argv: Sequence[str] | None = None,
+    repo_trusted: bool = False,
+    timeout_seconds: float = 30.0,
+) -> dict[str, Any]:
+    """Execute an optional allowlisted merge-driver ``argv`` directly (``shell=False``) with safe git fallback.
+
+    NEVER uses ``git -c merge.*.driver=`` or shells/interpreters (``sh``, ``bash``,
+    ``zsh``, ``python``, ``node``, ``env``, ``eval``). Falls back cleanly to standard
+    3-way ``git merge-file`` when untrusted, missing, disallowed, or on non-zero exit.
+    """
+    eff_timeout = max(1.0, float(timeout_seconds))
+    base_file = Path(base_path).expanduser()
+    ours_file = Path(ours_path).expanduser()
+    theirs_file = Path(theirs_path).expanduser()
+    out_file = Path(output_path).expanduser()
+
+    for lbl, p in (("base", base_file), ("ours", ours_file), ("theirs", theirs_file)):
+        if p.is_symlink() or not p.is_file():
+            return {
+                "ok": False,
+                "merged": False,
+                "conflicts": False,
+                "fallback": True,
+                "blocked": True,
+                "driver": "none",
+                "reason": f"invalid_{lbl}_path",
+                "output_path": str(out_file),
+            }
+    if out_file.is_symlink():
+        return {
+            "ok": False,
+            "merged": False,
+            "conflicts": False,
+            "fallback": True,
+            "blocked": True,
+            "driver": "none",
+            "reason": "symlinked_output_path",
+            "output_path": str(out_file),
+        }
+
+    if not bool(repo_trusted):
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="untrusted_repo_driver_blocked",
+            timeout_seconds=eff_timeout,
+            blocked=bool(driver_argv),
+        )
+
+    if driver_argv is None:
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="no_driver_configured",
+            timeout_seconds=eff_timeout,
+        )
+
+    if isinstance(driver_argv, (str, bytes)) or not isinstance(driver_argv, Sequence) or len(driver_argv) == 0:
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="invalid_driver_argv",
+            timeout_seconds=eff_timeout,
+            blocked=True,
+        )
+
+    raw_argv: list[str] = []
+    for item in driver_argv:
+        if not isinstance(item, str) or _has_control_chars_str(item):
+            return _fallback_standard_git_merge(
+                base_file,
+                ours_file,
+                theirs_file,
+                out_file,
+                reason="invalid_driver_arg_token",
+                timeout_seconds=eff_timeout,
+                blocked=True,
+            )
+        raw_argv.append(item)
+
+    exe = raw_argv[0].strip()
+    if not exe or any(ch in exe for ch in (";", "&", "|", "`", "$", "(", ")", "<", ">", " ", "\t")):
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="driver_disallowed",
+            timeout_seconds=eff_timeout,
+            blocked=True,
+        )
+
+    exe_name = Path(exe).name.lower()
+    if exe_name.endswith(".exe"):
+        exe_name = exe_name[:-4]
+    if (
+        exe_name in DISALLOWED_MERGE_DRIVER_BINARIES
+        or exe_name.startswith(("python", "node", "sh", "bash", "zsh", "ruby", "perl", "php"))
+        or exe_name not in ALLOWED_MERGE_DRIVER_BINARIES
+    ):
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="driver_disallowed",
+            timeout_seconds=eff_timeout,
+            blocked=True,
+        )
+
+    for tok in raw_argv[1:]:
+        low = tok.strip().lower()
+        if low == "-c" or ("merge." in low and ".driver" in low):
+            return _fallback_standard_git_merge(
+                base_file,
+                ours_file,
+                theirs_file,
+                out_file,
+                reason="driver_disallowed",
+                timeout_seconds=eff_timeout,
+                blocked=True,
+            )
+
+    resolved_exe = (
+        exe
+        if os.path.sep in exe and os.path.isfile(exe) and os.access(exe, os.X_OK)
+        else shutil.which(exe)
+    )
+    if not resolved_exe:
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="driver_missing",
+            timeout_seconds=eff_timeout,
+        )
+
+    has_placeholders = any(
+        ph in tok
+        for tok in raw_argv[1:]
+        for ph in ("{base}", "{ours}", "{theirs}", "{output}", "%O", "%A", "%B", "%P")
+    )
+    cmd = [resolved_exe]
+    for tok in raw_argv[1:]:
+        rep = (
+            tok.replace("{base}", str(base_file))
+            .replace("{ours}", str(ours_file))
+            .replace("{theirs}", str(theirs_file))
+            .replace("{output}", str(out_file))
+            .replace("%O", str(base_file))
+            .replace("%A", str(ours_file))
+            .replace("%B", str(theirs_file))
+            .replace("%P", str(out_file))
+        )
+        cmd.append(rep)
+    if not has_placeholders:
+        cmd.extend([str(base_file), str(ours_file), str(theirs_file), str(out_file)])
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+            timeout=eff_timeout,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _fallback_standard_git_merge(
+            base_file,
+            ours_file,
+            theirs_file,
+            out_file,
+            reason="driver_exec_error",
+            timeout_seconds=eff_timeout,
+            driver_error=str(exc),
+        )
+
+    if proc.returncode == 0:
+        if not out_file.exists() and proc.stdout:
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            out_file.write_text(proc.stdout, encoding="utf-8")
+        return {
+            "ok": True,
+            "merged": True,
+            "conflicts": False,
+            "fallback": False,
+            "blocked": False,
+            "driver": exe_name,
+            "argv": cmd,
+            "returncode": 0,
+            "output_path": str(out_file),
+        }
+
+    detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+    return _fallback_standard_git_merge(
+        base_file,
+        ours_file,
+        theirs_file,
+        out_file,
+        reason="driver_nonzero_exit",
+        timeout_seconds=eff_timeout,
+        driver_error=detail,
+    )
+
+
 def adjudicate_conflict(
     repo_root: Path | str,
     *,
@@ -3278,6 +3628,7 @@ def adjudicate_conflict(
     apply: bool = False,
     by: str = "master-orchestrator",
     master_policy_path: Path | str | None = None,
+    shared_additive_paths: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Deterministically adjudicate overlapping worktree/branch conflicts.
 
@@ -3306,6 +3657,8 @@ def adjudicate_conflict(
 
     resolved_candidates: list[dict[str, Any]] = []
     overlapping_paths: list[str] = []
+    shared_warnings: list[dict[str, Any]] = []
+    eff_shared = cns_board._resolve_repo_shared_additive_paths(root, shared_additive_paths)
 
     if candidates:
         resolved_candidates = [dict(c) for c in candidates]
@@ -3336,8 +3689,40 @@ def adjudicate_conflict(
             )
     else:
         epics = _resolve_target_epics(root, epic)
-        collisions = _find_active_card_collisions(epics)
+        collisions = _find_active_card_collisions(epics, shared_additive_paths=eff_shared)
         if not collisions:
+            if eff_shared:
+                all_active_warnings: list[dict[str, Any]] = []
+                for ep in epics:
+                    cards, _ = epic_mod.load_cards(ep)
+                    in_prog = [
+                        (c, cns_board.normalize_owned_paths(c.lst("owns_paths")))
+                        for c in cards.values()
+                        if not c.error and c.status == "in_progress" and c.lst("owns_paths")
+                    ]
+                    for idx_a in range(len(in_prog)):
+                        for idx_b in range(idx_a + 1, len(in_prog)):
+                            ca, oa = in_prog[idx_a]
+                            cb, ob = in_prog[idx_b]
+                            if (epic_mod.claimed_by(ca) or "") == (epic_mod.claimed_by(cb) or "") and (epic_mod.claimed_by(ca) or ""):
+                                continue
+                            cls_res = cns_board.classify_path_overlaps(oa, ob, shared_additive_paths=eff_shared)
+                            for w in cls_res["shared_additive_warnings"]:
+                                all_active_warnings.append({**w, "card_a": ca.id, "card_b": cb.id})
+                if all_active_warnings:
+                    return {
+                        "ok": True,
+                        "enabled": True,
+                        "status": "shared_additive_allowed",
+                        "repo_root": str(root),
+                        "overlapping_paths": [],
+                        "shared_additive_warnings": all_active_warnings,
+                        "warnings": all_active_warnings,
+                        "winner": None,
+                        "runner_up": None,
+                        "directive": None,
+                        "escalation": None,
+                    }
             return {
                 "ok": True,
                 "enabled": True,
@@ -3351,6 +3736,7 @@ def adjudicate_conflict(
         first = collisions[0]
         resolved_candidates = [first["card_a"], first["card_b"]]
         overlapping_paths = list(first["overlapping_paths"])
+        shared_warnings = list(first.get("shared_additive_warnings") or [])
 
     if len(resolved_candidates) < 2:
         return {
@@ -3367,7 +3753,23 @@ def adjudicate_conflict(
     if not overlapping_paths:
         owns_a = cns_board.normalize_owned_paths(resolved_candidates[0].get("owns_paths"))
         owns_b = cns_board.normalize_owned_paths(resolved_candidates[1].get("owns_paths"))
-        overlapping_paths = cns_board.find_path_overlaps(owns_a, owns_b)
+        classified = cns_board.classify_path_overlaps(owns_a, owns_b, shared_additive_paths=eff_shared)
+        overlapping_paths = list(classified["hard_overlaps"])
+        shared_warnings = list(classified["shared_additive_warnings"])
+        if not overlapping_paths and shared_warnings:
+            return {
+                "ok": True,
+                "enabled": True,
+                "status": "shared_additive_allowed",
+                "repo_root": str(root),
+                "overlapping_paths": [],
+                "shared_additive_warnings": shared_warnings,
+                "warnings": shared_warnings,
+                "winner": None,
+                "runner_up": None,
+                "directive": None,
+                "escalation": None,
+            }
 
     # Detect explicit semantic conflict or mutual dependency cycle
     id_set = {str(c.get("card_id") or "") for c in resolved_candidates if c.get("card_id")}
@@ -3553,6 +3955,7 @@ def adjudicate_conflict(
         "semantic_tie": False,
         "repo_root": str(root),
         "overlapping_paths": overlapping_paths,
+        "shared_additive_warnings": shared_warnings,
         "winner": winner,
         "runner_up": runner_up,
         "directive": directive,
@@ -3671,7 +4074,8 @@ def orchestrator_tick(
     blocked_sentinels = [s for s in sentinels if str(s.get("status") or "").upper() == "BLOCKED"]
 
     epics = _resolve_target_epics(root, epic)
-    collisions = _find_active_card_collisions(epics)
+    eff_shared = cns_board._resolve_repo_shared_additive_paths(root)
+    collisions = _find_active_card_collisions(epics, shared_additive_paths=eff_shared)
 
     stale_claims: list[dict[str, Any]] = []
     pending_inbox_items: list[dict[str, Any]] = []
@@ -4278,6 +4682,7 @@ def orchestrator_tick(
 
 
 __all__ = [
+    "ALLOWED_MERGE_DRIVER_BINARIES",
     "AUTHORITY_LEVELS",
     "AUTHORITY_RANK",
     "CROSS_MODEL_AUDIT_DECISIONS",
@@ -4285,6 +4690,7 @@ __all__ = [
     "DEFAULT_AUTHORITY_MATRIX",
     "DEFAULT_CIRCUIT_BREAKER",
     "DEFAULT_SKEPTIC_CONFIG",
+    "DISALLOWED_MERGE_DRIVER_BINARIES",
     "MODEL_FAMILIES",
     "SKEPTIC_DONE_GATE_DECISIONS_V194",
     "VALID_ORCHESTRATOR_GATE_DECISIONS",
@@ -4309,5 +4715,6 @@ __all__ = [
     "preview_card_skeptic_defects",
     "resolve_model_family",
     "route_escalation",
+    "run_merge_driver_hook",
     "skeptic_audit",
 ]

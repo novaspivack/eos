@@ -24,6 +24,7 @@ Security guarantees:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -605,12 +606,72 @@ def _reclaim_diffs_dir(repo_root: Path | str) -> Path:
     return snap_dir
 
 
+RECLAIM_TRIAGE_STATUSES: tuple[str, ...] = ("pending", "kept", "discarded")
+
+
+def _snapshot_triage_status(path_obj: Path) -> str:
+    """Read a snapshot file's triage status safely; returns ``'pending'`` if missing or v1."""
+    try:
+        raw = path_obj.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError):
+        return "pending"
+    if not isinstance(data, dict):
+        return "pending"
+    triage = data.get("triage")
+    if not isinstance(triage, dict):
+        return "pending"
+    st = str(triage.get("status") or "pending").strip().lower()
+    return st if st in RECLAIM_TRIAGE_STATUSES else "pending"
+
+
+def _default_reclaim_provenance() -> dict[str, Any]:
+    return {
+        "previous_owner": None,
+        "reclaimed_by": None,
+        "reclaim_reason": None,
+        "liveness_status": None,
+        "head_sha": None,
+        "last_verify_passed": None,
+        "last_verify_head": None,
+        "last_agent_status": None,
+        "seconds_since_last_commit": None,
+        "snapshot_sha256": None,
+    }
+
+
+def _default_reclaim_triage() -> dict[str, Any]:
+    return {
+        "status": "pending",
+        "triaged_by": None,
+        "triaged_at": None,
+        "note": "",
+    }
+
+
+def _compute_reclaim_snapshot_sha256(snapshot_record: dict[str, Any]) -> str:
+    canonical_body = {
+        "epic_id": snapshot_record.get("epic_id"),
+        "card_id": snapshot_record.get("card_id"),
+        "claim_epoch": snapshot_record.get("claim_epoch"),
+        "worktree": snapshot_record.get("worktree"),
+        "branch": snapshot_record.get("branch"),
+        "files": snapshot_record.get("files") or [],
+        "diff_text": snapshot_record.get("diff_text") or "",
+    }
+    encoded = json.dumps(canonical_body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def prune_reclaim_diff_snapshots(
     repo_root: Path | str,
     *,
     max_keep: int = DEFAULT_MAX_RECLAIM_SNAPSHOTS,
 ) -> int:
-    """Prune oldest reclaim diff snapshots under ``.eos-local/reclaim-diffs/`` beyond ``max_keep``."""
+    """Prune oldest unpinned reclaim diff snapshots under ``.cns-local/reclaim-diffs/`` beyond ``max_keep``.
+
+    Snapshots marked ``triage.status == "kept"`` are pinned and NEVER auto-pruned.
+    """
     keep = max(0, int(max_keep))
     try:
         snap_dir = _reclaim_diffs_dir(repo_root)
@@ -618,23 +679,28 @@ def prune_reclaim_diff_snapshots(
         return 0
     if not snap_dir.is_dir():
         return 0
-    candidates: list[tuple[int, str, Path]] = []
+    all_count = 0
+    unpinned_candidates: list[tuple[int, str, Path]] = []
     for p in snap_dir.iterdir():
         if not p.is_file() or p.is_symlink() or p.suffix != ".json":
             continue
         resolved = _realpath_path(p)
         if not resolved.is_relative_to(snap_dir):
             continue
+        all_count += 1
+        if _snapshot_triage_status(resolved) == "kept":
+            continue
         try:
             st = resolved.stat()
             mtime_ns = int(st.st_mtime_ns)
         except OSError:
             mtime_ns = 0
-        candidates.append((mtime_ns, resolved.name, resolved))
-    if len(candidates) <= keep:
+        unpinned_candidates.append((mtime_ns, resolved.name, resolved))
+    excess = all_count - keep
+    if excess <= 0 or not unpinned_candidates:
         return 0
-    candidates.sort(key=lambda item: (item[0], item[1]))
-    to_remove = candidates[: len(candidates) - keep]
+    unpinned_candidates.sort(key=lambda item: (item[0], item[1]))
+    to_remove = unpinned_candidates[: min(excess, len(unpinned_candidates))]
     removed = 0
     for _mtime, _name, path_obj in to_remove:
         try:
@@ -653,8 +719,9 @@ def save_reclaim_diff_snapshot(
     claim_epoch: int,
     diff_payload: dict[str, Any],
     max_keep: int = DEFAULT_MAX_RECLAIM_SNAPSHOTS,
+    provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Atomically write a bounded, secret-redacted reclaim diff snapshot under ``.eos-local/reclaim-diffs/``."""
+    """Atomically write a bounded, secret-redacted reclaim diff snapshot (v2) under ``.cns-local/reclaim-diffs/``."""
     safe_epic = _safe_snapshot_token(epic_id, "epic_id")
     safe_card = _safe_snapshot_token(card_id, "card_id")
     epoch_num = max(0, int(claim_epoch or 0))
@@ -714,8 +781,38 @@ def save_reclaim_diff_snapshot(
     total_lines = max(bounded_lines, int(diff_payload.get("total_lines") or bounded_lines))
     truncated = bool(diff_payload.get("truncated")) or text_was_trimmed or (total_files > shown_files)
 
+    raw_prov = dict(provenance) if isinstance(provenance, dict) else {}
+    raw_reason = raw_prov.get("reclaim_reason")
+    clean_reason: str | None = None
+    if raw_reason is not None and str(raw_reason).strip():
+        clean_reason, _ = redact_diff_text(str(raw_reason).strip())
+    raw_sec = raw_prov.get("seconds_since_last_commit")
+    clean_sec: float | int | None = None
+    if raw_sec is not None and not isinstance(raw_sec, bool):
+        try:
+            clean_sec = int(raw_sec) if float(raw_sec).is_integer() else float(raw_sec)
+        except (TypeError, ValueError):
+            clean_sec = None
+    raw_lvp = raw_prov.get("last_verify_passed")
+    clean_lvp = bool(raw_lvp) if raw_lvp is not None else None
+
+    prov_record: dict[str, Any] = {
+        "previous_owner": str(raw_prov.get("previous_owner")).strip() if raw_prov.get("previous_owner") else None,
+        "reclaimed_by": str(raw_prov.get("reclaimed_by")).strip() if raw_prov.get("reclaimed_by") else None,
+        "reclaim_reason": clean_reason,
+        "liveness_status": str(raw_prov.get("liveness_status")).strip() if raw_prov.get("liveness_status") else None,
+        "head_sha": str(raw_prov.get("head_sha")).strip() if raw_prov.get("head_sha") else None,
+        "last_verify_passed": clean_lvp,
+        "last_verify_head": str(raw_prov.get("last_verify_head")).strip() if raw_prov.get("last_verify_head") else None,
+        "last_agent_status": str(raw_prov.get("last_agent_status")).strip() if raw_prov.get("last_agent_status") else None,
+        "seconds_since_last_commit": clean_sec,
+        "snapshot_sha256": None,
+    }
+
+    snapshot_id = snap_path.stem
     snapshot_record: dict[str, Any] = {
-        "version": 1,
+        "version": 2,
+        "snapshot_id": snapshot_id,
         "saved_at": _utc_iso(),
         "ok": bool(diff_payload.get("ok", True)),
         "decision": str(diff_payload.get("decision") or "allow_live_diff"),
@@ -737,7 +834,10 @@ def save_reclaim_diff_snapshot(
         "truncated": truncated,
         "redaction_count": redaction_count,
         "hint_commands": list(diff_payload.get("hint_commands") or []),
+        "provenance": prov_record,
+        "triage": _default_reclaim_triage(),
     }
+    prov_record["snapshot_sha256"] = _compute_reclaim_snapshot_sha256(snapshot_record)
 
     atomic_write_text(
         snap_path,
@@ -750,6 +850,138 @@ def save_reclaim_diff_snapshot(
         "path": str(snap_path),
         "rel_path": snap_path.relative_to(resolved_root).as_posix(),
         "claim_epoch": epoch_num,
+        "snapshot_id": snapshot_id,
+        "snapshot_sha256": prov_record["snapshot_sha256"],
+        "version": 2,
+    }
+
+
+def _resolve_reclaim_snapshot_path(
+    snap_dir: Path,
+    resolved_root: Path,
+    safe_epic: str,
+    safe_card: str,
+    snapshot_id_or_latest: str | int | None = None,
+) -> Path | None:
+    raw = str(snapshot_id_or_latest or "").strip()
+    if not raw or raw.lower() == "latest":
+        prefix = f"{safe_epic}__{safe_card}__epoch"
+        matches: list[tuple[int, int, Path]] = []
+        for p in snap_dir.iterdir():
+            if not p.is_file() or p.is_symlink() or not p.name.startswith(prefix) or not p.name.endswith(".json"):
+                continue
+            m = _EPOCH_RE.search(p.name)
+            ep_val = int(m.group(1)) if m else -1
+            try:
+                mtime_ns = int(p.stat().st_mtime_ns)
+            except OSError:
+                mtime_ns = 0
+            matches.append((ep_val, mtime_ns, _realpath_path(p)))
+        if not matches:
+            return None
+        matches.sort(key=lambda item: (item[0], item[1]))
+        target = matches[-1][2]
+    else:
+        token = raw[:-5] if raw.endswith(".json") else raw
+        safe_tok = _safe_snapshot_token(token, "snapshot_id")
+        if safe_tok.startswith(f"{safe_epic}__{safe_card}__epoch"):
+            cand = snap_dir / f"{safe_tok}.json"
+        elif safe_tok.isdigit():
+            cand = snap_dir / f"{safe_epic}__{safe_card}__epoch{int(safe_tok)}.json"
+        elif safe_tok.startswith("epoch") and safe_tok[5:].isdigit():
+            cand = snap_dir / f"{safe_epic}__{safe_card}__{safe_tok}.json"
+        else:
+            raise ValueError(f"Snapshot ID {snapshot_id_or_latest!r} does not belong to {safe_epic}/{safe_card}")
+        if cand.is_symlink():
+            raise ValueError(f"Refusing symlinked reclaim snapshot path: {cand}")
+        if not cand.is_file():
+            return None
+        target = _realpath_path(cand)
+
+    if not target.is_relative_to(snap_dir) or not target.is_relative_to(resolved_root):
+        raise ValueError(f"Snapshot path escapes reclaim-diffs directory: {target}")
+    return target
+
+
+def set_reclaim_diff_triage(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    snapshot_id_or_latest: str | int | None = "latest",
+    *,
+    status: str,
+    actor: str,
+    note: str = "",
+) -> dict[str, Any]:
+    """Update triage state (``pending`` | ``kept`` | ``discarded``) on a reclaim diff snapshot."""
+    clean_status = str(status or "").strip().lower()
+    if clean_status not in RECLAIM_TRIAGE_STATUSES:
+        raise ValueError(
+            f"Invalid reclaim diff triage status {status!r}; expected one of {', '.join(RECLAIM_TRIAGE_STATUSES)}"
+        )
+    clean_actor = str(actor or "").strip()
+    if not clean_actor or _has_control_chars(clean_actor):
+        raise ValueError("Valid actor is required for reclaim diff triage")
+
+    safe_epic = _safe_snapshot_token(epic_id, "epic_id")
+    safe_card = _safe_snapshot_token(card_id, "card_id")
+    resolved_root = _realpath_path(Path(repo_root).expanduser())
+    snap_dir = _reclaim_diffs_dir(resolved_root)
+    if not snap_dir.is_dir():
+        raise FileNotFoundError(f"No reclaim-diffs directory exists under {resolved_root}")
+
+    target = _resolve_reclaim_snapshot_path(
+        snap_dir,
+        resolved_root,
+        safe_epic,
+        safe_card,
+        snapshot_id_or_latest,
+    )
+    if target is None or not target.is_file():
+        raise FileNotFoundError(
+            f"No reclaim diff snapshot found for {safe_epic}/{safe_card} ({snapshot_id_or_latest!r})"
+        )
+
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Corrupt reclaim diff snapshot {target.name}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid reclaim diff snapshot payload in {target.name}")
+
+    clean_note, _ = redact_diff_text(str(note or "").strip())
+    if len(clean_note) > 2000:
+        clean_note = clean_note[:2000]
+
+    triage_record = {
+        "status": clean_status,
+        "triaged_by": clean_actor,
+        "triaged_at": _utc_iso(),
+        "note": clean_note,
+    }
+    data.setdefault("version", 1)
+    data.setdefault("snapshot_id", target.stem)
+    if not isinstance(data.get("provenance"), dict):
+        prov = _default_reclaim_provenance()
+        prov["snapshot_sha256"] = _compute_reclaim_snapshot_sha256(data)
+        data["provenance"] = prov
+    data["triage"] = triage_record
+
+    atomic_write_text(
+        target,
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        mode=0o600,
+    )
+    return {
+        "ok": True,
+        "snapshot_id": target.stem,
+        "epic_id": safe_epic,
+        "card_id": safe_card,
+        "claim_epoch": data.get("claim_epoch"),
+        "triage": triage_record,
+        "path": str(target),
+        "rel_path": target.relative_to(resolved_root).as_posix(),
     }
 
 
@@ -760,7 +992,7 @@ def load_reclaim_diff_snapshot(
     card_id: str,
     claim_epoch: int | None = None,
 ) -> dict[str, Any] | None:
-    """Load the matching (or latest epoch) reclaim diff snapshot from ``.eos-local/reclaim-diffs/``."""
+    """Load the matching (or latest epoch) reclaim diff snapshot (v1 or v2) from ``.cns-local/reclaim-diffs/``."""
     try:
         safe_epic = _safe_snapshot_token(epic_id, "epic_id")
         safe_card = _safe_snapshot_token(card_id, "card_id")
@@ -805,6 +1037,16 @@ def load_reclaim_diff_snapshot(
         return None
     if not isinstance(data, dict):
         return None
+    data.setdefault("version", 1)
+    data.setdefault("snapshot_id", target.stem)
+    prov = _default_reclaim_provenance()
+    if isinstance(data.get("provenance"), dict):
+        prov.update(data["provenance"])
+    data["provenance"] = prov
+    triage = _default_reclaim_triage()
+    if isinstance(data.get("triage"), dict):
+        triage.update(data["triage"])
+    data["triage"] = triage
     data["source"] = "reclaim_snapshot"
     data["status"] = "reclaim_snapshot"
     data["ok"] = True
@@ -1384,6 +1626,7 @@ __all__ = [
     "MAX_DIFF_LINES",
     "MAX_PER_FILE_DIFF_BYTES",
     "MAX_PER_FILE_DIFF_LINES",
+    "RECLAIM_TRIAGE_STATUSES",
     "REDACTED_SECRET_MARKER",
     "SENSITIVE_FILE_MARKER",
     "SYMLINK_FILE_MARKER",
@@ -1398,4 +1641,5 @@ __all__ = [
     "prune_reclaim_diff_snapshots",
     "redact_diff_text",
     "save_reclaim_diff_snapshot",
+    "set_reclaim_diff_triage",
 ]

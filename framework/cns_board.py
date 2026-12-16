@@ -44,7 +44,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Sequence
 
 import yaml
 
@@ -56,6 +56,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 from _atomic import atomic_write_json, atomic_write_text
 import cns_config
 import cns_security
+import cns_worktree
 try:
     import cns_device
 except ImportError:  # pragma: no cover
@@ -487,13 +488,189 @@ def find_path_overlaps(
     paths_b: list[str],
     *,
     case_insensitive: bool | None = None,
+    shared_additive_paths: Sequence[str] | None = None,
 ) -> list[tuple[str, str]]:
+    if shared_additive_paths:
+        classified = classify_path_overlaps(
+            paths_a,
+            paths_b,
+            case_insensitive=case_insensitive,
+            shared_additive_paths=shared_additive_paths,
+        )
+        return list(classified["hard_overlaps"])
     hits: list[tuple[str, str]] = []
     for a in paths_a:
         for b in paths_b:
             if paths_overlap(a, b, case_insensitive=case_insensitive):
                 hits.append((a, b))
     return hits
+
+
+_FORBIDDEN_SHARED_ADDITIVE_SEGMENTS: frozenset[str] = frozenset(
+    {
+        ".git",
+        "_cns",
+        ".cns-board",
+        ".cns-local",
+        ".cns-site",
+        ".cns-chat",
+        "_eos",
+        ".eos-board",
+        ".eos-local",
+        ".eos-site",
+        ".eos-chat",
+    }
+)
+
+
+def validate_shared_additive_paths(paths: Sequence[str] | None) -> list[str]:
+    """Validate and normalize ``shared_additive_paths`` declarations.
+
+    Forbids broad wildcards (``*``, ``**``), traversal/absolute paths, internal
+    ``.git`` / ``_cns`` / ``_eos`` / ``.cns-local`` / ``.eos-local`` paths,
+    and any path overlapping ``cns_security.DEFAULT_PROTECTED_PATHS``.
+    """
+    if not paths:
+        return []
+    if isinstance(paths, (str, bytes)):
+        raise ValueError("shared_additive_paths must be a list of paths, not a bare string")
+
+    validated: list[str] = []
+    seen: set[str] = set()
+    for raw in paths:
+        if not isinstance(raw, str):
+            raise ValueError(f"shared_additive_paths entry must be a string (got {type(raw).__name__})")
+        if any(ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in raw):
+            raise ValueError(f"shared_additive_paths entry contains control characters: {raw!r}")
+        stripped = raw.strip()
+        if not stripped:
+            raise ValueError("shared_additive_paths entry must not be empty")
+        raw_slash = stripped.replace("\\", "/")
+        if raw_slash.startswith(("/", "~")) or re.match(r"^[A-Za-z]:", raw_slash):
+            raise ValueError(f"shared_additive_paths entry must be repo-relative (got {raw!r})")
+        norm = normalize_owned_path(stripped)
+        if not norm or norm in (".", "*", "**"):
+            raise ValueError(f"Broad wildcard or root path {raw!r} is forbidden in shared_additive_paths")
+        parts = [p for p in norm.split("/") if p]
+        if not parts or any(p in (".", "..") for p in parts):
+            raise ValueError(f"shared_additive_paths entry contains forbidden traversal: {raw!r}")
+        if any(p in ("*", "**") or "*" in p or "?" in p or "[" in p or "]" in p for p in parts):
+            raise ValueError(f"Wildcard pattern {raw!r} is forbidden in shared_additive_paths")
+        if any(p.lower() in _FORBIDDEN_SHARED_ADDITIVE_SEGMENTS for p in parts):
+            raise ValueError(f"Protected internal path {raw!r} is forbidden in shared_additive_paths")
+        for prot in cns_security.DEFAULT_PROTECTED_PATHS:
+            if paths_overlap(norm, prot):
+                raise ValueError(
+                    f"Path {raw!r} overlaps protected path {prot!r} and is forbidden in shared_additive_paths"
+                )
+        if norm not in seen:
+            seen.add(norm)
+            validated.append(norm)
+    return validated
+
+
+def _path_covered_by_shared_additive(
+    path_str: str,
+    shared_additive: Sequence[str],
+    *,
+    case_insensitive: bool | None = None,
+) -> bool:
+    if not shared_additive:
+        return False
+    ci = (sys.platform == "darwin") if case_insensitive is None else bool(case_insensitive)
+    norm_p = normalize_owned_path(path_str)
+    if not norm_p or norm_p in (".", "*", "**") or _has_glob(norm_p):
+        return False
+    p_cmp = norm_p.lower() if ci else norm_p
+    for raw_s in shared_additive:
+        norm_s = normalize_owned_path(raw_s)
+        if not norm_s:
+            continue
+        s_cmp = norm_s.lower() if ci else norm_s
+        if p_cmp == s_cmp or p_cmp.startswith(s_cmp + "/"):
+            return True
+    return False
+
+
+def is_shared_additive_overlap(
+    path_a: str,
+    path_b: str,
+    shared_additive_paths: Sequence[str] | None,
+    *,
+    case_insensitive: bool | None = None,
+) -> bool:
+    """Return True iff ``path_a`` and ``path_b`` overlap and BOTH fall within validated ``shared_additive_paths``."""
+    if not shared_additive_paths:
+        return False
+    validated = validate_shared_additive_paths(shared_additive_paths)
+    if not validated:
+        return False
+    if not paths_overlap(path_a, path_b, case_insensitive=case_insensitive):
+        return False
+    return _path_covered_by_shared_additive(
+        path_a, validated, case_insensitive=case_insensitive
+    ) and _path_covered_by_shared_additive(
+        path_b, validated, case_insensitive=case_insensitive
+    )
+
+
+def classify_path_overlaps(
+    paths_a: Sequence[str] | None,
+    paths_b: Sequence[str] | None,
+    *,
+    shared_additive_paths: Sequence[str] | None = None,
+    case_insensitive: bool | None = None,
+) -> dict[str, Any]:
+    """Classify overlaps between ``paths_a`` and ``paths_b`` into hard conflicts and shared-additive warnings."""
+    norm_a = normalize_owned_paths(list(paths_a or []))
+    norm_b = normalize_owned_paths(list(paths_b or []))
+    validated_shared = validate_shared_additive_paths(shared_additive_paths) if shared_additive_paths else []
+    hard_overlaps: list[tuple[str, str]] = []
+    shared_warnings: list[dict[str, Any]] = []
+    for a in norm_a:
+        for b in norm_b:
+            if not paths_overlap(a, b, case_insensitive=case_insensitive):
+                continue
+            if validated_shared and _path_covered_by_shared_additive(
+                a, validated_shared, case_insensitive=case_insensitive
+            ) and _path_covered_by_shared_additive(
+                b, validated_shared, case_insensitive=case_insensitive
+            ):
+                shared_warnings.append(
+                    {
+                        "type": "shared_additive_overlap",
+                        "path_a": a,
+                        "path_b": b,
+                        "message": f"Concurrent additive overlap permitted on shared_additive_path ({a!r} <-> {b!r}); coordinate merges cleanly.",
+                    }
+                )
+            else:
+                hard_overlaps.append((a, b))
+    return {
+        "hard_overlaps": hard_overlaps,
+        "shared_additive_warnings": shared_warnings,
+    }
+
+
+def _resolve_repo_shared_additive_paths(
+    root: Path,
+    explicit: Sequence[str] | None = None,
+    *,
+    cfg: dict[str, Any] | None = None,
+) -> list[str]:
+    if explicit is not None:
+        return validate_shared_additive_paths(explicit)
+    eff_cfg = cfg if cfg is not None else _load_repo_cfg(root)
+    if not isinstance(eff_cfg, dict):
+        return []
+    raw = eff_cfg.get("shared_additive_paths")
+    if raw is None and isinstance(eff_cfg.get("board"), dict):
+        raw = eff_cfg["board"].get("shared_additive_paths")
+    if raw is None and isinstance(eff_cfg.get("worktree"), dict):
+        raw = eff_cfg["worktree"].get("shared_additive_paths")
+    if not raw:
+        return []
+    return validate_shared_additive_paths(raw)
 
 
 @functools.lru_cache(maxsize=128)
@@ -2217,6 +2394,7 @@ def record_presence(
     verify_not_paused: bool = False,
     verify_path_reservations: bool = False,
     allow_overlap: bool = False,
+    shared_additive_paths: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Upsert an agent session's presence record atomically under ``board_lock``.
 
@@ -2266,6 +2444,7 @@ def record_presence(
             if check_paths and owns_paths:
                 norm_owns = normalize_owned_paths(owns_paths)
                 if norm_owns:
+                    eff_shared = _resolve_repo_shared_additive_paths(root, shared_additive_paths)
                     now = _utc_now()
                     reservations = _load_reservations_unlocked(bdir)
                     for req in norm_owns:
@@ -2277,6 +2456,8 @@ def record_presence(
                                 continue
                             other_path = str(rec.get("resource") or "")
                             if paths_overlap(req, other_path):
+                                if is_shared_additive_overlap(req, other_path, eff_shared):
+                                    continue
                                 raise ReservationConflictError(
                                     f"Path {req!r} overlaps active reservation {k} "
                                     f"(held by {holder}, expires {rec.get('expires_at')})."
@@ -5971,11 +6152,14 @@ def reserve_paths(
     host: str | None = None,
     role: str | None = None,
     transport: BoardTransport | None = None,
+    shared_additive_paths: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Atomically reserve one or more file/directory/glob paths before creating or claiming them.
 
     Refuses with ``ReservationConflictError`` if another active agent already holds an
-    overlapping path reservation OR holds an active claimed card owning an overlapping path.
+    overlapping path reservation OR holds an active claimed card owning an overlapping path,
+    unless both overlapping paths fall within validated ``shared_additive_paths`` (in which
+    case concurrent reservations are permitted with explicit structured warnings).
     """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
@@ -5986,9 +6170,10 @@ def reserve_paths(
     ttl = min(max(1, int(ttl_seconds)), MAX_RESERVATION_TTL_SECONDS)
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
+    cfg = _load_repo_cfg(root)
+    eff_shared = _resolve_repo_shared_additive_paths(root, shared_additive_paths, cfg=cfg)
     eff_user_hint = (user or "").strip()
     if not eff_user_hint:
-        cfg = _load_repo_cfg(root)
         team_cfg = cns_config.load_team_config(cfg)
         if team_cfg["mode"] == "multi_user":
             eff_user_hint = str(cns_config.resolve_local_identity(root, cfg).get("handle") or "").strip()
@@ -6017,8 +6202,20 @@ def reserve_paths(
         ctrl = _load_control_unlocked(bdir, allow_repair=True)
         _raise_if_paused(ctrl, action="reserve paths")
         reservations = _load_reservations_unlocked(bdir)
-        new_keys = [f"path:{req}" for req in norm_paths]
+        new_keys = [
+            (
+                f"path:{req}@{clean_agent}"
+                if (
+                    f"path:{req}" in reservations
+                    and _is_reservation_active(reservations[f"path:{req}"], now)
+                    and str(reservations[f"path:{req}"].get("agent") or "") != clean_agent
+                )
+                else f"path:{req}"
+            )
+            for req in norm_paths
+        ]
         _enforce_user_reservation_cap(reservations, user=eff_user, agent=clean_agent, new_keys=new_keys, now=now)
+        warnings_by_req: dict[str, list[dict[str, Any]]] = {req: [] for req in norm_paths}
         # 1. Check active path reservations held by other agents
         for req in norm_paths:
             for k, rec in reservations.items():
@@ -6029,6 +6226,22 @@ def reserve_paths(
                     continue
                 other_path = str(rec.get("resource") or "")
                 if paths_overlap(req, other_path):
+                    if is_shared_additive_overlap(req, other_path, eff_shared):
+                        warnings_by_req[req].append(
+                            {
+                                "type": "shared_additive_overlap",
+                                "source": "reservation",
+                                "path": req,
+                                "other_path": other_path,
+                                "holder": holder,
+                                "resource": k,
+                                "message": (
+                                    f"Path {req!r} overlaps shared_additive_path reservation {k} "
+                                    f"(held by {holder}); concurrent additive claim allowed."
+                                ),
+                            }
+                        )
+                        continue
                     raise ReservationConflictError(
                         f"Path {req!r} overlaps active reservation {k} (held by {holder}, expires {rec.get('expires_at')}). "
                         f"Coordinate via `epic.py board post --to @{holder}` or wait for release/expiry."
@@ -6042,14 +6255,30 @@ def reserve_paths(
                     continue
                 for owned in owned_paths:
                     if paths_overlap(req, owned):
+                        if is_shared_additive_overlap(req, owned, eff_shared):
+                            warnings_by_req[req].append(
+                                {
+                                    "type": "shared_additive_overlap",
+                                    "source": "card",
+                                    "path": req,
+                                    "other_path": owned,
+                                    "holder": holder,
+                                    "resource": card_ref,
+                                    "message": (
+                                        f"Path {req!r} overlaps shared_additive_path card {card_ref} "
+                                        f"(claimed by {holder}; owns {owned!r}); concurrent additive claim allowed."
+                                    ),
+                                }
+                            )
+                            continue
                         raise ReservationConflictError(
                             f"Path {req!r} overlaps active claimed card {card_ref} (claimed by {holder}; owns {owned!r}). "
                             f"Wait for {card_ref} to release or coordinate via `epic.py board post --to @{holder}`."
                         )
 
         created: list[dict[str, Any]] = []
-        for req in norm_paths:
-            key = f"path:{req}"
+        for req, key in zip(norm_paths, new_keys):
+            req_warnings = warnings_by_req.get(req) or []
             entry: dict[str, Any] = {
                 "key": key,
                 "kind": "path",
@@ -6063,6 +6292,9 @@ def reserve_paths(
                 "created_at": _utc_iso(now),
                 "expires_at": _utc_iso(expires),
             }
+            if req_warnings:
+                entry["shared_additive"] = True
+                entry["shared_additive_warnings"] = req_warnings
             if eff_uid:
                 entry["uid"] = eff_uid
             reservations[key] = entry
@@ -6113,6 +6345,8 @@ def unreserve(
                 cand = f"epic:{int(m_ep.group(1)):03d}"
                 if cand in reservations:
                     actual_key = cand
+            elif clean_agent and f"path:{normalize_owned_path(clean_key)}@{clean_agent}" in reservations:
+                actual_key = f"path:{normalize_owned_path(clean_key)}@{clean_agent}"
             elif f"path:{normalize_owned_path(clean_key)}" in reservations:
                 actual_key = f"path:{normalize_owned_path(clean_key)}"
 
@@ -6195,13 +6429,16 @@ def find_conflicting_path_reservations(
     paths: list[str],
     *,
     exclude_agent: str | None = None,
+    shared_additive_paths: Sequence[str] | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
     """Return ``(requested_path, reservation_dict)`` pairs overlapping active path reservations held by others."""
     norm_paths = normalize_owned_paths(paths)
     if not norm_paths:
         return []
+    root = resolve_primary_repo_root(repo_root)
+    eff_shared = _resolve_repo_shared_additive_paths(root, shared_additive_paths)
     clean_exclude = (exclude_agent or "").strip() or None
-    active = list_reservations(repo_root, include_expired=False)
+    active = list_reservations(root, include_expired=False)
     hits: list[tuple[str, dict[str, Any]]] = []
     for req in norm_paths:
         for res in active:
@@ -6209,7 +6446,10 @@ def find_conflicting_path_reservations(
                 continue
             if clean_exclude and str(res.get("agent") or "") == clean_exclude:
                 continue
-            if paths_overlap(req, str(res.get("resource") or "")):
+            other_res = str(res.get("resource") or "")
+            if paths_overlap(req, other_res):
+                if is_shared_additive_overlap(req, other_res, eff_shared):
+                    continue
                 hits.append((req, res))
     return hits
 
@@ -6827,6 +7067,31 @@ def _match_release_events(
     return matched
 
 
+def detect_active_git_op(worktree_path: Path | str | None) -> str | None:
+    """Detect active Git operations (rebase, merge, cherry-pick, bisect) via O(1) ``os.lstat`` (zero subprocesses)."""
+    if worktree_path is None:
+        return None
+    raw = str(worktree_path).strip()
+    if not raw:
+        return None
+    wt = Path(raw).expanduser()
+    try:
+        if not wt.is_dir():
+            return None
+    except OSError:
+        return None
+    git_dir, _ = cns_worktree._fast_resolve_worktree_git_dirs(wt)
+    if git_dir is None:
+        return None
+    for marker in cns_worktree._ACTIVE_GIT_OP_MARKERS:
+        try:
+            os.lstat(git_dir / marker)
+            return marker
+        except OSError:
+            continue
+    return None
+
+
 def _watch_board_wake_on_message(
     root: Path,
     bdir: Path,
@@ -6842,12 +7107,15 @@ def _watch_board_wake_on_message(
     wake_on_release: bool = False,
     card_id: str | None = None,
     since_event_seq: int | None = None,
+    worktree_path: Path | str | None = None,
+    ignore_git_op: bool = False,
 ) -> tuple[int, dict[str, Any]]:
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
     cursors_path = _cursors_path(bdir)
     events_path = _events_path(bdir)
     presence_path = _presence_path(bdir)
+    eff_wt = worktree_path if worktree_path is not None else root
 
     # Stat BEFORE reading so a concurrent write between stat and read is never
     # masked by recording a post-write stat signature for pre-write contents.
@@ -6866,6 +7134,8 @@ def _watch_board_wake_on_message(
         if since_event_seq is not None
         else max((int(e.get("seq") or 0) for e in events), default=0)
     )
+    active_git_op = None if (not wake_on_release or ignore_git_op) else detect_active_git_op(eff_wt)
+    deferred_by_git_op = bool(active_git_op)
 
     eff_inbox_poll = max(MIN_INBOX_POLL_INTERVAL_SECONDS, float(inbox_poll_interval))
     inbox_work_dir: Path | None = None
@@ -6939,6 +7209,33 @@ def _watch_board_wake_on_message(
             },
         )
 
+    def _check_release_ready() -> tuple[int, dict[str, Any]] | None:
+        if not wake_on_release:
+            return None
+        if since_event_seq is not None:
+            matches = _match_release_events(
+                events,
+                card_id=card_id,
+                epic_id=epic_id,
+                min_seq=baseline_event_seq,
+            )
+            if matches:
+                return _release_wake_payload(matches, ctrl)
+            return None
+        new_matches = _match_release_events(
+            events,
+            card_id=card_id,
+            epic_id=epic_id,
+            min_seq=baseline_event_seq,
+        )
+        if new_matches:
+            return _release_wake_payload(new_matches, ctrl)
+        if card_id:
+            hist_matches = _match_release_events(events, card_id=card_id, epic_id=epic_id, min_seq=0)
+            if hist_matches and not _is_card_actively_claimed_in_presence(presence, card_id, epic_id=epic_id):
+                return _release_wake_payload([hist_matches[-1]], ctrl)
+        return None
+
     if wake_on_message:
         unread = _find_unread_for_wake(
             bdir,
@@ -6952,22 +7249,10 @@ def _watch_board_wake_on_message(
         if unread:
             return _wake_payload(unread, ctrl)
 
-    if wake_on_release:
-        if since_event_seq is not None:
-            initial_rel = _match_release_events(
-                events,
-                card_id=card_id,
-                epic_id=epic_id,
-                min_seq=baseline_event_seq,
-            )
-            if initial_rel:
-                return _release_wake_payload(initial_rel, ctrl)
-        elif card_id:
-            # If the specific watched card already has a release/unblock event and is not
-            # currently held in active presence, wake immediately without sleeping.
-            hist_matches = _match_release_events(events, card_id=card_id, epic_id=epic_id, min_seq=0)
-            if hist_matches and not _is_card_actively_claimed_in_presence(presence, card_id, epic_id=epic_id):
-                return _release_wake_payload([hist_matches[-1]], ctrl)
+    if wake_on_release and active_git_op is None:
+        ready_rel = _check_release_ready()
+        if ready_rel is not None:
+            return ready_rel
 
     deadline = time.monotonic() + eff_timeout
     while True:
@@ -7017,15 +7302,8 @@ def _watch_board_wake_on_message(
                     return _wake_payload(unread, ctrl)
             if wake_on_release and cur_events_sig != last_events_sig:
                 events = _read_events_readonly(events_path)
+                presence = _load_presence_unlocked(bdir)
                 last_events_sig = cur_events_sig
-                rel_matches = _match_release_events(
-                    events,
-                    card_id=card_id,
-                    epic_id=epic_id,
-                    min_seq=baseline_event_seq,
-                )
-                if rel_matches:
-                    return _release_wake_payload(rel_matches, ctrl)
             is_paused = bool(ctrl.get("paused"))
             if not was_paused and is_paused:
                 cur_epoch = int(ctrl.get("pause_epoch") or 0)
@@ -7047,6 +7325,15 @@ def _watch_board_wake_on_message(
                 )
             was_paused = is_paused
 
+        if wake_on_release:
+            active_git_op = None if ignore_git_op else detect_active_git_op(eff_wt)
+            if active_git_op is None:
+                ready_rel = _check_release_ready()
+                if ready_rel is not None:
+                    return ready_rel
+            else:
+                deferred_by_git_op = True
+
         if watch_inbox and inbox_work_dir is not None and time.monotonic() >= next_inbox_check:
             next_inbox_check = time.monotonic() + eff_inbox_poll
             cur_inbox_sig = _stat_inbox_work_dir(inbox_work_dir)
@@ -7059,21 +7346,22 @@ def _watch_board_wake_on_message(
                 baseline_inbox_files = cur_files
 
     cur_epoch = int(ctrl.get("pause_epoch") or 0)
-    return (
-        0,
-        {
-            "status": "TIMEOUT",
-            "event": "TIMEOUT",
-            "exit_code": 0,
-            "agent": clean_agent,
-            "count": 0,
-            "messages": [],
-            "events": [],
-            "paused": bool(ctrl.get("paused")),
-            "pause_epoch": cur_epoch,
-            "control": ctrl,
-        },
-    )
+    timeout_payload: dict[str, Any] = {
+        "status": "TIMEOUT",
+        "event": "TIMEOUT",
+        "exit_code": 0,
+        "agent": clean_agent,
+        "count": 0,
+        "messages": [],
+        "events": [],
+        "paused": bool(ctrl.get("paused")),
+        "pause_epoch": cur_epoch,
+        "control": ctrl,
+    }
+    if wake_on_release:
+        timeout_payload["active_git_op"] = active_git_op
+        timeout_payload["deferred_by_git_op"] = deferred_by_git_op
+    return (0, timeout_payload)
 
 
 def watch_board(
@@ -7090,6 +7378,8 @@ def watch_board(
     wake_on_release: bool = False,
     card_id: str | None = None,
     since_event_seq: int | None = None,
+    worktree_path: Path | str | None = None,
+    ignore_git_op: bool = False,
 ) -> tuple[int, dict[str, Any]]:
     """Stat-gated reactive pause, unread-message, or wake-on-release watch loop (zero subprocesses inside polling loop).
 
@@ -7131,6 +7421,8 @@ def watch_board(
             wake_on_release=eff_wake_rel,
             card_id=card_id,
             since_event_seq=since_event_seq,
+            worktree_path=worktree_path,
+            ignore_git_op=ignore_git_op,
         )
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
