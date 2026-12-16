@@ -14058,6 +14058,26 @@ def build_brief(
             out.extend(["", "## Recommended Methodologies & Sandboxed Skills ($0)", "", meth_footer])
     except Exception:  # noqa: BLE001
         pass
+    try:
+        is_priv_brief = bool(
+            cns_privacy.is_epic_in_private_stream(repo_root, epic.root)
+            or cns_privacy.card_matches_private_policy(
+                visibility=card.opt("visibility"),
+                stream_id=card.opt("stream"),
+                tags=card.lst("tags"),
+                card_meta=card.meta,
+                repo_root=repo_root,
+            )
+        )
+        brief_source_id = cns_config.format_source_id(
+            repo_root,
+            "brief",
+            f"{epic.name}/{card.id}",
+            redact_ref=is_priv_brief,
+        )
+        out.extend(["", f"Source ID: `{brief_source_id}`"])
+    except Exception:  # noqa: BLE001
+        pass
     if not no_recall:
         try:
             import cns_recall as _eos_recall  # noqa: PLC0415
@@ -14094,26 +14114,6 @@ def build_brief(
                 out.extend(["", recall_footer])
         except Exception:  # noqa: BLE001
             pass
-    try:
-        is_priv_brief = bool(
-            cns_privacy.is_epic_in_private_stream(repo_root, epic.root)
-            or cns_privacy.card_matches_private_policy(
-                visibility=card.opt("visibility"),
-                stream_id=card.opt("stream"),
-                tags=card.lst("tags"),
-                card_meta=card.meta,
-                repo_root=repo_root,
-            )
-        )
-        brief_source_id = cns_config.format_source_id(
-            repo_root,
-            "brief",
-            f"{epic.name}/{card.id}",
-            redact_ref=is_priv_brief,
-        )
-        out.extend(["", f"Source ID: `{brief_source_id}`"])
-    except Exception:  # noqa: BLE001
-        pass
     return "\n".join(out)
 
 

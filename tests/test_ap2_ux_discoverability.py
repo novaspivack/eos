@@ -93,12 +93,12 @@ def test_cns_autopilot_plugin_files_frontmatter_budget_and_all_targets_dry_run(t
     inv_mod.check_always_on_context_budget(budget_errors, repo_root=ROOT)
     assert not budget_errors, f"Context/frontmatter budget errors: {budget_errors}"
 
-    # Plugin manifests & READMEs reflect 17 slash commands / 18 skills / 81 cos tools / 83 full tools
+    # Plugin manifests & READMEs reflect 17 slash commands / 18 skills / 83 cos tools / 85 full tools
     ag_readme = (ROOT / "plugins" / "antigravity-swarmcns" / "README.md").read_text(encoding="utf-8")
     assert "/cns-autopilot" in ag_readme
     assert "18" in ag_readme and "17" in ag_readme
     ap_json = json.loads((ROOT / "plugins" / "agent-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert "81" in str(ap_json) and "83" in str(ap_json)
+    assert "83" in str(ap_json) and "85" in str(ap_json)
     ap_readme = (ROOT / "plugins" / "agent-plugin" / "README.md").read_text(encoding="utf-8")
     assert "/cns-autopilot" in ap_readme and "18" in ap_readme and "17" in ap_readme
 

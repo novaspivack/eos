@@ -499,6 +499,7 @@ def test_export_public_progress_allowlist_and_fail_closed_hygiene(tmp_path: Path
     assert set(data.keys()) == {
         "schema_version",
         "generated_at",
+        "source_id",
         "project",
         "velocity",
         "epics",
@@ -507,6 +508,7 @@ def test_export_public_progress_allowlist_and_fail_closed_hygiene(tmp_path: Path
         "lean_sorry_burndown",
         "experiment_leaderboard",
     }
+    assert isinstance(data["source_id"], str) and ":public-export" in data["source_id"]
     assert data["velocity"]["total_cards"] == 2
     assert data["velocity"]["done"] == 1
     assert data["velocity"]["completion_pct"] == 50.0

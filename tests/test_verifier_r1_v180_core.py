@@ -420,6 +420,12 @@ def _init_doc18_repo_with_stale_lock(tmp_path: Path, name: str) -> tuple[Path, P
 def test_p2_5_doc18_handles_unlink_file_not_found_race_and_oserror_cleanly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Isolate from concurrent pytest-xdist git processes on macOS (non-Linux fails closed on any active git pid)
+    monkeypatch.setattr(
+        cns_doctor,
+        "_probe_no_active_git_writer_doc18",
+        lambda *_a, **_kw: (True, "no_active_writer"),
+    )
     # 1. FileNotFoundError race between lstat_3 and os.unlink -> clean benign return, no crash!
     repo_fnf, lock_fnf = _init_doc18_repo_with_stale_lock(tmp_path, "doc18_fnf")
     real_unlink = os.unlink

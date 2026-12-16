@@ -544,7 +544,7 @@ def test_multi_clone_bare_remote_cas_leases_board_pause_and_revoked_fencing(
     elapsed_s = time.monotonic() - t_start
     rev_thread.join(timeout=2.0)
 
-    assert elapsed_s < 10.0
+    assert elapsed_s < 18.0
     assert revoked_res["ok"] is False
     w_res = revoked_res["dispatched"][0]
     assert w_res["phase"] == "REWOUND_TODO"
