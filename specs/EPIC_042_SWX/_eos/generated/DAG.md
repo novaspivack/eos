@@ -4,6 +4,12 @@
 
 ## Ready now (status todo, every dependency done)
 
+### Lane intake
+
+#### Stream (no stream)
+
+- [S1-09](../work/S1-09.md) — Feature request: provenance coverage metric (share of outputs linked to sources)
+
 ### Lane (no lane)
 
 #### Stream (no stream)
@@ -18,6 +24,7 @@
 - [S1-08](../work/S1-08.md) — Elevate cross-model checker discoverability in eos init, doctor, and README
 - [BUG-01](../work/BUG-01.md) — Widen idle_timeout_seconds timing margin in test_watchdog_idle_stdout_stall_and_worktree_mtime_crosscheck for xdist CI load
 - [BUG-02](../work/BUG-02.md) — Relax macOS xdist wall-clock ceiling in test_advanced_test_lab.py (150s -> 240s)
+- [BUG-03](../work/BUG-03.md) — Filter status-only and meta-pending bullets from mechanical follow-on harvester in cns_followon.py
 
 ## In progress
 
@@ -47,6 +54,7 @@ graph TD
     S1_01["S1-01 · Add epic.py find --since/--touched-today and eos today acti…"]:::todo
     S1_02["S1-02 · Hold or flag wake-on-release during in-progress rebase/merg…"]:::todo
     S1_03["S1-03 · Add intent-vs-wreckage provenance block and keep/discard ma…"]:::todo
+    S1_09["S1-09 · Feature request: provenance coverage metric (share of outpu…"]:::todo
   end
   subgraph stage_S2 [S2]
     S1_04["S1-04 · Support post-merge integration re-verification, card reads_…"]:::todo
@@ -58,5 +66,6 @@ graph TD
   subgraph stage_BUG [BUG]
     BUG_01["BUG-01 · Widen idle_timeout_seconds timing margin in test_watchdog_i…"]:::todo
     BUG_02["BUG-02 · Relax macOS xdist wall-clock ceiling in test_advanced_test_…"]:::todo
+    BUG_03["BUG-03 · Filter status-only and meta-pending bullets from mechanical…"]:::todo
   end
 ```
