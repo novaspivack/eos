@@ -785,14 +785,18 @@ def _compute_preflight_receipt(
     target_uids: Sequence[str],
     card_digests: Mapping[str, str],
     hard_codes: Sequence[str],
+    block_on: str = "hard_only",
+    warning_codes: Sequence[str] = (),
 ) -> str:
     payload = {
         "schema": PREFLIGHT_SCHEMA_VERSION,
         "tier": tier,
         "privacy_partition": privacy_partition,
+        "block_on": str(block_on or "hard_only"),
         "target_uids": sorted(set(target_uids)),
         "card_digests": [[k, card_digests[k]] for k in sorted(card_digests)],
         "hard_codes": sorted(set(hard_codes)),
+        "warning_codes": sorted(set(warning_codes)) if str(block_on or "") == "warn_only" else [],
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
@@ -1474,6 +1478,8 @@ def run_preflight_check(
         for uid, c in digest_cards.items()
     }
     hard_codes = sorted({str(b["code"]) for b in hard_blockers})
+    warning_codes = sorted({str(w["code"]) for w in warnings})
+    block_on_warnings = eff_block_on == "warn_only"
 
     live_receipt = _compute_preflight_receipt(
         tier=tier,
@@ -1481,6 +1487,8 @@ def run_preflight_check(
         target_uids=target_uids,
         card_digests=card_digests,
         hard_codes=hard_codes,
+        block_on=eff_block_on,
+        warning_codes=warning_codes,
     )
 
     clean_token = str(receipt_token or "").strip()
@@ -1489,6 +1497,7 @@ def run_preflight_check(
         and _RECEIPT_TOKEN_RE.match(clean_token)
         and hmac.compare_digest(clean_token, live_receipt)
         and not hard_blockers
+        and not (block_on_warnings and warnings)
     )
 
     # 7. Tier 2 Deep checks (only when tier == "deep" and not short-circuited by cached receipt unless forced)
@@ -1689,7 +1698,7 @@ def run_preflight_check(
         "block_on": eff_block_on,
         "privacy_partition": privacy_partition,
         "exclude_private": bool(exclude_private),
-        "receipt": live_receipt,
+        "receipt": live_receipt if gate["allow"] else None,
         "receipt_matched": receipt_matched,
         "recommend_deep": recommend_deep,
         "hard_blockers": hard_blockers,

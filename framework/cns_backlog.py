@@ -1283,7 +1283,7 @@ def validate_epic_promotion_links(
                     if dest_cards is not None and dest_card_id in dest_cards and not dest_cards[dest_card_id].error:
                         dest_card = dest_cards[dest_card_id]
                         dest_pf = dest_card.opt("promoted_from")
-                        if dest_pf and dest_pf != uid:
+                        if dest_pf and dest_pf not in (uid, c.id):
                             errors.append(
                                 f"{c.id}: moved_to {mt!r} conflicts with target card promoted_from {dest_pf!r} "
                                 f"(expected {uid!r}) (error_mismatched_promotion_link)"
@@ -1352,9 +1352,9 @@ def audit_backlog_reconciliation(
             uid = f"{ep.name}/{c.id}"
             rel_path = ep.display(c.path)
 
-            # 1. Check promoted_from backlinks
+            # 1. Check promoted_from backlinks (accept bare INB-YYYYMMDD-NNN Ship-to-Notify intake tokens)
             pf = c.opt("promoted_from")
-            if pf:
+            if pf and not re.match(r"^INB-\d{8}-\d{3,}$", str(pf).strip()):
                 m_pf = eff_moved_re.match(pf)
                 if not m_pf:
                     hard_errors.append({
@@ -1495,7 +1495,7 @@ def audit_backlog_reconciliation(
                             })
                         _dest_ep, dest_card = cards_by_uid[dest_uid]
                         dest_pf = dest_card.opt("promoted_from")
-                        if dest_pf and dest_pf != uid:
+                        if dest_pf and dest_pf not in (uid, c.id):
                             hard_errors.append({
                                 "code": "error_mismatched_promotion_link",
                                 "verdict": "error_mismatched_promotion_link",

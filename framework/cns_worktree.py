@@ -1524,7 +1524,7 @@ def _cow_copy_regular_file(
     cmd = (
         ["cp", "-c", "--", str(src_file), str(dst_file)]
         if sys.platform == "darwin"
-        else ["cp", "--reflink=auto", "--", str(src_file), str(dst_file)]
+        else ["cp", "--reflink=always", "--", str(src_file), str(dst_file)]
     )
     try:
         proc = subprocess.run(
@@ -2012,7 +2012,7 @@ def spawn_worktree(
     record_lineage: bool = True,
     clone_mode: str | None = None,
     seed_from: Sequence[str] | None = None,
-    repo_trusted: bool = True,
+    repo_trusted: bool | None = None,
     allow_cow_fallback: bool = True,
 ) -> dict[str, Any]:
     """Create a sibling worktree ``../<repo>-wt-<epic_slug>-<card_slug>-e<epoch>`` on ``<branch_prefix>/<epic_id>/<card_id>``."""
@@ -2088,12 +2088,24 @@ def spawn_worktree(
         if isinstance(raw_seed_from, (list, tuple))
         else []
     )
+    if repo_trusted is None:
+        if eff_clone_mode == "cow":
+            try:
+                import cns_trust as _cns_trust  # noqa: PLC0415
+
+                eff_repo_trusted = bool(_cns_trust.verify_repo_security(primary).get("ok", False))
+            except Exception:
+                eff_repo_trusted = False
+        else:
+            eff_repo_trusted = True
+    else:
+        eff_repo_trusted = bool(repo_trusted)
     cow_seed_res = seed_worktree_cow(
         primary,
         wt_dir,
         eff_seed_from,
         clone_mode=eff_clone_mode,
-        repo_trusted=repo_trusted,
+        repo_trusted=eff_repo_trusted,
         allow_fallback=allow_cow_fallback,
     )
 
@@ -2153,7 +2165,7 @@ def spawn_chain_worktree(
     record_lineage: bool = True,
     clone_mode: str | None = None,
     seed_from: Sequence[str] | None = None,
-    repo_trusted: bool = True,
+    repo_trusted: bool | None = None,
     allow_cow_fallback: bool = True,
 ) -> dict[str, Any]:
     """Spawn an isolated worktree for a SwarmCNS chain stream using ``branch_prefix="cns-chain"``.

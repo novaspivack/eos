@@ -206,3 +206,24 @@ Passing receipt stamps Reads Files SHA-256.
         epic_mod=epic_mod,
     )
     assert stale_final == []
+
+    # Regression: failed stale --rerun must NOT clobber pinned receipt or card history on disk
+    (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert False\n", encoding="utf-8")
+    (tmp_path / "src" / "contract.py").write_text("SCHEMA_V = 3\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tests/test_ok.py", "src/contract.py"], cwd=str(tmp_path), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "break test"], cwd=str(tmp_path), check=True, capture_output=True)
+
+    prior_receipt_bytes = rec_path.read_bytes()
+    prior_card_text = (ep.work / "S1-01.md").read_text(encoding="utf-8")
+    stale_broken = streams.scan_repo_stale_evidence(
+        tmp_path, strict=True, require_git_head_fresh=True, epic_mod=epic_mod
+    )
+    fail_res = epic_mod.rerun_stale_verifications(
+        tmp_path, stale_broken, max_commands=5, timeout_seconds=60, budget_seconds=120
+    )
+    assert fail_res["ok"] is False
+    assert fail_res["repinned"] == 0
+    assert fail_res["failed"] == 1
+    assert rec_path.read_bytes() == prior_receipt_bytes
+    assert (ep.work / "S1-01.md").read_text(encoding="utf-8") == prior_card_text
+

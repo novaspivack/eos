@@ -248,3 +248,41 @@ def test_run_merge_driver_hook_security_and_git_fallback(
     assert r_nz["fallback"] is True
     assert r_nz["reason"] == "driver_nonzero_exit"
     assert "line1-ours" in out.read_text(encoding="utf-8")
+
+
+def test_claim_card_enforces_hard_overlap_and_warns_on_shared_additive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression: claim_card() must block hard owns_paths overlaps and allow/warn shared_additive_paths."""
+    import epic as epic_mod
+
+    repo = tmp_path / "claim_ov_repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True, capture_output=True)
+    (repo / "cns").mkdir()
+    (repo / "cns" / "cns_repo_config.yaml").write_text(
+        "repo_id: claim-ov\nshared_additive_paths:\n  - src/routes.py\n",
+        encoding="utf-8",
+    )
+    epic_mod.init_epic(repo / "specs" / "EPIC_001_OVL", epic_id="EPIC_001_OVL", title="Overlap Test")
+    ep = epic_mod.Epic(repo / "specs" / "EPIC_001_OVL")
+    for cid, own in (("S1-01", "src/app.py"), ("S1-02", "src/app.py"), ("S1-03", "src/routes.py"), ("S1-04", "src/routes.py")):
+        epic_mod.new_card(ep, cid, title=f"Card {cid}", stage="S1", scope="scope", acceptance="done")
+        cpath = ep.work / f"{cid}.md"
+        txt = cpath.read_text(encoding="utf-8").replace("owns_paths: []", f"owns_paths: [{own}]")
+        cpath.write_text(txt, encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True)
+
+    epic_mod.claim_card(ep, "S1-01", agent="agent-a", owns_paths=["src/app.py"])
+    with pytest.raises(epic_mod.CardClaimedError):
+        epic_mod.claim_card(ep, "S1-02", agent="agent-b", owns_paths=["src/app.py"], ack_precedence="test")
+
+    epic_mod.claim_card(ep, "S1-03", agent="agent-a", owns_paths=["src/routes.py"], ack_precedence="test")
+    epic_mod.claim_card(ep, "S1-04", agent="agent-b", owns_paths=["src/routes.py"], ack_precedence="test")
+    err = capsys.readouterr().err
+    assert "shares additive hub path" in err
+    assert "src/routes.py" in err
+

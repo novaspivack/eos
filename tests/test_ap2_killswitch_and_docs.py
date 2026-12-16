@@ -373,8 +373,8 @@ def test_docs_faq_and_handbooks_counts_and_brand_sync() -> None:
     assert "(`/cns`, `/cns-status`" in faq
     assert "(`/eos`" not in faq
     assert "42/42/2/20/83/85" in faq
-    assert "`84` typed tools" in faq
-    assert "`79` offline tools" in faq
+    assert "`85` typed tools" in faq
+    assert "`80` offline tools" in faq
     assert "examples/advanced-test-lab/run_lab.py" in faq
     assert "--unpause-board" in faq
 
@@ -418,7 +418,7 @@ def test_assistant_knowledge_and_chat_cover_autonomy_levels_test_lab_and_envelop
         "D-20261213-04",
         "examples/advanced-test-lab/",
         "--unpause-board",
-        "`79` offline tools",
+        "`80` offline tools",
     ):
         assert tok in knowledge, f"CNS_ASSISTANT_KNOWLEDGE.md missing {tok!r}"
 

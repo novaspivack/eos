@@ -530,3 +530,32 @@ def test_real_cli_sandbox_status_and_oss_boundary_clean(
     ):
         txt = (ROOT / rel).read_text(encoding="utf-8")
         assert not banned_re.search(txt), f"Forbidden enterprise token in {rel}"
+
+
+def test_validate_devcontainer_attached_short_flags_appport_and_traversal() -> None:
+    """Regression: attached short flags, unprefixed appPort, and ${localWorkspaceFolder}/.. traversal must fail closed."""
+    for cfg, expected_code in (
+        ({"image": "python:3.12-slim", "runArgs": ["-u0"]}, "deny_root_container_user"),
+        ({"image": "python:3.12-slim", "runArgs": ["-v/var/run/docker.sock:/var/run/docker.sock"]}, "deny_socket_or_host_mount"),
+        ({"image": "python:3.12-slim", "runArgs": ["-p0.0.0.0:8080:8080"]}, "deny_non_loopback_port_bind"),
+        ({"image": "python:3.12-slim", "mounts": ["source=${localWorkspaceFolder}/../../etc,target=/mnt,type=bind"]}, "deny_socket_or_host_mount"),
+        ({"image": "python:3.12-slim", "appPort": ["8080:8080"]}, "deny_non_loopback_port_bind"),
+        ({"image": "python:3.12-slim", "appPort": [8080]}, "deny_non_loopback_port_bind"),
+    ):
+        res = cns_sandbox.validate_devcontainer_config(cfg, repo_trusted=True)
+        assert res["ok"] is False, f"Expected denial for {cfg}"
+        codes = set(res.get("violation_codes") or ())
+        assert expected_code in codes, f"Expected {expected_code} in {codes} for {cfg}"
+
+    # Valid space-separated --publish 127.0.0.1:... and loopback appPort must PASS
+    ok_res = cns_sandbox.validate_devcontainer_config(
+        {
+            "image": "python:3.12-slim",
+            "remoteUser": "vscode",
+            "appPort": ["127.0.0.1:8080:8080"],
+            "runArgs": ["--publish", "127.0.0.1:9090:9090"],
+        },
+        repo_trusted=True,
+    )
+    assert ok_res["ok"] is True
+

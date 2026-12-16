@@ -8637,11 +8637,16 @@ def claim_card(
                                 other_owns,
                                 shared_additive_paths=_shared_additive,
                             )
-                            blocking_ov = list(_ov_info.get("blocking_overlaps") or [])
-                            additive_ov = list(_ov_info.get("additive_overlaps") or [])
+                            blocking_ov = list(_ov_info.get("hard_overlaps") or [])
+                            additive_ov = list(_ov_info.get("shared_additive_warnings") or [])
                             if additive_ov:
                                 add_desc = ", ".join(
-                                    a if a == b else f"{a} <-> {b}" for a, b in additive_ov[:5]
+                                    (
+                                        w["path_a"]
+                                        if w.get("path_a") == w.get("path_b")
+                                        else f"{w.get('path_a', '')} <-> {w.get('path_b', '')}"
+                                    )
+                                    for w in additive_ov[:5]
                                 )
                                 print(
                                     f"WARN: {card_id} shares additive hub path(s) with active card {other_id} ({other_holder}): {add_desc}.",
@@ -8680,7 +8685,26 @@ def claim_card(
                                 continue
                             if other_holder == clean_agent:
                                 continue
-                            overlaps = _find_path_overlaps(effective_owns, other_owns)
+                            _xov_info = _eos_board.classify_path_overlaps(
+                                effective_owns,
+                                other_owns,
+                                shared_additive_paths=_shared_additive,
+                            )
+                            x_additive = list(_xov_info.get("shared_additive_warnings") or [])
+                            if x_additive and _sibling_card_is_in_progress(board_root, other_uid):
+                                xadd_desc = ", ".join(
+                                    (
+                                        w["path_a"]
+                                        if w.get("path_a") == w.get("path_b")
+                                        else f"{w.get('path_a', '')} <-> {w.get('path_b', '')}"
+                                    )
+                                    for w in x_additive[:5]
+                                )
+                                print(
+                                    f"WARN: {card_id} shares additive hub path(s) with cross-epic active card {other_uid} ({other_holder}): {xadd_desc}.",
+                                    file=sys.stderr,
+                                )
+                            overlaps = list(_xov_info.get("hard_overlaps") or [])
                             if not overlaps:
                                 continue
                             if not _sibling_card_is_in_progress(board_root, other_uid):
@@ -15819,6 +15843,8 @@ def rerun_stale_verifications(
         assert argv is not None
         rem_budget = max(1, int(eff_budget - (time.monotonic() - started)))
         cmd_timeout = min(eff_timeout, rem_budget)
+        prior_receipt_bytes = receipt_path.read_bytes() if receipt_path.is_file() else None
+        prior_card_text = cpath.read_text(encoding="utf-8") if cpath.is_file() else None
         vres = run_card_verification(
             ep_obj,
             card_id,
@@ -15853,7 +15879,8 @@ def rerun_stale_verifications(
                             if isinstance(c_now.meta.get("evidence_hashes"), dict)
                             else {}
                         )
-                        cur_hashes[rel_rec] = new_sha
+                        hash_key = receipt_ref if receipt_ref in cur_hashes else rel_rec
+                        cur_hashes[hash_key] = new_sha
                         raw_c = cpath.read_text(encoding="utf-8")
                         c_lines = raw_c.split("\n")
                         _fm_c, _b_c, fm_c_end = split_front_matter(raw_c)
@@ -15867,6 +15894,15 @@ def rerun_stale_verifications(
                         atomic_write_text(cpath, "\n".join(c_lines), encoding="utf-8")
         else:
             failed += 1
+            with epic_lock(ep_obj):
+                if prior_receipt_bytes is not None:
+                    atomic_write_text(
+                        receipt_path,
+                        prior_receipt_bytes.decode("utf-8", errors="replace"),
+                        encoding="utf-8",
+                    )
+                if prior_card_text is not None:
+                    atomic_write_text(cpath, prior_card_text, encoding="utf-8")
         results.append({
             "uid": uid,
             "decision": gate["decision"],

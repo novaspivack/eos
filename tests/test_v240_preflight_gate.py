@@ -553,3 +553,32 @@ def test_preflight_tier1_light_under_200ms_on_100_epic_repo(tmp_path: Path) -> N
     assert res["epics_scanned"] == 100
     assert res["cards_evaluated"] == 3
     assert wall_ms < 200.0, f"Tier 1 Light took {wall_ms:.2f}ms on 100-epic repo (budget < 200ms)"
+
+
+def test_preflight_warn_only_denies_receipt_emission_and_cross_policy_replay(tmp_path: Path) -> None:
+    """Regression: warn_only denied run must return receipt=None and reject hard_only receipt replay."""
+    repo = _init_repo(tmp_path, "warn_replay_repo")
+    ep = _write_epic(repo, "specs/EPIC_001_WRN", "EPIC_001_WRN")
+    _write_card(ep, "S1-01", status="todo", owns_paths=["src/a.py"], review_status="draft")
+
+    denied = cns_preflight.run_preflight_check(repo, epics=["EPIC_001_WRN"], block_on="warn_only")
+    assert denied["allow"] is False
+    assert denied["decision"] == "deny_warning_strict"
+    assert denied["exit_code"] == 2
+    assert denied["receipt"] is None
+
+    permissive = cns_preflight.run_preflight_check(repo, epics=["EPIC_001_WRN"], block_on="hard_only")
+    assert permissive["allow"] is True
+    assert permissive["receipt"] is not None
+
+    replayed = cns_preflight.run_preflight_check(
+        repo,
+        epics=["EPIC_001_WRN"],
+        block_on="warn_only",
+        receipt_token=permissive["receipt"],
+    )
+    assert replayed["allow"] is False
+    assert replayed["receipt_matched"] is False
+    assert replayed["decision"] == "deny_warning_strict"
+    assert replayed["receipt"] is None
+

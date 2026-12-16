@@ -293,3 +293,26 @@ def test_allowlist_tightened_prefixes_and_symlink_dir_pruning(tmp_path: Path) ->
     assert res["copied"] == ["cfg"]
     assert (wt / "cfg" / "app.json").is_file()
     assert not (wt / "cfg" / ".env").exists()
+
+
+def test_cow_copy_uses_reflink_always_on_linux_and_spawn_checks_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: Linux CoW uses --reflink=always (honoring allow_fallback=False) and spawn_worktree checks cns_trust."""
+    src = tmp_path / "src.txt"
+    dst = tmp_path / "dst.txt"
+    src.write_text("hello\n", encoding="utf-8")
+
+    seen_cmds: list[list[str]] = []
+
+    def _fake_run(cmd, **kwargs):
+        seen_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 1, "", "Operation not supported")
+
+    monkeypatch.setattr(cns_worktree.sys, "platform", "linux")
+    monkeypatch.setattr(cns_worktree.subprocess, "run", _fake_run)
+    mode, ok = cns_worktree._cow_copy_regular_file(src, dst, allow_fallback=False)
+    assert seen_cmds and "--reflink=always" in seen_cmds[0]
+    assert (mode, ok) == ("failed", False)
+    assert not dst.exists()
+

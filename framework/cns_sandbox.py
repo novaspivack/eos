@@ -1297,6 +1297,9 @@ def _is_unsafe_mount_spec(raw_mount: Any) -> bool:
     low = text.lower()
     if any(tok in low for tok in _QA_UNSAFE_MOUNT_TOKENS):
         return True
+    src_parts = [p for p in src.replace("\\", "/").split("/") if p]
+    if ".." in src_parts:
+        return True
     if "${localworkspacefolder}" in src.lower():
         return False
     low_src = src.lower().rstrip("/")
@@ -1423,7 +1426,13 @@ def validate_devcontainer_config(
             continue
         if "0.0.0.0" in p_str or "::" in p_str or "*" in p_str:
             _fail("port", "deny_non_loopback_port_bind", f"Non-loopback appPort bind forbidden: {p_str!r}")
-        elif ":" in p_str:
+        elif not (p_str.startswith("127.0.0.1:") or p_str.startswith("localhost:")):
+            _fail(
+                "port",
+                "deny_non_loopback_port_bind",
+                f"appPort {p_str!r} must bind explicitly to 127.0.0.1 or localhost.",
+            )
+        else:
             try:
                 _normalize_loopback_port_spec(p_str)
             except ValueError as exc:
@@ -1464,42 +1473,52 @@ def validate_devcontainer_config(
             _fail("port", "deny_non_loopback_port_bind", "runArgs --network=host is forbidden.")
             if low_tok in ("--network", "--net"):
                 idx += 1
-        elif low_tok in ("-u", "--user") or low_tok.startswith("--user="):
-            u_val = tok.split("=", 1)[1] if "=" in tok else next_tok
+        elif low_tok in ("-u", "--user") or low_tok.startswith("--user=") or (
+            tok.startswith("-u") and len(tok) > 2 and not tok.startswith("--")
+        ):
+            if low_tok in ("-u", "--user"):
+                u_val = next_tok
+                idx += 1
+            elif low_tok.startswith("--user="):
+                u_val = tok.split("=", 1)[1]
+            else:
+                u_val = tok[2:]
             u_low = u_val.strip().lower()
             if u_low in ("root", "0") or u_low.startswith("0:"):
                 _fail("user", "deny_root_container_user", f"runArgs root user {u_val!r} is forbidden.")
-            if low_tok in ("-u", "--user"):
+        elif low_tok in ("-v", "--volume", "--mount") or low_tok.startswith(("--volume=", "--mount=")) or (
+            tok.startswith("-v") and len(tok) > 2 and not tok.startswith("--")
+        ):
+            if low_tok in ("-v", "--volume", "--mount"):
+                m_val = next_tok
                 idx += 1
-        elif low_tok in ("-v", "--volume", "--mount") or low_tok.startswith(("--volume=", "--mount=")):
-            m_val = tok.split("=", 1)[1] if "=" in tok else next_tok
+            elif "=" in tok:
+                m_val = tok.split("=", 1)[1]
+            else:
+                m_val = tok[2:]
             if _is_unsafe_mount_spec(m_val):
                 _fail("mount", "deny_socket_or_host_mount", f"Unsafe runArgs mount forbidden: {m_val!r}")
-            if low_tok in ("-v", "--volume", "--mount"):
-                idx += 1
-        elif low_tok in ("-p", "--publish", "-P", "--publish-all") or low_tok.startswith("--publish="):
-            if low_tok in ("-p", "--publish-all"):
-                if low_tok == "--publish-all" or tok == "-P":
-                    _fail("port", "deny_non_loopback_port_bind", "runArgs -P/--publish-all is forbidden.")
-                else:
+        elif (
+            low_tok in ("-p", "--publish", "-P", "--publish-all")
+            or low_tok.startswith("--publish=")
+            or (tok.startswith("-p") and len(tok) > 2 and not tok.startswith("--"))
+        ):
+            if low_tok == "--publish-all" or tok == "-P":
+                _fail("port", "deny_non_loopback_port_bind", "runArgs -P/--publish-all is forbidden.")
+            else:
+                if low_tok in ("-p", "--publish"):
                     p_val = next_tok
                     idx += 1
-                    try:
-                        if not (p_val.startswith("127.0.0.1:") or p_val.startswith("localhost:")):
-                            raise ValueError(f"Port {p_val!r} must bind explicitly to 127.0.0.1")
-                        _normalize_loopback_port_spec(p_val)
-                    except ValueError as exc:
-                        _fail("port", "deny_non_loopback_port_bind", str(exc))
-            elif low_tok.startswith("--publish="):
-                p_val = tok.split("=", 1)[1]
+                elif low_tok.startswith("--publish="):
+                    p_val = tok.split("=", 1)[1]
+                else:
+                    p_val = tok[2:]
                 try:
                     if not (p_val.startswith("127.0.0.1:") or p_val.startswith("localhost:")):
                         raise ValueError(f"Port {p_val!r} must bind explicitly to 127.0.0.1")
                     _normalize_loopback_port_spec(p_val)
                 except ValueError as exc:
                     _fail("port", "deny_non_loopback_port_bind", str(exc))
-            else:
-                _fail("port", "deny_non_loopback_port_bind", "runArgs --publish-all is forbidden.")
         idx += 1
 
     if not repo_trusted:
