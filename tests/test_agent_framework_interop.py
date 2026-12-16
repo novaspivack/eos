@@ -267,6 +267,11 @@ def test_autopilot_worktree_runner_scrubs_env_refuses_primary_and_captures_verif
 ) -> None:
     runner = _load_module("autopilot_worktree_runner_example.py", "swarmcns_ap_runner_test")
     repo = _init_sample_repo(tmp_path, "ap_main")
+    # Create the real linked worktree BEFORE setting fake LD_PRELOAD /
+    # DYLD_INSERT_LIBRARIES in os.environ so non-SIP Homebrew git on macOS
+    # does not SIGABRT trying to load /tmp/evil.dylib.
+    wt = tmp_path / "ap_wt"
+    _git(repo, "worktree", "add", "-b", "cns/s1-01", str(wt))
 
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret")
@@ -300,8 +305,6 @@ def test_autopilot_worktree_runner_scrubs_env_refuses_primary_and_captures_verif
     assert refused["outcome_state"] == "refused"
 
     # Real linked worktree is accepted and captures cns verify JSON
-    wt = tmp_path / "ap_wt"
-    _git(repo, "worktree", "add", "-b", "cns/s1-01", str(wt))
     assert runner.is_isolated_worktree(wt) is True
 
     calls: list[list[str]] = []
@@ -309,6 +312,8 @@ def test_autopilot_worktree_runner_scrubs_env_refuses_primary_and_captures_verif
     def _fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.append(list(argv))
         assert "GITHUB_TOKEN" not in kwargs["env"]
+        assert "LD_PRELOAD" not in kwargs["env"]
+        assert "DYLD_INSERT_LIBRARIES" not in kwargs["env"]
         if len(calls) == 1:
             return subprocess.CompletedProcess(argv, 0, stdout="worker ok\n", stderr="")
         return subprocess.CompletedProcess(
