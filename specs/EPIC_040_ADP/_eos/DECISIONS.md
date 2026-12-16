@@ -20,3 +20,17 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+## D-20261216-01 — Approve Light-vs-Full profile adoption and quiet JIT hints for SwarmCNS v2.4.0
+
+- **date/time (ET):** 2026-12-16 06:46
+- **by:** Project Owner
+- **decision:** Approve shipping `cns init --profile light|full`, reversible `cns upgrade-profile <light|full> [--dry-run|--apply]`, and quiet, dismissible anti-nagging JIT discovery hints (coordinated with `EPIC_042_SWX/S1-08` cross-model discoverability) as part of SwarmCNS `v2.4.0`, keeping `README.md` concise and Light Path zero-tax by default.
+- **verbatim:** Design via an upfront Adversarial Crucible, build, formally verify, visually QA, and ship SwarmCNS v2.4.0 end-to-end ... covering EPIC_040_ADP (4 cards: S1-01..S1-04) — Light-vs-Full adoption (cns init --profile light|full + reversible upgrade) and quiet, dismissible anti-nagging JIT discovery hints coordinated with S1-08.
+- **rationale:** Eliminates onboarding friction and banner stacking while preserving the streamlined v2.2.2 README and zero-ceremony Light Path default.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Wave 0 Adversarial Crucible & v2.4.0 release authorization (specs/EPIC_040_ADP/040_001..040_003).
+

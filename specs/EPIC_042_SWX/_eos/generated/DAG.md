@@ -22,6 +22,8 @@
 - [S1-06](../work/S1-06.md) — Add additive shared hub-file declarations and pluggable merge-driver hook interface
 - [S1-07](../work/S1-07.md) — Tag and weight shared memory & decision entries by author and verification provenance in eos recall
 - [S1-08](../work/S1-08.md) — Elevate cross-model checker discoverability in eos init, doctor, and README
+- [S1-10](../work/S1-10.md) — Ship zero-core-dependency Agent Framework Interop Pack (LangGraph, CrewAI, Google ADK, OpenAI Agents SDK)
+- [S1-11](../work/S1-11.md) — Ship Local Docker/Colima Devcontainer QA Sandbox Harness and Generic Deploy-Preview Receipt Hooks
 - [BUG-01](../work/BUG-01.md) — Widen idle_timeout_seconds timing margin in test_watchdog_idle_stdout_stall_and_worktree_mtime_crosscheck for xdist CI load
 - [BUG-02](../work/BUG-02.md) — Relax macOS xdist wall-clock ceiling in test_advanced_test_lab.py (150s -> 240s)
 - [BUG-03](../work/BUG-03.md) — Filter status-only and meta-pending bullets from mechanical follow-on harvester in cns_followon.py
@@ -62,6 +64,8 @@ graph TD
     S1_06["S1-06 · Add additive shared hub-file declarations and pluggable mer…"]:::todo
     S1_07["S1-07 · Tag and weight shared memory & decision entries by author a…"]:::todo
     S1_08["S1-08 · Elevate cross-model checker discoverability in eos init, do…"]:::todo
+    S1_10["S1-10 · Ship zero-core-dependency Agent Framework Interop Pack (Lan…"]:::todo
+    S1_11["S1-11 · Ship Local Docker/Colima Devcontainer QA Sandbox Harness an…"]:::todo
   end
   subgraph stage_BUG [BUG]
     BUG_01["BUG-01 · Widen idle_timeout_seconds timing margin in test_watchdog_i…"]:::todo
