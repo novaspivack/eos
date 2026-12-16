@@ -1,7 +1,7 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: fb19f935677adb7db28c270322c11576a872260187f9a164adb1b360e6b10f63 -->
+<!-- cns-i18n-source-sha256: 7ece4817023fdff8a2c1f85c55b50dc129751720ecc5a2261903c3a1ed281f1c -->
 
-# Démarrage rapide SwarmCNS™ (2 minutes — `v2.3.2`)
+# Démarrage rapide SwarmCNS™ (2 minutes — `v2.3.3`)
 
 > [!TIP]
 > **🌐 Langues d'accueil (8) :** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 **Français**
@@ -11,7 +11,7 @@
 > **SwarmCNS est le système nerveux agentique.**
 > **Une couche de coordination multiplateforme révolutionnaire pour les agents IA et les essaims.**
 
-**Décuplez les agents de code IA que vous payez déjà en moins de deux minutes — sans serveur cloud, sans base de données et sans clé API obligatoire.** Vos modèles de code et IDE sont les **cerveaux** ; **SwarmCNS (CNS)** les relie dans de simples fichiers Git au sein de votre dépôt, offrant à des agents isolés entre conversations, IDE et machines une mémoire partagée, des réflexes locaux à `0 $`, une coordination sans collision et une homéostasie de sécurité. **Noyau léger par défaut — tous les personas, équipes, workflows composables, panels, portes et routage de modèles sont 100 % sur option (opt-in).** Ce guide s'adresse aussi bien aux personnes qui découvrent SwarmCNS via la démonstration incluse qu'aux ingénieurs qui configurent l'un des workflows de SwarmCNS (voir [CHANGELOG.md](../../CHANGELOG.md#232--2026-12-15) pour les notes de version `v2.3.2`).
+**Décuplez les agents de code IA que vous payez déjà en moins de deux minutes — sans serveur cloud, sans base de données et sans clé API obligatoire.** Vos modèles de code et IDE sont les **cerveaux** ; **SwarmCNS (CNS)** les relie dans de simples fichiers Git au sein de votre dépôt, offrant à des agents isolés entre conversations, IDE et machines une mémoire partagée, des réflexes locaux à `0 $`, une coordination sans collision et une homéostasie de sécurité. **Noyau léger par défaut — tous les personas, équipes, workflows composables, panels, portes et routage de modèles sont 100 % sur option (opt-in).** Ce guide s'adresse aussi bien aux personnes qui découvrent SwarmCNS via la démonstration incluse qu'aux ingénieurs qui configurent l'un des workflows de SwarmCNS (voir [CHANGELOG.md](../../CHANGELOG.md#233--2026-12-16) pour les notes de version `v2.3.3`).
 
 > [!NOTE]
 > La version [anglaise (`QUICKSTART.md`)](../../QUICKSTART.md) fait foi en tant que source canonique ; les améliorations par PR de locuteurs natifs sont les bienvenues.

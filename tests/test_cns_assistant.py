@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.2 capabilities."""
-    assert CNS_VERSION == "2.3.2"
+    """CNS_ASSISTANT_KNOWLEDGE.md stays synchronized with CNS_VERSION and v2.3.3 capabilities."""
+    assert CNS_VERSION == "2.3.3"
     knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**SwarmCNS Version:** `{CNS_VERSION}`",
@@ -46,7 +46,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "72 Lean 4 modules with `630` public theorems",
+        "73 Lean 4 modules with `638` public theorems",
         "AmbientConflictGateMatrix.lean",
         "OpenApiCallGateMatrix.lean",
         "HousekeepActionGateMatrix.lean",
@@ -323,8 +323,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py promote",
         "DOC-01`..`DOC-21",
         "`41` readonly / `41` owner_readonly / `2` inbox_only / `20` core / `82` cos / `84` full",
-        "72 Lean 4",
-        "630",
+        "73 Lean 4",
+        "638",
+        "HebbianSignalGateMatrix.lean",
+        "Utility-Confirmed Hebbian GraphRAG Traversal Hardening",
         "13 TLA+",
         "cns autopilot unquarantine",
         "antigravity-swarm",

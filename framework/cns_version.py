@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-CNS_VERSION = "2.3.2"
+CNS_VERSION = "2.3.3"
 EOS_VERSION = CNS_VERSION
 
 CNS_WHATS_NEW: dict[str, Any] = {
     "version": CNS_VERSION,
-    "headline": "Unified Next-Batch Triage Audit, Reviewed-vs-Draft Working Notes & Dashboard Upgrade Banner",
+    "headline": "Utility-Confirmed Hebbian GraphRAG Traversal Hardening & Lean 4 #73 Signal Gate",
     "highlights": [
-        "Unified cns next triage audit across quarantined intake, follow-ons, closeouts, and ranked ready work.",
-        "Explicit draft vs. reviewed working-note badges and cns recall --reviewed-only filtering.",
-        "Offline dismissible Dashboard What's New banner and Experiments hardware platform filter.",
+        "Stops GraphRAG echo-chamber self-reinforcement: query-time Hebbian boosts now apply only to directly matched anchor-to-anchor co-activations.",
+        "Adds a 15-minute privacy-partitioned recall exposure window confirmed when cards, specs, or decisions are actually opened (CLI, MCP, Dashboard) or cited on release.",
+        "Eliminates internal anchor-only caller noise and formally verifies the 64-state traversal signal gate in Lean 4 (#73, 73 modules / 638 public theorems, 0 sorry).",
     ],
     "release_url": f"https://github.com/swarmcns/swarmcns/releases/tag/v{CNS_VERSION}",
 }

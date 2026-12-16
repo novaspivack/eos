@@ -1,0 +1,25 @@
+EOS Verification Receipt (v2.3.3)
+Card: S3-01
+Epic: EPIC_049_HEB
+Agent: local
+Git HEAD: c8b6bcf8a0defd5f11d536555a00713039f672ed
+Owned Files SHA-256: sha256:b2c15382830bb56373662adf179131fba14b65d085dc2189d6ff3b3df1464dd6
+Auditor Model Family: google_gemini
+Command: /usr/bin/python3 framework/epic.py check-rules --strict
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-16T05:51:14Z
+Finished (UTC): 2026-12-16T05:51:15Z
+Duration (s): 0.481
+Receipt Schema: v2
+Claim Epoch: 0
+Command Argv JSON: ["/usr/bin/python3", "framework/epic.py", "check-rules", "--strict"]
+Parsed Test Summary: 0 error
+Holdout Gate: NONE
+
+--- STDOUT ---
+SwarmCNS Rule-Conflict Linter — scanned 1 rule file(s), 50 epic(s): 0 error(s), 0 warning(s), 0 info
+OK: no rule conflicts or naming-hygiene issues detected.
+
+--- STDERR ---
+

@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: e6e22e98ebbbce9be8f03ca0b67dcd906939f1c34711945c00f896a348c38a80 -->
+<!-- cns-i18n-source-sha256: dc42703877dbded8c64d32a623d93ec71286d0d18c946db708735238558c4410 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -142,7 +142,7 @@ cns ui
 
 | 能力 | SwarmCNS 为你提供什么 | 深入阅读 |
 | :--- | :--- | :--- |
-| **形式化验证与实战测试实验室** | **72 个 Lean 4 模块**（`630` 条公开 / `810` 条总定理，`0 sorry`）、**13 个 TLA+ 模型**（`26` 套配置、`299 万+` 状态）、`<1s` AST 棘轮、`$0` **Autopilot 测试实验室**（`8/8` 套件、`36/36` 检查、`cns sim-lab`）与 **20–50 智能体规模压测**（`0` 双重认领、`0` 损坏、`0` 丢消息、`p95 <= 36ms`）。 | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
+| **形式化验证与实战测试实验室** | **73 个 Lean 4 模块**（`638` 条公开 / `818` 条总定理，`0 sorry`）、**13 个 TLA+ 模型**（`26` 套配置、`299 万+` 状态）、`<1s` AST 棘轮、`$0` **Autopilot 测试实验室**（`8/8` 套件、`36/36` 检查、`cns sim-lab`）与 **20–50 智能体规模压测**（`0` 双重认领、`0` 损坏、`0` 丢消息、`p95 <= 36ms`）。 | [docs/VERIFICATION.md](../../docs/VERIFICATION.md) · [形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
 | **原生 MCP 与 ACP 服务器** | 零依赖 `stdio` 与回环 Streamable-HTTP MCP 服务器，提供 **`84` 个工具与 `6` 个 Lean 4 验证权限档**（默认 `core` `20`、`readonly` `41`、`owner_readonly` `41`、`inbox_only` `2`、`cos` `82`、`full` `84`）、`16` 种客户端预设与 `cns acp serve`。 | [幕僚长 MCP 手册](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [MCP 权限档](../../docs/CLI_REFERENCE.md#least-privilege-mcp-profiles--tool-tiers) |
 | **官方 IDE 插件与安全升级** | 覆盖 **10 大 IDE 生态**与 **6 大插件市场/注册表**的零冲突 **3 层安装**（`17` 条 `/cns*` 斜杠命令、`18` 个技能、`0` 常驻上下文膨胀）与 `<5s` `--upgrade`。 | [docs/INSTALLATION.md](../../docs/INSTALLATION.md) · [IDE 插件手册](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **本地 GraphRAG 召回与检索** | 本地 `0o600` SQLite FTS5 + 2 跳图召回（`cns recall`）与高速索引检索（`cns find`），`<100ms` 懒增量刷新与严格 `PRIV-06` 隐私分区。 | [知识工厂手册](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [召回手册](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
@@ -150,9 +150,10 @@ cns ui
 
 ---
 
-## `v2.3.2` 更新亮点
+## `v2.3.3` 更新亮点
 
-- **统一 Next-Batch 审计、草稿与已审工作笔记及仪表盘升级横幅（`v2.3.2`）：** 运行 `cns next`（或 `cns_next_batch` MCP）即可对隔离进件、快速建卡、未闭环后续任务、收尾项、草稿与就绪工作执行 `$0` 全仓库分诊批次（涵盖 `tier1`/`tier2`/`tier3` Autopilot 策略层级）；通过 `cns new --draft`、`cns review` 与 `cns recall --reviewed-only` 区分未审核的智能体工作笔记；在全部 14 语言仪表盘（`2,634` 条译文键）中展示离线可关闭的精简 **What's New** 升级横幅与 **Experiments** 硬件平台筛选器，并经 `72` 个 Lean 4 模块（`630` 条公开 / `810` 条总定理，`0 sorry`）验证（[`CHANGELOG.md#232--2026-12-15`](../../CHANGELOG.md#232--2026-12-15)）。
+- **实用确认型 Hebbian GraphRAG 遍历加固（`v2.3.3`）：** 以真实共激活与实际使用确认取代仅凭检索的自我强化回音室——查询时仅强化直接命中的锚点间桥接边，未访问邻居暂存于 15 分钟 `PRIV-06` 分区曝光窗口中，仅在实际打开（`cns brief`、MCP `cns_card_read`、仪表盘 `/api/doc`）或释放引用（`cns release --status done`）时确认强化；内部仅锚点辅助调用传入 `reinforce=False`，并以 Lean 4 形式化证明 64 状态信号门控（`73` 个模块 / `638` 条公开 / `818` 条总定理，`0 sorry`）（[`CHANGELOG.md#233--2026-12-16`](../../CHANGELOG.md#233--2026-12-16)）。
+- **统一 Next-Batch 审计、草稿与已审工作笔记及仪表盘升级横幅（`v2.3.2`）：** 运行 `cns next`（或 `cns_next_batch` MCP）即可对隔离进件、快速建卡、未闭环后续任务、收尾项、草稿与就绪工作执行 `$0` 全仓库分诊批次（涵盖 `tier1`/`tier2`/`tier3` Autopilot 策略层级）；通过 `cns new --draft`、`cns review` 与 `cns recall --reviewed-only` 区分未审核的智能体工作笔记；在全部 14 语言仪表盘（`2,634` 条译文键）中展示离线可关闭的 **What's New** 横幅与 **Experiments** 硬件平台筛选器（[`CHANGELOG.md#232--2026-12-15`](../../CHANGELOG.md#232--2026-12-15)）。
 
 - **空闲/已规划与运行中状态区分、机械式后续采集器与移动端优化（`v2.3.1`）：** 将环境会话标记为 `[running:<card>]`、`[editing:<paths>]` 或 `[idle]` 并附带 `(R running, E editing)` 计数；在 CLI、`cns top` 与 14 语言仪表盘中展示史诗派生状态 `execution_state`（`planned | idle | running | blocked | complete`）；通过 `$0` `Stop` 钩子 + `<50ms` `PreInvocation` 增量扫描 + `cns release --followon` 自动采集交互式对话后续事项；并为移动端 `#boardChainsFollowonsPanel` 增加底部悬浮按钮留白（[`CHANGELOG.md#231--2026-12-15`](../../CHANGELOG.md#231--2026-12-15)）。
 - **单编排器后台集群链、持久后续台账与 Hebbian GraphRAG（`v2.3.0`）：** 从单一编排器对话运行声明式多流任务链（`cns chain`），跨对话、14 语言仪表盘与 Autopilot v2 追踪零遗漏 `cns followon` 记录，通过按隐私分区隔离的 Hebbian 学习与 `0.20` 衰减下限强化高频访问的 GraphRAG 路径（`cns recall`），借助 `5` 套垂直蓝图快速启动非工程类仓库，拉取纯本地 `$0` 策略简报（`cns digest --strategy`），并通过 `70` 个 Lean 4 模块 / `13` 个 TLA+ 模型验证（[`CHANGELOG.md#230--2026-12-14`](../../CHANGELOG.md#230--2026-12-14)）。
@@ -204,7 +205,7 @@ cns digest --strategy
 
 SwarmCNS 诞生于跨越 Cursor、Claude Code、Codex 与 Antigravity 编写约 **1500 万行智能体代码**的实战经验，并随后用 SwarmCNS 自身驱动多 IDE Metaswarm 持续迭代本仓库。本项目由 **Nova Spivack** 创建并维护，由以下智能体协同构建：
 
-1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.3.2` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
+1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.3.3` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献与多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build（原 Cursor）** — 跨 IDE 协同测试、工作区集成与 UI 迭代。

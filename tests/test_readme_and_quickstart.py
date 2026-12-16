@@ -314,7 +314,7 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "ReviewStatusGateMatrix.lean",
         "NextBatchPolicyGateMatrix.lean",
         "CnsChainFollowOnLifecycle.tla",
-        "72 Lean 4 modules with `630` public theorems",
+        "73 Lean 4 modules with `638` public theorems",
         "scripts/run_tlc.py",
         "scripts/export_cns_tables_to_lean.py",
         "scripts/check_cns_invariants.py",

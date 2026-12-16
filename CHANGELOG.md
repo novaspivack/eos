@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.3 — 2026-12-16
+
+**SwarmCNS™ (CNS) `v2.3.3` — Utility-Confirmed Hebbian GraphRAG Traversal Hardening (`evaluate_hebbian_signal_gate` Lean 4 `#73` + 15-Minute Privacy-Partitioned Follow-Up Confirmation across CLI, MCP & Live Dashboard).**
+
+Ships **SwarmCNS v2.3.3** (replacing retrieval-only Hebbian bridge reinforcement with genuine utility-confirmed traversals so GraphRAG strengthens paths that actually prove useful instead of reinforcing its own unvisited guesses):
+
+### Added & Improved
+- **Anchor-Only Query-Time Co-Activation & Echo-Chamber Prevention (`framework/cns_recall.py`, `formal/lean/CnsFormal/HebbianSignalGateMatrix.lean` `#73`):**
+  - Adds a pure, finite **64-state traversal signal gate** (`evaluate_hebbian_signal_gate()`) exported directly into Lean 4 (`HebbianSignalGateMatrix.lean`, `#73`, `8` theorems, `0 sorry`, `0 axiom`, bringing the formal suite to **`73` Lean 4 modules / `638` public / `818` total theorems**).
+  - Restricts query-time `query_recall()` reinforcement strictly to **directly matched anchor-to-anchor co-activations** (`lexical_score > 0` or semantic hit on both bridge endpoints), ignoring PPR-expanded bystander bridges so unvisited `neighbor_paths` can no longer self-reinforce.
+  - Passes `reinforce=False` in internal anchor-only helpers (`_suggest_related_card_ids` in `framework/epic.py` and `draft_intake_reply` in `framework/cns_intake.py`) so background lookups that discard bridges never pollute Hebbian weights.
+- **15-Minute Privacy-Partitioned Recall Exposure Window & Real-Use Confirmation (`framework/cns_recall.py`, `framework/epic.py`, `framework/cns_mcp.py`, `framework/cns_site.py`):**
+  - Records unvisited neighbor-bridge exposures in bounded, strictly `PRIV-06`-partitioned SQLite tables (`recall_recent_exposures_public` / `recall_recent_exposures_private`, `15`-minute TTL, `256`-row cap per table) and exposes `confirm_hebbian_followup()` with single-use consumption (so repeated opens cannot inflate hits) and live on-disk retroactive privacy checking.
+  - Confirms pending exposures on real follow-up use across every plane: CLI **`cns brief`** (`followup_open`) and **`cns release --status done`** (`verified_citation` for linked cards, decisions, and specs), MCP **`cns_card_read`** (`followup_open`, clamped via `evaluate_mcp_resource_gate`) and **`cns_release`** (`verified_citation`), and live Dashboard **`GET /api/doc`** (`followup_open` for cards, specs, and decisions, skipping `HEAD` requests and enforcing `?repo=` multi-repo isolation).
+  - Enforces strict `caller_is_private` non-interference so releasing or opening a private item that cites a public node can never mutate `edge_reinforcement_public` or consume `recall_recent_exposures_public`.
+
 ## 2.3.2 — 2026-12-15
 
 **SwarmCNS™ (CNS) `v2.3.2` — Unified Next-Batch Triage Audit (`cns next`), Explicit `draft` vs. `reviewed` Working-Note Provenance (`cns review` + `cns recall --reviewed-only`), Offline Dismissible Dashboard "What's New" Banner, Experiments Hardware Platform Filter & `cns migrate` Rollback Docs.**
