@@ -917,6 +917,16 @@ def _scan_instruction_files(repo_root: Path, critical: list[str], warnings: list
         _scan_text_instruction_traps(rel_str, raw, critical)
 
 
+_CONFIG_ONLY_DISALLOWED_FILES: frozenset[str] = frozenset(
+    {
+        MANIFEST_FILENAME,
+        MANIFEST_SIG_FILENAME,
+        "EOS_MANIFEST.json",
+        "EOS_MANIFEST.json.sig",
+    }
+)
+
+
 def _verify_eos_manifest_and_files(
     repo_root: Path,
     *,
@@ -928,20 +938,51 @@ def _verify_eos_manifest_and_files(
     warnings: list[str],
     os_junk: list[str] | None = None,
 ) -> tuple[bool, str]:
-    cns_dir: Path | None = None
-    pkg_label = "eos"
+    any_verified = False
+    verified_ver = ""
+    had_dir_symlink = False
     for pkg_name in ("cns", "eos"):
         cand_dir = repo_root / pkg_name
         if cand_dir.is_symlink():
+            had_dir_symlink = True
             critical.append(f"{pkg_name}/ directory is a symlink (refused)")
-            return (False, "")
-        if cand_dir.exists():
-            cns_dir = cand_dir
-            pkg_label = pkg_name
-            break
-    if cns_dir is None:
-        return (False, "")
+            continue
+        if not cand_dir.exists():
+            continue
+        dir_ok, dir_ver = _verify_single_cns_dir(
+            repo_root,
+            cand_dir,
+            pkg_name,
+            trusted_manifest_path=trusted_manifest_path,
+            include_global=include_global,
+            global_home=global_home,
+            check_signature=check_signature,
+            critical=critical,
+            warnings=warnings,
+            os_junk=os_junk,
+        )
+        if dir_ok:
+            any_verified = True
+        if dir_ver and not verified_ver:
+            verified_ver = dir_ver
+    if had_dir_symlink:
+        return (False, verified_ver)
+    return (any_verified and len(critical) == 0, verified_ver)
 
+
+def _verify_single_cns_dir(
+    repo_root: Path,
+    cns_dir: Path,
+    pkg_label: str,
+    *,
+    trusted_manifest_path: Path | None,
+    include_global: bool = True,
+    global_home: Path | None = None,
+    check_signature: bool,
+    critical: list[str],
+    warnings: list[str],
+    os_junk: list[str] | None = None,
+) -> tuple[bool, str]:
     manifest_path = cns_dir / MANIFEST_FILENAME
     if not manifest_path.exists() and (cns_dir / "EOS_MANIFEST.json").exists():
         manifest_path = cns_dir / "EOS_MANIFEST.json"
@@ -958,25 +999,32 @@ def _verify_eos_manifest_and_files(
     else:
         eff_trusted = None
     if not manifest_path.is_file():
-        # Fail-closed against manifest-deletion attacks: first check for any symlinks
-        # inside cns/eos. If the directory holds ONLY non-symlink preserved config files
-        # (e.g. cns/upstream_watch.yaml in the SwarmCNS source repo or a global-CLI repo
-        # without vendored runtime files), skip the missing-manifest warning cleanly.
+        # Fail-closed against manifest-deletion attacks: check ALL symlinks FIRST
+        # (including __pycache__ symlinks). Only skip the missing-manifest warning
+        # when the directory contains strictly non-symlink regular preserved config
+        # files (no subdirs, no __pycache__, no detached .sig/manifest files).
         disk_entries: list[Path] = []
         has_symlink = False
+        has_unexpected_entry = False
         for disk_file in sorted(cns_dir.rglob("*")):
-            if "__pycache__" in disk_file.parts:
-                continue
             if disk_file.is_symlink():
                 has_symlink = True
                 critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
-            elif disk_file.is_file():
+                continue
+            if "__pycache__" in disk_file.parts:
+                has_unexpected_entry = True
+                continue
+            if disk_file.is_file():
                 disk_entries.append(disk_file)
+            else:
+                has_unexpected_entry = True
         only_preserved_configs = (
             not has_symlink
+            and not has_unexpected_entry
             and bool(disk_entries)
             and all(
-                entry.relative_to(cns_dir).as_posix() in PRESERVED_UNHASHED_EOS_FILES
+                (entry.relative_to(cns_dir).as_posix() in PRESERVED_UNHASHED_EOS_FILES)
+                and (entry.relative_to(cns_dir).as_posix() not in _CONFIG_ONLY_DISALLOWED_FILES)
                 for entry in disk_entries
             )
         )
@@ -1080,10 +1128,10 @@ def _verify_eos_manifest_and_files(
 
     # 2. Scan cns/eos for unexpected un-manifested executable/code files (e.g. planted .pth or rogue .py)
     for disk_file in sorted(cns_dir.rglob("*")):
-        if "__pycache__" in disk_file.parts:
-            continue
         if disk_file.is_symlink():
             critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
+            continue
+        if "__pycache__" in disk_file.parts:
             continue
         if not disk_file.is_file():
             continue

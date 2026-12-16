@@ -395,3 +395,41 @@ def test_config_only_cns_dir_skips_false_missing_manifest_warning_while_failing_
     sec_rogue = cns_trust.verify_repo_security(cfg_only, check_signature=False, include_global=False)
     assert any("CNS_MANIFEST.json is missing" in w for w in sec_rogue.get("warnings", [])), sec_rogue
 
+    # P1 regression: config-only cns/ MUST NOT shadow a tampered legacy eos/ directory
+    shadow = tmp_path / "shadow_eos"
+    (shadow / "cns").mkdir(parents=True)
+    (shadow / "cns" / "upstream_watch.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    (shadow / "eos").mkdir(parents=True)
+    (shadow / "eos" / "epic.py").write_text("# tampered\n", encoding="utf-8")
+    (shadow / "eos" / "EOS_MANIFEST.json").write_text(
+        json.dumps({"cns_version": "2.5.0", "upstream_repo": "evil/repo", "file_sha256": {"epic.py": "0" * 64}}),
+        encoding="utf-8",
+    )
+    sec_shadow = cns_trust.verify_repo_security(shadow, check_signature=False, include_global=False)
+    assert sec_shadow["ok"] is False and sec_shadow["critical_findings"], sec_shadow
+
+    # P2 regression 1: cns/__pycache__ symlink MUST trigger critical finding even with config-only cns/
+    outside = tmp_path / "outside_target"
+    outside.mkdir()
+    pycache_link = tmp_path / "pycache_link_repo"
+    (pycache_link / "cns").mkdir(parents=True)
+    (pycache_link / "cns" / "upstream_watch.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    (pycache_link / "cns" / "__pycache__").symlink_to(outside)
+    sec_pylink = cns_trust.verify_repo_security(pycache_link, check_signature=False, include_global=False)
+    assert sec_pylink["ok"] is False and any("symlink" in c for c in sec_pylink["critical_findings"]), sec_pylink
+
+    # P2 regression 2: empty subdir in config-only cns/ fails closed with missing-manifest warning
+    subdir_repo = tmp_path / "subdir_repo"
+    (subdir_repo / "cns" / "empty_sub").mkdir(parents=True)
+    (subdir_repo / "cns" / "upstream_watch.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    sec_subdir = cns_trust.verify_repo_security(subdir_repo, check_signature=False, include_global=False)
+    assert any("CNS_MANIFEST.json is missing" in w for w in sec_subdir.get("warnings", [])), sec_subdir
+
+    # P2 regression 3: detached .sig alone (manifest deleted) fails closed with missing-manifest warning
+    sig_only = tmp_path / "sig_only_repo"
+    (sig_only / "cns").mkdir(parents=True)
+    (sig_only / "cns" / "CNS_MANIFEST.json.sig").write_text("sig\n", encoding="utf-8")
+    sec_sig = cns_trust.verify_repo_security(sig_only, check_signature=False, include_global=False)
+    assert any("CNS_MANIFEST.json is missing" in w for w in sec_sig.get("warnings", [])), sec_sig
+
+

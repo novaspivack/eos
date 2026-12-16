@@ -161,7 +161,7 @@ _BASE_OPTIONAL_KEYS = (
     "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget", "model_profile", "team",
-    "loop_contract", "methodology",
+    "loop_contract", "methodology", "extra_fingerprint",
 )
 OPTIONAL_KEYS = tuple(dict.fromkeys((*_BASE_OPTIONAL_KEYS, *cns_config.V19_CARD_OPTIONAL_KEYS)))
 KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
@@ -180,7 +180,7 @@ NULLABLE_STR_KEYS = (
     "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "source_repo",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
-    "model_profile", "team", "housekeep_fingerprint",
+    "model_profile", "team", "housekeep_fingerprint", "extra_fingerprint",
     "department", "sender_email", "reply_to", "target_stream", "route_id",
     "routing_method", "routing_gate_decision", "created_by_identity",
     "resolution", "resolution_note", "reply_url", "resolved_by", "resolved_at",
@@ -206,7 +206,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget", "model_profile", "team",
-    "loop_contract", "methodology",
+    "loop_contract", "methodology", "extra_fingerprint",
 )
 FRONT_MATTER_ORDER = tuple(dict.fromkeys((*_BASE_FRONT_MATTER_ORDER, *cns_config.V19_CARD_OPTIONAL_KEYS)))
 

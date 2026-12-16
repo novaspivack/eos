@@ -473,7 +473,7 @@ def test_portfolio_endpoint_reports_counts_swarms_bugs_attention_sentinels(tmp_p
         ra = by_id["repo-a"]
         assert ra["writable"] is True
         assert ra["forced_readonly"] is False
-        assert ra["trust_status"] in ("ok", "warnings")
+        assert ra["trust_status"] in ("ok", "warnings", "clean_unvendored")
         assert isinstance(ra["counts"], dict) and ra["counts"]["epics"] >= 1
         assert ra["active_swarms"] >= 1
         assert ra["open_bugs"] == 1
