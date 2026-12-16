@@ -2055,6 +2055,24 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
             f"Access to private card {ep.name}/{card.id} is blocked under MCP profile={server.profile!r}"
             + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
         )
+    try:
+        stream_gate = evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "core", "cos", "full")),
+            is_multi_user=sec_ctx["multi_user"],
+            is_private_stream=True,
+            exclude_private_requested=exclude_private_req,
+        )
+        eff_exclude_private = stream_gate == "filter_private"
+        _load_eos_recall().confirm_hebbian_followup(
+            server.repo_root,
+            epic_id=ep.name,
+            card_ids=[card.id],
+            signal_kind="followup_open",
+            exclude_private=eff_exclude_private,
+            caller_is_private=is_priv_card,
+        )
+    except Exception:  # noqa: BLE001
+        pass
     tier, author, canonical_sha, approved_locally = _compute_card_trust(card, ep, server.repo_root, sec_ctx)
 
     comments_raw = epic_mod.parse_card_comments(card.body)

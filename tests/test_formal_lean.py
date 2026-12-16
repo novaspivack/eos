@@ -801,8 +801,9 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "CnsFormal").glob("*.lean"))
-    assert len(all_mods) == 72
-    assert len(exporter.generate_lean_files()) == 72
+    assert len(all_mods) == 73
+    assert len(exporter.generate_lean_files()) == 73
+    assert re.search(r"^import\s+CnsFormal\.HebbianSignalGateMatrix\s*$", root_lean, flags=re.MULTILINE)
     assert re.search(r"^import\s+CnsFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "CnsFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
@@ -1201,3 +1202,48 @@ def test_followon_triage_gate_matrix_theorems_and_live_python_parity() -> None:
                                         assert expected != "autopilot_card_and_queue"
                                     if k == "decision" and not ks:
                                         assert expected == "escalate_human_decision"
+
+
+def test_hebbian_signal_gate_matrix_theorems_and_live_python_parity() -> None:
+    import cns_recall
+
+    root_lean = (LEAN_DIR / "CnsFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+CnsFormal\.HebbianSignalGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "CnsFormal" / "HebbianSignalGateMatrix.lean").read_text(encoding="utf-8")
+    assert "sorry" not in txt
+    assert "axiom " not in txt
+    for thm in (
+        "table_matches_model",
+        "internal_caller_never_reinforces",
+        "unconfirmed_neighbor_never_reinforces",
+        "stale_followup_open_never_reinforces",
+        "stale_verified_citation_never_reinforces",
+        "private_signal_never_reinforces_public",
+        "public_context_never_reinforces_private",
+        "gate_exhaustive_coverage",
+    ):
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*HebbianSignalKind\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*HebbianSignalDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == len(cns_recall.HEBBIAN_SIGNAL_KINDS) * 16 == 64
+
+    parsed = {
+        (k, is_int == "true", in_win == "true", t_priv == "true", e_priv == "true"): dec
+        for k, is_int, in_win, t_priv, e_priv, dec in arms
+    }
+    for k in cns_recall.HEBBIAN_SIGNAL_KINDS:
+        for is_int in (False, True):
+            for in_win in (False, True):
+                for t_priv in (False, True):
+                    for e_priv in (False, True):
+                        expected = cns_recall.evaluate_hebbian_signal_gate(k, is_int, in_win, t_priv, e_priv)
+                        assert parsed[(k, is_int, in_win, t_priv, e_priv)] == expected
+                        if t_priv:
+                            assert expected != "reinforce_public"
+                        if is_int or k == "neighbor_exposure":
+                            assert expected not in ("reinforce_public", "reinforce_private")

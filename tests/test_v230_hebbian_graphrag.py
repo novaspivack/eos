@@ -366,13 +366,23 @@ def test_hebbian_strengthening_twin_ranking_saturation_and_time_decay(tmp_path: 
     assert base_by_id["S2-02"]["ppr_score"] == pytest.approx(base_by_id["S2-03"]["ppr_score"], rel=1e-9)
     assert base_by_id["S2-02"]["score"] == pytest.approx(base_by_id["S2-03"]["score"], rel=1e-9)
 
-    # Traverse left bridge path (S2-04 -> S2-02 -> S2-01) repeatedly
+    # Traverse left bridge path (S2-04 -> S2-02 -> S2-01) repeatedly via utility-confirmed follow-up:
+    # Unvisited neighbor_paths record exposures without self-reinforcing until opened/confirmed.
     for _ in range(4):
         warm = cns_recall.query_recall(
             repo, "left_warmup_signal_xyz", graph_weight=0.0, refresh=False, reinforce=True
         )
         assert warm["meta"]["reinforce_enabled"] is True
-        assert warm["meta"]["hebbian_edges_reinforced"] >= 2
+        assert warm["meta"]["hebbian_edges_reinforced"] == 0
+        assert warm["meta"]["hebbian_neighbor_exposures_recorded"] >= 2
+        conf = cns_recall.confirm_hebbian_followup(
+            repo,
+            epic_id="EPIC_020_HEB",
+            card_ids=["S2-01"],
+            signal_kind="followup_open",
+            exclude_private=True,
+        )
+        assert conf["hebbian_edges_reinforced"] >= 2
 
     # Now hub query boosts S2-02 above unreinforced twin S2-03
     boosted_res = cns_recall.query_recall(
@@ -385,10 +395,17 @@ def test_hebbian_strengthening_twin_ranking_saturation_and_time_decay(tmp_path: 
     anchor_order = [a["card_id"] for a in boosted_res["anchors"]]
     assert anchor_order.index("S2-02") < anchor_order.index("S2-03")
 
-    # Saturate at <= 2.0 after many traversals
+    # Saturate at <= 2.0 after many confirmed traversals
     for _ in range(70):
         cns_recall.query_recall(
             repo, "left_warmup_signal_xyz", graph_weight=0.0, refresh=False, reinforce=True
+        )
+        cns_recall.confirm_hebbian_followup(
+            repo,
+            epic_id="EPIC_020_HEB",
+            card_ids=["S2-01"],
+            signal_kind="followup_open",
+            exclude_private=True,
         )
     db_path = cns_recall.recall_index_path(repo)
     con = sqlite3.connect(str(db_path))
@@ -471,15 +488,25 @@ def test_reinforce_disabled_static_export_and_readonly_db_fail_safe(tmp_path: Pa
     finally:
         db_path.chmod(0o600)
 
-    # 4. Additive migration safety: pre-v2.3.0 v2 DB missing reinforcement tables still works on refresh=False
+    # 4. Additive migration safety: pre-v2.3.0 v2 DB missing reinforcement/exposure tables still works on refresh=False
     con = sqlite3.connect(str(db_path))
     con.execute("DROP TABLE edge_reinforcement_public")
     con.execute("DROP TABLE edge_reinforcement_private")
+    con.execute("DROP TABLE IF EXISTS recall_recent_exposures_public")
+    con.execute("DROP TABLE IF EXISTS recall_recent_exposures_private")
     con.commit()
     con.close()
 
     res_migrated = cns_recall.query_recall(repo, "ro_probe_token", reinforce=True, refresh=False)
-    assert res_migrated["meta"]["hebbian_edges_reinforced"] >= 1
+    assert res_migrated["meta"]["hebbian_neighbor_exposures_recorded"] >= 1
+    conf_migrated = cns_recall.confirm_hebbian_followup(
+        repo,
+        epic_id="EPIC_030_RO",
+        card_ids=["S2-02"],
+        signal_kind="followup_open",
+        exclude_private=True,
+    )
+    assert conf_migrated["hebbian_edges_reinforced"] >= 1
     con = sqlite3.connect(str(db_path))
     assert con.execute("SELECT COUNT(*) FROM edge_reinforcement_public").fetchone()[0] >= 1
     con.close()
@@ -533,14 +560,19 @@ def test_priv06_strict_anti_side_channel_isolation(tmp_path: Path) -> None:
         )
         assert priv_res["meta"]["hebbian_edges_reinforced"] >= 1
 
-    # Verify private traversals wrote ONLY to edge_reinforcement_private and ZERO rows to edge_reinforcement_public
+    # Verify private traversals wrote ONLY to edge_reinforcement_private / recall_recent_exposures_private
+    # and ZERO rows to public reinforcement or public exposure tables
     db_path = cns_recall.recall_index_path(repo)
     con = sqlite3.connect(str(db_path))
     pub_rows = con.execute("SELECT COUNT(*) FROM edge_reinforcement_public").fetchone()[0]
     priv_rows = con.execute("SELECT COUNT(*) FROM edge_reinforcement_private").fetchone()[0]
+    pub_exp = con.execute("SELECT COUNT(*) FROM recall_recent_exposures_public").fetchone()[0]
+    priv_exp = con.execute("SELECT COUNT(*) FROM recall_recent_exposures_private").fetchone()[0]
     con.close()
     assert pub_rows == 0
-    assert priv_rows >= 2
+    assert pub_exp == 0
+    assert priv_rows >= 1
+    assert priv_exp >= 1
 
     # Subsequent public query MUST produce bit-identical scores and zero Hebbian boosts
     pub_after = cns_recall.query_recall(
@@ -578,20 +610,31 @@ def test_priv06_monotonic_edge_privacy_when_public_and_private_bridges_share_edg
     )
     baseline = [(a["card_id"], a["ppr_score"], a["score"]) for a in pub_before["anchors"]]
 
-    # Local query with exclude_private=False hits public anchor S2-01, traverses S2-01<->S2-02 into BOTH
-    # public S2-03 and private S2-04. Because a bridge is private, ALL reinforced edges must stay private.
+    # Local query with exclude_private=False hits public anchor S2-01, exposes S2-01<->S2-02 into BOTH
+    # public S2-03 and private S2-04. Because a bridge is private, ALL recorded exposures and confirmed
+    # reinforcements must stay strictly in the private partition (zero public rows).
     local_res = cns_recall.query_recall(
         repo, "shared_anchor_mono", exclude_private=False, graph_weight=0.8, no_decay=True, reinforce=True, refresh=False
     )
     assert any(br.get("visibility_decision") == "allow_private_local" for br in local_res["bridges"])
-    assert local_res["meta"]["hebbian_edges_reinforced"] >= 1
+    assert local_res["meta"]["hebbian_neighbor_exposures_recorded"] >= 1
+    conf_local = cns_recall.confirm_hebbian_followup(
+        repo,
+        epic_id="EPIC_041_MONO",
+        card_ids=["S2-03", "S2-04"],
+        signal_kind="followup_open",
+        exclude_private=False,
+    )
+    assert conf_local["hebbian_edges_reinforced"] >= 1
 
     db_path = cns_recall.recall_index_path(repo)
     con = sqlite3.connect(str(db_path))
     pub_rows = con.execute("SELECT COUNT(*) FROM edge_reinforcement_public").fetchone()[0]
     priv_rows = con.execute("SELECT COUNT(*) FROM edge_reinforcement_private").fetchone()[0]
+    pub_exp_rows = con.execute("SELECT COUNT(*) FROM recall_recent_exposures_public").fetchone()[0]
     con.close()
     assert pub_rows == 0
+    assert pub_exp_rows == 0
     assert priv_rows >= 1
 
     pub_after = cns_recall.query_recall(

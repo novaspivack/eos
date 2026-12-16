@@ -60,7 +60,7 @@ def test_lean_4_17_modules_exported_zero_sorry_and_in_root_module() -> None:
 
     root_lean = (ROOT / "formal" / "lean" / "CnsFormal.lean").read_text(encoding="utf-8")
     imports = re.findall(r"^import\s+(CnsFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
-    assert len(imports) == 72
+    assert len(imports) == 73
     for expected_mod in (
         "CnsFormal.CardPrivacyGateMatrix",
         "CnsFormal.DirtyDiffGateMatrix",
@@ -84,7 +84,7 @@ def test_lean_4_17_modules_exported_zero_sorry_and_in_root_module() -> None:
 
     lean_dir = ROOT / "formal" / "lean" / "CnsFormal"
     lean_files = sorted(lean_dir.glob("*.lean"))
-    assert len(lean_files) == 72
+    assert len(lean_files) == 73
     for lf in lean_files:
         txt = lf.read_text(encoding="utf-8")
         assert not re.search(r"\bsorry\b", txt), f"Found sorry in {lf.name}"

@@ -3626,6 +3626,7 @@ def draft_intake_reply(
                 limit=5,
                 exclude_private=True,
                 refresh=True,
+                reinforce=False,
             )
             for anchor in (recall_res.get("anchors") or [])[:3]:
                 if isinstance(anchor, Mapping) and not anchor.get("is_private"):

@@ -68,5 +68,6 @@ import CnsFormal.OpenApiCallGateMatrix
 import CnsFormal.ChainLaunchGateMatrix
 import CnsFormal.FollowOnTriageGateMatrix
 import CnsFormal.HebbianRecallGateMatrix
+import CnsFormal.HebbianSignalGateMatrix
 import CnsFormal.ReviewStatusGateMatrix
 import CnsFormal.NextBatchPolicyGateMatrix

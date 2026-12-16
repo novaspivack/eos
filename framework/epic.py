@@ -9465,6 +9465,51 @@ def release_card(
             card_meta=dict(card.meta),
         )
         try:
+            import cns_recall as _eos_recall_rel  # noqa: PLC0415
+
+            _rel_cards: list[str] = [card_id]
+            for _rk in ("depends_on", "supports", "derives_from", "governs", "supersedes", "related"):
+                _rv = card.meta.get(_rk)
+                if isinstance(_rv, list):
+                    _rel_cards.extend(str(x).strip() for x in _rv if str(x).strip())
+                elif isinstance(_rv, str) and _rv.strip():
+                    _rel_cards.append(_rv.strip())
+            _raw_decs = card.meta.get("decisions")
+            _rel_decs = [
+                str(x).strip()
+                for x in (_raw_decs if isinstance(_raw_decs, list) else ([_raw_decs] if _raw_decs else []))
+                if str(x).strip()
+            ]
+            _raw_specs = card.meta.get("spec")
+            _rel_specs = [
+                str(x).strip()
+                for x in (_raw_specs if isinstance(_raw_specs, list) else ([_raw_specs] if _raw_specs else []))
+                if str(x).strip()
+            ]
+            _is_priv_rel_scope = bool(
+                card_priv_rel
+                or cns_privacy.is_epic_in_private_stream(board_root, target_epic.root)
+                or cns_privacy.card_matches_private_policy(
+                    visibility=card.opt("visibility"),
+                    stream_id=card.opt("stream"),
+                    tags=card.lst("tags"),
+                    card_meta=card.meta,
+                    repo_root=board_root,
+                )
+            )
+            _eos_recall_rel.confirm_hebbian_followup(
+                board_root,
+                epic_id=target_epic.name,
+                card_ids=_rel_cards,
+                decision_ids=_rel_decs,
+                spec_paths=_rel_specs,
+                signal_kind="verified_citation",
+                exclude_private=not _is_priv_rel_scope,
+                caller_is_private=_is_priv_rel_scope,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             import cns_board as _eos_board
 
             ep_cards_done, _ = load_cards(target_epic)
@@ -13901,6 +13946,14 @@ def build_brief(
                     repo_root=repo_root,
                 )
             )
+            _eos_recall.confirm_hebbian_followup(
+                repo_root,
+                epic_id=epic.name,
+                card_ids=[card.id],
+                signal_kind="followup_open",
+                exclude_private=not is_priv_scope,
+                caller_is_private=is_priv_scope,
+            )
             recall_footer = _eos_recall.format_brief_recall_footer(
                 repo_root,
                 epic_id=epic.name,
@@ -17178,6 +17231,7 @@ def _suggest_related_card_ids(
             exclude_private=not is_private,
             semantic=False,
             refresh=True,
+            reinforce=False,
         )
     except Exception:
         return []

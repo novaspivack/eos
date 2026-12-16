@@ -8464,6 +8464,28 @@ def create_live_server(
                     if target_path is None:
                         for dec in snap.get("decisions") or []:
                             if dec.get("uid") == req_uid:
+                                if not head_only:
+                                    try:
+                                        _rec_mod = _load_eos_recall()
+                                        if _rec_mod is not None:
+                                            _dec_vis = str(dec.get("visibility") or "").strip().lower()
+                                            _is_priv_dec = bool(dec.get("private") or dec.get("is_private")) or _dec_vis in (
+                                                "private",
+                                                "local_private",
+                                                "repo_private",
+                                                "tracked",
+                                            )
+                                            _rec_mod.confirm_hebbian_followup(
+                                                ctx.repo_root,
+                                                epic_id=str(dec.get("epic_id") or "") or None,
+                                                decision_ids=[str(dec.get("id") or req_uid)],
+                                                signal_kind="followup_open",
+                                                exclude_private=ctx.exclude_private,
+                                                caller_is_private=_is_priv_dec,
+                                                is_static_export=False,
+                                            )
+                                    except Exception:  # noqa: BLE001
+                                        pass
                                 self._send_json(
                                     200,
                                     {
@@ -8529,6 +8551,24 @@ def create_live_server(
                     self._send_json(404, {"error": "doc_not_found", "message": "Document file not found."}, head_only=head_only)
                     return
                 text, truncated = streams._safe_read_text(resolved_doc)
+                rel_disp = streams._rel_display(resolved_doc, ctx.repo_root)
+                if not head_only:
+                    try:
+                        _rec_mod = _load_eos_recall()
+                        if _rec_mod is not None:
+                            _uid_cards = [req_uid] if (req_uid and "/" in req_uid and not req_uid.startswith("spec/")) else []
+                            _is_priv_doc = _is_path_in_private_scope(ctx, resolved_doc)
+                            _rec_mod.confirm_hebbian_followup(
+                                ctx.repo_root,
+                                card_ids=_uid_cards,
+                                spec_paths=[rel_disp],
+                                signal_kind="followup_open",
+                                exclude_private=ctx.exclude_private,
+                                caller_is_private=_is_priv_doc,
+                                is_static_export=False,
+                            )
+                    except Exception:  # noqa: BLE001
+                        pass
                 self._send_json(
                     200,
                     {
@@ -8536,7 +8576,7 @@ def create_live_server(
                         "uid": req_uid or "",
                         "title": doc_title or resolved_doc.stem,
                         "path": str(resolved_doc),
-                        "rel_path": streams._rel_display(resolved_doc, ctx.repo_root),
+                        "rel_path": rel_disp,
                         "markdown": text,
                         "truncated": truncated,
                     },

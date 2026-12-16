@@ -116,6 +116,8 @@ DEFAULT_DECAY_FLOOR: float = 0.20
 DEFAULT_HEBBIAN_HALF_LIFE_DAYS: float = 90.0
 DEFAULT_HEBBIAN_GAIN: float = 0.25
 DEFAULT_HEBBIAN_MAX_BOOST: float = 2.0
+DEFAULT_HEBBIAN_FOLLOWUP_TTL_SECONDS: float = 900.0
+MAX_HEBBIAN_EXPOSURE_ROWS: int = 256
 DEFAULT_BRIDGE_MAX_HOPS = 2
 DEFAULT_BRIDGE_MAX_FANOUT = 24
 DEFAULT_BRIDGE_MAX_RESULTS = 12
@@ -233,6 +235,22 @@ HEBBIAN_REINFORCEMENT_DECISIONS: tuple[str, ...] = (
     "write_public_table",
 )
 
+HEBBIAN_SIGNAL_KINDS: tuple[str, ...] = (
+    "anchor_coactivation",
+    "neighbor_exposure",
+    "followup_open",
+    "verified_citation",
+)
+
+HEBBIAN_SIGNAL_DECISIONS: tuple[str, ...] = (
+    "deny_internal_caller",
+    "deny_unconfirmed_neighbor",
+    "deny_outside_recall_window",
+    "deny_private_under_public_context",
+    "reinforce_private",
+    "reinforce_public",
+)
+
 
 class RecallError(RuntimeError):
     """Base error for EOS Recall operations."""
@@ -302,6 +320,39 @@ def evaluate_hebbian_reinforcement_gate(
     if edge_touches_private:
         return "write_private_table"
     return "write_public_table"
+
+
+def evaluate_hebbian_signal_gate(
+    signal_kind: str,
+    is_internal_anchor_only: bool,
+    within_recall_window: bool,
+    touches_private: bool,
+    exclude_private: bool,
+) -> str:
+    """Pure finite gate for utility-confirmed Hebbian traversal signals (64 states -> 6 decisions).
+
+    - Internal anchor-only callers (which discard bridges) NEVER reinforce.
+    - Unconfirmed neighbor exposures at query time NEVER self-reinforce (they are only recorded
+      in the bounded privacy-partitioned exposure window until confirmed by a follow-up open or
+      verified citation within the recall TTL).
+    - Follow-up opens and verified citations outside the active recall window NEVER reinforce.
+    - Private signals under public context are denied; private signals NEVER write public weights.
+    """
+    if is_internal_anchor_only:
+        return "deny_internal_caller"
+    kind = str(signal_kind or "").strip().lower()
+    if kind == "neighbor_exposure":
+        return "deny_unconfirmed_neighbor"
+    if kind in ("followup_open", "verified_citation"):
+        if not within_recall_window:
+            return "deny_outside_recall_window"
+    elif kind != "anchor_coactivation":
+        return "deny_unconfirmed_neighbor"
+    if exclude_private and touches_private:
+        return "deny_private_under_public_context"
+    if touches_private:
+        return "reinforce_private"
+    return "reinforce_public"
 
 
 def compute_hebbian_edge_boost(
@@ -667,6 +718,24 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
             weight_boost REAL NOT NULL,
             last_traversed_epoch REAL NOT NULL,
             PRIMARY KEY (src_id, dst_id, rel)
+        );
+
+        CREATE TABLE IF NOT EXISTS recall_recent_exposures_public (
+            target_doc_id TEXT NOT NULL,
+            src_id TEXT NOT NULL,
+            dst_id TEXT NOT NULL,
+            rel TEXT NOT NULL,
+            exposed_epoch REAL NOT NULL,
+            PRIMARY KEY (target_doc_id, src_id, dst_id, rel)
+        );
+
+        CREATE TABLE IF NOT EXISTS recall_recent_exposures_private (
+            target_doc_id TEXT NOT NULL,
+            src_id TEXT NOT NULL,
+            dst_id TEXT NOT NULL,
+            rel TEXT NOT NULL,
+            exposed_epoch REAL NOT NULL,
+            PRIMARY KEY (target_doc_id, src_id, dst_id, rel)
         );
         """
     )
@@ -2470,12 +2539,128 @@ def _ensure_hebbian_tables(conn: sqlite3.Connection) -> bool:
                 last_traversed_epoch REAL NOT NULL,
                 PRIMARY KEY (src_id, dst_id, rel)
             );
+
+            CREATE TABLE IF NOT EXISTS recall_recent_exposures_public (
+                target_doc_id TEXT NOT NULL,
+                src_id TEXT NOT NULL,
+                dst_id TEXT NOT NULL,
+                rel TEXT NOT NULL,
+                exposed_epoch REAL NOT NULL,
+                PRIMARY KEY (target_doc_id, src_id, dst_id, rel)
+            );
+
+            CREATE TABLE IF NOT EXISTS recall_recent_exposures_private (
+                target_doc_id TEXT NOT NULL,
+                src_id TEXT NOT NULL,
+                dst_id TEXT NOT NULL,
+                rel TEXT NOT NULL,
+                exposed_epoch REAL NOT NULL,
+                PRIMARY KEY (target_doc_id, src_id, dst_id, rel)
+            );
             """
         )
         return True
     except sqlite3.OperationalError as exc:
         _LOGGER.warning("Unable to initialize Hebbian reinforcement tables: %s", exc)
         return False
+
+
+def _is_sqlite_writable(conn: sqlite3.Connection) -> bool:
+    try:
+        qo_row = conn.execute("PRAGMA query_only").fetchone()
+        if qo_row is not None and int(qo_row[0]) == 1:
+            return False
+        return True
+    except sqlite3.OperationalError:
+        return False
+
+
+def _upsert_hebbian_edges(
+    conn: sqlite3.Connection,
+    edge_privacy_map: dict[tuple[str, str, str], bool],
+    *,
+    signal_kind: str,
+    is_internal_anchor_only: bool,
+    within_recall_window: bool,
+    is_static_export: bool,
+    reinforce_enabled: bool,
+    exclude_private: bool,
+    db_writable: bool,
+    now_epoch: float,
+) -> int:
+    """Apply bounded logarithmic Hebbian reinforcement for gated edges."""
+    wrote_count = 0
+    for (canon_src, canon_dst, rel), edge_priv in edge_privacy_map.items():
+        sig_dec = evaluate_hebbian_signal_gate(
+            signal_kind,
+            is_internal_anchor_only,
+            within_recall_window,
+            edge_priv,
+            exclude_private,
+        )
+        if sig_dec not in ("reinforce_public", "reinforce_private"):
+            continue
+        gate_dec = evaluate_hebbian_reinforcement_gate(
+            is_static_export=is_static_export,
+            reinforce_enabled=reinforce_enabled,
+            exclude_private=exclude_private,
+            edge_touches_private=edge_priv,
+            db_writable=db_writable,
+        )
+        if gate_dec == "write_private_table" and sig_dec == "reinforce_private":
+            target_tbl = "edge_reinforcement_private"
+        elif gate_dec == "write_public_table" and sig_dec == "reinforce_public":
+            target_tbl = "edge_reinforcement_public"
+        else:
+            continue
+
+        prev_row = conn.execute(
+            f"SELECT hits, last_traversed_epoch FROM {target_tbl} "
+            "WHERE src_id = ? AND dst_id = ? AND rel = ?",
+            (canon_src, canon_dst, rel),
+        ).fetchone()
+        if prev_row is not None:
+            decayed_hits, _ = compute_hebbian_edge_boost(
+                float(prev_row["hits"]),
+                last_traversed_epoch=float(prev_row["last_traversed_epoch"]),
+                now_epoch=now_epoch,
+            )
+        else:
+            decayed_hits = 0.0
+        new_hits = decayed_hits + 1.0
+        _dec_after, new_boost = compute_hebbian_edge_boost(
+            new_hits,
+            last_traversed_epoch=now_epoch,
+            now_epoch=now_epoch,
+        )
+        conn.execute(
+            f"INSERT OR REPLACE INTO {target_tbl}"
+            "(src_id, dst_id, rel, hits, weight_boost, last_traversed_epoch) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (canon_src, canon_dst, rel, new_hits, new_boost, now_epoch),
+        )
+        wrote_count += 1
+    return wrote_count
+
+
+def _prune_exposure_table(
+    conn: sqlite3.Connection,
+    table_name: str,
+    *,
+    now_epoch: float,
+    ttl_seconds: float,
+    max_rows: int = MAX_HEBBIAN_EXPOSURE_ROWS,
+) -> None:
+    if table_name not in ("recall_recent_exposures_public", "recall_recent_exposures_private"):
+        return
+    cutoff = float(now_epoch) - max(0.0, float(ttl_seconds))
+    conn.execute(f"DELETE FROM {table_name} WHERE exposed_epoch < ?", (cutoff,))
+    cap = max(1, int(max_rows))
+    conn.execute(
+        f"DELETE FROM {table_name} WHERE rowid NOT IN ("
+        f"SELECT rowid FROM {table_name} ORDER BY exposed_epoch DESC, rowid DESC LIMIT ?)",
+        (cap,),
+    )
 
 
 def _compute_decay(
@@ -3350,6 +3535,7 @@ def query_recall(
                 "reinforce_enabled": eff_reinforce,
                 "hebbian_edges_boosted": 0,
                 "hebbian_edges_reinforced": 0,
+                "hebbian_neighbor_exposures_recorded": 0,
                 "salience_applied": False,
                 "contradictions": [],
                 "refutations": [],
@@ -3420,6 +3606,7 @@ def query_recall(
                     "reinforce_enabled": eff_reinforce,
                     "hebbian_edges_boosted": 0,
                     "hebbian_edges_reinforced": 0,
+                "hebbian_neighbor_exposures_recorded": 0,
                     "salience_applied": False,
                     "contradictions": [],
                     "refutations": [],
@@ -3972,8 +4159,14 @@ def query_recall(
                 precomputed_edges=allowed_edges,
             )
 
-            # Privacy-partitioned Hebbian path strengthening for traversed bridge edges
+            # Utility-confirmed, privacy-partitioned Hebbian path strengthening:
+            # - Anchor-to-anchor bridges (connects_anchors=True) represent genuine co-activation
+            #   of two matched nodes and reinforce immediately.
+            # - Unvisited neighbor bridges (connects_anchors=False) do NOT self-reinforce at
+            #   query time; instead they are recorded in a bounded, privacy-partitioned 15-minute
+            #   exposure window until confirmed by a follow-up open or verified citation.
             hebbian_edges_reinforced = 0
+            hebbian_neighbor_exposures_recorded = 0
             if bridges and eff_reinforce and not is_static_export:
                 query_touched_private = (not exclude_private) and (
                     any(bool(private_flags.get(did, False)) for did in bm25_scored)
@@ -3985,9 +4178,26 @@ def query_recall(
                     )
                     or any(str(br.get("visibility_decision") or "") == "allow_private_local" for br in bridges)
                 )
-                traversed_edge_privacy: dict[tuple[str, str, str], bool] = {}
+                direct_matched_anchor_ids = {
+                    str(a["doc_id"])
+                    for a in anchors
+                    if float(a.get("lexical_score") or 0.0) > 0.0
+                    or a.get("semantic_similarity") is not None
+                }
+                anchor_bridge_edge_privacy: dict[tuple[str, str, str], bool] = {}
+                neighbor_exposure_privacy: dict[tuple[str, str, str, str], bool] = {}
                 for br in bridges:
                     br_is_priv = str(br.get("visibility_decision") or "") == "allow_private_local"
+                    br_src_id = str(br.get("src_id") or "")
+                    target_doc_id = str(br.get("dst_id") or "")
+                    br_src_direct = br_src_id in direct_matched_anchor_ids
+                    br_dst_direct = target_doc_id in direct_matched_anchor_ids
+                    is_anchor_bridge = bool(br.get("connects_anchors")) and br_src_direct and br_dst_direct
+                    # Ignore bystander bridges where NEITHER endpoint directly matched the query
+                    if not is_anchor_bridge and not (br_src_direct or br_dst_direct):
+                        continue
+                    if not is_anchor_bridge and not br_src_direct and br_dst_direct:
+                        target_doc_id = br_src_id
                     for edge_obj in br.get("edges") or ():
                         u = str(edge_obj.get("src_id") or "")
                         v = str(edge_obj.get("dst_id") or "")
@@ -4000,30 +4210,61 @@ def query_recall(
                         endpoint_priv = bool(
                             private_flags.get(canon_src, False) or private_flags.get(canon_dst, False)
                         )
-                        edge_priv = endpoint_priv or br_is_priv or query_touched_private
+                        target_priv = bool(private_flags.get(target_doc_id, False))
+                        edge_priv = endpoint_priv or target_priv or br_is_priv or query_touched_private
                         # Monotonic-restrictive privacy aggregation: once any bridge/endpoint/context
                         # marks an edge private, a second bridge can never downgrade it to public.
-                        traversed_edge_privacy[ekey] = traversed_edge_privacy.get(ekey, False) or edge_priv
+                        if is_anchor_bridge:
+                            anchor_bridge_edge_privacy[ekey] = (
+                                anchor_bridge_edge_privacy.get(ekey, False) or edge_priv
+                            )
+                        elif target_doc_id:
+                            nkey = (target_doc_id, canon_src, canon_dst, rel)
+                            neighbor_exposure_privacy[nkey] = (
+                                neighbor_exposure_privacy.get(nkey, False) or edge_priv
+                            )
 
-                if traversed_edge_privacy:
-                    db_writable = True
-                    try:
-                        qo_row = conn.execute("PRAGMA query_only").fetchone()
-                        if qo_row is not None and int(qo_row[0]) == 1:
-                            db_writable = False
-                    except sqlite3.OperationalError:
-                        db_writable = False
-
-                    if db_writable and not {
+                if anchor_bridge_edge_privacy or neighbor_exposure_privacy:
+                    db_writable = _is_sqlite_writable(conn)
+                    required_hebbian_tables = {
                         "edge_reinforcement_public",
                         "edge_reinforcement_private",
-                    }.issubset(existing_tables):
+                        "recall_recent_exposures_public",
+                        "recall_recent_exposures_private",
+                    }
+                    if db_writable and not required_hebbian_tables.issubset(existing_tables):
                         db_writable = _ensure_hebbian_tables(conn)
 
                     if db_writable:
-                        wrote_count = 0
                         try:
-                            for (canon_src, canon_dst, rel), edge_priv in traversed_edge_privacy.items():
+                            wrote_count = 0
+                            if anchor_bridge_edge_privacy:
+                                wrote_count = _upsert_hebbian_edges(
+                                    conn,
+                                    anchor_bridge_edge_privacy,
+                                    signal_kind="anchor_coactivation",
+                                    is_internal_anchor_only=False,
+                                    within_recall_window=True,
+                                    is_static_export=is_static_export,
+                                    reinforce_enabled=eff_reinforce,
+                                    exclude_private=exclude_private,
+                                    db_writable=db_writable,
+                                    now_epoch=now_epoch,
+                                )
+
+                            exp_count = 0
+                            touched_exp_tables: set[str] = set()
+                            for (target_did, canon_src, canon_dst, rel), edge_priv in neighbor_exposure_privacy.items():
+                                # Neighbor exposures NEVER write directly to edge_reinforcement_*
+                                # (enforced by evaluate_hebbian_signal_gate == deny_unconfirmed_neighbor).
+                                if evaluate_hebbian_signal_gate(
+                                    "neighbor_exposure",
+                                    False,
+                                    True,
+                                    edge_priv,
+                                    exclude_private,
+                                ) != "deny_unconfirmed_neighbor":
+                                    continue
                                 gate_dec = evaluate_hebbian_reinforcement_gate(
                                     is_static_export=is_static_export,
                                     reinforce_enabled=eff_reinforce,
@@ -4032,41 +4273,32 @@ def query_recall(
                                     db_writable=db_writable,
                                 )
                                 if gate_dec == "write_private_table":
-                                    target_tbl = "edge_reinforcement_private"
+                                    exp_tbl = "recall_recent_exposures_private"
                                 elif gate_dec == "write_public_table":
-                                    target_tbl = "edge_reinforcement_public"
+                                    exp_tbl = "recall_recent_exposures_public"
                                 else:
                                     continue
-
-                                prev_row = conn.execute(
-                                    f"SELECT hits, last_traversed_epoch FROM {target_tbl} "
-                                    "WHERE src_id = ? AND dst_id = ? AND rel = ?",
-                                    (canon_src, canon_dst, rel),
-                                ).fetchone()
-                                if prev_row is not None:
-                                    decayed_hits, _ = compute_hebbian_edge_boost(
-                                        float(prev_row["hits"]),
-                                        last_traversed_epoch=float(prev_row["last_traversed_epoch"]),
-                                        now_epoch=now_epoch,
-                                    )
-                                else:
-                                    decayed_hits = 0.0
-                                new_hits = decayed_hits + 1.0
-                                _dec_after, new_boost = compute_hebbian_edge_boost(
-                                    new_hits,
-                                    last_traversed_epoch=now_epoch,
-                                    now_epoch=now_epoch,
-                                )
                                 conn.execute(
-                                    f"INSERT OR REPLACE INTO {target_tbl}"
-                                    "(src_id, dst_id, rel, hits, weight_boost, last_traversed_epoch) "
-                                    "VALUES (?, ?, ?, ?, ?, ?)",
-                                    (canon_src, canon_dst, rel, new_hits, new_boost, now_epoch),
+                                    f"INSERT OR REPLACE INTO {exp_tbl}"
+                                    "(target_doc_id, src_id, dst_id, rel, exposed_epoch) "
+                                    "VALUES (?, ?, ?, ?, ?)",
+                                    (target_did, canon_src, canon_dst, rel, now_epoch),
                                 )
-                                wrote_count += 1
-                            if wrote_count > 0:
+                                touched_exp_tables.add(exp_tbl)
+                                exp_count += 1
+
+                            for exp_tbl in sorted(touched_exp_tables):
+                                _prune_exposure_table(
+                                    conn,
+                                    exp_tbl,
+                                    now_epoch=now_epoch,
+                                    ttl_seconds=DEFAULT_HEBBIAN_FOLLOWUP_TTL_SECONDS,
+                                )
+
+                            if wrote_count > 0 or exp_count > 0:
                                 conn.commit()
                             hebbian_edges_reinforced = wrote_count
+                            hebbian_neighbor_exposures_recorded = exp_count
                         except sqlite3.OperationalError as exc:
                             _LOGGER.warning("Hebbian reinforcement skipped on read-only recall DB: %s", exc)
                             try:
@@ -4074,6 +4306,7 @@ def query_recall(
                             except sqlite3.Error:
                                 pass
                             hebbian_edges_reinforced = 0
+                            hebbian_neighbor_exposures_recorded = 0
 
             fenced_hits = [
                 _build_fenced_hit(
@@ -4154,6 +4387,7 @@ def query_recall(
             "reinforce_enabled": eff_reinforce,
             "hebbian_edges_boosted": hebbian_edges_boosted,
             "hebbian_edges_reinforced": hebbian_edges_reinforced,
+            "hebbian_neighbor_exposures_recorded": hebbian_neighbor_exposures_recorded,
             "salience_applied": bool(salience_by_doc),
             "contradictions": meta_contradictions,
             "refutations": meta_refutations,
@@ -4161,6 +4395,333 @@ def query_recall(
             "visibility_decision": gate_base,
         },
     }
+
+
+def _normalize_spec_ref_token(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    for sep in (" §", "#", " "):
+        if sep in text:
+            text = text.split(sep, 1)[0].strip()
+    text = text.replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text.strip()
+
+
+def confirm_hebbian_followup(
+    repo_root: Path | str,
+    *,
+    doc_ids: list[str] | tuple[str, ...] | set[str] | None = None,
+    epic_id: str | None = None,
+    card_ids: list[str] | tuple[str, ...] | set[str] | None = None,
+    decision_ids: list[str] | tuple[str, ...] | set[str] | None = None,
+    spec_paths: list[str] | tuple[str, ...] | set[str] | None = None,
+    signal_kind: str = "followup_open",
+    exclude_private: bool = False,
+    caller_is_private: bool = False,
+    is_static_export: bool = False,
+    reinforce: bool = True,
+    ttl_seconds: float = DEFAULT_HEBBIAN_FOLLOWUP_TTL_SECONDS,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Confirm pending recall neighbor-bridge exposures on real follow-up use (`followup_open` or `verified_citation`).
+
+    Fail-safe and fast: returns immediately if no recall SQLite index exists, if static/disabled,
+    or if the DB is read-only. Strictly enforces `PRIV-06` partitioning (including `caller_is_private`
+    non-interference and live on-disk retroactive privacy checks) and single-use consumption of
+    confirmed exposures so repeated opens of the same card cannot inflate Hebbian hits.
+    """
+    eff_signal = str(signal_kind or "").strip().lower()
+    empty_res: dict[str, Any] = {
+        "ok": True,
+        "signal_kind": eff_signal,
+        "confirmed_targets": [],
+        "hebbian_edges_reinforced": 0,
+    }
+    if (
+        is_static_export
+        or not reinforce
+        or eff_signal not in ("followup_open", "verified_citation")
+        or (caller_is_private and exclude_private)
+    ):
+        return empty_res
+
+    try:
+        root = _resolve_repo_root(repo_root)
+        db_path = recall_index_path(root)
+        if not db_path.is_file():
+            return empty_res
+    except (OSError, RecallError, ValueError):
+        return empty_res
+
+    eff_now = time.time() if now_epoch is None else float(now_epoch)
+    eff_ttl = max(0.0, float(ttl_seconds))
+    ep_clean = str(epic_id or "").strip()
+    ep_aliases: set[str] = set()
+    if ep_clean:
+        ep_aliases.add(ep_clean)
+        try:
+            disp_ep = str(cns_config.epic_display_name(Path(ep_clean)) or "").strip()
+            if disp_ep:
+                ep_aliases.add(disp_ep)
+        except Exception:  # noqa: BLE001
+            pass
+
+    candidate_doc_ids: set[str] = set()
+    bare_card_ids: set[str] = set()
+    bare_decision_ids: set[str] = set()
+    norm_specs: set[str] = set()
+
+    for raw_did in doc_ids or ():
+        s = str(raw_did or "").strip()
+        if s:
+            candidate_doc_ids.add(s)
+
+    for raw_cid in card_ids or ():
+        s = str(raw_cid or "").strip()
+        if not s:
+            continue
+        if ":" in s and s.split(":", 1)[0] in ("card", "ledger", "decision", "spec"):
+            candidate_doc_ids.add(s)
+        elif "/" in s:
+            candidate_doc_ids.add(f"card:{s}")
+            candidate_doc_ids.add(f"ledger:{s}")
+            p_ep, p_cid = s.split("/", 1)
+            try:
+                disp_p = str(cns_config.epic_display_name(Path(p_ep)) or "").strip()
+                if disp_p and disp_p != p_ep:
+                    candidate_doc_ids.add(f"card:{disp_p}/{p_cid}")
+                    candidate_doc_ids.add(f"ledger:{disp_p}/{p_cid}")
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            for ep_a in ep_aliases:
+                candidate_doc_ids.add(f"card:{ep_a}/{s}")
+                candidate_doc_ids.add(f"ledger:{ep_a}/{s}")
+            bare_card_ids.add(s)
+
+    for raw_dec in decision_ids or ():
+        s = str(raw_dec or "").strip()
+        if not s:
+            continue
+        if s.startswith("decision:"):
+            candidate_doc_ids.add(s)
+        elif "/" in s:
+            candidate_doc_ids.add(f"decision:{s}")
+        else:
+            for ep_a in ep_aliases:
+                candidate_doc_ids.add(f"decision:{ep_a}/{s}")
+            bare_decision_ids.add(s)
+
+    for raw_sp in spec_paths or ():
+        norm = _normalize_spec_ref_token(raw_sp)
+        if not norm:
+            continue
+        if norm.startswith("spec:"):
+            candidate_doc_ids.add(norm)
+            norm = norm[5:]
+        else:
+            candidate_doc_ids.add(f"spec:{norm}")
+        if norm:
+            norm_specs.add(norm)
+
+    if not (candidate_doc_ids or bare_card_ids or bare_decision_ids or norm_specs):
+        return empty_res
+
+    try:
+        # Build live on-disk privacy checker strictly OUTSIDE recall_index_lock (zero nested locks).
+        is_doc_live_private = _build_live_privacy_checker(root)
+        with recall_index_lock(root):
+            conn = _open_recall_db(root, create=False, init_schema=False)
+            if conn is None:
+                return empty_res
+            try:
+                existing_tables = _get_existing_tables(conn)
+                if caller_is_private:
+                    # PRIV-06 non-interference: private callers NEVER read or consume public exposures.
+                    exp_tables: tuple[str, ...] = ("recall_recent_exposures_private",)
+                elif exclude_private:
+                    exp_tables = ("recall_recent_exposures_public",)
+                else:
+                    exp_tables = ("recall_recent_exposures_public", "recall_recent_exposures_private")
+                present_exp_tables = [t for t in exp_tables if t in existing_tables]
+                if not present_exp_tables:
+                    return empty_res
+
+                # Resolve bare IDs / specs against docs table (strictly honoring exclude_private)
+                if "docs" in existing_tables:
+                    priv_clause = " AND is_private = 0" if exclude_private else ""
+                    if bare_card_ids and not ep_clean:
+                        placeholders = ",".join("?" for _ in bare_card_ids)
+                        for row in conn.execute(
+                            f"SELECT doc_id FROM docs WHERE kind IN ('card', 'ledger') AND card_id IN ({placeholders}){priv_clause}",
+                            tuple(sorted(bare_card_ids)),
+                        ).fetchall():
+                            candidate_doc_ids.add(str(row["doc_id"]))
+                    if bare_decision_ids:
+                        placeholders = ",".join("?" for _ in bare_decision_ids)
+                        for row in conn.execute(
+                            f"SELECT doc_id FROM docs WHERE kind = 'decision' AND card_id IN ({placeholders}){priv_clause}",
+                            tuple(sorted(bare_decision_ids)),
+                        ).fetchall():
+                            candidate_doc_ids.add(str(row["doc_id"]))
+                    if norm_specs:
+                        placeholders = ",".join("?" for _ in norm_specs)
+                        sorted_specs = tuple(sorted(norm_specs))
+                        for row in conn.execute(
+                            f"SELECT doc_id FROM docs WHERE (rel_path IN ({placeholders}) OR (kind = 'spec' AND card_id IN ({placeholders}))){priv_clause}",
+                            sorted_specs + sorted_specs,
+                        ).fetchall():
+                            candidate_doc_ids.add(str(row["doc_id"]))
+
+                if not candidate_doc_ids:
+                    return empty_res
+
+                sorted_targets = tuple(sorted(candidate_doc_ids))
+                placeholders = ",".join("?" for _ in sorted_targets)
+
+                matched_rows: list[tuple[str, str, str, str, str, float]] = []
+                for tbl in present_exp_tables:
+                    for erow in conn.execute(
+                        f"SELECT target_doc_id, src_id, dst_id, rel, exposed_epoch FROM {tbl} "
+                        f"WHERE target_doc_id IN ({placeholders})",
+                        sorted_targets,
+                    ).fetchall():
+                        matched_rows.append(
+                            (
+                                tbl,
+                                str(erow["target_doc_id"]),
+                                str(erow["src_id"]),
+                                str(erow["dst_id"]),
+                                str(erow["rel"]),
+                                float(erow["exposed_epoch"]),
+                            )
+                        )
+
+                if not matched_rows:
+                    return empty_res
+
+                # Check live on-disk privacy (catches retroactive flips without reindex + all private visibilities)
+                live_priv_map: dict[str, bool] = {}
+                if "docs" in existing_tables:
+                    involved_dids = sorted(
+                        {did for _t, tdid, s, d, _r, _e in matched_rows for did in (tdid, s, d) if did}
+                    )
+                    if involved_dids:
+                        p2 = ",".join("?" for _ in involved_dids)
+                        meta_lookup: dict[str, dict[str, Any]] = {}
+                        if "doc_meta" in existing_tables:
+                            for mrow in conn.execute(
+                                f"SELECT doc_id, meta_json FROM doc_meta WHERE doc_id IN ({p2})",
+                                tuple(involved_dids),
+                            ).fetchall():
+                                try:
+                                    parsed_m = json.loads(str(mrow["meta_json"] or "{}"))
+                                    if isinstance(parsed_m, dict):
+                                        meta_lookup[str(mrow["doc_id"])] = parsed_m
+                                except ValueError:
+                                    pass
+                        for drow in conn.execute(
+                            f"SELECT doc_id, epic_id, visibility, is_private, rel_path, mtime_ns FROM docs WHERE doc_id IN ({p2})",
+                            tuple(involved_dids),
+                        ).fetchall():
+                            did_s = str(drow["doc_id"])
+                            live_priv_map[did_s] = bool(
+                                is_doc_live_private(drow, meta_lookup.get(did_s) or {}, force_disk_check=True)
+                            )
+
+                confirmed_edges: dict[tuple[str, str, str], bool] = {}
+                to_consume: list[tuple[str, str, str, str, str]] = []
+                confirmed_targets: set[str] = set()
+                for tbl, tdid, src, dst, rel, exp_epoch in matched_rows:
+                    age = eff_now - exp_epoch
+                    within_window = (0.0 <= age <= eff_ttl) if eff_ttl > 0.0 else (age == 0.0)
+                    # Allow tiny clock skew (-5s) while rejecting stale/expired rows
+                    if not within_window and -5.0 <= age < 0.0:
+                        within_window = True
+                    if not within_window:
+                        continue
+                    edge_priv = (
+                        bool(caller_is_private)
+                        or tbl == "recall_recent_exposures_private"
+                        or live_priv_map.get(tdid, False)
+                        or live_priv_map.get(src, False)
+                        or live_priv_map.get(dst, False)
+                    )
+                    sig_dec = evaluate_hebbian_signal_gate(
+                        eff_signal,
+                        False,
+                        True,
+                        edge_priv,
+                        exclude_private,
+                    )
+                    if sig_dec not in ("reinforce_public", "reinforce_private"):
+                        continue
+                    ekey = (src, dst, rel)
+                    confirmed_edges[ekey] = confirmed_edges.get(ekey, False) or edge_priv
+                    to_consume.append((tbl, tdid, src, dst, rel))
+                    confirmed_targets.add(tdid)
+
+                if not confirmed_edges:
+                    return empty_res
+
+                db_writable = _is_sqlite_writable(conn)
+                if db_writable and not {
+                    "edge_reinforcement_public",
+                    "edge_reinforcement_private",
+                }.issubset(existing_tables):
+                    db_writable = _ensure_hebbian_tables(conn)
+
+                if not db_writable:
+                    return empty_res
+
+                try:
+                    wrote_count = _upsert_hebbian_edges(
+                        conn,
+                        confirmed_edges,
+                        signal_kind=eff_signal,
+                        is_internal_anchor_only=False,
+                        within_recall_window=True,
+                        is_static_export=is_static_export,
+                        reinforce_enabled=reinforce,
+                        exclude_private=exclude_private,
+                        db_writable=db_writable,
+                        now_epoch=eff_now,
+                    )
+                    if wrote_count > 0:
+                        for tbl, tdid, src, dst, rel in to_consume:
+                            conn.execute(
+                                f"DELETE FROM {tbl} WHERE target_doc_id = ? AND src_id = ? AND dst_id = ? AND rel = ?",
+                                (tdid, src, dst, rel),
+                            )
+                        for tbl in present_exp_tables:
+                            _prune_exposure_table(
+                                conn,
+                                tbl,
+                                now_epoch=eff_now,
+                                ttl_seconds=eff_ttl,
+                            )
+                        conn.commit()
+                    return {
+                        "ok": True,
+                        "signal_kind": eff_signal,
+                        "confirmed_targets": sorted(confirmed_targets) if wrote_count > 0 else [],
+                        "hebbian_edges_reinforced": wrote_count,
+                    }
+                except sqlite3.OperationalError as exc:
+                    _LOGGER.warning("Hebbian follow-up confirmation skipped on read-only recall DB: %s", exc)
+                    try:
+                        conn.rollback()
+                    except sqlite3.Error:
+                        pass
+                    return empty_res
+            finally:
+                conn.close()
+    except (OSError, sqlite3.Error, RecallError, ValueError) as exc:
+        _LOGGER.debug("Hebbian follow-up confirmation skipped: %s", exc)
+        return empty_res
 
 
 def format_recall_text(result: dict[str, Any]) -> str:
@@ -5681,6 +6242,7 @@ __all__ = [
     "DEFAULT_DECAY_FLOOR",
     "DEFAULT_GRAPH_WEIGHT",
     "DEFAULT_HALF_LIFE_DAYS",
+    "DEFAULT_HEBBIAN_FOLLOWUP_TTL_SECONDS",
     "DEFAULT_HEBBIAN_GAIN",
     "DEFAULT_HEBBIAN_HALF_LIFE_DAYS",
     "DEFAULT_HEBBIAN_MAX_BOOST",
@@ -5688,9 +6250,12 @@ __all__ = [
     "DEFAULT_PPR_MAX_ITERS",
     "DEFAULT_RRF_K",
     "HEBBIAN_REINFORCEMENT_DECISIONS",
+    "HEBBIAN_SIGNAL_DECISIONS",
+    "HEBBIAN_SIGNAL_KINDS",
     "MAX_DOC_CHUNKS",
     "MAX_EMBED_RESPONSE_BYTES",
     "MAX_EMBED_TIMEOUT_SECONDS",
+    "MAX_HEBBIAN_EXPOSURE_ROWS",
     "MAX_PATH_BUCKET_DEGREE",
     "RECALL_EMBEDDING_SSRF_DECISIONS",
     "RECALL_SCHEMA_VERSION",
@@ -5701,7 +6266,9 @@ __all__ = [
     "SCHEMA_VERSION",
     "build_or_refresh_recall_index",
     "compute_hebbian_edge_boost",
+    "confirm_hebbian_followup",
     "evaluate_hebbian_reinforcement_gate",
+    "evaluate_hebbian_signal_gate",
     "evaluate_recall_embedding_endpoint_gate",
     "evaluate_recall_visibility_gate",
     "format_brief_recall_footer",
