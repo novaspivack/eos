@@ -3489,12 +3489,12 @@ def sweep_upstreams(
         if not apply:
             if create_cards:
                 card_res = card_actionable_drift(
-                root,
-                norm_item,
-                raw_notes=norm_item.get("sanitized_notes") or None,
-                dry_run=False,
-                notify_board=notify_board,
-            )
+                    root,
+                    norm_item,
+                    raw_notes=norm_item.get("sanitized_notes") or None,
+                    dry_run=False,
+                    notify_board=notify_board,
+                )
                 if card_res.get("created"):
                     cards_created.append({"id": wid, "card_id": card_res["card_id"], "version": target_ver, "severity": severity})
                     open_fps[upstream_dedup_key(wid, target_ver)] = str(card_res["card_id"])

@@ -958,14 +958,31 @@ def _verify_eos_manifest_and_files(
     else:
         eff_trusted = None
     if not manifest_path.is_file():
-        warnings.append(f"{pkg_label}/CNS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
-        # Fail-closed against manifest-deletion attacks: still check for symlinks in cns/eos
-        # and cross-check vendored *.py files directly against local OFFICIAL_MANIFEST.json.
+        # Fail-closed against manifest-deletion attacks: first check for any symlinks
+        # inside cns/eos. If the directory holds ONLY non-symlink preserved config files
+        # (e.g. cns/upstream_watch.yaml in the SwarmCNS source repo or a global-CLI repo
+        # without vendored runtime files), skip the missing-manifest warning cleanly.
+        disk_entries: list[Path] = []
+        has_symlink = False
         for disk_file in sorted(cns_dir.rglob("*")):
             if "__pycache__" in disk_file.parts:
                 continue
             if disk_file.is_symlink():
+                has_symlink = True
                 critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside {pkg_label}/")
+            elif disk_file.is_file():
+                disk_entries.append(disk_file)
+        only_preserved_configs = (
+            not has_symlink
+            and bool(disk_entries)
+            and all(
+                entry.relative_to(cns_dir).as_posix() in PRESERVED_UNHASHED_EOS_FILES
+                for entry in disk_entries
+            )
+        )
+        if only_preserved_configs:
+            return (False, "")
+        warnings.append(f"{pkg_label}/CNS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
         if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
             try:
                 ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))

@@ -374,3 +374,24 @@ def test_install_and_init_never_copy_dogfood_watch_and_preserve_consumer_watch(
     assert "upstream_watch.yaml" not in pyproject_txt
     assert '"/cns"' not in pyproject_txt
     assert '"cns" =' not in pyproject_txt and "'cns' =" not in pyproject_txt
+
+
+def test_config_only_cns_dir_skips_false_missing_manifest_warning_while_failing_closed_on_code(
+    tmp_path: Path,
+) -> None:
+    # Source repo itself holds only cns/upstream_watch.yaml (no vendored runtime)
+    sec_self = cns_trust.verify_repo_security(REPO_ROOT, check_signature=False, include_global=False)
+    assert not any("CNS_MANIFEST.json is missing" in w for w in sec_self.get("warnings", [])), sec_self
+
+    # Config-only repo with cns/upstream_watch.yaml skips false missing-manifest warning
+    cfg_only = tmp_path / "cfg_only"
+    (cfg_only / "cns").mkdir(parents=True)
+    (cfg_only / "cns" / "upstream_watch.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    sec_cfg = cns_trust.verify_repo_security(cfg_only, check_signature=False, include_global=False)
+    assert not any("CNS_MANIFEST.json is missing" in w for w in sec_cfg.get("warnings", [])), sec_cfg
+
+    # Adding an unmanifested .py file MUST still emit the missing-manifest warning fail-closed
+    (cfg_only / "cns" / "rogue.py").write_text("print('hi')\n", encoding="utf-8")
+    sec_rogue = cns_trust.verify_repo_security(cfg_only, check_signature=False, include_global=False)
+    assert any("CNS_MANIFEST.json is missing" in w for w in sec_rogue.get("warnings", [])), sec_rogue
+
