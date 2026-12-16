@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 7054556e75831c9068fd2f7b67ee4e2fa048d73024ce95f96e6e6bd6af48bcc2 -->
+<!-- cns-i18n-source-sha256: 84febd3a0895d8db27afcb5dd13b7d16497d77774a07dea84335359db89f8172 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -152,7 +152,7 @@ cns ui
 
 ## `v2.5.0` 更新亮点
 
-- **按需零噪音上游漂移雷达与分级自动维护（`v2.5.0`）：** 按需（默认关闭）监测零依赖外部 CLI、MCP 规范、IDE 集成与 SDK 适配器，过滤常规发布噪音，仅在出现破坏性变更、协议漂移或安全漂移时开启去重收件箱告警；在 `report_only`、`approve_pr` 与仅限源码的 `autopilot_patch` 三种模式下通过严格核心边界与 Lean 4（`78` 个模块 / `683` 条公开 / `863` 条总定理）门控保护消费仓库；新增每周隔离的 Live-SDK 金丝雀 CI（`LangGraph`、`CrewAI`、`Google ADK`、`OpenAI Agents SDK`）、只读 `cns_upstream_status` MCP 工具（共 `86` 个工具，保持 `core=20`）、14 语言仪表盘雷达控件并提升 Ubuntu CI 稳定性（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [上游漂移雷达手册](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
+- **按需零噪音上游漂移雷达与分级自动维护（`v2.5.0`）：** 按需（默认关闭）监测零依赖外部 CLI、MCP 规范、IDE 集成与 SDK 适配器，过滤常规发布噪音，仅在出现破坏性变更、协议漂移或安全漂移时开启去重收件箱告警；在 `report_only`、`approve_pr` 与按需启用的 `autopilot_patch`（受 `mandates.yaml`、Layer 0.5、Autopilot v2、隔离工作树以及仅针对仓库自身 `owned_adapters` 的 Draft PR 约束）模式下通过严格核心边界与 Lean 4（`78` 个模块 / `683` 条公开 / `863` 条总定理）门控保护消费仓库；新增每周隔离的 Live-SDK 金丝雀 CI（`LangGraph`、`CrewAI`、`Google ADK`、`OpenAI Agents SDK`）、只读 `cns_upstream_status` MCP 工具（共 `86` 个工具，保持 `core=20`）、14 语言仪表盘雷达控件并提升 Ubuntu CI 稳定性（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [上游漂移雷达手册](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
 
 ### 近期版本
 

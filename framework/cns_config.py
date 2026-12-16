@@ -7417,11 +7417,10 @@ def load_upstream_watch_config(
         cand = watch_manifest["remediation_mode"].strip()
         if cand in _UPSTREAM_MODE_RANK:
             remediation_mode = cand
-    if isinstance(repo_uw.get("remediation_mode"), str):
+    elif not watch_manifest and isinstance(repo_uw.get("remediation_mode"), str):
         cand = repo_uw["remediation_mode"].strip()
         if cand in _UPSTREAM_MODE_RANK:
-            if not watch_manifest or _UPSTREAM_MODE_RANK[cand] < _UPSTREAM_MODE_RANK[remediation_mode]:
-                remediation_mode = cand
+            remediation_mode = cand
 
     clamped_mode = False
     for clamp_src in (repo_uw.get("remediation_mode"), mp_uw.get("remediation_mode"), mp.get("upstream_watch_remediation_mode")):

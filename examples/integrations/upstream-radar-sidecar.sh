@@ -12,7 +12,31 @@
 set -euo pipefail
 
 OPT_IN="${CNS_UPSTREAM_SIDECAR_OPT_IN:-0}"
-REPO_ROOT="${1:-$(pwd)}"
+REPO_ROOT=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --opt-in)
+      OPT_IN="1"
+      shift
+      ;;
+    --)
+      shift
+      if [ "$#" -gt 0 ] && [ -z "${REPO_ROOT}" ]; then
+        REPO_ROOT="$1"
+      fi
+      break
+      ;;
+    *)
+      if [ -z "${REPO_ROOT}" ]; then
+        REPO_ROOT="$1"
+      fi
+      shift
+      ;;
+  esac
+done
+if [ -z "${REPO_ROOT}" ]; then
+  REPO_ROOT="$(pwd)"
+fi
 
 if [ "${OPT_IN}" != "1" ]; then
   printf '{"ok":true,"skipped":true,"reason":"opt_in_not_enabled"}\n'

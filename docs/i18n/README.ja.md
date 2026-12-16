@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 7054556e75831c9068fd2f7b67ee4e2fa048d73024ce95f96e6e6bd6af48bcc2 -->
+<!-- cns-i18n-source-sha256: 84febd3a0895d8db27afcb5dd13b7d16497d77774a07dea84335359db89f8172 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -152,7 +152,7 @@ cns ui
 
 ## `v2.5.0` の新機能
 
-- **オプトイン・ゼロノイズのアップストリームドリフト・レーダー＆段階的自動メンテナンス（`v2.5.0`）：** ゼロ依存の外部 CLI・MCP 仕様・IDE 統合・SDK アダプターをオプトイン（初期値 OFF）で監視し、通常のリリースノイズを除去して破壊的変更・プロトコル・セキュリティ上のドリフトのみを重複排除されたインボックスアラートとして起票します。利用リポジトリを厳格なコア境界および Lean 4（`78` モジュール / `683` 公開 / `863` 総定理）ゲートで保護しつつ `report_only`・`approve_pr`・ソース限定の `autopilot_patch` モードを提供し、週次分離 Live-SDK Canary CI（`LangGraph`・`CrewAI`・`Google ADK`・`OpenAI Agents SDK`）、読み取り専用 `cns_upstream_status` MCP ツール（全 `86` ツール、`core=20` 維持）、14 言語ダッシュボードのレーダー制御を追加、Ubuntu CI の信頼性も向上させました（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [アップストリームドリフト・レーダーハンドブック](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
+- **オプトイン・ゼロノイズのアップストリームドリフト・レーダー＆段階的自動メンテナンス（`v2.5.0`）：** ゼロ依存の外部 CLI・MCP 仕様・IDE 統合・SDK アダプターをオプトイン（初期値 OFF）で監視し、通常のリリースノイズを除去して破壊的変更・プロトコル・セキュリティ上のドリフトのみを重複排除されたインボックスアラートとして起票します。利用リポジトリを厳格なコア境界および Lean 4（`78` モジュール / `683` 公開 / `863` 総定理）ゲートで保護しつつ、`report_only`・`approve_pr`・オプトイン `autopilot_patch`（`mandates.yaml`・Layer 0.5・Autopilot v2・隔離ワークツリー・各リポジトリ自身の `owned_adapters` のみの Draft PR に限定）モードを提供し、週次分離 Live-SDK Canary CI（`LangGraph`・`CrewAI`・`Google ADK`・`OpenAI Agents SDK`）、読み取り専用 `cns_upstream_status` MCP ツール（全 `86` ツール、`core=20` 維持）、14 言語ダッシュボードのレーダー制御を追加、Ubuntu CI の信頼性も向上させました（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [アップストリームドリフト・レーダーハンドブック](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
 
 ### 最近のリリース
 

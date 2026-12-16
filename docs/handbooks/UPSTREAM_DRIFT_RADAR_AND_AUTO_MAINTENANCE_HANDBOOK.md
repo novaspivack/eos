@@ -132,7 +132,7 @@ cns upstream ack external-cli --version 1.5.0 --by human --note "Verified adapte
 ### Step 5: Wire Optional `$0` Sidecar, Weekly Canary CI & Dashboard
 
 - **Dashboard UI:** Open **Overview** (for the compact **Upstream Drift Radar** card) or **Settings** (for the full **Upstream Drift Radar** section with **Refresh Status**, **Run Dry-Run Check**, and per-item **Acknowledge** across all 14 UI locales and RTL).
-- **`$0` Local Wake-on-Alert Sidecar:** Copy and run `examples/integrations/upstream-radar-sidecar.sh` with `CNS_UPSTREAM_SIDECAR_OPT_IN=1` (exits `0` when disabled or `checked_clean`, exits `2` only on actionable drift).
+- **`$0` Local Wake-on-Alert Sidecar:** Copy and run `examples/integrations/upstream-radar-sidecar.sh` with `CNS_UPSTREAM_SIDECAR_OPT_IN=1` or `--opt-in` (exits `0` when disabled or `checked_clean`, exits `2` only on actionable drift).
 - **Weekly Isolated Live-SDK Canary CI:** Copy [`examples/ci/upstream-canary.yml`](../../examples/ci/upstream-canary.yml) to `.github/workflows/upstream-canary.yml` for a weekly read-only (`contents: read`) Monday `07:00 UTC` check plus isolated per-SDK virtualenvs (`langgraph`, `crewai`, `google-adk`, `openai-agents`) with zero core dependency bloat.
 
 ```sh
@@ -177,7 +177,7 @@ Every check and sweep evaluates the pure 8-boolean, 256-state decision matrix `e
 | :--- | :--- | :--- |
 | **`report_only`** *(default)* | Evaluates drift and (with `--card` / `--apply`) creates one deduplicated `INB-*` card (`allow_card_only`). | Never spawns worktrees, branches, or PR plans. |
 | **`approve_pr`** | Files the deduplicated `INB-*` card and records a `wait-human` (`awaiting_kind: permission`) gate (`hold_remediation_gate`) until a human runs `cns resume-human`. | Requires explicit human permission before generating an isolated `upstream/<id>/<ver>` Draft PR plan (`draft_pr_only: true`, `auto_merge: false`, `direct_push_main: false`). |
-| **`autopilot_patch`** | Evaluates all automated safety gates before allowing an isolated Draft PR plan (`allow_isolated_draft_pr`). | Fails closed (`hold_remediation_gate`) if release notes trigger `scan_suspicious_content()`, Autopilot is frozen or in cooloff, `dials.auto_pr != "draft"`, mandate policy denies, or Autopilot capability profile denies `edit_owned_paths`/`spawn_worktree`. |
+| **`autopilot_patch`** | Evaluates all automated safety gates for the repo's own `owned_adapters` before allowing an isolated Draft PR plan (`allow_isolated_draft_pr`). | Opt-in for any repo's own `owned_adapters` (consuming repos never target `cns/`/`eos/`/`framework/`); bounded by `mandates.yaml` (`dials.auto_pr == "draft"`), Layer 0.5, Autopilot v2 capability profile (`edit_owned_paths`/`spawn_worktree`), suspicious-notes checks (`hold_for_human`), isolated worktree, and Draft PR only — failing closed (`hold_remediation_gate`) on any violation. |
 
 ### Security, Privacy & Core-Boundary Guarantees
 

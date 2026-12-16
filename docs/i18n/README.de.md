@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 7054556e75831c9068fd2f7b67ee4e2fa048d73024ce95f96e6e6bd6af48bcc2 -->
+<!-- cns-i18n-source-sha256: 84febd3a0895d8db27afcb5dd13b7d16497d77774a07dea84335359db89f8172 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Das zentrale Nervensystem für KI-Coding-Agenten](../../docs/images/swarmcns-cover.png)
 
@@ -152,7 +152,7 @@ Oder füge den **[Get-Started-Prompt](../../instructions/GET_STARTED_PROMPT.md)*
 
 ## Neu in `v2.5.0`
 
-- **Opt-in-Upstream-Drift-Radar ohne Rauschen & abgestufte Auto-Wartung (`v2.5.0`):** Überwacht optional (standardmäßig deaktiviert) abhängigkeitsfreie externe CLIs, MCP-Spezifikationen, IDE-Integrationen und SDK-Adapter, filtert Routine-Release-Rauschen heraus, sodass nur Breaking-, Protokoll- oder Sicherheits-Drift deduplizierte Posteingangs-Warnungen öffnet, schützt konsumierende Repositories durch strikte Core-Boundary- und Lean-4-Gates (`78` Module / `683` öffentl. / `863` Theoreme gesamt) über die Modi `report_only`, `approve_pr` und reines Quell-`autopilot_patch`, ergänzt wöchentliche isolierte Live-SDK-Canary-CI (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), fügt das schreibgeschützte MCP-Tool `cns_upstream_status` hinzu (`86` Tools bei festem `core=20`), bietet 14-sprachige Dashboard-Radar-Steuerung und verbessert die Ubuntu-CI-Zuverlässigkeit ([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [Upstream-Drift-Radar-Handbuch](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
+- **Opt-in-Upstream-Drift-Radar ohne Rauschen & abgestufte Auto-Wartung (`v2.5.0`):** Überwacht optional (standardmäßig deaktiviert) abhängigkeitsfreie externe CLIs, MCP-Spezifikationen, IDE-Integrationen und SDK-Adapter, filtert Routine-Release-Rauschen heraus, sodass nur Breaking-, Protokoll- oder Sicherheits-Drift deduplizierte Posteingangs-Warnungen öffnet, schützt konsumierende Repositories durch strikte Core-Boundary- und Lean-4-Gates (`78` Module / `683` öffentl. / `863` Theoreme gesamt) über die Modi `report_only`, `approve_pr` und Opt-in-`autopilot_patch` (begrenzt durch `mandates.yaml`, Layer 0.5, Autopilot v2, isolierten Worktree und ausschließlich Draft-PR für eigene `owned_adapters` jedes Repos), ergänzt wöchentliche isolierte Live-SDK-Canary-CI (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), fügt das schreibgeschützte MCP-Tool `cns_upstream_status` hinzu (`86` Tools bei festem `core=20`), bietet 14-sprachige Dashboard-Radar-Steuerung und verbessert die Ubuntu-CI-Zuverlässigkeit ([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [Upstream-Drift-Radar-Handbuch](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
 
 ### Aktuelle Releases
 

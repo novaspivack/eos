@@ -261,7 +261,7 @@ SwarmCNS currently verifies **`683` public machine-checked theorems** (`180` pri
 | **`PortfolioHttpGateMatrix.lean`** | `5` | `144` states | `cns_site.evaluate_portfolio_http_gate` | Invalid Host/Origin fails closed; untrusted/read-only repos and cross-repo CSRF mismatches never mutate |
 | **`LeanProofAuditMatrix.lean`** | `5` | `48` states | `lean_audit.evaluate_lean_proof_audit_gate` | `sorryAx`, `native_decide`, custom axioms, unallowlisted metaprogramming, protected spec edits, and unsandboxed runs never silently `accept` |
 | **`OrchestratorAuthorityMatrix.lean`** | `10` *(+ `9` bridge lemmas)* | `1,296` states | `cns_orchestrator.evaluate_orchestrator_authority_gate` | Monotonic Master→Parent→Project policy inheritance, bounded-depth/cycle termination at Root Human, and unconditional denial of human-only escapes at every depth |
-| **`UpstreamDriftGateMatrix.lean`** *(module #78)* | `9` | `256` states | `cns_upstream.evaluate_upstream_drift_gate` | Strictly enforces opt-in enablement, board-pause/preflight safety, hard consuming-repo core-boundary protection, and graduated `report_only` / `approve_pr` / source-only `autopilot_patch` gates |
+| **`UpstreamDriftGateMatrix.lean`** *(module #78)* | `9` | `256` states | `cns_upstream.evaluate_upstream_drift_gate` | Strictly enforces opt-in enablement, SSRF URL safety, hard consuming-repo core-boundary protection (`deny_core_boundary_violation`), zero-noise/dedup filtering, and graduated `report_only` / `approve_pr` / opt-in `autopilot_patch` (`hold_remediation_gate` / `allow_isolated_draft_pr`) gates |
 
 ```sh
 # 1. Verify Lean files match live Python code (0 drift)

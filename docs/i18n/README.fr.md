@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 7054556e75831c9068fd2f7b67ee4e2fa048d73024ce95f96e6e6bd6af48bcc2 -->
+<!-- cns-i18n-source-sha256: 84febd3a0895d8db27afcb5dd13b7d16497d77774a07dea84335359db89f8172 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Le Système Nerveux Central pour Agents de Code IA](../../docs/images/swarmcns-cover.png)
 
@@ -152,7 +152,7 @@ Ou collez le **[Prompt de Démarrage](../../instructions/GET_STARTED_PROMPT.md)*
 
 ## Nouveautés dans `v2.5.0`
 
-- **Radar de Dérive Upstream Zéro-Bruit Opt-In & Auto-Maintenance Graduée (`v2.5.0`) :** Surveille sur option (désactivé par défaut) les CLI externes sans dépendance, spécifications MCP, intégrations IDE et adaptateurs SDK, filtre le bruit des sorties courantes afin que seules les dérives cassantes, protocolaires ou de sécurité ouvrent des alertes dédupliquées en boîte de réception, protège les dépôts consommateurs par des garde-fous stricts de frontière de noyau et Lean 4 (`78` modules / `683` publics / `863` théorèmes au total) sur les modes `report_only`, `approve_pr` et `autopilot_patch` source uniquement, ajoute une CI hebdomadaire isolée Live-SDK Canary (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), ajoute l'outil MCP en lecture seule `cns_upstream_status` (`86` outils au total tout en gardant `core=20`), ajoute les contrôles Radar dans le Dashboard 14 langues et améliore la fiabilité CI Ubuntu ([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [Manuel Radar de Dérive Upstream](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
+- **Radar de Dérive Upstream Zéro-Bruit Opt-In & Auto-Maintenance Graduée (`v2.5.0`) :** Surveille sur option (désactivé par défaut) les CLI externes sans dépendance, spécifications MCP, intégrations IDE et adaptateurs SDK, filtre le bruit des sorties courantes afin que seules les dérives cassantes, protocolaires ou de sécurité ouvrent des alertes dédupliquées en boîte de réception, protège les dépôts consommateurs par des garde-fous stricts de frontière de noyau et Lean 4 (`78` modules / `683` publics / `863` théorèmes au total) sur les modes `report_only`, `approve_pr` et `autopilot_patch` opt-in (encadré par `mandates.yaml`, Layer 0.5, Autopilot v2, worktree isolé et Draft PR uniquement pour les `owned_adapters` propres à chaque dépôt), ajoute une CI hebdomadaire isolée Live-SDK Canary (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), ajoute l'outil MCP en lecture seule `cns_upstream_status` (`86` outils au total tout en gardant `core=20`), ajoute les contrôles Radar dans le Dashboard 14 langues et améliore la fiabilité CI Ubuntu ([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [Manuel Radar de Dérive Upstream](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
 
 ### Versions Récentes
 

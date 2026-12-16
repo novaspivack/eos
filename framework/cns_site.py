@@ -13675,7 +13675,18 @@ def create_live_server(
                     if isinstance(c_item, dict):
                         cc = dict(c_item)
                         cc.pop("card_path", None)
+                        if ctx.exclude_private and cc.get("card_id"):
+                            cc["card_id"] = None
                         clean_cards_created.append(cc)
+
+                clean_cards_dedup: list[dict[str, Any]] = []
+                for d_item in res.get("cards_deduplicated") or ():
+                    if isinstance(d_item, dict):
+                        dc = dict(d_item)
+                        dc.pop("card_path", None)
+                        if ctx.exclude_private and dc.get("card_id"):
+                            dc["card_id"] = None
+                        clean_cards_dedup.append(dc)
 
                 state_changed = bool(res.get("enabled") and card_flag and not offline_flag)
                 if state_changed:
@@ -13731,9 +13742,13 @@ def create_live_server(
                                     "error": r.get("error"),
                                 }
                             )
-                    act_n = int(res.get("actionable") or 0)
-                    err_n = int(res.get("errors") or 0)
-                    cln_n = int(res.get("clean") or 0)
+                    act_n = sum(
+                        1
+                        for it in merged_items
+                        if it.get("status") == "actionable_drift" or bool(it.get("actionable"))
+                    )
+                    err_n = sum(1 for it in merged_items if it.get("status") == "error")
+                    cln_n = sum(1 for it in merged_items if it.get("status") == "checked_clean")
                     summary["items"] = merged_items
                     summary["counts"] = {
                         "total": max(int(summary["counts"].get("total") or 0), len(merged_items)),
@@ -13748,6 +13763,7 @@ def create_live_server(
                     **res,
                     "results": clean_results,
                     "cards_created": clean_cards_created,
+                    "cards_deduplicated": clean_cards_dedup,
                     "repo_id": ctx.repo_id,
                     "summary": summary,
                 }
@@ -13786,11 +13802,43 @@ def create_live_server(
                         },
                     )
                     return
+                clean_entry_id = entry_id.strip()
+                if ctx.exclude_private:
+                    try:
+                        manifest = up_mod.load_upstream_watch_manifest(ctx.repo_root, strict_boundaries=False)
+                        priv_pol = cns_privacy.load_privacy_policy(ctx.repo_root)
+                        watches = list(manifest.get("watches") or [])
+                        matching = [
+                            w for w in watches
+                            if isinstance(w, dict) and str(w.get("id") or "").strip() == clean_entry_id
+                        ]
+                        if not matching or any(
+                            up_mod._is_watch_private(ctx.repo_root, w, policy=priv_pol) for w in matching
+                        ):
+                            self._send_json(
+                                404,
+                                {
+                                    "ok": False,
+                                    "error": "upstream_watch_not_found",
+                                    "message": "Upstream watch entry not found.",
+                                },
+                            )
+                            return
+                    except up_mod.UpstreamConfigError as exc:
+                        self._send_json(
+                            400,
+                            {
+                                "ok": False,
+                                "error": "upstream_ack_failed",
+                                "message": _strip_upstream_host_text(exc, ctx.repo_root),
+                            },
+                        )
+                        return
                 note = str(body.get("note") or "").strip()
                 try:
                     ack_res = up_mod.ack_upstream_version(
                         ctx.repo_root,
-                        entry_id.strip(),
+                        clean_entry_id,
                         version.strip(),
                         acked_by="dashboard",
                         note=note,

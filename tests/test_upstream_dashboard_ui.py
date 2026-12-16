@@ -546,6 +546,9 @@ def test_upstream_i18n_39_keys_all_14_locales_and_no_hardcoded_english() -> None
     app_js = (ASSETS_DIR / "app.js").read_text(encoding="utf-8")
     assert "settingsUpstreamWatchMount" in app_js
     assert "overviewUpstreamRadarHost" in app_js
+    assert app_js.count("function renderUpstreamWatchSettingsSection(") == 1
+    assert app_js.count("function resolveUpstreamWatchFallbackFromSnapshot(") == 1
+    assert app_js.count("function renderOverviewUpstreamRadar(") == 1
     assert "renderUpstreamWatchSettingsSection" in app_js
     assert "renderOverviewUpstreamRadar" in app_js
 
@@ -921,15 +924,39 @@ const walkAll = (node, out = []) => {
   assert(stNodes.some((n) => n.textContent === "adapters/pkg.py" && n.getAttribute("dir") === "ltr"));
   assert(stNodes.some((n) => n.textContent === "cns upstream ack fastapi-upstream --version 0.116.0" && n.getAttribute("dir") === "ltr"));
 
-  // Click Run Dry-Run Check
+  // Click Run Dry-Run Check (button must re-enable after success!)
   const chkBtn = byId.get("upstreamWatchCheckBtn");
   assert(chkBtn && chkBtn.textContent === arCatalog["settings.upstream_check_btn"]);
   chkBtn.click();
   await new Promise((r) => setTimeout(r, 25));
   assert.strictEqual(requests.filter((r) => r.url === "/api/upstream/check" && r.method === "POST").length, 1);
+  assert.strictEqual(byId.get("upstreamWatchCheckBtn").disabled, false, "Check button must re-enable on success");
 
-  // Click Acknowledge
-  const ackBtn = stNodes.find((n) => n.dataset && n.dataset.upstreamAckId === "fastapi-upstream");
+  // Click Run Dry-Run Check when API fails -> button must re-enable on failure!
+  const origFetch = sandbox.fetch;
+  sandbox.fetch = async (url, init = {}) => {
+    if (url === "/api/upstream/check") {
+      return { ok: false, status: 500, headers: { get: () => null }, json: async () => ({ ok: false, error: "boom" }) };
+    }
+    if (url === "/api/upstream/ack") {
+      throw new Error("network down");
+    }
+    return origFetch(url, init);
+  };
+  byId.get("upstreamWatchCheckBtn").click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.strictEqual(byId.get("upstreamWatchCheckBtn").disabled, false, "Check button must re-enable on HTTP error");
+
+  // Click Acknowledge when fetch throws -> ack button must re-enable on exception!
+  const ackBtnFail = walkAll(byId.get("upstreamWatchSettingsCard")).find((n) => n.dataset && n.dataset.upstreamAckId === "fastapi-upstream");
+  assert(ackBtnFail);
+  ackBtnFail.click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.strictEqual(ackBtnFail.disabled, false, "Ack button must re-enable on fetch exception");
+  sandbox.fetch = origFetch;
+
+  // Click Acknowledge (success)
+  const ackBtn = walkAll(byId.get("upstreamWatchSettingsCard")).find((n) => n.dataset && n.dataset.upstreamAckId === "fastapi-upstream");
   assert(ackBtn && ackBtn.textContent === arCatalog["settings.upstream_ack_btn"]);
   ackBtn.click();
   await new Promise((r) => setTimeout(r, 25));
@@ -937,6 +964,55 @@ const walkAll = (node, out = []) => {
   assert.strictEqual(byId.get("upstreamWatchStatusBadge").textContent, arCatalog["settings.upstream_badge_clean"]);
   assert(byId.get("upstreamWatchCleanMsg"), "Clean message should render after Acknowledge");
   assert.strictEqual(byId.get("overviewUpstreamRadarStatusBadge").textContent, arCatalog["overview.upstream_status_clean"]);
+
+  // Multi-item Acknowledge success: remaining item's ack button must be enabled
+  const twoDriftSummary = {
+    ...driftSummary,
+    counts: { total: 2, clean: 0, actionable: 2, error: 0 },
+    items: [
+      driftSummary.items[0],
+      {
+        id: "second-upstream",
+        display_name: "Second",
+        status: "actionable_drift",
+        actionable: true,
+        severity: "P2",
+        current_version: "1.0.0",
+        last_audited_version: "1.0.0",
+        latest_version: "1.1.0",
+        owned_adapters: ["adapters/pkg.py"],
+        reason: "minor_bump",
+      },
+    ],
+  };
+  currentUpstreamStatus = twoDriftSummary;
+  sandbox.fetch = async (url, init = {}) => {
+    if (url === "/api/upstream/ack") {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({
+          ok: true,
+          summary: {
+            ...twoDriftSummary,
+            counts: { total: 2, clean: 1, actionable: 1, error: 0 },
+            items: [{ ...twoDriftSummary.items[0], status: "checked_clean", actionable: false }, twoDriftSummary.items[1]],
+          },
+          snapshot: disabledSnap,
+        }),
+      };
+    }
+    return origFetch(url, init);
+  };
+  await app.openSettingsModal();
+  const ackBtnMulti = walkAll(byId.get("upstreamWatchSettingsCard")).find((n) => n.dataset && n.dataset.upstreamAckId === "fastapi-upstream");
+  assert(ackBtnMulti);
+  ackBtnMulti.click();
+  await new Promise((r) => setTimeout(r, 25));
+  const remAckBtn = walkAll(byId.get("upstreamWatchSettingsCard")).find((n) => n.dataset && n.dataset.upstreamAckId === "second-upstream");
+  assert(remAckBtn && remAckBtn.disabled === false, "Remaining ack button must stay enabled after acking another item");
+  sandbox.fetch = origFetch;
 
   // 3. Static / Offline fallback
   sandbox.window.__EOS_RUNTIME__.upstream_status_api = null;
@@ -964,3 +1040,126 @@ const walkAll = (node, out = []) => {
     )
     assert proc.returncode == 0, f"Node failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "NODE_UPSTREAM_RADAR_UI_OK" in proc.stdout
+
+
+def test_http_upstream_exclude_private_redaction_ack_guard_and_subset_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _make_repo(tmp_path, name="uwd_priv_repo", repo_id="uwd-priv")
+    manifest_path = repo / "cns" / "upstream_watch.yaml"
+    manifest_path.write_text(
+        "schema_version: 1\n"
+        "upstream_watch:\n"
+        "  enabled: true\n"
+        "  remediation_mode: report_only\n"
+        "  watches:\n"
+        "    - id: fastapi-upstream\n"
+        "      display_name: FastAPI\n"
+        "      source_type: pypi_json\n"
+        "      url: https://pypi.org/pypi/fastapi/json\n"
+        "      last_audited_version: \"0.115.0\"\n"
+        "      owned_adapters:\n"
+        "        - adapters/pkg.py\n"
+        "    - id: clean-upstream\n"
+        "      display_name: CleanPkg\n"
+        "      source_type: pypi_json\n"
+        "      url: https://pypi.org/pypi/cleanpkg/json\n"
+        "      last_audited_version: \"1.0.0\"\n"
+        "      owned_adapters:\n"
+        "        - adapters/pkg.py\n"
+        "    - id: secret-vendor\n"
+        "      display_name: Secret Vendor\n"
+        "      source_type: pypi_json\n"
+        "      url: https://pypi.org/pypi/secret/json\n"
+        "      last_audited_version: \"1.0.0\"\n"
+        "      private: true\n"
+        "      owned_adapters:\n"
+        "        - .cns-local/secret_adapter/mod.py\n",
+        encoding="utf-8",
+    )
+    _orig_validate_url = cns_upstream.validate_upstream_url
+    monkeypatch.setattr(cns_upstream, "validate_upstream_url", lambda url, resolve_dns=True: _orig_validate_url(url, resolve_dns=False))
+
+    def _fake_fetch(url: str, **_kwargs: Any) -> dict[str, Any]:
+        if "cleanpkg" in url:
+            ver = "1.0.0"
+        elif "secret" in url:
+            ver = "2.0.0"
+        else:
+            ver = "0.116.0"
+        return {
+            "status": 200,
+            "body": json.dumps({"info": {"version": ver}, "releases": {ver: []}}).encode("utf-8"),
+            "etag": None,
+            "last_modified": None,
+            "content_type": "application/json",
+        }
+
+    monkeypatch.setattr(cns_upstream, "fetch_upstream_feed", _fake_fetch)
+
+    srv = cns_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic)
+    try:
+        hdrs = {"X-SwarmCNS-CSRF": srv.cns_csrf_token}
+
+        # 1. POST /api/upstream/check with card=True + exclude_private=True redacts cards_created AND cards_deduplicated
+        st1, body1 = _dispatch(srv, "POST", "/api/upstream/check", body={"card": True}, headers=hdrs)
+        assert st1 == 200
+        assert len(body1["cards_created"]) == 1
+        assert body1["cards_created"][0]["card_id"] is None
+        assert body1["results"][0]["card_id"] is None
+        assert "secret-vendor" not in json.dumps(body1["results"])
+
+        st2, body2 = _dispatch(srv, "POST", "/api/upstream/check", body={"card": True}, headers=hdrs)
+        assert st2 == 200
+        assert len(body2["cards_deduplicated"]) == 1
+        assert body2["cards_deduplicated"][0]["card_id"] is None
+
+        # 2. Subset entry_ids recomputes summary["counts"] across ALL merged watches (1 actionable + 1 clean = total 2)
+        st_sub, body_sub = _dispatch(
+            srv,
+            "POST",
+            "/api/upstream/check",
+            body={"card": False, "entry_ids": ["clean-upstream"]},
+            headers=hdrs,
+        )
+        assert st_sub == 200
+        assert body_sub["checked"] == 1
+        assert body_sub["summary"]["counts"] == {"total": 2, "clean": 1, "actionable": 1, "error": 0}
+        assert body_sub["summary"]["status"] == "drift"
+
+        # 3. POST /api/upstream/ack on private watch with exclude_private=True returns 404 (same as absent) & does NOT mutate
+        state_before = (repo / ".cns-local" / "upstream_state.json").read_text(encoding="utf-8")
+        manifest_before = manifest_path.read_text(encoding="utf-8")
+        st_priv, body_priv = _dispatch(
+            srv,
+            "POST",
+            "/api/upstream/ack",
+            body={"entry_id": "secret-vendor", "version": "2.0.0"},
+            headers=hdrs,
+        )
+        st_missing, body_missing = _dispatch(
+            srv,
+            "POST",
+            "/api/upstream/ack",
+            body={"entry_id": "does-not-exist", "version": "2.0.0"},
+            headers=hdrs,
+        )
+        assert st_priv == 404
+        assert st_missing == 404
+        assert body_priv == body_missing
+        assert (repo / ".cns-local" / "upstream_state.json").read_text(encoding="utf-8") == state_before
+        assert manifest_path.read_text(encoding="utf-8") == manifest_before
+
+        # Public watch still acks cleanly
+        st_pub, body_pub = _dispatch(
+            srv,
+            "POST",
+            "/api/upstream/ack",
+            body={"entry_id": "fastapi-upstream", "version": "0.116.0"},
+            headers=hdrs,
+        )
+        assert st_pub == 200
+        assert body_pub["ok"] is True
+        assert body_pub["summary"]["status"] == "clean"
+    finally:
+        srv.server_close()

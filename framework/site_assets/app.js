@@ -21888,6 +21888,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.upstreamWatchData = data.summary;
       }
       state.upstreamWatchError = "";
+      state.upstreamWatchChecking = false;
       const actCount = Number(data.actionable != null ? data.actionable : (data.summary && data.summary.counts && data.summary.counts.actionable) || 0);
       const toastMsg = actCount > 0
         ? t("settings.upstream_check_drift_toast", { count: formatLocalizedNumber(actCount) })
@@ -21904,6 +21905,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return null;
     } finally {
       state.upstreamWatchChecking = false;
+      if (checkBtn) checkBtn.disabled = false;
     }
   }
 
@@ -21944,6 +21946,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderActiveTab();
       }
       showToast(t("settings.upstream_ack_toast", { id: cleanId, version: cleanVer }), "ok");
+      state.upstreamWatchAckingId = "";
       if (hostEl) {
         renderUpstreamWatchSettingsSection(hostEl);
       }
@@ -21955,6 +21958,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return null;
     } finally {
       state.upstreamWatchAckingId = "";
+      if (ackBtn) ackBtn.disabled = false;
     }
   }
 
@@ -22126,8 +22130,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       refreshBtn.id = "upstreamWatchRefreshBtn";
       refreshBtn.addEventListener("click", async () => {
         refreshBtn.disabled = true;
-        await fetchUpstreamWatchStatus({ silent: false });
-        renderUpstreamWatchSettingsSection(hostEl);
+        try {
+          await fetchUpstreamWatchStatus({ silent: false });
+          renderUpstreamWatchSettingsSection(hostEl);
+        } finally {
+          refreshBtn.disabled = false;
+        }
       });
       actionsRow.appendChild(refreshBtn);
 
@@ -22597,469 +22605,6 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     wrap.appendChild(cliBox);
 
     hostEl.appendChild(wrap);
-  }
-
-  function resolveUpstreamWatchFallbackFromSnapshot() {
-    if (SNAP && SNAP.upstream_watch && typeof SNAP.upstream_watch === "object") {
-      return SNAP.upstream_watch;
-    }
-    return {
-      ok: true,
-      enabled: false,
-      manifest_exists: false,
-      remediation_mode: "report_only",
-      last_checked_at: null,
-      status: "disabled",
-      counts: { total: 0, clean: 0, actionable: 0, error: 0 },
-      items: [],
-      error: null,
-    };
-  }
-
-  function getUpstreamRemediationModeLabel(mode) {
-    const clean = String(mode || "report_only").trim().toLowerCase();
-    if (clean === "approve_pr") return t("settings.upstream_mode_approve_pr");
-    if (clean === "autopilot_patch") return t("settings.upstream_mode_autopilot_patch");
-    return t("settings.upstream_mode_report_only");
-  }
-
-  function getUpstreamWatchStatusBadgeSpec(data, hasLiveApi, loadError) {
-    if (loadError && !data) {
-      return { cls: "pill pill-danger", text: t("settings.upstream_badge_error") };
-    }
-    if (!hasLiveApi && (!data || !data.enabled)) {
-      return { cls: "pill", text: t("settings.upstream_badge_static") };
-    }
-    if (!data || !data.enabled) {
-      return { cls: "pill", text: t("settings.upstream_badge_disabled") };
-    }
-    const counts = (data && data.counts) || {};
-    const actionableCount = Number(counts.actionable != null ? counts.actionable : 0);
-    const errorCount = Number(counts.error != null ? counts.error : 0);
-    const st = String(data.status || "").trim().toLowerCase();
-    if (st === "drift" || actionableCount > 0) {
-      return {
-        cls: "pill pill-held",
-        text: t("settings.upstream_badge_actionable", { count: formatLocalizedNumber(actionableCount) }),
-      };
-    }
-    if (st === "error" || Boolean(data.error) || errorCount > 0) {
-      return { cls: "pill pill-danger", text: t("settings.upstream_badge_error") };
-    }
-    return { cls: "pill pill-ready", text: t("settings.upstream_badge_clean") };
-  }
-
-  async function fetchUpstreamWatchStatus(opts) {
-    const options = opts && typeof opts === "object" ? opts : {};
-    const url = RUNTIME && RUNTIME.upstream_status_api;
-    if (!url) {
-      state.upstreamWatchData = resolveUpstreamWatchFallbackFromSnapshot();
-      state.upstreamWatchError = "";
-      return state.upstreamWatchData;
-    }
-    try {
-      const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      state.upstreamWatchData = await res.json();
-      state.upstreamWatchError = "";
-      return state.upstreamWatchData;
-    } catch (_err) {
-      state.upstreamWatchError = t("settings.endpoint_unreachable");
-      if (!state.upstreamWatchData) {
-        state.upstreamWatchData = resolveUpstreamWatchFallbackFromSnapshot();
-      }
-      if (!options.silent) {
-        showToast(t("settings.server_unreachable"), "warn");
-      }
-      return state.upstreamWatchData;
-    }
-  }
-
-  async function runUpstreamDryRunCheckRequest(statusEl, checkBtn, hostEl) {
-    const endpoint = RUNTIME && RUNTIME.upstream_check_api;
-    if (!RUNTIME || !RUNTIME.writable || !endpoint || RUNTIME.untrusted_forced_readonly) {
-      showToast(t("settings.upstream_readonly_hint"), "warn");
-      return null;
-    }
-    state.upstreamWatchChecking = true;
-    if (checkBtn) checkBtn.disabled = true;
-    if (statusEl) setPrivacyStatusMsg(statusEl, t("settings.upstream_checking"), "");
-    try {
-      const { res, data } = await apiPostJson(endpoint, { card: false });
-      if (!res || !res.ok || !data || data.ok === false) {
-        const msg = (data && (data.message || data.error)) || t("settings.upstream_check_failed");
-        if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
-        showToast(msg, "error");
-        return null;
-      }
-      if (data.summary && typeof data.summary === "object") {
-        state.upstreamWatchData = data.summary;
-      }
-      state.upstreamWatchError = "";
-      const actCount = Number(data.actionable != null ? data.actionable : (data.summary && data.summary.counts && data.summary.counts.actionable) || 0);
-      const toastMsg = actCount > 0
-        ? t("settings.upstream_check_drift_toast", { count: formatLocalizedNumber(actCount) })
-        : t("settings.upstream_check_clean_toast");
-      showToast(toastMsg, actCount > 0 ? "info" : "ok");
-      if (hostEl) {
-        renderUpstreamWatchSettingsSection(hostEl);
-      }
-      return data;
-    } catch (_err) {
-      const msg = t("settings.upstream_check_failed");
-      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
-      showToast(msg, "error");
-      return null;
-    } finally {
-      state.upstreamWatchChecking = false;
-    }
-  }
-
-  async function ackUpstreamVersionRequest(entryId, version, statusEl, ackBtn, hostEl) {
-    const endpoint = RUNTIME && RUNTIME.upstream_ack_api;
-    if (!RUNTIME || !RUNTIME.writable || !endpoint || RUNTIME.untrusted_forced_readonly) {
-      showToast(t("settings.upstream_readonly_hint"), "warn");
-      return null;
-    }
-    const cleanId = String(entryId || "").trim();
-    const cleanVer = String(version || "").trim();
-    if (!cleanId || !cleanVer) {
-      const msg = t("settings.upstream_ack_failed");
-      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
-      showToast(msg, "error");
-      return null;
-    }
-    state.upstreamWatchAckingId = cleanId;
-    if (ackBtn) ackBtn.disabled = true;
-    if (statusEl) setPrivacyStatusMsg(statusEl, t("settings.upstream_acking", { id: cleanId }), "");
-    try {
-      const { res, data } = await apiPostJson(endpoint, { entry_id: cleanId, version: cleanVer });
-      if (!res || !res.ok || !data || data.ok === false) {
-        const msg = (data && (data.message || data.error)) || t("settings.upstream_ack_failed");
-        if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
-        showToast(msg, "error");
-        return null;
-      }
-      if (data.summary && typeof data.summary === "object") {
-        state.upstreamWatchData = data.summary;
-      }
-      state.upstreamWatchError = "";
-      if (data.snapshot) {
-        SNAP = data.snapshot;
-        rebuildSnapIndex(SNAP);
-        syncQueueRevsFromSnapshot(SNAP);
-        updateHeader();
-        renderActiveTab();
-      }
-      showToast(t("settings.upstream_ack_toast", { id: cleanId, version: cleanVer }), "ok");
-      if (hostEl) {
-        renderUpstreamWatchSettingsSection(hostEl);
-      }
-      return data;
-    } catch (_err) {
-      const msg = t("settings.upstream_ack_failed");
-      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
-      showToast(msg, "error");
-      return null;
-    } finally {
-      state.upstreamWatchAckingId = "";
-    }
-  }
-
-  function renderUpstreamWatchSettingsSection(hostEl) {
-    if (!hostEl || !_HAS_DOCUMENT) return;
-    clearDomNode(hostEl);
-
-    const wrap = makePrivacyEl("div", "panel upstream-watch-card");
-    wrap.id = "upstreamWatchSettingsCard";
-
-    const data = state.upstreamWatchData || resolveUpstreamWatchFallbackFromSnapshot();
-    const counts = (data && data.counts) || {};
-    const items = Array.isArray(data && data.items) ? data.items : [];
-    const actionableItems = items.filter((it) => it && (it.actionable || it.status === "actionable_drift"));
-    const errorItems = items.filter((it) => it && it.status === "error");
-    const isEnabled = Boolean(data && data.enabled);
-    const hasLiveApi = Boolean(RUNTIME && RUNTIME.upstream_status_api);
-    const canCheck = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.upstream_check_api && !RUNTIME.untrusted_forced_readonly);
-    const canAck = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.upstream_ack_api && !RUNTIME.untrusted_forced_readonly);
-
-    const head = makePrivacyEl("div", "streams-settings-head");
-    const titleWrap = makePrivacyEl("div", "streams-settings-title-wrap");
-    titleWrap.appendChild(makePrivacyEl("strong", "streams-settings-heading", `🔭 ${t("settings.upstream_title")}`));
-    titleWrap.appendChild(makePrivacyEl("div", "streams-settings-sub", t("settings.upstream_subtitle")));
-    head.appendChild(titleWrap);
-
-    const badgeRow = makePrivacyEl("div", "upstream-watch-badges");
-    const badgeSpec = getUpstreamWatchStatusBadgeSpec(data, hasLiveApi, state.upstreamWatchError);
-    const statusBadgeEl = makePrivacyEl("span", badgeSpec.cls, badgeSpec.text);
-    statusBadgeEl.id = "upstreamWatchStatusBadge";
-    badgeRow.appendChild(statusBadgeEl);
-    if (!hasLiveApi && isEnabled) {
-      badgeRow.appendChild(makePrivacyEl("span", "pill", t("settings.upstream_badge_static")));
-    }
-    const modeBadgeEl = makePrivacyEl(
-      "span",
-      "pill pill-mono",
-      `${t("settings.upstream_mode_label")}: ${getUpstreamRemediationModeLabel(data && data.remediation_mode)}`
-    );
-    modeBadgeEl.id = "upstreamWatchModeBadge";
-    badgeRow.appendChild(modeBadgeEl);
-    head.appendChild(badgeRow);
-    wrap.appendChild(head);
-
-    const statusEl = makePrivacyEl("div", "privacy-status-msg");
-    statusEl.id = "upstreamWatchStatusMsg";
-    statusEl.hidden = true;
-    wrap.appendChild(statusEl);
-
-    if (!hasLiveApi) {
-      wrap.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.upstream_live_required")));
-    } else if (state.upstreamWatchError && (!data || !data.manifest_exists)) {
-      setPrivacyStatusMsg(statusEl, state.upstreamWatchError, "error");
-    } else if (!canCheck) {
-      wrap.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.upstream_readonly_hint")));
-    }
-
-    if (data && data.error) {
-      setPrivacyStatusMsg(statusEl, String(data.error), "error");
-    }
-
-    const totalCount = Number(counts.total != null ? counts.total : items.length);
-    const cleanCount = Number(counts.clean != null ? counts.clean : 0);
-    const actCount = Number(counts.actionable != null ? counts.actionable : actionableItems.length);
-    const errCount = Number(counts.error != null ? counts.error : errorItems.length);
-
-    const metaRow = makePrivacyEl("div", "upstream-watch-meta-row");
-    metaRow.appendChild(
-      makePrivacyEl(
-        "span",
-        "stream-more-meta",
-        t("settings.upstream_watched_summary", {
-          total: formatLocalizedNumber(totalCount),
-          clean: formatLocalizedNumber(cleanCount),
-          actionable: formatLocalizedNumber(actCount),
-          errors: formatLocalizedNumber(errCount),
-        })
-      )
-    );
-    const lastCheckedText = data && data.last_checked_at
-      ? t("settings.upstream_last_checked", { time: formatLocalizedDate(data.last_checked_at) })
-      : t("settings.upstream_never_checked");
-    const lastCheckedEl = makePrivacyEl("span", "stream-more-meta", lastCheckedText);
-    lastCheckedEl.id = "upstreamWatchLastChecked";
-    metaRow.appendChild(lastCheckedEl);
-    wrap.appendChild(metaRow);
-
-    if (!isEnabled) {
-      const disabledHintEl = makePrivacyEl("div", "privacy-readonly-hint", t("settings.upstream_disabled_hint"));
-      disabledHintEl.id = "upstreamWatchDisabledHint";
-      wrap.appendChild(disabledHintEl);
-    } else if (!actionableItems.length && !errorItems.length) {
-      const cleanEl = makePrivacyEl("div", "privacy-status-msg is-ok", t("settings.upstream_clean_msg"));
-      cleanEl.id = "upstreamWatchCleanMsg";
-      wrap.appendChild(cleanEl);
-    } else {
-      const listEl = makePrivacyEl("div", "upstream-watch-list");
-      listEl.id = "upstreamWatchList";
-      [...actionableItems, ...errorItems].slice(0, 25).forEach((it) => {
-        const row = makePrivacyEl("div", "upstream-watch-row");
-        const rowHead = makePrivacyEl("div", "upstream-watch-item-head");
-
-        const leftWrap = makePrivacyEl("div", "upstream-watch-item-ident");
-        leftWrap.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(it.id || ""))));
-        if (it.display_name && String(it.display_name) !== String(it.id)) {
-          leftWrap.appendChild(makePrivacyEl("span", "upstream-watch-display-name", String(it.display_name)));
-        }
-        const curVer = String(it.current_version || it.last_audited_version || "?").trim() || "?";
-        const latVer = String(it.latest_version || "?").trim() || "?";
-        leftWrap.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", `${curVer} -> ${latVer}`)));
-        rowHead.appendChild(leftWrap);
-
-        const rowBadges = makePrivacyEl("div", "upstream-watch-badges");
-        const sev = String(it.severity || "P2").toUpperCase();
-        rowBadges.appendChild(makePrivacyEl("span", `pill ${sev === "P1" ? "pill-danger" : "pill-held"}`, sev));
-        if (it.status === "error") {
-          rowBadges.appendChild(makePrivacyEl("span", "pill pill-danger", t("settings.upstream_badge_error")));
-        }
-        rowHead.appendChild(rowBadges);
-        row.appendChild(rowHead);
-
-        const adapters = Array.isArray(it.owned_adapters) ? it.owned_adapters.filter(Boolean) : [];
-        if (adapters.length) {
-          const adRow = makePrivacyEl("div", "upstream-watch-adapters");
-          adRow.appendChild(makePrivacyEl("span", "stream-more-meta", t("settings.upstream_adapters_label")));
-          adapters.slice(0, 8).forEach((ad) => {
-            adRow.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(ad))));
-          });
-          row.appendChild(adRow);
-        }
-
-        if (it.error || it.reason) {
-          row.appendChild(makePrivacyEl("div", "shipped-gc-reason", String(it.error || it.reason)));
-        }
-
-        if (it.actionable || it.status === "actionable_drift") {
-          const ackVer = String(it.latest_version || "").trim();
-          const ackCmd = `cns upstream ack ${String(it.id || "")} --version ${ackVer || "<version>"}`;
-          const itemActRow = makePrivacyEl("div", "upstream-watch-item-actions");
-          if (canAck && ackVer) {
-            const ackBtn = makePrivacyEl("button", "btn btn-sm btn-primary", t("settings.upstream_ack_btn"));
-            ackBtn.type = "button";
-            ackBtn.dataset.upstreamAckId = String(it.id || "");
-            ackBtn.disabled = state.upstreamWatchAckingId === String(it.id || "");
-            ackBtn.addEventListener("click", () => {
-              void ackUpstreamVersionRequest(String(it.id || ""), ackVer, statusEl, ackBtn, hostEl);
-            });
-            itemActRow.appendChild(ackBtn);
-          }
-          const ackCliWrap = makePrivacyEl("div", "intake-route-cli-line");
-          ackCliWrap.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", ackCmd)));
-          const copyAckBtn = makePrivacyEl("button", "btn btn-sm btn-quiet", t("settings.intake_routing_copy_cmd"));
-          copyAckBtn.type = "button";
-          copyAckBtn.addEventListener("click", () => copySettingsCliText(ackCmd));
-          ackCliWrap.appendChild(copyAckBtn);
-          itemActRow.appendChild(ackCliWrap);
-          row.appendChild(itemActRow);
-        }
-
-        listEl.appendChild(row);
-      });
-      wrap.appendChild(listEl);
-    }
-
-    if (hasLiveApi) {
-      const actionsRow = makePrivacyEl("div", "upstream-watch-actions-row");
-      const refreshBtn = makePrivacyEl("button", "btn btn-sm", t("settings.upstream_refresh_btn"));
-      refreshBtn.type = "button";
-      refreshBtn.id = "upstreamWatchRefreshBtn";
-      refreshBtn.addEventListener("click", async () => {
-        refreshBtn.disabled = true;
-        await fetchUpstreamWatchStatus({ silent: false });
-        renderUpstreamWatchSettingsSection(hostEl);
-      });
-      actionsRow.appendChild(refreshBtn);
-
-      if (canCheck && isEnabled) {
-        const checkBtn = makePrivacyEl("button", "btn btn-sm btn-primary", t("settings.upstream_check_btn"));
-        checkBtn.type = "button";
-        checkBtn.id = "upstreamWatchCheckBtn";
-        checkBtn.disabled = state.upstreamWatchChecking;
-        checkBtn.addEventListener("click", () => {
-          void runUpstreamDryRunCheckRequest(statusEl, checkBtn, hostEl);
-        });
-        actionsRow.appendChild(checkBtn);
-      }
-      wrap.appendChild(actionsRow);
-    }
-
-    const cliBox = makePrivacyEl("div", "upstream-watch-cli-box");
-    cliBox.appendChild(makePrivacyEl("strong", "stream-settings-ctl-label", t("settings.upstream_cli_label")));
-    ["cns upstream init", "cns upstream check --card", "cns upstream status"].forEach((cmd) => {
-      const cliLine = makePrivacyEl("div", "intake-route-cli-line");
-      cliLine.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", cmd)));
-      const copyBtn = makePrivacyEl("button", "btn btn-sm btn-quiet", t("settings.intake_routing_copy_cmd"));
-      copyBtn.type = "button";
-      copyBtn.dataset.copyUpstreamCmd = cmd;
-      copyBtn.addEventListener("click", () => copySettingsCliText(cmd));
-      cliLine.appendChild(copyBtn);
-      cliBox.appendChild(cliLine);
-    });
-    wrap.appendChild(cliBox);
-
-    hostEl.appendChild(wrap);
-  }
-
-  function renderOverviewUpstreamRadar(hostEl) {
-    if (!hostEl || !_HAS_DOCUMENT) return;
-    clearDomNode(hostEl);
-
-    const uw = (SNAP && SNAP.upstream_watch && typeof SNAP.upstream_watch === "object") ? SNAP.upstream_watch : null;
-    if (!uw || !uw.enabled) {
-      return;
-    }
-
-    const counts = uw.counts || {};
-    const items = Array.isArray(uw.items) ? uw.items : [];
-    const actionableItems = items.filter((it) => it && (it.actionable || it.status === "actionable_drift"));
-    const actCount = Number(counts.actionable != null ? counts.actionable : actionableItems.length);
-    const errCount = Number(counts.error != null ? counts.error : 0);
-    const totalCount = Number(counts.total != null ? counts.total : items.length);
-
-    const card = makePrivacyEl("div", "panel upstream-overview-card");
-    card.id = "overviewUpstreamRadarCard";
-
-    const head = makePrivacyEl("div", "upstream-overview-head");
-    const titleWrap = makePrivacyEl("div", "upstream-overview-title-wrap");
-    titleWrap.appendChild(makePrivacyEl("strong", "streams-settings-heading", `🔭 ${t("overview.upstream_radar_title")}`));
-
-    const stCls = (uw.status === "drift" || actCount > 0)
-      ? "pill pill-held"
-      : (uw.status === "error" || errCount > 0)
-      ? "pill pill-danger"
-      : "pill pill-ready";
-    const stText = (uw.status === "drift" || actCount > 0)
-      ? t("overview.upstream_status_actionable", { count: formatLocalizedNumber(actCount) })
-      : (uw.status === "error" || errCount > 0)
-      ? t("overview.upstream_status_error")
-      : t("overview.upstream_status_clean");
-    const ovStatusEl = makePrivacyEl("span", stCls, stText);
-    ovStatusEl.id = "overviewUpstreamRadarStatusBadge";
-    titleWrap.appendChild(ovStatusEl);
-
-    const ovModeEl = makePrivacyEl("span", "pill pill-mono", getUpstreamRemediationModeLabel(uw.remediation_mode));
-    ovModeEl.id = "overviewUpstreamRadarModeBadge";
-    titleWrap.appendChild(ovModeEl);
-    head.appendChild(titleWrap);
-
-    const cfgBtn = makePrivacyEl("button", "btn btn-sm", t("overview.upstream_configure_btn"));
-    cfgBtn.type = "button";
-    cfgBtn.id = "overviewConfigureRadarBtn";
-    cfgBtn.addEventListener("click", () => {
-      void openSettingsModal({ tab: "general" });
-    });
-    head.appendChild(cfgBtn);
-    card.appendChild(head);
-
-    const metaText = uw.last_checked_at
-      ? t("overview.upstream_last_checked", { time: formatLocalizedDate(uw.last_checked_at) })
-      : t("overview.upstream_never_checked");
-    card.appendChild(makePrivacyEl("div", "upstream-overview-meta", metaText));
-
-    if (actionableItems.length > 0) {
-      const listEl = makePrivacyEl("div", "list-stack");
-      actionableItems.slice(0, 4).forEach((it) => {
-        const row = makePrivacyEl("div", "list-row upstream-overview-item-row");
-        const left = makePrivacyEl("div", "upstream-watch-item-ident");
-        left.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(it.id || ""))));
-        const curVer = String(it.current_version || it.last_audited_version || "?").trim() || "?";
-        const latVer = String(it.latest_version || "?").trim() || "?";
-        left.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", `${curVer} -> ${latVer}`)));
-        row.appendChild(left);
-        const sev = String(it.severity || "P2").toUpperCase();
-        row.appendChild(makePrivacyEl("span", `pill ${sev === "P1" ? "pill-danger" : "pill-held"}`, sev));
-        listEl.appendChild(row);
-      });
-      card.appendChild(listEl);
-      if (actionableItems.length > 4) {
-        card.appendChild(
-          makePrivacyEl(
-            "div",
-            "upstream-overview-meta",
-            t("overview.upstream_more_items", { count: formatLocalizedNumber(actionableItems.length - 4) })
-          )
-        );
-      }
-    } else if (errCount === 0) {
-      card.appendChild(
-        makePrivacyEl(
-          "div",
-          "upstream-overview-meta",
-          t("overview.upstream_clean_msg", { count: formatLocalizedNumber(totalCount) })
-        )
-      );
-    }
-
-    hostEl.appendChild(card);
   }
 
   const MODEL_TASK_SURFACES = [

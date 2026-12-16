@@ -1663,7 +1663,10 @@ def load_upstream_watch_manifest(
         raise UpstreamConfigError(f"Failed to parse {manifest_path}: {exc}") from exc
 
     if loaded is None:
-        return _default_manifest(config_path=str(manifest_path), exists=True)
+        out = _default_manifest(config_path=str(manifest_path), exists=True)
+        out["clamped_off"] = bool(policy_clamp.get("clamped_off"))
+        out["clamped_mode"] = bool(policy_clamp.get("clamped_mode"))
+        return out
     if not isinstance(loaded, dict):
         raise UpstreamConfigError(f"{manifest_path} must be a YAML mapping, got {type(loaded).__name__}")
 
@@ -1984,16 +1987,24 @@ def _read_state_unlocked(repo_root: Path | str) -> dict[str, Any]:
         fd = os.open(str(state_file), flags)
     except OSError as exc:
         raise UpstreamStorageError(f"Cannot read {state_file}: {exc}") from exc
+    fh = None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise UpstreamStorageError(f"{state_file} is not a regular file")
-        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+        fh = os.fdopen(fd, "r", encoding="utf-8")
+        with fh:
             raw_text = fh.read()
     except UpstreamStorageError:
         raise
     except (OSError, UnicodeDecodeError) as exc:
         raise UpstreamStorageError(f"Failed reading {state_file}: {exc}") from exc
+    finally:
+        if fh is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     if not raw_text.strip():
         return _default_state()
@@ -2021,6 +2032,12 @@ def _sanitize_state_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
         allowed_status = "error"
     raw_sigs = entry.get("matched_signals")
     sigs = [str(s)[:64] for s in raw_sigs] if isinstance(raw_sigs, list) else []
+    raw_swc = entry.get("suspicious_warning_count", 0)
+    if isinstance(raw_swc, bool) or not isinstance(raw_swc, (int, float)):
+        suspicious_warning_count = 0
+    else:
+        suspicious_warning_count = max(0, int(raw_swc))
+    hold_for_human = bool(entry.get("hold_for_human", False)) or suspicious_warning_count > 0
     return {
         "last_checked_epoch": entry.get("last_checked_epoch"),
         "etag": str(entry["etag"])[:256] if entry.get("etag") else None,
@@ -2031,6 +2048,8 @@ def _sanitize_state_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
         "reason": str(entry.get("reason") or "")[:128],
         "bump_kind": str(entry.get("bump_kind") or "none")[:64],
         "matched_signals": sigs,
+        "hold_for_human": hold_for_human,
+        "suspicious_warning_count": suspicious_warning_count,
         "last_card_id": str(entry["last_card_id"])[:128] if entry.get("last_card_id") else None,
         "last_card_version": str(entry["last_card_version"])[:128] if entry.get("last_card_version") else None,
         "last_remediated_version": str(entry["last_remediated_version"])[:128] if entry.get("last_remediated_version") else None,
@@ -2178,7 +2197,12 @@ def get_upstream_status_summary(
         entries[wid] = rec
 
     actionable = [
-        {"id": wid, **ent}
+        {
+            "id": wid,
+            **ent,
+            "hold_for_human": bool(ent.get("hold_for_human", False)),
+            "suspicious_warning_count": int(ent.get("suspicious_warning_count") or 0),
+        }
         for wid, ent in sorted(entries.items())
         if isinstance(ent, dict) and ent.get("status") == "actionable_drift"
     ]
@@ -2291,6 +2315,8 @@ def ack_upstream_version(
         existing["reason"] = "acked"
         existing["bump_kind"] = "none"
         existing["matched_signals"] = []
+        existing["hold_for_human"] = False
+        existing["suspicious_warning_count"] = 0
         existing["acked_at"] = now_iso
         existing["acked_by"] = clean_actor
         if clean_note:
@@ -2490,10 +2516,21 @@ def card_actionable_drift(
     # Always scrub & fence release notes unconditionally via sanitize_and_fence_notes()
     notes_source = raw_notes if raw_notes is not None else str(drift_item.get("sanitized_notes") or drift_item.get("notes") or "")
     fenced_info = sanitize_and_fence_notes(notes_source, watch_id=wid)
+    merged_warnings: list[str] = list(fenced_info["suspicious_warnings"])
+    for w_warn in drift_item.get("suspicious_warnings") or ():
+        s_warn = str(w_warn).strip()
+        if s_warn and s_warn not in merged_warnings:
+            merged_warnings.append(s_warn)
 
     # Read current state + open cards + inbox_dedup (non-nested with epic_lock)
     state = _read_state_readonly(root)
     state_entry = dict((state.get("entries") or {}).get(wid) or {})
+    effective_hold = bool(
+        fenced_info["hold_for_human"]
+        or drift_item.get("hold_for_human")
+        or state_entry.get("hold_for_human")
+        or merged_warnings
+    )
     open_fps = _collect_open_upstream_fingerprints(root)
     already_carded, existing_cid, dedup_src = _is_drift_already_carded(
         root,
@@ -2515,8 +2552,8 @@ def card_actionable_drift(
             "severity": severity,
             "owns_paths": validated_adapters,
             "fenced_notes": fenced_info["fenced_notes"],
-            "hold_for_human": fenced_info["hold_for_human"],
-            "suspicious_warnings": fenced_info["suspicious_warnings"],
+            "hold_for_human": effective_hold,
+            "suspicious_warnings": merged_warnings,
             "gate_decision": "suppress_duplicate_card",
         }
 
@@ -2532,8 +2569,8 @@ def card_actionable_drift(
             "severity": severity,
             "owns_paths": validated_adapters,
             "fenced_notes": fenced_info["fenced_notes"],
-            "hold_for_human": fenced_info["hold_for_human"],
-            "suspicious_warnings": fenced_info["suspicious_warnings"],
+            "hold_for_human": effective_hold,
+            "suspicious_warnings": merged_warnings,
             "gate_decision": "allow_report_dry_run",
         }
 
@@ -2550,8 +2587,10 @@ def card_actionable_drift(
     ]
     if signals:
         body_lines.append(f"matched_signals: {', '.join(signals)}")
-    if fenced_info["suspicious_warnings"]:
-        body_lines.append(f"suspicious_warnings: {', '.join(fenced_info['suspicious_warnings'])}")
+    if merged_warnings:
+        body_lines.append(f"suspicious_warnings: {', '.join(merged_warnings)}")
+    elif effective_hold:
+        body_lines.append("suspicious_warnings: hold_for_human_from_cached_state")
     if fenced_info["sanitized_notes"]:
         body_lines.append("")
         body_lines.append("Release Notes:")
@@ -2598,8 +2637,8 @@ def card_actionable_drift(
         "severity": severity,
         "owns_paths": validated_adapters,
         "fenced_notes": fenced_info["fenced_notes"],
-        "hold_for_human": fenced_info["hold_for_human"],
-        "suspicious_warnings": fenced_info["suspicious_warnings"],
+        "hold_for_human": effective_hold,
+        "suspicious_warnings": merged_warnings,
         "gate_decision": "allow_card_only",
     }
 
@@ -2864,6 +2903,8 @@ def check_upstreams(
                             "last_audited_version": effective_audited or None,
                             "owned_adapters": validated_adapters,
                             "not_modified": True,
+                            "hold_for_human": bool(entry_rec.get("hold_for_human", False)),
+                            "suspicious_warning_count": int(entry_rec.get("suspicious_warning_count") or 0),
                             "gate_decision": (
                                 "suppress_patch_noise"
                                 if entry_rec["status"] == "checked_clean"
@@ -2930,6 +2971,8 @@ def check_upstreams(
                         "reason": action_info["reason"],
                         "bump_kind": action_info["bump_kind"],
                         "matched_signals": action_info["matched_signals"],
+                        "hold_for_human": bool(fenced_info["hold_for_human"]),
+                        "suspicious_warning_count": len(fenced_info["suspicious_warnings"]),
                         "canary_status": watch.get("canary_status"),
                     }
                 )
@@ -2950,9 +2993,11 @@ def check_upstreams(
                         "latest_version": latest_ver,
                         "last_audited_version": effective_audited or None,
                         "owned_adapters": validated_adapters,
+                        "sanitized_notes": fenced_info["sanitized_notes"],
                         "fenced_notes": fenced_info["fenced_notes"],
                         "suspicious_warnings": fenced_info["suspicious_warnings"],
-                        "hold_for_human": fenced_info["hold_for_human"],
+                        "suspicious_warning_count": len(fenced_info["suspicious_warnings"]),
+                        "hold_for_human": bool(fenced_info["hold_for_human"]),
                         "gate_decision": gate,
                     }
                 )
@@ -3072,24 +3117,45 @@ def _resolve_effective_sweep_mode(
     eff_mode = clean_req
     clamped = False
 
-    if policy_clamp.get("clamped_off"):
+    if policy_clamp.get("clamped_off") or manifest.get("clamped_off"):
         return "report_only", eff_mode != "report_only"
 
-    # Check explicit clamps from repo config or master policy
+    # Always clamp eff_mode explicitly against BOTH master_policy AND cns_repo_config.yaml
+    rc_raw = cns_config.load_repo_config(repo_root=root)
+    rc_uw = rc_raw.get("upstream_watch") if isinstance(rc_raw, Mapping) else None
+    mp_in = dict(master_policy) if isinstance(master_policy, Mapping) else master_policy
+    mp_raw = cns_config._resolve_master_policy_for_clamp(mp_in)
+    mp_uw = mp_raw.get("upstream_watch") if isinstance(mp_raw, Mapping) else None
+
+    clamp_sources: list[Any] = []
+    if isinstance(rc_uw, Mapping) and "remediation_mode" in rc_uw:
+        clamp_sources.append(rc_uw.get("remediation_mode"))
+    if isinstance(mp_uw, Mapping) and "remediation_mode" in mp_uw:
+        clamp_sources.append(mp_uw.get("remediation_mode"))
+    if isinstance(mp_raw, Mapping) and "upstream_watch_remediation_mode" in mp_raw:
+        clamp_sources.append(mp_raw.get("upstream_watch_remediation_mode"))
+
+    for clamp_src in clamp_sources:
+        if clamp_src is None:
+            continue
+        if isinstance(clamp_src, str) and clamp_src.strip() in mode_rank:
+            clamp_m = clamp_src.strip()
+            if mode_rank[clamp_m] < mode_rank[eff_mode]:
+                eff_mode = clamp_m
+                clamped = True
+        else:
+            if eff_mode != "report_only":
+                clamped = True
+            eff_mode = "report_only"
+
     if policy_clamp.get("clamped_mode"):
-        ceiling = str(policy_clamp.get("remediation_mode") or "report_only")
+        ceiling = str(policy_clamp.get("remediation_mode") or "report_only").strip()
         if ceiling in mode_rank and mode_rank[ceiling] < mode_rank[eff_mode]:
             eff_mode = ceiling
             clamped = True
-    else:
-        # Even if watch_manifest wasn't higher than repo_uw, enforce repo_uw/master_policy ceiling
-        rc_raw = cns_config.load_repo_config(repo_root=root)
-        rc_uw = rc_raw.get("upstream_watch") if isinstance(rc_raw, Mapping) else None
-        if isinstance(rc_uw, Mapping) and isinstance(rc_uw.get("remediation_mode"), str):
-            rc_m = rc_uw["remediation_mode"].strip()
-            if rc_m in mode_rank and mode_rank[rc_m] < mode_rank[eff_mode]:
-                eff_mode = rc_m
-                clamped = True
+
+    if requested_mode is None and manifest.get("clamped_mode"):
+        clamped = True
 
     return eff_mode, clamped
 
@@ -3354,6 +3420,12 @@ def sweep_upstreams(
             continue
 
         # Normalize item fields (handles offline results from upstream_state.json)
+        prev_entry = dict(entries_snapshot.get(wid) or {})
+        effective_hold = bool(
+            item.get("hold_for_human")
+            or prev_entry.get("hold_for_human")
+            or int(item.get("suspicious_warning_count") or prev_entry.get("suspicious_warning_count") or 0) > 0
+        )
         norm_item = {
             **item,
             "display_name": item.get("display_name") or watch.get("display_name") or wid,
@@ -3361,8 +3433,10 @@ def sweep_upstreams(
             "last_audited_version": item.get("last_audited_version") or watch.get("last_audited_version"),
             "owned_adapters": validated_adapters,
             "severity": severity,
+            "sanitized_notes": item.get("sanitized_notes") or "",
+            "suspicious_warnings": list(item.get("suspicious_warnings") or ()),
+            "hold_for_human": effective_hold,
         }
-        prev_entry = dict(entries_snapshot.get(wid) or {})
         already_carded, existing_cid, _ = _is_drift_already_carded(
             root,
             watch_id=wid,
@@ -3393,7 +3467,13 @@ def sweep_upstreams(
                 sweep_decisions.append({"id": wid, "version": target_ver, "gate_decision": gate})
                 continue
 
-            card_res = card_actionable_drift(root, norm_item, dry_run=False, notify_board=notify_board)
+            card_res = card_actionable_drift(
+                root,
+                norm_item,
+                raw_notes=norm_item.get("sanitized_notes") or None,
+                dry_run=False,
+                notify_board=notify_board,
+            )
             if card_res.get("created"):
                 cards_created.append({"id": wid, "card_id": card_res["card_id"], "version": target_ver, "severity": severity})
                 open_fps[upstream_dedup_key(wid, target_ver)] = str(card_res["card_id"])
@@ -3408,7 +3488,13 @@ def sweep_upstreams(
         # Case 2 & 3: approve_pr or autopilot_patch
         if not apply:
             if create_cards:
-                card_res = card_actionable_drift(root, norm_item, dry_run=False, notify_board=notify_board)
+                card_res = card_actionable_drift(
+                root,
+                norm_item,
+                raw_notes=norm_item.get("sanitized_notes") or None,
+                dry_run=False,
+                notify_board=notify_board,
+            )
                 if card_res.get("created"):
                     cards_created.append({"id": wid, "card_id": card_res["card_id"], "version": target_ver, "severity": severity})
                     open_fps[upstream_dedup_key(wid, target_ver)] = str(card_res["card_id"])
@@ -3500,8 +3586,13 @@ def sweep_upstreams(
                 watch_id=wid,
                 card_id=card_id,
                 owned_adapters=validated_adapters,
-                hold_for_human=bool(item.get("hold_for_human") or card_res.get("hold_for_human")),
-                sanitized_notes=str(item.get("fenced_notes") or ""),
+                hold_for_human=bool(
+                    item.get("hold_for_human")
+                    or prev_entry.get("hold_for_human")
+                    or card_res.get("hold_for_human")
+                    or int(item.get("suspicious_warning_count") or prev_entry.get("suspicious_warning_count") or 0) > 0
+                ),
+                sanitized_notes=str(item.get("sanitized_notes") or item.get("fenced_notes") or ""),
                 master_policy=master_policy,
             )
 
