@@ -227,6 +227,14 @@ def _load_cns_backlog() -> Any | None:
         return None
 
 
+def _load_cns_upstream() -> Any | None:
+    try:
+        import cns_upstream as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
 def _compute_governance_runtime_flags(
     repo_root: Path | str | None,
     *,
@@ -1492,6 +1500,165 @@ def _build_next_batch_summary(repo_root: Path | str, *, exclude_private: bool = 
     }
 
 
+def _format_utc_iso_or_none(epoch_val: Any) -> str | None:
+    if isinstance(epoch_val, bool) or epoch_val is None:
+        return None
+    try:
+        return datetime.fromtimestamp(float(epoch_val), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+
+
+def _strip_upstream_host_text(raw: Any, repo_root: Path | None = None) -> str:
+    txt = str(raw or "").strip()
+    if not txt:
+        return ""
+    if repo_root is not None:
+        txt = txt.replace(str(repo_root), ".")
+    if cns_rewind is not None:
+        txt = cns_rewind.strip_host_paths(txt)
+    return re.sub(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)", "~/", txt)
+
+
+def _collect_upstream_watch_summary(
+    repo_root: Path | str,
+    *,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Return offline, sanitized Upstream Drift Radar summary (ZERO outbound network calls)."""
+    up_mod = _load_cns_upstream()
+    if up_mod is None:
+        return {
+            "ok": True,
+            "enabled": False,
+            "manifest_exists": False,
+            "remediation_mode": "report_only",
+            "check_interval_hours": 24,
+            "include_prereleases": False,
+            "clamped_off": False,
+            "clamped_mode": False,
+            "last_checked_at": None,
+            "status": "disabled",
+            "counts": {"total": 0, "clean": 0, "actionable": 0, "error": 0},
+            "items": [],
+            "error": None,
+        }
+
+    root = Path(repo_root).expanduser().resolve()
+    summary = up_mod.get_upstream_status_summary(root, exclude_private=exclude_private)
+
+    watches_by_id: dict[str, dict[str, Any]] = {}
+    watch_order: list[str] = []
+    try:
+        manifest = up_mod.load_upstream_watch_manifest(root, strict_boundaries=False)
+        priv_pol = None
+        if exclude_private:
+            try:
+                priv_pol = cns_privacy.load_privacy_policy(root)
+            except Exception:
+                priv_pol = None
+        for w in manifest.get("watches") or []:
+            if not isinstance(w, dict):
+                continue
+            wid = str(w.get("id") or "").strip()
+            if not wid:
+                continue
+            if exclude_private and up_mod._is_watch_private(root, w, policy=priv_pol):
+                continue
+            watches_by_id[wid] = w
+            watch_order.append(wid)
+    except Exception:
+        watches_by_id = {}
+        watch_order = []
+
+    entries = summary.get("entries") if isinstance(summary.get("entries"), dict) else {}
+    ordered_ids = list(watch_order)
+    for wid in sorted(entries.keys()):
+        if wid not in watches_by_id:
+            ordered_ids.append(wid)
+
+    items: list[dict[str, Any]] = []
+    for wid in ordered_ids:
+        w = watches_by_id.get(wid) or {}
+        ent = entries.get(wid) if isinstance(entries.get(wid), dict) else {}
+        st_val = str(ent.get("status") or ("pending" if w else "checked_clean"))
+        current_ver = str(
+            ent.get("last_audited_version") or w.get("last_audited_version") or ""
+        ).strip() or None
+        latest_ver = str(ent.get("latest_seen_version") or "").strip() or None
+        adapters_raw = w.get("owned_adapters") or []
+        owned_adapters = [str(a) for a in adapters_raw if str(a or "").strip()]
+        items.append(
+            {
+                "id": wid,
+                "display_name": str(w.get("display_name") or wid),
+                "source_type": str(w.get("source_type") or ""),
+                "status": st_val,
+                "actionable": st_val == "actionable_drift",
+                "severity": str(w.get("severity") or "P2"),
+                "current_version": current_ver,
+                "last_audited_version": current_ver,
+                "latest_version": latest_ver,
+                "bump_kind": str(ent.get("bump_kind") or "none"),
+                "reason": str(ent.get("reason") or ""),
+                "matched_signals": [str(s) for s in (ent.get("matched_signals") or ())],
+                "owned_adapters": owned_adapters,
+                "last_card_id": None if exclude_private else ent.get("last_card_id"),
+                "last_checked_at": _format_utc_iso_or_none(ent.get("last_checked_epoch")),
+                "acked_at": ent.get("acked_at"),
+                "acked_by": ent.get("acked_by"),
+            }
+        )
+
+    enabled = bool(summary.get("enabled", False))
+    actionable_count = int(summary.get("actionable_count") or 0)
+    clean_count = int(summary.get("clean_count") or 0)
+    error_count = int(summary.get("error_count") or 0)
+    total_count = int(summary.get("watch_count") or len(items))
+    raw_err = summary.get("error")
+    clean_err = _strip_upstream_host_text(raw_err, root) if raw_err else None
+
+    if clean_err:
+        overall_status = "error"
+    elif not enabled:
+        overall_status = "disabled"
+    elif actionable_count > 0:
+        overall_status = "drift"
+    elif error_count > 0:
+        overall_status = "error"
+    else:
+        overall_status = "clean"
+
+    last_checked_at = _format_utc_iso_or_none(summary.get("last_check_epoch"))
+    if not last_checked_at:
+        recent = summary.get("recent_checks") or []
+        if isinstance(recent, list) and recent:
+            last_rec = recent[-1]
+            if isinstance(last_rec, dict) and last_rec.get("timestamp"):
+                last_checked_at = str(last_rec["timestamp"])
+
+    return {
+        "ok": bool(summary.get("ok", True)),
+        "enabled": enabled,
+        "manifest_exists": bool(summary.get("manifest_exists", False)),
+        "remediation_mode": str(summary.get("remediation_mode") or "report_only"),
+        "check_interval_hours": int(summary.get("check_interval_hours") or 24),
+        "include_prereleases": bool(summary.get("include_prereleases", False)),
+        "clamped_off": bool(summary.get("clamped_off", False)),
+        "clamped_mode": bool(summary.get("clamped_mode", False)),
+        "last_checked_at": last_checked_at,
+        "status": overall_status,
+        "counts": {
+            "total": total_count,
+            "clean": clean_count,
+            "actionable": actionable_count,
+            "error": error_count,
+        },
+        "items": items,
+        "error": clean_err,
+    }
+
+
 def site_snapshot(
     repo_root: Path | str,
     *,
@@ -1540,6 +1707,10 @@ def site_snapshot(
     )
     snapshot["whats_new"] = _build_whats_new_payload()
     snapshot["next_batch_summary"] = _build_next_batch_summary(
+        repo_root,
+        exclude_private=exclude_private,
+    )
+    snapshot["upstream_watch"] = _collect_upstream_watch_summary(
         repo_root,
         exclude_private=exclude_private,
     )
@@ -1709,6 +1880,9 @@ def render_site_html(
         "ambient_resolve_api": f"{prefix}/ambient/resolve" if is_write else None,
         "chains_status_api": f"{prefix}/chains/status" if is_live else None,
         "chains_control_api": f"{prefix}/chains/control" if is_write else None,
+        "upstream_status_api": f"{prefix}/upstream/status" if is_live else None,
+        "upstream_check_api": f"{prefix}/upstream/check" if is_write else None,
+        "upstream_ack_api": f"{prefix}/upstream/ack" if is_write else None,
         "followons_api": f"{prefix}/followons" if is_live else None,
         "followons_add_api": f"{prefix}/followons/add" if is_write else None,
         "followons_resolve_api": f"{prefix}/followons/resolve" if is_write else None,
@@ -6956,6 +7130,7 @@ class _RepoContext:
                     "trust_summary": sem_board.get("trust_summary") or {},
                     "usage_24h": sem_board.get("usage_24h") or {},
                     "proof_readiness": snap.get("proof_readiness") or {},
+                    "upstream_watch": snap.get("upstream_watch") or {},
                 },
                 sort_keys=True,
                 ensure_ascii=False,
@@ -9523,6 +9698,28 @@ def create_live_server(
                     ),
                     head_only=head_only,
                 )
+                return
+            if route_path == "/api/upstream/status":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if _load_cns_upstream() is None:
+                    self._send_json(503, {"ok": False, "error": "upstream_module_unavailable"}, head_only=head_only)
+                    return
+                raw_ep = (qs.get("exclude_private") or [""])[0].strip().lower()
+                eff_exclude_private = bool(target_ctx.exclude_private or raw_ep in ("1", "true", "yes", "on"))
+                payload = _collect_upstream_watch_summary(
+                    target_ctx.repo_root,
+                    exclude_private=eff_exclude_private,
+                )
+                payload["repo_id"] = target_ctx.repo_id
+                payload["exclude_private"] = eff_exclude_private
+                self._send_json(200, payload, head_only=head_only)
                 return
             if route_path.startswith("/api/ext/"):
                 if self._try_dispatch_extension_route(ctx, "GET", route_path, qs=qs, head_only=head_only):
@@ -13410,6 +13607,225 @@ def create_live_server(
                 )
                 out["snapshot"] = fresh_snap
                 self._send_json(200, out)
+                return
+
+            if route_path == "/api/upstream/check":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "run upstream drift check")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                up_mod = _load_cns_upstream()
+                if up_mod is None:
+                    self._send_json(503, {"ok": False, "error": "upstream_module_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                offline_flag = bool(body.get("offline", False))
+                card_flag = bool(body.get("card", False))
+                raw_entry_ids = body.get("entry_ids")
+                watch_ids: list[str] | None = None
+                if raw_entry_ids is not None:
+                    if not isinstance(raw_entry_ids, list):
+                        self._send_json(400, {"ok": False, "error": "invalid_entry_ids", "message": "entry_ids must be a list of strings."})
+                        return
+                    watch_ids = []
+                    for eid in raw_entry_ids:
+                        if not isinstance(eid, str) or not eid.strip():
+                            self._send_json(400, {"ok": False, "error": "invalid_entry_ids", "message": "entry_ids must contain non-empty strings."})
+                            return
+                        watch_ids.append(eid.strip())
+                try:
+                    res = up_mod.check_upstreams(
+                        ctx.repo_root,
+                        offline=offline_flag,
+                        watch_ids=watch_ids or None,
+                        dry_run=not card_flag,
+                        create_cards=card_flag,
+                        write_state=card_flag and not offline_flag,
+                        exclude_private=ctx.exclude_private,
+                    )
+                except (up_mod.UpstreamError, ValueError) as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "upstream_check_failed",
+                            "message": _strip_upstream_host_text(exc, ctx.repo_root),
+                        },
+                    )
+                    return
+
+                clean_results: list[dict[str, Any]] = []
+                for item in res.get("results") or ():
+                    if not isinstance(item, dict):
+                        continue
+                    rec = dict(item)
+                    if rec.get("error"):
+                        rec["error"] = _strip_upstream_host_text(rec["error"], ctx.repo_root)
+                    if ctx.exclude_private and rec.get("last_card_id"):
+                        rec["last_card_id"] = None
+                    if ctx.exclude_private and rec.get("card_id"):
+                        rec["card_id"] = None
+                    clean_results.append(rec)
+
+                clean_cards_created: list[dict[str, Any]] = []
+                for c_item in res.get("cards_created") or ():
+                    if isinstance(c_item, dict):
+                        cc = dict(c_item)
+                        cc.pop("card_path", None)
+                        clean_cards_created.append(cc)
+
+                state_changed = bool(res.get("enabled") and card_flag and not offline_flag)
+                if state_changed:
+                    ctx.invalidate_cache()
+                summary = _collect_upstream_watch_summary(
+                    ctx.repo_root,
+                    exclude_private=ctx.exclude_private,
+                )
+                if res.get("enabled") and not offline_flag and not card_flag:
+                    by_id = {str(r.get("id") or ""): r for r in clean_results if r.get("id")}
+                    merged_items: list[dict[str, Any]] = []
+                    seen_ids: set[str] = set()
+                    for existing_it in summary.get("items") or []:
+                        wid = str(existing_it.get("id") or "")
+                        seen_ids.add(wid)
+                        if wid in by_id:
+                            r = by_id[wid]
+                            merged_items.append(
+                                {
+                                    **existing_it,
+                                    "status": str(r.get("status") or existing_it.get("status") or ""),
+                                    "actionable": bool(r.get("actionable")),
+                                    "severity": str(r.get("severity") or existing_it.get("severity") or "P2"),
+                                    "current_version": r.get("last_audited_version") or existing_it.get("current_version"),
+                                    "last_audited_version": r.get("last_audited_version") or existing_it.get("last_audited_version"),
+                                    "latest_version": r.get("latest_version") or existing_it.get("latest_version"),
+                                    "bump_kind": str(r.get("bump_kind") or "none"),
+                                    "reason": str(r.get("reason") or ""),
+                                    "matched_signals": list(r.get("matched_signals") or ()),
+                                    "owned_adapters": list(r.get("owned_adapters") or existing_it.get("owned_adapters") or ()),
+                                    "error": r.get("error"),
+                                }
+                            )
+                        else:
+                            merged_items.append(existing_it)
+                    for wid, r in by_id.items():
+                        if wid not in seen_ids:
+                            merged_items.append(
+                                {
+                                    "id": wid,
+                                    "display_name": str(r.get("display_name") or wid),
+                                    "source_type": str(r.get("source_type") or ""),
+                                    "status": str(r.get("status") or "checked_clean"),
+                                    "actionable": bool(r.get("actionable")),
+                                    "severity": str(r.get("severity") or "P2"),
+                                    "current_version": r.get("last_audited_version"),
+                                    "last_audited_version": r.get("last_audited_version"),
+                                    "latest_version": r.get("latest_version"),
+                                    "bump_kind": str(r.get("bump_kind") or "none"),
+                                    "reason": str(r.get("reason") or ""),
+                                    "matched_signals": list(r.get("matched_signals") or ()),
+                                    "owned_adapters": list(r.get("owned_adapters") or ()),
+                                    "error": r.get("error"),
+                                }
+                            )
+                    act_n = int(res.get("actionable") or 0)
+                    err_n = int(res.get("errors") or 0)
+                    cln_n = int(res.get("clean") or 0)
+                    summary["items"] = merged_items
+                    summary["counts"] = {
+                        "total": max(int(summary["counts"].get("total") or 0), len(merged_items)),
+                        "clean": cln_n,
+                        "actionable": act_n,
+                        "error": err_n,
+                    }
+                    summary["status"] = "drift" if act_n > 0 else ("error" if err_n > 0 else "clean")
+                    summary["last_checked_at"] = _format_utc_iso_or_none(time.time())
+
+                out_payload: dict[str, Any] = {
+                    **res,
+                    "results": clean_results,
+                    "cards_created": clean_cards_created,
+                    "repo_id": ctx.repo_id,
+                    "summary": summary,
+                }
+                if state_changed:
+                    out_payload["snapshot"] = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, out_payload)
+                return
+
+            if route_path == "/api/upstream/ack":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "acknowledge upstream version")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                up_mod = _load_cns_upstream()
+                if up_mod is None:
+                    self._send_json(503, {"ok": False, "error": "upstream_module_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                entry_id = body.get("entry_id")
+                version = body.get("version")
+                if (
+                    not isinstance(entry_id, str)
+                    or not entry_id.strip()
+                    or not isinstance(version, str)
+                    or not version.strip()
+                ):
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "invalid_ack_params",
+                            "message": "Provide non-empty string 'entry_id' and 'version'.",
+                        },
+                    )
+                    return
+                note = str(body.get("note") or "").strip()
+                try:
+                    ack_res = up_mod.ack_upstream_version(
+                        ctx.repo_root,
+                        entry_id.strip(),
+                        version.strip(),
+                        acked_by="dashboard",
+                        note=note,
+                    )
+                except (up_mod.UpstreamError, ValueError) as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "upstream_ack_failed",
+                            "message": _strip_upstream_host_text(exc, ctx.repo_root),
+                        },
+                    )
+                    return
+                ctx.invalidate_cache()
+                fresh_snap = ctx.get_snapshot(force=True, lite=True)
+                summary = _collect_upstream_watch_summary(
+                    ctx.repo_root,
+                    exclude_private=ctx.exclude_private,
+                )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "repo_id": ctx.repo_id,
+                        "watch_id": ack_res.get("watch_id"),
+                        "acked_version": ack_res.get("acked_version"),
+                        "acked_at": ack_res.get("acked_at"),
+                        "acked_by": ack_res.get("acked_by"),
+                        "note": ack_res.get("note") or "",
+                        "manifest_updated": bool(ack_res.get("manifest_updated")),
+                        "summary": summary,
+                        "snapshot": fresh_snap,
+                    },
+                )
                 return
 
             self._handle_post_fallback(ctx, route_path, qs=urllib.parse.parse_qs(parsed.query))
