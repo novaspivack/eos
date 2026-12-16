@@ -15,15 +15,19 @@ Design invariants:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
+import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+import uuid
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -187,6 +191,8 @@ def build_docker_run_args(
     """Construct a hardened ``docker run`` argv list without ``shell=True`` or host secret mounts."""
     resolved_root = _validate_repo_root(repo_root)
     net_token = _validate_cli_token(network, "network")
+    if net_token.lower() == "host" or net_token.lower().startswith("host:"):
+        raise ValueError("network='host' is forbidden in zero-trust sandbox")
     image_token = _validate_cli_token(image, "image")
     cmd_parts = _normalize_command(command)
 
@@ -464,30 +470,113 @@ def write_safe_devcontainer(
     }
 
 
+def _detect_docker_socket_and_provider() -> tuple[str, str | None, bool, str | None]:
+    """Detect active Docker/Colima/OrbStack runtime provider, socket path, and Colima CLI presence."""
+    colima_cli = shutil.which("colima")
+    colima_installed = bool(colima_cli)
+    docker_host = os.environ.get("DOCKER_HOST", "").strip() or None
+    colima_home = Path(os.environ.get("COLIMA_HOME") or (Path.home() / ".colima")).expanduser()
+    candidates: tuple[tuple[str, Path], ...] = (
+        ("colima", colima_home / "default" / "docker.sock"),
+        ("colima", colima_home / "docker.sock"),
+        ("orbstack", Path.home() / ".orbstack" / "run" / "docker.sock"),
+        ("docker_desktop", Path.home() / ".docker" / "run" / "docker.sock"),
+        ("linux_docker", Path("/var/run/docker.sock")),
+        ("linux_docker", Path("/run/docker.sock")),
+    )
+    socket_path: str | None = None
+    socket_provider: str | None = None
+    for prov, cand in candidates:
+        try:
+            if cand.exists():
+                socket_path = str(cand)
+                socket_provider = prov
+                break
+        except OSError:
+            continue
+
+    if docker_host:
+        low_dh = docker_host.lower()
+        if "colima" in low_dh:
+            return ("colima", socket_path, colima_installed, docker_host)
+        if "orbstack" in low_dh:
+            return ("orbstack", socket_path, colima_installed, docker_host)
+        if ".docker/" in low_dh:
+            return ("docker_desktop", socket_path, colima_installed, docker_host)
+        return ("docker_host", socket_path, colima_installed, docker_host)
+
+    if socket_provider:
+        return (socket_provider, socket_path, colima_installed, docker_host)
+    if colima_installed:
+        return ("colima", None, True, None)
+    if sys.platform == "darwin" and Path("/Applications/Docker.app").exists():
+        return ("docker_desktop", None, False, None)
+    if sys.platform.startswith("linux"):
+        return ("linux_docker", None, False, None)
+    return ("none", None, False, None)
+
+
 def _probe_docker_cli_and_daemon() -> dict[str, Any]:
     docker_cli = shutil.which("docker")
     daemon_running = False
     server_version: str | None = None
+    provider, socket_path, colima_installed, docker_host = _detect_docker_socket_and_provider()
+    server_os: str | None = None
+    server_name: str | None = None
     if docker_cli:
         try:
             proc = subprocess.run(
-                [docker_cli, "info", "--format", "{{.ServerVersion}}"],
+                [docker_cli, "info", "--format", "{{.ServerVersion}}|{{.OperatingSystem}}|{{.Name}}"],
                 capture_output=True,
                 text=True,
-                timeout=1,
+                timeout=3,
                 check=False,
             )
             if proc.returncode == 0:
                 daemon_running = True
-                ver = proc.stdout.strip()
+                parts = proc.stdout.strip().split("|")
+                ver = parts[0].strip() if parts else ""
                 server_version = ver or None
+                server_os = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+                server_name = parts[2].strip() if len(parts) > 2 and parts[2].strip() else None
+                hint = f"{server_os or ''} {server_name or ''}".lower()
+                if "colima" in hint:
+                    provider = "colima"
+                elif "orbstack" in hint:
+                    provider = "orbstack"
+                elif "docker desktop" in hint:
+                    provider = "docker_desktop"
+                elif provider == "none":
+                    provider = "docker"
         except (OSError, subprocess.SubprocessError):
             daemon_running = False
+
+    remediation = ""
+    if not daemon_running:
+        if not docker_cli:
+            if sys.platform == "darwin":
+                remediation = "Docker CLI not found. Install Docker/Colima (`brew install colima docker`) and run `colima start`."
+            else:
+                remediation = "Docker CLI not found. Install Docker Engine and start the Docker daemon."
+        elif colima_installed or provider == "colima":
+            remediation = "Container daemon is not running. Start Colima with `colima start` and retry."
+        elif provider == "orbstack":
+            remediation = "OrbStack daemon is not running. Start OrbStack (or run `colima start`) and retry."
+        elif sys.platform == "darwin":
+            remediation = "Docker daemon is not running. Start your container runtime (e.g., `colima start` or Docker Desktop)."
+        else:
+            remediation = "Docker daemon is not running. Start the Docker daemon (e.g., `sudo systemctl start docker`)."
+
     return {
         "cli_available": bool(docker_cli),
         "cli_path": docker_cli,
         "daemon_running": daemon_running,
         "server_version": server_version,
+        "runtime_provider": provider,
+        "colima_installed": colima_installed,
+        "socket_path": socket_path,
+        "docker_host": docker_host,
+        "remediation": remediation,
     }
 
 
@@ -614,10 +703,12 @@ REVIEWER_MACOS_SEATBELT_PROFILE = r"""(version 1)
     (regex #"/\.aws(/|$)")
     (regex #"/\.gnupg(/|$)")
     (regex #"/\.kube(/|$)")
+    (regex #"/\.cns(/|$)")
     (regex #"/\.eos(/|$)")
     (regex #"/\.config/gh(/|$)")
     (regex #"/\.netrc(/|$)")
     (regex #"/\.git-credentials(/|$)")
+    (regex #"/\.cns-local(/|$)")
     (regex #"/\.eos-local(/|$)")
     (regex #"/\.env(\.[^/]*)?(/|$)"))
 (deny file-write*)
@@ -704,10 +795,12 @@ def _build_macos_reviewer_seatbelt_profile(resolved_root: Path) -> str:
         '    (regex #"/\\.aws(/|$)")',
         '    (regex #"/\\.gnupg(/|$)")',
         '    (regex #"/\\.kube(/|$)")',
+        '    (regex #"/\\.cns(/|$)")',
         '    (regex #"/\\.eos(/|$)")',
         '    (regex #"/\\.config/gh(/|$)")',
         '    (regex #"/\\.netrc(/|$)")',
         '    (regex #"/\\.git-credentials(/|$)")',
+        '    (regex #"/\\.cns-local(/|$)")',
         '    (regex #"/\\.eos-local(/|$)")',
         '    (regex #"/\\.env(\\.[^/]*)?(/|$)")',
     ]
@@ -950,17 +1043,1028 @@ def format_reviewer_sandbox_result(res: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+DEVCONTAINER_QA_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_ephemeral_qa_run",
+    "deny_privileged_or_unsafe_caps",
+    "deny_socket_or_host_mount",
+    "deny_root_container_user",
+    "deny_non_loopback_port_bind",
+    "deny_secret_env_leak",
+    "deny_missing_resource_caps_or_cleanup",
+    "deny_untrusted_lifecycle_command",
+    "deny_runtime_unavailable",
+)
+
+_QA_FORBIDDEN_ENV_EXACT: frozenset[str] = frozenset(
+    {
+        "DOCKER_HOST",
+        "COLIMA_HOME",
+        "SSH_AUTH_SOCK",
+        "SSH_AGENT_PID",
+        "KUBECONFIG",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DOCKER_CONFIG",
+        "DOCKER_CERT_PATH",
+        "DOCKER_TLS_VERIFY",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "NPM_TOKEN",
+        "PYPI_TOKEN",
+        "TWINE_PASSWORD",
+        "GH_TOKEN",
+        "GITLAB_TOKEN",
+    }
+)
+_QA_FORBIDDEN_ENV_PREFIXES: tuple[str, ...] = (
+    "DYLD_",
+    "DOCKER_",
+    "COLIMA_",
+    "SSH_",
+    "KUBE_",
+    "AZURE_",
+    "GCP_",
+)
+_QA_CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$")
+_QA_CPUS_RE = re.compile(r"^(?:\d+(?:\.\d+)?|\.\d+)$")
+_QA_MEMORY_RE = re.compile(r"^(\d+)([bkmgBKMG]?)$")
+_QA_UID_GID_RE = re.compile(r"^(\d+)(?::(\d+))?$")
+_QA_UNSAFE_MOUNT_TOKENS: tuple[str, ...] = (
+    "docker.sock",
+    "containerd.sock",
+    "podman.sock",
+    ".colima",
+    ".orbstack",
+    "${localenv:home}",
+    "${localenv:userprofile}",
+    "$home",
+    "/.ssh",
+    "/.aws",
+    "/.gnupg",
+    "/.kube",
+    "/.docker",
+    "/.config/gh",
+)
+_QA_LIFECYCLE_KEYS: tuple[str, ...] = (
+    "postCreateCommand",
+    "onCreateCommand",
+    "updateContentCommand",
+    "postStartCommand",
+    "postAttachCommand",
+)
+
+
+def evaluate_devcontainer_qa_gate(
+    no_privileged_or_caps: bool,
+    no_socket_or_host_mounts: bool,
+    non_root_uid_enforced: bool,
+    loopback_ports_only: bool,
+    env_and_secrets_scrubbed: bool,
+    resource_caps_and_cleanup_valid: bool,
+    lifecycle_cmds_safe_or_trusted: bool,
+    runtime_available: bool,
+) -> dict[str, Any]:
+    """Pure 256-state (2^8) deterministic Devcontainer QA gate for Lean 4 ``decide`` (#77).
+
+    Security invariants are evaluated strictly BEFORE ``runtime_available`` so
+    unsafe container specs fail closed with their specific security denial even
+    when Docker/Colima is offline.
+    """
+    checks: tuple[tuple[bool, str, str], ...] = (
+        (
+            bool(no_privileged_or_caps),
+            "deny_privileged_or_unsafe_caps",
+            "Privileged containers, unsafe capabilities, or unconfined security profiles are forbidden.",
+        ),
+        (
+            bool(no_socket_or_host_mounts),
+            "deny_socket_or_host_mount",
+            "Container runtime sockets and sensitive host mounts are forbidden.",
+        ),
+        (
+            bool(non_root_uid_enforced),
+            "deny_root_container_user",
+            "Container user must be non-root.",
+        ),
+        (
+            bool(loopback_ports_only),
+            "deny_non_loopback_port_bind",
+            "Published ports must bind strictly to loopback (127.0.0.1) and network=host is forbidden.",
+        ),
+        (
+            bool(env_and_secrets_scrubbed),
+            "deny_secret_env_leak",
+            "Sensitive host secrets and runtime socket/linker environment variables must be scrubbed.",
+        ),
+        (
+            bool(resource_caps_and_cleanup_valid),
+            "deny_missing_resource_caps_or_cleanup",
+            "Explicit CPU, memory, PIDs limits, timeout, and container cleanup metadata are required.",
+        ),
+        (
+            bool(lifecycle_cmds_safe_or_trusted),
+            "deny_untrusted_lifecycle_command",
+            "Host initializeCommand is forbidden and devcontainer lifecycle hooks require repo_trusted=True.",
+        ),
+        (
+            bool(runtime_available),
+            "deny_runtime_unavailable",
+            "No container runtime daemon is currently available (start Colima or Docker).",
+        ),
+    )
+    for ok_flag, decision, reason in checks:
+        if not ok_flag:
+            return {"decision": decision, "allow": False, "reason": reason}
+    return {
+        "decision": "allow_ephemeral_qa_run",
+        "allow": True,
+        "reason": "All zero-trust Devcontainer QA invariants satisfied.",
+    }
+
+
+def _is_qa_forbidden_env_key(key: str) -> bool:
+    upper = str(key or "").strip().upper()
+    if not upper:
+        return True
+    if _is_sensitive_env_key(upper):
+        return True
+    if upper in _QA_FORBIDDEN_ENV_EXACT:
+        return True
+    return upper.startswith(_QA_FORBIDDEN_ENV_PREFIXES)
+
+
+def scrub_qa_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Scrub sensitive host secrets, runtime socket vars, and dynamic linker vars for QA runs."""
+    clean: dict[str, str] = {
+        "HOME": "/tmp",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONNOUSERSITE": "1",
+    }
+    if not isinstance(env, Mapping):
+        return clean
+    for raw_k, raw_v in env.items():
+        key = str(raw_k or "").strip()
+        if not key or _is_qa_forbidden_env_key(key):
+            continue
+        _reject_unsafe_chars(key, f"env key {key!r}")
+        if any(ch.isspace() or "=" in ch for ch in key):
+            raise ValueError(f"Invalid env key {key!r}")
+        val = str(raw_v if raw_v is not None else "")
+        if "\x00" in val or "\n" in val or "\r" in val:
+            raise ValueError(f"Unsafe control character in env value for {key!r}")
+        clean[key] = val
+    return clean
+
+
+def _normalize_loopback_port_spec(raw_port: str) -> str:
+    spec = str(raw_port or "").strip()
+    if not spec:
+        raise ValueError("Empty port mapping is not allowed")
+    _reject_unsafe_chars(spec, "port")
+    if any(ch.isspace() for ch in spec):
+        raise ValueError(f"Port mapping must not contain whitespace: {spec!r}")
+
+    proto_suffix = ""
+    base = spec
+    if "/" in base:
+        base, proto = base.rsplit("/", 1)
+        proto_low = proto.lower()
+        if proto_low not in ("tcp", "udp"):
+            raise ValueError(f"Unsupported port protocol in {spec!r}")
+        proto_suffix = f"/{proto_low}"
+
+    parts = base.split(":")
+    if len(parts) == 2:
+        host_ip = "127.0.0.1"
+        host_port_s, cont_port_s = parts
+    elif len(parts) == 3:
+        host_ip, host_port_s, cont_port_s = parts
+        low_ip = host_ip.strip().lower()
+        if low_ip not in ("127.0.0.1", "localhost"):
+            raise ValueError(
+                f"Non-loopback port bind {host_ip!r} is forbidden in {spec!r}; use 127.0.0.1:<host>:<container>"
+            )
+        host_ip = "127.0.0.1"
+    else:
+        raise ValueError(
+            f"Port mapping {spec!r} must be '<host_port>:<container_port>' or '127.0.0.1:<host_port>:<container_port>'"
+        )
+
+    for label, p_str in (("host_port", host_port_s), ("container_port", cont_port_s)):
+        if not p_str.isdigit():
+            raise ValueError(f"Invalid {label} in port mapping {spec!r}")
+        p_num = int(p_str)
+        if p_num < 1 or p_num > 65535:
+            raise ValueError(f"Port {p_num} out of range (1-65535) in {spec!r}")
+    return f"{host_ip}:{int(host_port_s)}:{int(cont_port_s)}{proto_suffix}"
+
+
+def _validate_non_root_uid_gid(uid_gid: str) -> str:
+    raw = str(uid_gid or "").strip()
+    if not raw:
+        raise ValueError("uid_gid must be non-empty and non-root")
+    _reject_unsafe_chars(raw, "uid_gid")
+    if raw.lower() == "root":
+        raise ValueError("uid_gid='root' is forbidden")
+    m = _QA_UID_GID_RE.fullmatch(raw)
+    if m:
+        uid = int(m.group(1))
+        gid = int(m.group(2)) if m.group(2) is not None else uid
+        if uid == 0:
+            raise ValueError("uid=0 (root) is forbidden in QA containers")
+        return f"{uid}:{gid}"
+    if any(ch.isspace() for ch in raw) or raw.startswith("-"):
+        raise ValueError(f"Invalid uid_gid {uid_gid!r}")
+    if raw.split(":", 1)[0].lower() in ("root", "0"):
+        raise ValueError(f"Root user {uid_gid!r} is forbidden in QA containers")
+    return raw
+
+
+def _is_unsafe_mount_spec(raw_mount: Any) -> bool:
+    if isinstance(raw_mount, Mapping):
+        src = str(raw_mount.get("source") or raw_mount.get("src") or "").strip()
+        text = json.dumps(dict(raw_mount), sort_keys=True)
+    else:
+        text = str(raw_mount or "").strip()
+        src = ""
+        for tok in text.split(","):
+            if tok.strip().startswith(("source=", "src=")):
+                src = tok.strip().split("=", 1)[1].strip()
+                break
+        if not src and ":" in text:
+            src = text.split(":", 1)[0].strip()
+
+    low = text.lower()
+    if any(tok in low for tok in _QA_UNSAFE_MOUNT_TOKENS):
+        return True
+    if "${localworkspacefolder}" in src.lower():
+        return False
+    low_src = src.lower().rstrip("/")
+    if low_src in ("", "/", "/etc", "/var", "/var/run", "/run", "/root", "/users", "/home", "~"):
+        if src.strip() in ("/", "/etc", "/var", "/var/run", "/run", "/root", "/Users", "/home", "~") or low_src in (
+            "/var/run",
+            "/run",
+            "/root",
+            "/etc",
+            "/users",
+            "/home",
+            "~",
+        ):
+            return True
+        if src.strip() == "/":
+            return True
+    if low_src.startswith(("/var/run/docker", "/run/docker", "/etc/", "/root/", "~/.")) or low_src == "~":
+        return True
+    return False
+
+
+def _parse_run_args_tokens(raw_run_args: Any) -> list[str]:
+    if not raw_run_args:
+        return []
+    if isinstance(raw_run_args, str):
+        return shlex.split(raw_run_args)
+    if isinstance(raw_run_args, Sequence) and not isinstance(raw_run_args, (bytes, bytearray)):
+        return [str(x) for x in raw_run_args]
+    return [str(raw_run_args)]
+
+
+def validate_devcontainer_config(
+    config_dict: Mapping[str, Any],
+    *,
+    repo_trusted: bool = False,
+) -> dict[str, Any]:
+    """Validate a devcontainer configuration against zero-trust QA security invariants."""
+    if not isinstance(config_dict, Mapping):
+        return {
+            "ok": False,
+            "violations": ["devcontainer configuration must be a JSON object"],
+            "violation_codes": ["invalid_devcontainer_config"],
+            "no_privileged_or_caps": False,
+            "no_socket_or_host_mounts": True,
+            "non_root_uid_enforced": True,
+            "loopback_ports_only": True,
+            "env_and_secrets_scrubbed": True,
+            "lifecycle_cmds_safe_or_trusted": True,
+        }
+
+    violations: list[str] = []
+    codes: list[str] = []
+    no_priv_or_caps = True
+    no_socket_or_host = True
+    non_root = True
+    loopback_only = True
+    env_scrubbed = True
+    lifecycle_ok = True
+
+    def _fail(flag: str, code: str, msg: str) -> None:
+        nonlocal no_priv_or_caps, no_socket_or_host, non_root, loopback_only, env_scrubbed, lifecycle_ok
+        if flag == "priv":
+            no_priv_or_caps = False
+        elif flag == "mount":
+            no_socket_or_host = False
+        elif flag == "user":
+            non_root = False
+        elif flag == "port":
+            loopback_only = False
+        elif flag == "env":
+            env_scrubbed = False
+        elif flag == "lifecycle":
+            lifecycle_ok = False
+        if code not in codes:
+            codes.append(code)
+        violations.append(msg)
+
+    # Hard-blocked regardless of repo_trusted
+    if config_dict.get("initializeCommand"):
+        _fail("lifecycle", "deny_untrusted_lifecycle_command", "initializeCommand is unconditionally forbidden (runs on host).")
+    if config_dict.get("dockerComposeFile"):
+        _fail("priv", "deny_privileged_or_unsafe_caps", "dockerComposeFile is unconditionally forbidden.")
+    if config_dict.get("privileged") is True:
+        _fail("priv", "deny_privileged_or_unsafe_caps", "privileged=true is forbidden.")
+
+    cap_add = config_dict.get("capAdd")
+    if isinstance(cap_add, Sequence) and not isinstance(cap_add, (str, bytes)) and len(cap_add) > 0:
+        _fail("priv", "deny_privileged_or_unsafe_caps", f"capAdd is forbidden: {list(cap_add)!r}")
+    elif isinstance(cap_add, str) and cap_add.strip():
+        _fail("priv", "deny_privileged_or_unsafe_caps", f"capAdd is forbidden: {cap_add!r}")
+
+    sec_opt = config_dict.get("securityOpt")
+    sec_list = [sec_opt] if isinstance(sec_opt, str) else (list(sec_opt) if isinstance(sec_opt, Sequence) else [])
+    for opt in sec_list:
+        low_opt = str(opt or "").lower()
+        if "unconfined" in low_opt or "label=disable" in low_opt or "label:disable" in low_opt:
+            _fail("priv", "deny_privileged_or_unsafe_caps", f"Unsafe securityOpt is forbidden: {opt!r}")
+
+    for user_key in ("remoteUser", "containerUser"):
+        u_val = config_dict.get(user_key)
+        if u_val is not None:
+            u_str = str(u_val).strip().lower()
+            if u_str == "root" or u_str == "0" or u_str.startswith("0:"):
+                _fail("user", "deny_root_container_user", f"{user_key}={u_val!r} (root) is forbidden.")
+
+    if config_dict.get("workspaceMount") and _is_unsafe_mount_spec(config_dict.get("workspaceMount")):
+        _fail("mount", "deny_socket_or_host_mount", "workspaceMount references a forbidden host or socket path.")
+
+    mounts = config_dict.get("mounts")
+    if isinstance(mounts, Sequence) and not isinstance(mounts, (str, bytes)):
+        for m in mounts:
+            if _is_unsafe_mount_spec(m):
+                _fail("mount", "deny_socket_or_host_mount", f"Unsafe mount forbidden: {m!r}")
+
+    app_port = config_dict.get("appPort")
+    port_items = (
+        list(app_port)
+        if isinstance(app_port, Sequence) and not isinstance(app_port, (str, bytes))
+        else ([app_port] if app_port is not None else [])
+    )
+    for p_item in port_items:
+        p_str = str(p_item or "").strip()
+        if not p_str:
+            continue
+        if "0.0.0.0" in p_str or "::" in p_str or "*" in p_str:
+            _fail("port", "deny_non_loopback_port_bind", f"Non-loopback appPort bind forbidden: {p_str!r}")
+        elif ":" in p_str:
+            try:
+                _normalize_loopback_port_spec(p_str)
+            except ValueError as exc:
+                _fail("port", "deny_non_loopback_port_bind", str(exc))
+
+    for env_key in ("containerEnv", "remoteEnv"):
+        env_map = config_dict.get(env_key)
+        if isinstance(env_map, Mapping):
+            for k, v in env_map.items():
+                if _is_qa_forbidden_env_key(str(k)):
+                    _fail("env", "deny_secret_env_leak", f"Sensitive/forbidden env key {k!r} in {env_key}.")
+                elif isinstance(v, str) and "${localenv:" in v.lower():
+                    _fail("env", "deny_secret_env_leak", f"Host env interpolation forbidden in {env_key}[{k!r}].")
+
+    tokens = _parse_run_args_tokens(config_dict.get("runArgs"))
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        low_tok = tok.lower()
+        next_tok = tokens[idx + 1] if idx + 1 < len(tokens) else ""
+        if low_tok == "--privileged" or low_tok.startswith("--privileged="):
+            _fail("priv", "deny_privileged_or_unsafe_caps", "runArgs --privileged is forbidden.")
+        elif low_tok == "--cap-add" or low_tok.startswith("--cap-add="):
+            _fail("priv", "deny_privileged_or_unsafe_caps", "runArgs --cap-add is forbidden.")
+            if low_tok == "--cap-add":
+                idx += 1
+        elif low_tok == "--security-opt" or low_tok.startswith("--security-opt="):
+            val = tok.split("=", 1)[1] if "=" in tok else next_tok
+            if any(bad in val.lower() for bad in ("unconfined", "label=disable", "label:disable")):
+                _fail("priv", "deny_privileged_or_unsafe_caps", f"Unsafe runArgs --security-opt={val!r} is forbidden.")
+            if low_tok == "--security-opt":
+                idx += 1
+        elif low_tok in ("--pid=host", "--ipc=host", "--uts=host", "--userns=host"):
+            _fail("priv", "deny_privileged_or_unsafe_caps", f"Host namespace sharing {tok!r} is forbidden.")
+        elif low_tok in ("--network=host", "--net=host") or (
+            low_tok in ("--network", "--net") and next_tok.lower() == "host"
+        ):
+            _fail("port", "deny_non_loopback_port_bind", "runArgs --network=host is forbidden.")
+            if low_tok in ("--network", "--net"):
+                idx += 1
+        elif low_tok in ("-u", "--user") or low_tok.startswith("--user="):
+            u_val = tok.split("=", 1)[1] if "=" in tok else next_tok
+            u_low = u_val.strip().lower()
+            if u_low in ("root", "0") or u_low.startswith("0:"):
+                _fail("user", "deny_root_container_user", f"runArgs root user {u_val!r} is forbidden.")
+            if low_tok in ("-u", "--user"):
+                idx += 1
+        elif low_tok in ("-v", "--volume", "--mount") or low_tok.startswith(("--volume=", "--mount=")):
+            m_val = tok.split("=", 1)[1] if "=" in tok else next_tok
+            if _is_unsafe_mount_spec(m_val):
+                _fail("mount", "deny_socket_or_host_mount", f"Unsafe runArgs mount forbidden: {m_val!r}")
+            if low_tok in ("-v", "--volume", "--mount"):
+                idx += 1
+        elif low_tok in ("-p", "--publish", "-P", "--publish-all") or low_tok.startswith("--publish="):
+            if low_tok in ("-p", "--publish-all"):
+                if low_tok == "--publish-all" or tok == "-P":
+                    _fail("port", "deny_non_loopback_port_bind", "runArgs -P/--publish-all is forbidden.")
+                else:
+                    p_val = next_tok
+                    idx += 1
+                    try:
+                        if not (p_val.startswith("127.0.0.1:") or p_val.startswith("localhost:")):
+                            raise ValueError(f"Port {p_val!r} must bind explicitly to 127.0.0.1")
+                        _normalize_loopback_port_spec(p_val)
+                    except ValueError as exc:
+                        _fail("port", "deny_non_loopback_port_bind", str(exc))
+            elif low_tok.startswith("--publish="):
+                p_val = tok.split("=", 1)[1]
+                try:
+                    if not (p_val.startswith("127.0.0.1:") or p_val.startswith("localhost:")):
+                        raise ValueError(f"Port {p_val!r} must bind explicitly to 127.0.0.1")
+                    _normalize_loopback_port_spec(p_val)
+                except ValueError as exc:
+                    _fail("port", "deny_non_loopback_port_bind", str(exc))
+            else:
+                _fail("port", "deny_non_loopback_port_bind", "runArgs --publish-all is forbidden.")
+        idx += 1
+
+    if not repo_trusted:
+        for lc_key in _QA_LIFECYCLE_KEYS:
+            val = config_dict.get(lc_key)
+            if val:
+                _fail(
+                    "lifecycle",
+                    "deny_untrusted_lifecycle_command",
+                    f"Untrusted devcontainer lifecycle hook {lc_key!r} refused when repo_trusted=False.",
+                )
+        features = config_dict.get("features")
+        if isinstance(features, Mapping) and len(features) > 0:
+            _fail(
+                "lifecycle",
+                "deny_untrusted_lifecycle_command",
+                "Untrusted devcontainer 'features' refused when repo_trusted=False.",
+            )
+        elif isinstance(features, Sequence) and not isinstance(features, (str, bytes)) and len(features) > 0:
+            _fail(
+                "lifecycle",
+                "deny_untrusted_lifecycle_command",
+                "Untrusted devcontainer 'features' refused when repo_trusted=False.",
+            )
+
+    return {
+        "ok": len(violations) == 0,
+        "violations": violations,
+        "violation_codes": codes,
+        "no_privileged_or_caps": no_priv_or_caps,
+        "no_socket_or_host_mounts": no_socket_or_host,
+        "non_root_uid_enforced": non_root,
+        "loopback_ports_only": loopback_only,
+        "env_and_secrets_scrubbed": env_scrubbed,
+        "lifecycle_cmds_safe_or_trusted": lifecycle_ok,
+    }
+
+
+def _strip_jsonc_simple(text: str) -> str:
+    if hasattr(cns_trust, "_strip_jsonc_comments"):
+        return cns_trust._strip_jsonc_comments(text)
+    return text
+
+
+def _load_devcontainer_json_safe(repo_root: Path, devcontainer_path: Path | str) -> dict[str, Any]:
+    raw_path = Path(devcontainer_path)
+    cand = raw_path if raw_path.is_absolute() else (repo_root / raw_path)
+    if cand.is_symlink():
+        raise ValueError(f"Refusing symlinked devcontainer config: {cand}")
+    resolved = cand.resolve()
+    if not resolved.is_relative_to(repo_root):
+        raise ValueError(f"devcontainer_path escapes repository root: {devcontainer_path}")
+    walk = repo_root
+    for part in resolved.relative_to(repo_root).parts:
+        walk = walk / part
+        if walk.is_symlink():
+            raise ValueError(f"Refusing symlinked path component in devcontainer_path: {walk}")
+    if not resolved.is_file():
+        raise FileNotFoundError(f"devcontainer.json not found: {resolved}")
+    parsed = json.loads(_strip_jsonc_simple(resolved.read_text(encoding="utf-8")))
+    if not isinstance(parsed, dict):
+        raise ValueError("devcontainer.json must parse to a JSON object")
+    return parsed
+
+
+def build_devcontainer_qa_run_args(
+    repo_root: Path | str,
+    image: str,
+    command_argv: Sequence[str] | str,
+    *,
+    ports: Sequence[str] | None = None,
+    cpus: str = "2",
+    memory: str = "2g",
+    pids_limit: int = 256,
+    uid_gid: str = "1000:1000",
+    network: str = "none",
+    env: Mapping[str, str] | None = None,
+    container_name: str | None = None,
+    cidfile: Path | str | None = None,
+    readonly_git: bool = True,
+) -> list[str]:
+    """Construct hardened ephemeral ``docker run`` args for Devcontainer QA execution."""
+    resolved_root = _validate_repo_root(repo_root)
+    image_token = _validate_cli_token(image, "image")
+    cmd_parts = _normalize_command(command_argv)
+    if not cmd_parts:
+        raise ValueError("command_argv must not be empty")
+
+    net_token = _validate_cli_token(network, "network")
+    if net_token.lower() == "host" or net_token.lower().startswith("host:"):
+        raise ValueError("network='host' is forbidden in Devcontainer QA runs")
+
+    safe_user = _validate_non_root_uid_gid(uid_gid)
+
+    cpus_str = str(cpus or "").strip()
+    if not _QA_CPUS_RE.fullmatch(cpus_str) or float(cpus_str) <= 0.0:
+        raise ValueError(f"cpus must be a positive number string (got {cpus!r})")
+
+    mem_str = str(memory or "").strip()
+    m_mem = _QA_MEMORY_RE.fullmatch(mem_str)
+    if not m_mem or int(m_mem.group(1)) <= 0:
+        raise ValueError(f"memory must be a positive size (e.g. '2g', '512m'; got {memory!r})")
+
+    if isinstance(pids_limit, bool) or not isinstance(pids_limit, int) or pids_limit <= 0:
+        raise ValueError(f"pids_limit must be a positive integer (got {pids_limit!r})")
+
+    cname = (
+        str(container_name).strip()
+        if container_name is not None
+        else f"cns-qa-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    )
+    if not _QA_CONTAINER_NAME_RE.fullmatch(cname):
+        raise ValueError(f"Invalid container_name {cname!r}")
+
+    repo_hash = hashlib.sha256(str(resolved_root).encode("utf-8")).hexdigest()
+    normalized_ports = [_normalize_loopback_port_spec(p) for p in (ports or ())]
+    clean_env = scrub_qa_env(env)
+
+    args: list[str] = [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        cname,
+        "--label",
+        "cns.managed=true",
+        "--label",
+        f"cns.repo_root_sha256={repo_hash}",
+        "--label",
+        f"cns.pid={os.getpid()}",
+    ]
+    if cidfile is not None:
+        cid_str = str(cidfile)
+        _reject_unsafe_chars(cid_str, "cidfile")
+        args.extend(["--cidfile", cid_str])
+
+    args.extend(
+        [
+            "--user",
+            safe_user,
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            f"--cpus={cpus_str}",
+            f"--memory={mem_str}",
+            f"--pids-limit={pids_limit}",
+            f"--network={net_token}",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=512m",
+            "--workdir",
+            "/workspace",
+            "--mount",
+            f"type=bind,src={resolved_root},dst=/workspace",
+        ]
+    )
+
+    for local_name in (".cns-local", ".eos-local"):
+        local_dir = resolved_root / local_name
+        if local_dir.exists() or local_dir.is_symlink():
+            args.extend(["--tmpfs", f"/workspace/{local_name}:ro,size=1m"])
+
+    if readonly_git:
+        git_entry = resolved_root / ".git"
+        if git_entry.exists() and not git_entry.is_symlink():
+            git_res = str(git_entry.resolve())
+            _reject_unsafe_chars(git_res, ".git")
+            args.extend(["--mount", f"type=bind,src={git_res},dst=/workspace/.git,readonly"])
+
+    for env_cand in sorted(resolved_root.glob(".env*")):
+        env_name = env_cand.name
+        if env_name != ".env" and not env_name.startswith(".env."):
+            continue
+        _reject_unsafe_chars(env_name, f"repo env path {env_name}")
+        target = f"/workspace/{env_name}"
+        if env_cand.is_dir() and not env_cand.is_symlink():
+            args.extend(["--tmpfs", f"{target}:ro,size=1m"])
+        else:
+            args.extend(["--mount", f"type=bind,source=/dev/null,target={target},readonly"])
+
+    for port_spec in normalized_ports:
+        args.extend(["-p", port_spec])
+
+    for k in sorted(clean_env):
+        args.extend(["-e", f"{k}={clean_env[k]}"])
+
+    args.append(image_token)
+    args.extend(cmd_parts)
+    return args
+
+
+def _qa_state_cids_dir(resolved_root: Path) -> Path:
+    try:
+        import cns_config as _mg_cfg  # type: ignore[import-not-found]
+    except ImportError:  # pragma: no cover
+        from . import cns_config as _mg_cfg  # type: ignore[no-redef]
+    return _mg_cfg.resolve_repo_state_dir(resolved_root, ".cns-local", ".eos-local") / "qa_cids"
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _remove_container_best_effort(docker_cli: str | None, target: str, *, timeout: float = 3.0) -> bool:
+    if not docker_cli or not target:
+        return False
+    try:
+        proc = subprocess.run(
+            [docker_cli, "rm", "-f", target],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def run_devcontainer_qa(
+    repo_root: Path | str,
+    image: str,
+    command_argv: Sequence[str] | str,
+    *,
+    timeout_seconds: int = 120,
+    ports: Sequence[str] | None = None,
+    cpus: str = "2",
+    memory: str = "2g",
+    pids_limit: int = 256,
+    uid_gid: str = "1000:1000",
+    network: str = "none",
+    env: Mapping[str, str] | None = None,
+    container_name: str | None = None,
+    readonly_git: bool = True,
+    devcontainer_path: Path | str | None = None,
+    repo_trusted: bool = False,
+) -> dict[str, Any]:
+    """Evaluate security invariants and execute an ephemeral Devcontainer QA run with guaranteed cleanup."""
+    resolved_root = _validate_repo_root(repo_root)
+    probe = _probe_docker_cli_and_daemon()
+    runtime_available = bool(probe.get("cli_available") and probe.get("daemon_running"))
+
+    no_priv_or_caps = True
+    no_socket_or_host = True
+    non_root = True
+    loopback_only = True
+    env_scrubbed = True
+    caps_cleanup_valid = not (
+        isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0
+    )
+    lifecycle_ok = True
+    validation_errors: list[str] = []
+
+    if devcontainer_path is not None:
+        try:
+            dc_cfg = _load_devcontainer_json_safe(resolved_root, devcontainer_path)
+            dc_res = validate_devcontainer_config(dc_cfg, repo_trusted=repo_trusted)
+            no_priv_or_caps = no_priv_or_caps and bool(dc_res["no_privileged_or_caps"])
+            no_socket_or_host = no_socket_or_host and bool(dc_res["no_socket_or_host_mounts"])
+            non_root = non_root and bool(dc_res["non_root_uid_enforced"])
+            loopback_only = loopback_only and bool(dc_res["loopback_ports_only"])
+            env_scrubbed = env_scrubbed and bool(dc_res["env_and_secrets_scrubbed"])
+            lifecycle_ok = lifecycle_ok and bool(dc_res["lifecycle_cmds_safe_or_trusted"])
+            validation_errors.extend(dc_res["violations"])
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            lifecycle_ok = False
+            validation_errors.append(str(exc))
+
+    try:
+        _validate_non_root_uid_gid(uid_gid)
+    except ValueError as exc:
+        non_root = False
+        validation_errors.append(str(exc))
+
+    try:
+        net_tok = _validate_cli_token(network, "network")
+        if net_tok.lower() == "host" or net_tok.lower().startswith("host:"):
+            loopback_only = False
+            validation_errors.append("network='host' is forbidden")
+        for p in ports or ():
+            _normalize_loopback_port_spec(p)
+    except ValueError as exc:
+        loopback_only = False
+        validation_errors.append(str(exc))
+
+    cname = (
+        str(container_name).strip()
+        if container_name is not None
+        else f"cns-qa-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    )
+    cids_dir = _qa_state_cids_dir(resolved_root)
+    cid_path = cids_dir / f"{cname}.cid"
+    meta_path = cids_dir / f"{cname}.meta.json"
+
+    argv: list[str] = []
+    if all(
+        (
+            no_priv_or_caps,
+            no_socket_or_host,
+            non_root,
+            loopback_only,
+            env_scrubbed,
+            caps_cleanup_valid,
+            lifecycle_ok,
+        )
+    ):
+        try:
+            argv = build_devcontainer_qa_run_args(
+                resolved_root,
+                image,
+                command_argv,
+                ports=ports,
+                cpus=cpus,
+                memory=memory,
+                pids_limit=pids_limit,
+                uid_gid=uid_gid,
+                network=network,
+                env=env,
+                container_name=cname,
+                cidfile=cid_path,
+                readonly_git=readonly_git,
+            )
+        except ValueError as exc:
+            caps_cleanup_valid = False
+            validation_errors.append(str(exc))
+
+    gate = evaluate_devcontainer_qa_gate(
+        no_privileged_or_caps=no_priv_or_caps,
+        no_socket_or_host_mounts=no_socket_or_host,
+        non_root_uid_enforced=non_root,
+        loopback_ports_only=loopback_only,
+        env_and_secrets_scrubbed=env_scrubbed,
+        resource_caps_and_cleanup_valid=caps_cleanup_valid,
+        lifecycle_cmds_safe_or_trusted=lifecycle_ok,
+        runtime_available=runtime_available,
+    )
+    if not gate["allow"]:
+        return {
+            "ok": False,
+            "decision": gate["decision"],
+            "reason": gate["reason"],
+            "violations": validation_errors,
+            "remediation": probe.get("remediation") or "",
+            "docker": probe,
+            "gate": gate,
+            "container_name": cname,
+            "argv": argv,
+            "returncode": 1,
+            "timed_out": False,
+        }
+
+    cids_dir.mkdir(parents=True, exist_ok=True)
+    cid_path.unlink(missing_ok=True)
+    atomic_write_text(
+        meta_path,
+        json.dumps(
+            {
+                "container_name": cname,
+                "cidfile": str(cid_path),
+                "pid": os.getpid(),
+                "repo_root": str(resolved_root),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+        mode=0o600,
+    )
+
+    stdout = ""
+    stderr = ""
+    returncode = 1
+    timed_out = False
+    docker_cli = probe.get("cli_path") or shutil.which("docker")
+    proc: subprocess.Popen[str] | None = None
+    try:
+        proc = subprocess.Popen(
+            argv,
+            cwd=str(resolved_root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            stdout, stderr = proc.communicate(timeout=float(timeout_seconds))
+            returncode = int(proc.returncode or 0)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            returncode = 124
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                proc.kill()
+            try:
+                out_rem, err_rem = proc.communicate(timeout=5)
+                stdout = out_rem or ""
+                stderr = err_rem or ""
+            except (OSError, subprocess.SubprocessError):
+                pass
+    finally:
+        cid_val = ""
+        if cid_path.is_file():
+            try:
+                cid_val = cid_path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                cid_val = ""
+        _remove_container_best_effort(docker_cli, cid_val or cname, timeout=3.0)
+        cid_path.unlink(missing_ok=True)
+        meta_path.unlink(missing_ok=True)
+
+    return {
+        "ok": (returncode == 0 and not timed_out),
+        "decision": gate["decision"],
+        "reason": gate["reason"],
+        "violations": [],
+        "remediation": "",
+        "docker": probe,
+        "gate": gate,
+        "container_name": cname,
+        "argv": argv,
+        "returncode": returncode,
+        "timed_out": timed_out,
+        "stdout": stdout,
+        "stderr": stderr,
+    }
+
+
+def reap_orphan_containers(
+    repo_root: Path | str,
+    *,
+    force_all: bool = False,
+    timeout_seconds: float = 3.0,
+) -> dict[str, Any]:
+    """Reap orphaned Devcontainer QA containers whose spawning PID died (or all when ``force_all=True``)."""
+    resolved_root = _validate_repo_root(repo_root)
+    repo_hash = hashlib.sha256(str(resolved_root).encode("utf-8")).hexdigest()
+    docker_cli = shutil.which("docker")
+    cids_dir = _qa_state_cids_dir(resolved_root)
+
+    reaped: list[dict[str, Any]] = []
+    seen_targets: set[str] = set()
+    errors: list[str] = []
+
+    if cids_dir.is_dir():
+        for meta_file in sorted(cids_dir.glob("*.meta.json")):
+            if meta_file.is_symlink():
+                continue
+            try:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                errors.append(f"{meta_file.name}: {exc}")
+                continue
+            if not isinstance(meta, dict):
+                continue
+            pid = int(meta.get("pid") or 0)
+            cname = str(meta.get("container_name") or "").strip()
+            cidfile_s = str(meta.get("cidfile") or "").strip()
+            cid_val = ""
+            cid_p = Path(cidfile_s) if cidfile_s else None
+            if cid_p is not None and cid_p.is_file() and not cid_p.is_symlink():
+                try:
+                    cid_val = cid_p.read_text(encoding="utf-8", errors="replace").strip()
+                except OSError:
+                    cid_val = ""
+            if force_all or not _is_pid_alive(pid):
+                target = cid_val or cname
+                removed = _remove_container_best_effort(docker_cli, target, timeout=timeout_seconds)
+                if target:
+                    seen_targets.add(target)
+                meta_file.unlink(missing_ok=True)
+                if cid_p is not None:
+                    cid_p.unlink(missing_ok=True)
+                reaped.append(
+                    {
+                        "target": target,
+                        "container_name": cname,
+                        "pid": pid,
+                        "source": "meta_file",
+                        "docker_removed": removed,
+                    }
+                )
+
+    if docker_cli:
+        try:
+            ps_proc = subprocess.run(
+                [
+                    docker_cli,
+                    "ps",
+                    "-a",
+                    "--filter",
+                    "label=cns.managed=true",
+                    "--filter",
+                    f"label=cns.repo_root_sha256={repo_hash}",
+                    "--format",
+                    '{{.ID}}\t{{.Names}}\t{{.Label "cns.pid"}}',
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+            if ps_proc.returncode == 0:
+                for line in ps_proc.stdout.splitlines():
+                    parts = line.split("\t")
+                    cid = parts[0].strip() if len(parts) > 0 else ""
+                    cname = parts[1].strip() if len(parts) > 1 else ""
+                    pid_raw = parts[2].strip() if len(parts) > 2 else ""
+                    if not cid or cid in seen_targets or cname in seen_targets:
+                        continue
+                    try:
+                        pid_val = int(pid_raw) if pid_raw else 0
+                    except ValueError:
+                        pid_val = 0
+                    if force_all or not _is_pid_alive(pid_val):
+                        removed = _remove_container_best_effort(docker_cli, cid, timeout=timeout_seconds)
+                        seen_targets.add(cid)
+                        reaped.append(
+                            {
+                                "target": cid,
+                                "container_name": cname,
+                                "pid": pid_val,
+                                "source": "docker_ps",
+                                "docker_removed": removed,
+                            }
+                        )
+        except (OSError, subprocess.SubprocessError) as exc:
+            errors.append(str(exc))
+
+    return {
+        "ok": len(errors) == 0,
+        "repo_root": str(resolved_root),
+        "reaped": reaped,
+        "reaped_count": len(reaped),
+        "errors": errors,
+        "docker_available": bool(docker_cli),
+    }
+
+
 __all__ = [
+    "DEVCONTAINER_QA_GATE_DECISIONS",
     "REVIEWER_MACOS_SEATBELT_PROFILE",
     "SANDBOX_IMAGE",
+    "build_devcontainer_qa_run_args",
     "build_docker_run_args",
     "build_local_nice_command",
     "build_resource_throttle_env",
     "build_reviewer_sandbox_command",
+    "evaluate_devcontainer_qa_gate",
     "format_reviewer_sandbox_result",
     "format_sandbox_status",
+    "reap_orphan_containers",
+    "run_devcontainer_qa",
     "run_in_sandbox",
     "run_reviewer_sandbox",
     "sandbox_status",
+    "scrub_qa_env",
+    "validate_devcontainer_config",
     "write_safe_devcontainer",
 ]

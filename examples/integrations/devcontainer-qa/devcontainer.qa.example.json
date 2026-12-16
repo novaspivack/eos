@@ -1,0 +1,28 @@
+{
+  "name": "SwarmCNS Ephemeral QA Container",
+  "image": "python:3.12-slim",
+  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "remoteUser": "1000:1000",
+  "containerUser": "1000:1000",
+  "capDrop": ["ALL"],
+  "securityOpt": ["no-new-privileges:true"],
+  "runArgs": [
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=256",
+    "--cpus=2",
+    "--memory=2g",
+    "--network=none",
+    "--tmpfs",
+    "/tmp:rw,noexec,nosuid,size=512m"
+  ],
+  "containerEnv": {
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONUNBUFFERED": "1",
+    "PYTHONNOUSERSITE": "1"
+  },
+  "mounts": [
+    "source=${localWorkspaceFolder}/.cns-local,target=/workspace/.cns-local,type=bind,readonly"
+  ]
+}

@@ -85,7 +85,7 @@ from mcp.client.stdio import stdio_client
 async def fetch_eos_recall_and_scope(repo_path: str, query: str) -> dict[str, object]:
     """Load privacy-filtered SwarmCNS recall hits, decisions, and active scope for a LangGraph node."""
     params = StdioServerParameters(
-        command="eos",
+        command="cns",
         args=["--repo", repo_path, "mcp", "serve", "--profile", "readonly", "--agent", "langgraph-reader"],
     )
     async with stdio_client(params) as (read, write):

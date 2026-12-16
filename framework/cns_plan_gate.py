@@ -30,6 +30,7 @@ import contextlib
 from datetime import datetime, timezone
 import fnmatch
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,14 @@ try:
     import cns_config
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_config  # type: ignore[no-redef]
+
+try:
+    import cns_secret_patterns
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import cns_secret_patterns  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        cns_secret_patterns = None  # type: ignore[assignment]
 
 
 # ---------------------------------------------------------------------------
@@ -2333,6 +2342,400 @@ def check_qa_gate(
     }
 
 
+# ---------------------------------------------------------------------------
+# 8. Ephemeral Devcontainer QA & Opt-In Deploy-Preview / Rollback Hooks
+# ---------------------------------------------------------------------------
+
+_PREVIEW_HOST_PORT_RE = re.compile(r"^(\[[^\]]+\]|[^:]+)(?::(\d+))?$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_BLOCKED_PREVIEW_HOSTS: frozenset[str] = frozenset(
+    {
+        "metadata.google.internal",
+        "metadata.goog",
+        "localhost.localdomain",
+        "0.0.0.0",
+    }
+)
+
+
+def _redact_text_secrets(text: str) -> str:
+    raw = str(text or "")
+    if cns_secret_patterns is not None and hasattr(cns_secret_patterns, "redact_secrets"):
+        return cns_secret_patterns.redact_secrets(raw)
+    return raw
+
+
+def _validate_and_redact_preview_url(preview_url: str) -> str:
+    """Validate preview_url against scheme and SSRF rules without network imports, then redact secrets."""
+    if not isinstance(preview_url, str) or not preview_url.strip():
+        raise PlanGateValidationError("preview_url must be a non-empty URL string", code="invalid_preview_url")
+    raw = preview_url.strip()
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in raw):
+        raise PlanGateValidationError("preview_url must not contain whitespace or control characters", code="invalid_preview_url")
+    if "://" not in raw:
+        raise PlanGateValidationError("preview_url must include scheme (https:// or local http://)", code="invalid_preview_url")
+
+    scheme_raw, rest = raw.split("://", 1)
+    scheme = scheme_raw.lower()
+    if scheme not in ("https", "http"):
+        raise PlanGateValidationError(
+            f"Disallowed preview_url scheme {scheme!r}; only https:// or loopback http:// is allowed",
+            code="ssrf_blocked",
+        )
+    if not rest:
+        raise PlanGateValidationError("preview_url is missing host", code="invalid_preview_url")
+
+    # Separate authority from path/query/fragment
+    split_idx = len(rest)
+    for sep in ("/", "?", "#"):
+        pos = rest.find(sep)
+        if pos != -1 and pos < split_idx:
+            split_idx = pos
+    authority = rest[:split_idx]
+    tail = rest[split_idx:]
+
+    if "@" in authority:
+        raise PlanGateValidationError("preview_url must not embed credentials", code="ssrf_blocked")
+    m_host = _PREVIEW_HOST_PORT_RE.fullmatch(authority)
+    if not m_host:
+        raise PlanGateValidationError("Invalid preview_url authority", code="invalid_preview_url")
+    host = m_host.group(1).strip()
+    port_s = m_host.group(2)
+    if port_s is not None:
+        port_n = int(port_s)
+        if port_n < 1 or port_n > 65535:
+            raise PlanGateValidationError("Invalid preview_url port", code="invalid_preview_url")
+
+    bare_host = host[1:-1] if (host.startswith("[") and host.endswith("]")) else host
+    low_host = bare_host.lower().rstrip(".")
+    if not low_host:
+        raise PlanGateValidationError("preview_url is missing host", code="invalid_preview_url")
+
+    if scheme == "http":
+        if low_host not in ("127.0.0.1", "localhost"):
+            raise PlanGateValidationError(
+                f"Plain http:// preview_url is permitted only for 127.0.0.1 or localhost (got {bare_host!r})",
+                code="ssrf_blocked",
+            )
+    else:
+        if low_host in _BLOCKED_PREVIEW_HOSTS:
+            raise PlanGateValidationError(f"Blocked preview_url host {bare_host!r}", code="ssrf_blocked")
+        try:
+            ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address | None = ipaddress.ip_address(bare_host)
+        except ValueError:
+            ip_obj = None
+        if ip_obj is not None and (
+            ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+            or (ip_obj.is_private and not ip_obj.is_loopback)
+        ):
+            raise PlanGateValidationError(
+                f"Blocked non-public IP address in preview_url: {bare_host!r}",
+                code="ssrf_blocked",
+            )
+
+    # Redact query string and fragment before storing
+    clean_tail = tail.split("#", 1)[0]
+    if "?" in clean_tail:
+        clean_tail = clean_tail.split("?", 1)[0] + "?<redacted>"
+    sanitized = f"{scheme}://{authority}{clean_tail}"
+    return _redact_text_secrets(sanitized)
+
+
+def _record_harness_qa_receipt(
+    resolved_root: Path,
+    *,
+    epic_id: str | None,
+    card_id: str | None,
+    check_id: str,
+    passed: bool,
+    actor: str,
+    actor_kind: str,
+    harness_id: str,
+    notes: str,
+    extra_fields: Mapping[str, Any] | None = None,
+    surface_paths: Sequence[str] | None = None,
+    cfg: Mapping[str, Any] | None = None,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    qa_cfg = load_qa_gate_config(resolved_root, cfg=cfg, master_policy=master_policy)
+    eff_epic, card_meta, epic_dir = _load_card_meta_safe(resolved_root, epic_ref=epic_id, card_id=card_id)
+    linked = _collect_linked_specs_and_plans(
+        resolved_root,
+        card_meta=card_meta,
+        epic_dir=epic_dir,
+        spec_paths=(),
+    )
+    playbook = detect_playbook_bundle(
+        resolved_root,
+        configured_paths=qa_cfg["playbook_paths"],
+        auto_candidates=AUTO_QA_PLAYBOOK_PATHS,
+    )
+    if playbook["missing_configured"]:
+        raise PlanGateValidationError(
+            f"Configured QA playbook(s) missing: {', '.join(playbook['missing_configured'])}",
+            code="missing_playbook",
+        )
+
+    eff_surface_paths = (
+        list(surface_paths)
+        if surface_paths is not None
+        else _normalize_str_list(card_meta.get("owns_paths"))
+    )
+    surface_state = compute_git_head_and_surface_hash(resolved_root, eff_surface_paths)
+    if card_id or linked["spec_paths"]:
+        uid = _card_uid_key(eff_epic, card_id, linked["spec_paths"])
+    else:
+        uid = f"{eff_epic}/_repo" if eff_epic else "_repo"
+    now_iso = _utc_iso()
+
+    receipt_entry: dict[str, Any] = {
+        "card_id": card_id,
+        "epic_id": eff_epic,
+        "check_id": check_id,
+        "passed": bool(passed),
+        "git_head": surface_state["git_head"],
+        "surface_tree_sha256": surface_state["surface_tree_sha256"],
+        "playbook_sha256": playbook["sha256"],
+        "harness_id": str(harness_id or "").strip(),
+        "actor": str(actor or "").strip(),
+        "actor_kind": str(actor_kind or "harness").strip().lower(),
+        "notes": _redact_text_secrets(str(notes or "").strip())[:512],
+        "recorded_at": now_iso,
+    }
+    if extra_fields:
+        for k, v in extra_fields.items():
+            if k not in receipt_entry:
+                receipt_entry[k] = _redact_text_secrets(v) if isinstance(v, str) else v
+
+    with _receipts_lock(resolved_root):
+        data = _read_receipts_unlocked(resolved_root)
+        card_bucket = data["qa_receipts"].setdefault(uid, {"checks": {}})
+        checks = card_bucket.setdefault("checks", {})
+        checks[check_id] = receipt_entry
+        _write_receipts_unlocked(resolved_root, data)
+
+    return {
+        "ok": True,
+        "uid": uid,
+        "check_id": check_id,
+        "passed": bool(passed),
+        "git_head": surface_state["git_head"],
+        "surface_tree_sha256": surface_state["surface_tree_sha256"],
+        "playbook_sha256": playbook["sha256"],
+        "receipt": receipt_entry,
+    }
+
+
+def run_devcontainer_qa_gate(
+    repo_root: Path | str,
+    *,
+    image: str,
+    command_argv: Sequence[str] | str,
+    ports: Sequence[str] | None = None,
+    timeout_seconds: int = 120,
+    devcontainer_path: Path | str | None = None,
+    repo_trusted: bool = False,
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    actor: str = "devcontainer-qa",
+    actor_kind: str = "harness",
+    surface_paths: Sequence[str] | None = None,
+    cfg: Mapping[str, Any] | None = None,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run ephemeral Devcontainer QA via ``cns_sandbox`` and record ``harness:devcontainer_qa`` on pass."""
+    resolved_root = _resolve_repo_root(repo_root)
+    try:
+        import cns_sandbox  # type: ignore[import-not-found]
+    except ImportError:  # pragma: no cover
+        from . import cns_sandbox  # type: ignore[no-redef]
+
+    qa_res = cns_sandbox.run_devcontainer_qa(
+        resolved_root,
+        image,
+        command_argv,
+        timeout_seconds=timeout_seconds,
+        ports=ports,
+        devcontainer_path=devcontainer_path,
+        repo_trusted=repo_trusted,
+    )
+    gate = qa_res.get("gate")
+    if not isinstance(gate, Mapping):
+        gate = cns_sandbox.evaluate_devcontainer_qa_gate(
+            no_privileged_or_caps=True,
+            no_socket_or_host_mounts=True,
+            non_root_uid_enforced=True,
+            loopback_ports_only=True,
+            env_and_secrets_scrubbed=True,
+            resource_caps_and_cleanup_valid=True,
+            lifecycle_cmds_safe_or_trusted=True,
+            runtime_available=bool(qa_res.get("ok")),
+        )
+    decision = str(qa_res.get("decision") or gate.get("decision") or "deny_runtime_unavailable")
+
+    if not qa_res.get("ok") or not gate.get("allow"):
+        exit_code = (
+            EXIT_POLICY_BLOCK
+            if decision.startswith("deny_") and decision != "deny_runtime_unavailable"
+            else EXIT_ERROR
+        )
+        return {
+            "ok": False,
+            "exit_code": exit_code,
+            "check_id": "harness:devcontainer_qa",
+            "decision": decision,
+            "reason": str(qa_res.get("reason") or gate.get("reason") or ""),
+            "remediation": str(qa_res.get("remediation") or ""),
+            "violations": list(qa_res.get("violations") or []),
+            "receipt_recorded": False,
+            "docker": qa_res.get("docker"),
+            "returncode": qa_res.get("returncode", 1),
+            "timed_out": bool(qa_res.get("timed_out", False)),
+            "stdout": qa_res.get("stdout", ""),
+            "stderr": qa_res.get("stderr", ""),
+        }
+
+    docker_meta = qa_res.get("docker") if isinstance(qa_res.get("docker"), Mapping) else {}
+    provider = str(docker_meta.get("runtime_provider") or "docker")
+    rec = _record_harness_qa_receipt(
+        resolved_root,
+        epic_id=epic_id,
+        card_id=card_id,
+        check_id="harness:devcontainer_qa",
+        passed=True,
+        actor=actor,
+        actor_kind=actor_kind,
+        harness_id="devcontainer_qa",
+        notes=f"provider={provider}; container={qa_res.get('container_name', '')}; rc=0",
+        extra_fields={
+            "runtime_provider": provider,
+            "image": image,
+            "container_name": qa_res.get("container_name", ""),
+        },
+        surface_paths=surface_paths,
+        cfg=cfg,
+        master_policy=master_policy,
+    )
+    return {
+        "ok": True,
+        "exit_code": EXIT_OK,
+        "check_id": "harness:devcontainer_qa",
+        "decision": decision,
+        "reason": str(qa_res.get("reason") or gate.get("reason") or ""),
+        "remediation": "",
+        "violations": [],
+        "receipt_recorded": True,
+        "uid": rec["uid"],
+        "git_head": rec["git_head"],
+        "surface_tree_sha256": rec["surface_tree_sha256"],
+        "receipt": rec["receipt"],
+        "docker": qa_res.get("docker"),
+        "returncode": 0,
+        "timed_out": False,
+        "stdout": qa_res.get("stdout", ""),
+        "stderr": qa_res.get("stderr", ""),
+    }
+
+
+def record_deploy_preview_receipt(
+    repo_root: Path | str,
+    *,
+    preview_url: str,
+    provider: str = "generic",
+    check_passed: bool = True,
+    evidence_note: str = "",
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    actor: str = "deploy-preview-hook",
+    actor_kind: str = "harness",
+    surface_paths: Sequence[str] | None = None,
+    cfg: Mapping[str, Any] | None = None,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate and record an opt-in ``plane:deploy_preview`` receipt bound to HEAD + surface digest."""
+    resolved_root = _resolve_repo_root(repo_root)
+    clean_provider = str(provider or "").strip()
+    if not clean_provider or not _SAFE_TOKEN_RE.fullmatch(clean_provider):
+        raise PlanGateValidationError(f"Invalid provider token {provider!r}", code="invalid_provider")
+    safe_url = _validate_and_redact_preview_url(preview_url)
+    redacted_note = _redact_text_secrets(str(evidence_note or "").strip())[:512]
+
+    rec = _record_harness_qa_receipt(
+        resolved_root,
+        epic_id=epic_id,
+        card_id=card_id,
+        check_id="plane:deploy_preview",
+        passed=bool(check_passed),
+        actor=actor,
+        actor_kind=actor_kind,
+        harness_id=f"preview:{clean_provider}",
+        notes=redacted_note or f"preview={safe_url}",
+        extra_fields={
+            "provider": clean_provider,
+            "preview_url": safe_url,
+            "evidence_note": redacted_note,
+        },
+        surface_paths=surface_paths,
+        cfg=cfg,
+        master_policy=master_policy,
+    )
+    return {**rec, "provider": clean_provider, "preview_url": safe_url}
+
+
+def record_rollback_receipt(
+    repo_root: Path | str,
+    *,
+    rollback_cmd_sha256: str,
+    provider: str = "generic",
+    verified: bool = True,
+    evidence_note: str = "",
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    actor: str = "rollback-hook",
+    actor_kind: str = "harness",
+    surface_paths: Sequence[str] | None = None,
+    cfg: Mapping[str, Any] | None = None,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Record an opt-in ``plane:rollback_verified`` receipt bound to command SHA-256 + HEAD + surface."""
+    resolved_root = _resolve_repo_root(repo_root)
+    clean_provider = str(provider or "").strip()
+    if not clean_provider or not _SAFE_TOKEN_RE.fullmatch(clean_provider):
+        raise PlanGateValidationError(f"Invalid provider token {provider!r}", code="invalid_provider")
+    raw_sha = str(rollback_cmd_sha256 or "").strip()
+    if not _SHA256_HEX_RE.fullmatch(raw_sha):
+        raise PlanGateValidationError(
+            "rollback_cmd_sha256 must be a 64-character hex SHA-256 digest",
+            code="invalid_rollback_sha256",
+        )
+    clean_sha = raw_sha.lower()
+    redacted_note = _redact_text_secrets(str(evidence_note or "").strip())[:512]
+
+    rec = _record_harness_qa_receipt(
+        resolved_root,
+        epic_id=epic_id,
+        card_id=card_id,
+        check_id="plane:rollback_verified",
+        passed=bool(verified),
+        actor=actor,
+        actor_kind=actor_kind,
+        harness_id=f"rollback:{clean_provider}",
+        notes=redacted_note or f"rollback_cmd_sha256={clean_sha}",
+        extra_fields={
+            "provider": clean_provider,
+            "rollback_cmd_sha256": clean_sha,
+            "evidence_note": redacted_note,
+        },
+        surface_paths=surface_paths,
+        cfg=cfg,
+        master_policy=master_policy,
+    )
+    return {**rec, "provider": clean_provider, "rollback_cmd_sha256": clean_sha}
+
+
 __all__ = [
     "AUTO_PLAN_PLAYBOOK_PATHS",
     "AUTO_QA_PLAYBOOK_PATHS",
@@ -2362,6 +2765,9 @@ __all__ = [
     "has_valid_gherkin_ac",
     "load_plan_gate_config",
     "load_qa_gate_config",
+    "record_deploy_preview_receipt",
     "record_plan_check_receipt",
     "record_qa_receipt",
+    "record_rollback_receipt",
+    "run_devcontainer_qa_gate",
 ]
