@@ -71,3 +71,7 @@ import CnsFormal.HebbianRecallGateMatrix
 import CnsFormal.HebbianSignalGateMatrix
 import CnsFormal.ReviewStatusGateMatrix
 import CnsFormal.NextBatchPolicyGateMatrix
+import CnsFormal.PreflightCoherenceGateMatrix
+import CnsFormal.WorktreeCowSeedGateMatrix
+import CnsFormal.StaleRerunGateMatrix
+import CnsFormal.DevcontainerQaGateMatrix
