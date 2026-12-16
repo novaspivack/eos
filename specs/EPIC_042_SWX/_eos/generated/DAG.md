@@ -17,6 +17,7 @@
 - [S1-07](../work/S1-07.md) — Tag and weight shared memory & decision entries by author and verification provenance in eos recall
 - [S1-08](../work/S1-08.md) — Elevate cross-model checker discoverability in eos init, doctor, and README
 - [BUG-01](../work/BUG-01.md) — Widen idle_timeout_seconds timing margin in test_watchdog_idle_stdout_stall_and_worktree_mtime_crosscheck for xdist CI load
+- [BUG-02](../work/BUG-02.md) — Relax macOS xdist wall-clock ceiling in test_advanced_test_lab.py (150s -> 240s)
 
 ## In progress
 
@@ -56,5 +57,6 @@ graph TD
   end
   subgraph stage_BUG [BUG]
     BUG_01["BUG-01 · Widen idle_timeout_seconds timing margin in test_watchdog_i…"]:::todo
+    BUG_02["BUG-02 · Relax macOS xdist wall-clock ceiling in test_advanced_test_…"]:::todo
   end
 ```
