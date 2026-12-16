@@ -671,6 +671,7 @@ def run_housekeep(
     respect_cooldown: bool = False,
     exclude_private: bool = False,
     now_epoch: float | None = None,
+    _hk_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run SwarmCNS self-housekeeping (defaults to safe non-mutating report mode)."""
     root = _resolve_repo_root(repo_root)
@@ -678,7 +679,7 @@ def run_housekeep(
     if clean_trigger not in HOUSEKEEP_TRIGGERS:
         raise ValueError(f"Unknown housekeeping trigger {trigger!r}; expected one of {', '.join(HOUSEKEEP_TRIGGERS)}")
 
-    hk_cfg = cns_config.load_housekeeping_config(root)
+    hk_cfg = _hk_cfg if _hk_cfg is not None else cns_config.load_housekeeping_config(root)
     eff_mode = hk_cfg["mode"]
     if mode is not None:
         cand_mode = str(mode).strip().lower()
@@ -1358,6 +1359,7 @@ def maybe_run_trigger(
         respect_cooldown=True,
         exclude_private=bool(exclude_private),
         now_epoch=now_epoch,
+        _hk_cfg=hk_cfg,
     )
 
 

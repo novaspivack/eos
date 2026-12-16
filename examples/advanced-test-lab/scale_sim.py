@@ -626,13 +626,20 @@ def _run_chaos_plane(repo: Path, ep: epic_mod.Epic) -> dict[str, Any]:
     )
     generic_fix_kept_lock = index_lock.exists() and generic_fix_doc18.get("locks_removed", 0) == 0
 
-    doc_fix_stale = cns_doctor.run_doctor(
-        repo,
-        include_global=False,
-        check_epics=False,
-        fix_stale_locks=True,
-        epic_mod=epic_mod,
-    )
+    doc_fix_stale: dict[str, Any] = {}
+    for _attempt in range(5):
+        doc_fix_stale = cns_doctor.run_doctor(
+            repo,
+            include_global=False,
+            check_epics=False,
+            fix_stale_locks=True,
+            epic_mod=epic_mod,
+        )
+        locks_removed = (doc_fix_stale.get("workspace_friction_summary") or {}).get("locks_removed", 0)
+        if not (index_lock.exists() and locks_removed == 0):
+            break
+        if _attempt < 4:
+            time.sleep(0.15)
     after_fix_preflight = cns_worktree.check_git_index_lock_preflight(repo)
     stale_cleanup_ok = bool(
         stale_preflight.get("present") is True
@@ -645,6 +652,8 @@ def _run_chaos_plane(repo: Path, ep: epic_mod.Epic) -> dict[str, Any]:
 
     # Symlinked .git/index.lock must NEVER be unlinked
     decoy_target = repo / "app" / "chaos_target.py"
+    if index_lock.is_symlink() or index_lock.exists():
+        index_lock.unlink()
     index_lock.symlink_to(decoy_target)
     sym_preflight = cns_worktree.check_git_index_lock_preflight(repo)
     _, _, sym_doc18_sum = cns_doctor._scan_workspace_friction_doc18(

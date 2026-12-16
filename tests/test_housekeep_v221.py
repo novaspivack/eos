@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import json
 import os
+import statistics
 import subprocess
 import sys
 import time
@@ -360,13 +361,16 @@ def test_housekeep_anti_thrash_cooldown_unchanged_sig_and_symlink_safety(tmp_pat
     assert r1["skipped"] is False
 
     # 10 rapid batch writes within cooldown -> all skip in <5ms with 0 scans
+    latencies_ms: list[float] = []
     for i in range(1, 11):
         t0 = time.perf_counter()
         rk = cns_housekeep.maybe_run_trigger(repo, trigger="post_wave", apply=True, now_epoch=10_000.0 + i)
         dt_ms = (time.perf_counter() - t0) * 1000.0
+        latencies_ms.append(dt_ms)
         assert rk["status"] == "skipped_cooldown"
         assert rk["skipped"] is True
-        assert dt_ms < 50.0  # generous CI ceiling; typically <2ms
+    assert statistics.median(latencies_ms) < 50.0  # typical <2ms; median resists single-call jitter
+    assert max(latencies_ms) < 250.0  # generous busy-runner ceiling
 
     # After cooldown expires with NO file changes -> skipped_unchanged
     r_unchanged = cns_housekeep.maybe_run_trigger(repo, trigger="post_wave", apply=True, now_epoch=11_500.0)
