@@ -489,12 +489,12 @@ def test_mcp_owner_readonly_counts_human_wait_tool_and_purge_lock(tmp_path: Path
 
     counts = {p: len(_list_tools(cns_mcp.EosMcpServer(repo, profile=p))) for p in cns_mcp.VALID_MCP_PROFILES}
     assert counts == {
-        "readonly": 41,
-        "owner_readonly": 41,
+        "readonly": 42,
+        "owner_readonly": 42,
         "inbox_only": 2,
         "core": len(cns_mcp.CORE_PROFILE_TOOLS),
-        "cos": 82,
-        "full": 84,
+        "cos": 83,
+        "full": 85,
     }
     assert "cns_trash_purge" in cns_mcp.HUMAN_ONLY_ESCAPE_TOOLS
     assert "cns_request_human_permission" in _list_tools(cns_mcp.EosMcpServer(repo, profile="cos"))

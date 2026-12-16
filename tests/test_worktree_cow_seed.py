@@ -229,7 +229,7 @@ def test_cow_seed_cp_invocation_and_fallback_behavior(
     if sys.platform == "darwin":
         assert seen_cmds[0][:3] == ["cp", "-c", "--"]
     else:
-        assert seen_cmds[0][:3] == ["cp", "--reflink=auto", "--"]
+        assert seen_cmds[0][:3] == ["cp", "--reflink=always", "--"]
 
     # Simulate unsupported COW filesystem (cp exits non-zero) -> fallback when allow_fallback=True
     (wt / "dist" / "bundle.js").unlink()

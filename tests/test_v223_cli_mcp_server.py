@@ -574,12 +574,12 @@ def test_mcp_v223_tools_profiles_and_walls(tmp_path: Path, monkeypatch: pytest.M
 
     # Profile counts & boundaries
     expected_counts = {
-        "readonly": 41,
-        "owner_readonly": 41,
+        "readonly": 42,
+        "owner_readonly": 42,
         "inbox_only": 2,
         "core": 20,
-        "cos": 82,
-        "full": 84,
+        "cos": 83,
+        "full": 85,
     }
     listed_names: dict[str, set[str]] = {}
     for prof, exp in expected_counts.items():

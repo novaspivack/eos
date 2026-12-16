@@ -475,7 +475,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
     reply = res["reply"]
     for expected in (
         "42/42/2/20/83/85",
-        "82",
+        "83",
         "16",
         "gemini-cli",
         "DOC-01`..`DOC-21",

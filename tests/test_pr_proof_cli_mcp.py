@@ -128,7 +128,7 @@ def test_cns_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     assert cns_mcp.TOOL_REGISTRY["cns_check_pr_proof"].input_schema["additionalProperties"] is False
     assert cns_mcp.evaluate_mcp_tool_gate("readonly", "read") == "allow"
 
-    for prof, expected_count in (("readonly", 41), ("owner_readonly", 41), ("cos", 82), ("full", 84)):
+    for prof, expected_count in (("readonly", 42), ("owner_readonly", 42), ("cos", 83), ("full", 85)):
         srv = cns_mcp.EosMcpServer(repo, profile=prof)
         listed = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         assert len(listed) == expected_count
