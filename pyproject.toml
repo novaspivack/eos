@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "swarmcns"
-version = "2.5.0"
+version = "2.5.1"
 description = "SwarmCNS (CNS) — the Central Nervous System for AI agents and swarms (like a CMS, for agents): Git-native coordination, verification, and MCP server."
 readme = "README.md"
 license = "FSL-1.1-ALv2"
@@ -73,6 +73,7 @@ exclude = [
 "framework" = "swarmcns_pkg/_framework"
 "modules" = "swarmcns_pkg/_modules"
 "instructions" = "swarmcns_pkg/_instructions"
+"plugins/opencode-swarmcns/cns.ts" = "swarmcns_pkg/_framework/_opencode_plugin/cns.ts"
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -80,6 +81,7 @@ include = [
     "/framework",
     "/modules",
     "/instructions",
+    "/plugins/opencode-swarmcns",
     "/README.md",
     "/LICENSE",
     "/LICENSE-APACHE",

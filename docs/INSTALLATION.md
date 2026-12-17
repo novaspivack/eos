@@ -170,7 +170,7 @@ SwarmCNS has three separate, non-overlapping layers — so installing the IDE pl
 | :--- | :--- | :--- | :--- |
 | **1. Per-Repo Runtime** | `<repo>/cns/` | Repo-local CLI, rules (`cns/CNS_AGENT_RULES.md`), templates, blueprints, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
 | **2. Global Trusted CLI** | `~/.cns/trusted/` & `~/.cns/bin/cns` | Multi-Repo Portfolio Dashboard, zero-trust verification of external repos, and the live MCP server binary | `scripts/install_global.py --upgrade` |
-| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/cns/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's `83`-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs the **17 native `/cns*` slash commands** (including `/cns-autopilot`, `/cns-panel`, `/cns-flow`, `/cns-design`, and `/cns-govern`) + **`18` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
+| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/cns/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/` incl. native `plugins/cns.ts` TS hooks, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's `84`-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs native card-guard & live board hooks (Antigravity, Claude Code, and zero-dep OpenCode `plugins/cns.ts`), installs the **17 native `/cns*` slash commands** + **`18` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
 
 - **Why install the plugin if you already install SwarmCNS per repo?** Repo installs give agents the local `cns/` files inside that project; the plugin automatically wires `~/.cns/bin/cns mcp serve --profile cos` into **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp, or Hermes** across *all* your repositories, pushes unread Antigravity board directives automatically before each turn, and loads deep SwarmCNS checklists on demand instead of consuming your always-on global rule budget.
 - **6-ecosystem marketplace & registry support:** Alongside the local installer (`scripts/install_plugin.py`), SwarmCNS ships native manifests for **Antigravity**, **Claude Code** (`/plugin marketplace add swarmcns/swarmcns`), **Cursor / Grok Build** ([.cursor-plugin/plugin.json](../.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`** (`npx skills add swarmcns/swarmcns`), **Nous Research Hermes** ([plugins/hermes-swarmcns/README.md](../plugins/hermes-swarmcns/README.md)), and the **Official MCP Registry** ([server.json](../server.json)).
@@ -183,8 +183,16 @@ python3 /path/to/swarmcns/scripts/install_global.py
 # 2. Install the IDE plugin for your tool (antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp)
 python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 
+# OpenCode: installs native zero-dep TypeScript lifecycle hooks to ~/.config/opencode/plugins/cns.ts
+# (pass --prefix /path/to/repo/.opencode for repo-local .opencode/plugins/cns.ts; audited by cns verify-repo & DOC-10)
+python3 /path/to/swarmcns/scripts/install_plugin.py --target opencode
+
 # 3. Later, refresh every already-installed IDE plugin in one command (never touches unused IDEs)
 python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
+
+# 4. Optional always-on loopback Dashboard background service (macOS launchd / Linux systemd --user; off by default)
+cns site service install --port 8765
+cns site service status
 ```
 
 [↑ Back to Top](#table-of-contents)

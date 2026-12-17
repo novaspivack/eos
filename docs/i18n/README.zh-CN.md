@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 84febd3a0895d8db27afcb5dd13b7d16497d77774a07dea84335359db89f8172 -->
+<!-- cns-i18n-source-sha256: f81dd4d52778ce831396017cfd1057e9d4c207a358162a1c18fcaa5c433effdd -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -85,7 +85,7 @@ Antigravity、Claude Code、Codex 与 Cursor 内置的集群是短暂且困在�
 - **单编排器后台集群链、持久后续台账与按需编排：** 单人编码零仪式感，或从单一编排器对话运行多流**后台集群链**（`cns chain`），跨对话、14 语言仪表盘与 **Autopilot v2** 追踪零遗漏**后续任务台账**（`cns followon`）—— 同时配备 **`13` 种专家人格**、**`5` 个命名团队**、**可组合工作流**（`/cns-flow`）、**辩证小组**（`/cns-panel`）、**纯 YAML 蓝图**（`24` 套循环：`19` 个工程 + `5` 个垂直领域 / `28` 种模板）、**Layer 0.5 AI 宪法**、远程 Git CAS 租约与 `$0` **自整理**（`cns housekeep`）（[自主生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)）。
 - **本地 GraphRAG 召回、`<100ms` 检索与本地策略简报：** 基于本地 SQLite FTS5 + 个性化 PageRank 的混合召回（`cns recall`）、`cns find` 检索以及按需拉取的纯本地**策略摘要**（`cns digest --strategy`），即时定位历史修复、决策与矛盾（[知识工厂手册](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)）。
 - **超越编程的外部机器人、多流与 OpenAPI 3.x 中心：** 通过声明式 `cns_routing.yaml`、`cns_intake_add` / `cns_intake_resolve`、默认空跑试运行的**受治理 OpenAPI 3.x 工具桥**（`cns openapi`）与签名 Webhook，将 X 书签、邮件桥、CRM 与支持警报路由至隔离工作流（[外部机器人手册](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)）。
-- **14 语言离线仪表盘、FinOps 与精简 MCP/ACP 服务：** 零 CDN 本地界面（`2,712` 个 UI 键 × `14` 种语言含阿拉伯/希伯来语 RTL、地铁图、后台链与后续台账驾驶舱、知识图谱与覆盖率报告、环境同伴冲突解决器、上游漂移雷达）、实证单卡成本 FinOps、`cns_extensions` SPI、`cns acp serve` 与 **`86` 个 MCP 工具**（默认精简 `core` `20` 工具）（[幕僚长 MCP 手册](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
+- **14 语言离线仪表盘、FinOps 与精简 MCP/ACP 服务：** 零 CDN 本地界面（`2,731` 个 UI 键 × `14` 种语言含阿拉伯/希伯来语 RTL、地铁图、后台链与后续台账驾驶舱、知识图谱与覆盖率报告、环境同伴冲突解决器、上游漂移雷达）、实证单卡成本 FinOps、`cns_extensions` SPI、`cns acp serve` 与 **`86` 个 MCP 工具**（默认精简 `core` `20` 工具）（[幕僚长 MCP 手册](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
 - **零信任隐私（`PRIV-06`）与 Fair Source 自由：** 四种仓库隐私姿态、加入者 OCI 沙箱与 `FSL-1.1-Apache-2.0` 核心 + `Apache-2.0` 边缘许可 —— **个人、科研与企业内部 100% 免费使用**（[SECURITY.md](../../SECURITY.md) · [docs/LICENSING.md](../../docs/LICENSING.md)）。
 
 ---
@@ -150,11 +150,13 @@ cns ui
 
 ---
 
-## `v2.5.0` 更新亮点
+## `v2.5.1` 更新亮点
 
-- **按需零噪音上游漂移雷达与分级自动维护（`v2.5.0`）：** 按需（默认关闭）监测零依赖外部 CLI、MCP 规范、IDE 集成与 SDK 适配器，过滤常规发布噪音，仅在出现破坏性变更、协议漂移或安全漂移时开启去重收件箱告警；在 `report_only`、`approve_pr` 与按需启用的 `autopilot_patch`（受 `mandates.yaml`、Layer 0.5、Autopilot v2、隔离工作树以及仅针对仓库自身 `owned_adapters` 的 Draft PR 约束）模式下通过严格核心边界与 Lean 4（`78` 个模块 / `683` 条公开 / `863` 条总定理）门控保护消费仓库；新增每周隔离的 Live-SDK 金丝雀 CI（`LangGraph`、`CrewAI`、`Google ADK`、`OpenAI Agents SDK`）、只读 `cns_upstream_status` MCP 工具（共 `86` 个工具，保持 `core=20`）、14 语言仪表盘雷达控件并提升 Ubuntu CI 稳定性（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [上游漂移雷达手册](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
+- **原生 OpenCode 生命周期钩子、FinOps 提示缓存命中率与自动归因、按需自动导入成本与常驻仪表盘服务（`v2.5.1`）：** 推出零依赖 TypeScript OpenCode 插件（`plugins/opencode-swarmcns/cns.ts`，通过 `scripts/install_plugin.py --target opencode` 安装，提供 `tool.execute.before` 卡片保护、实时 `.cns-board/` 指令与后续事项注入，以及 `cns doctor` `DOC-10` 与 `cns verify-repo` 供应链审计）；在 `cns usage leaderboard --json` 与 14 语言仪表盘（`2,731` 键）中新增按厂商精准计算的提示缓存命中率（Antigravity、Claude Code、Codex）、IDE 会话与单卡认领窗口自动归因及 `gemini-4-hydrogen-tiered-high` 等分级 Gemini 4 定价；新增默认关闭的仪表盘 **Auto-Import IDE Costs** 开关和仅限回环的常驻 `cns site service install|uninstall|status|restart`（`launchd`/`systemd --user`，升级 `~/.cns` 时平滑自动重启），并加固远程传输 IP 固定与移动端标题栏（[`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)）。
 
 ### 近期版本
+
+- **按需零噪音上游漂移雷达与分级自动维护（`v2.5.0`）：** 按需（默认关闭）监测零依赖外部 CLI、MCP 规范、IDE 集成与 SDK 适配器，过滤常规发布噪音，仅在出现破坏性变更、协议漂移或安全漂移时开启去重收件箱告警；在 `report_only`、`approve_pr` 与按需启用的 `autopilot_patch` 模式下通过严格核心边界与 Lean 4（`78` 个模块 / `683` 条公开 / `863` 条总定理）门控保护消费仓库；新增每周隔离的 Live-SDK 金丝雀 CI（`LangGraph`、`CrewAI`、`Google ADK`、`OpenAI Agents SDK`）、只读 `cns_upstream_status` MCP 工具（共 `86` 个工具，保持 `core=20`）、14 语言仪表盘雷达控件并提升 Ubuntu CI 稳定性（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [上游漂移雷达手册](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
 
 - **社区打磨 — MCP 认领重叠告警、`strict_path_locks` 显眼文档与导出 `source_id` 印记（`v2.4.1`）：** 直接在 MCP `cns_claim` 与 CLI `cns claim --json` 返回中呈现跨 worktree 与共享增量路径重叠告警，突出说明 `strict_path_locks: true`，为导出产物添加符合 `PRIV-06` 的 `source_id` 印记，并加速 macOS CI（[`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)）。
 
@@ -214,7 +216,7 @@ cns upstream status
 
 SwarmCNS 诞生于跨越 Cursor、Claude Code、Codex 与 Antigravity 编写约 **1500 万行智能体代码**的实战经验，并随后用 SwarmCNS 自身驱动多 IDE Metaswarm 持续迭代本仓库。本项目由 **Nova Spivack** 创建并维护，由以下智能体协同构建：
 
-1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.5.0` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
+1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.5.1` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献与多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build（原 Cursor）** — 跨 IDE 协同测试、工作区集成与 UI 迭代。

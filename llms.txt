@@ -2,7 +2,7 @@
 
 > SwarmCNS™ (CNS) is a Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge), Git-native Central Nervous System for AI coding agents and swarms (`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`, MCP: `cns-mcp`). It connects coding agents across chats, IDEs, and machines in plain Git-versioned Markdown/YAML files with zero cloud server, zero database, and zero mandatory API keys.
 
-- **Version:** `v2.5.0`
+- **Version:** `v2.5.1`
 - **Repository:** https://github.com/swarmcns/swarmcns
 - **PyPI:** `swarmcns` (`cns`, `cns-mcp`)
 - **Official MCP Registry ID:** `ai.swarmcns/swarmcns` ([server.json](server.json))
@@ -18,10 +18,11 @@
 
 ## Entrypoints (CLI, MCP, ACP & Dashboard)
 
-- **CLI:** `cns` / `swarmcns` / `python3 cns/epic.py` (`cns init --profile light|full`, `cns upgrade-profile`, `cns hints`, `cns preflight`, `cns today`, `cns new`, `cns claim`, `cns verify`, `cns release`, `cns checkpoint`, `cns stale --rerun`, `cns knowledge coverage`, `cns qa-gate devcontainer`, `cns upstream init|check|ack|status|sweep`, `cns chain`, `cns followon`, `cns digest --strategy`, `cns recall`, `cns find --since`, `cns rewind`, `cns board`, `cns ambient`, `cns openapi`, `cns intake`, `cns housekeep`, `cns doctor`, `cns check-pr`, `cns top`, `cns ui`)
+- **CLI:** `cns` / `swarmcns` / `python3 cns/epic.py` (`cns init --profile light|full`, `cns upgrade-profile`, `cns hints`, `cns preflight`, `cns today`, `cns new`, `cns claim`, `cns verify`, `cns release`, `cns checkpoint`, `cns stale --rerun`, `cns knowledge coverage`, `cns qa-gate devcontainer`, `cns upstream init|check|ack|status|sweep`, `cns chain`, `cns followon`, `cns digest --strategy`, `cns recall`, `cns find --since`, `cns rewind`, `cns board`, `cns ambient`, `cns openapi`, `cns intake`, `cns housekeep`, `cns usage leaderboard`, `cns site service install|uninstall|status|restart`, `cns doctor`, `cns check-pr`, `cns top`, `cns ui`)
 - **MCP Server:** `cns-mcp` / `~/.cns/bin/cns mcp serve` (`stdio` default + loopback Streamable-HTTP `--transport http`), exposing `86` tools across `6` Lean 4–verified profiles (`core` 20 default, `readonly` 43, `owner_readonly` 43, `inbox_only` 2, `cos` 84, `full` 86), `16` `--client` presets, and zero-dep agent framework recipes (`examples/integrations/agent-frameworks/`: LangGraph, CrewAI, Google ADK, OpenAI Agents SDK).
 - **ACP Server:** `cns acp serve` (native Agent Client Protocol JSON-RPC 2.0 adapter)
-- **Local Dashboard:** `cns ui` / `python3 cns/epic.py site serve --writable` (strictly loopback `127.0.0.1`, zero-CDN, 14 languages including Arabic & Hebrew RTL)
+- **Local Dashboard:** `cns ui` / `python3 cns/epic.py site serve --writable` (strictly loopback `127.0.0.1`, zero-CDN, 14 languages including Arabic & Hebrew RTL, `2,731` UI keys, FinOps Prompt Cache Hit % & opt-in default-OFF Auto-Import IDE Costs, opt-in always-on `cns site service` with upgrade auto-restart)
+- **Native IDE Hooks:** Antigravity `PreInvocation`/`PreToolUse`/`Stop` hooks, Claude Code hooks, and zero-dependency OpenCode TypeScript plugin (`plugins/opencode-swarmcns/cns.ts` via `scripts/install_plugin.py --target opencode`, audited by `cns doctor` `DOC-10` & `cns verify-repo`)
 
 ## Key Documentation
 
@@ -40,7 +41,7 @@
 - [docs/VERIFICATION.md](docs/VERIFICATION.md): Formal verification inventory (78 Lean 4 modules, 13 TLA+ models, AST ratchets, chaos sims)
 - [SECURITY.md](SECURITY.md): Threat model, zero-trust joiner sandboxing, privacy postures, and vulnerability reporting
 - [docs/LICENSING.md](docs/LICENSING.md): Plain-English Fair Source (`FSL-1.1-Apache-2.0`) and `Apache-2.0` Edge licensing guide
-- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.5.0`)
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v2.5.1`)
 
 ## Operational Handbooks & Examples
 

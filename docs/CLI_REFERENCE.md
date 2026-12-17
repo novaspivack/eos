@@ -23,6 +23,13 @@ Complete command-line and MCP profile reference for **SwarmCNS™ (`CNS`)** (`cn
 python3 cns/epic.py site serve --port 8765
 python3 cns/epic.py site serve --writable --port 8765
 
+# Opt-in always-on loopback Dashboard service (macOS launchd / Linux systemd --user; auto-restarts on ~/.cns upgrade)
+cns site service install --port 8765
+cns site service install --repos /path/to/repo-a /path/to/repo-b --port 8765
+cns site service status
+cns site service restart
+cns site service uninstall
+
 # Serve multiple repositories in one Multi-Repo Portfolio switcher
 ~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
@@ -312,6 +319,7 @@ python3 cns/epic.py top --portfolio --once --plain
 python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
 python3 cns/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
 python3 cns/epic.py usage leaderboard --share-card
+python3 cns/epic.py usage leaderboard --json
 python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
 ~/.cns/bin/cns sandbox status --repo /path/to/external-repo
 ~/.cns/bin/cns sandbox reviewer --dry-run --repo /path/to/external-repo

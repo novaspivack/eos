@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 84febd3a0895d8db27afcb5dd13b7d16497d77774a07dea84335359db89f8172 -->
+<!-- cns-i18n-source-sha256: f81dd4d52778ce831396017cfd1057e9d4c207a358162a1c18fcaa5c433effdd -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI コーディングエージェントの中枢神経系](../../docs/images/swarmcns-cover.png)
 
@@ -85,7 +85,7 @@ Antigravity、Claude Code、Codex、Cursor の内蔵スウォームは一時的�
 - **単一オーケストレーター・チェーン、永続フォローオン台帳＆オプトイン・オーケストレーション：** ソロ開発は儀式ゼロのまま、単一オーケストレーターチャットから複数ストリームの**バックグラウンド・スウォームチェーン**（`cns chain`）を実行し、チャット・14 言語ダッシュボード・**Autopilot v2** を横断する取りこぼしゼロの**フォローオン台帳**（`cns followon`）を追跡可能。**`13` 専門ペルソナ**、**`5` チーム**、**合成可能ワークフロー**（`/cns-flow`）、**弁証法パネル**（`/cns-panel`）、**純 YAML ブループリント**（`24` ループ：`19` エンジニアリング + `5` 業種別 / `28` テンプレート）、**Layer 0.5 AI 憲法**、リモート Git CAS リース、`$0` **セルフハウスキーピング**（`cns housekeep`）も備えています（[自律ライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)）。
 - **ローカル GraphRAG リコール、`<100ms` 検索＆ローカル戦略ブリーフ：** ローカル SQLite FTS5 + Personalized PageRank（`cns recall`）、高速カード検索（`cns find`）、およびプル型のローカル専用**戦略ダイジェスト**（`cns digest --strategy`）で過去の修正・決定・矛盾を即座に検索できます（[ナレッジファクトリーハンドブック](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)）。
 - **コード領域を超える外部ボット・マルチストリーム＆OpenAPI 3.x ハブ：** `cns_routing.yaml`、`cns_intake_add` / `cns_intake_resolve`、標準ドライランの**ガバナンス付き OpenAPI 3.x ブリッジ**（`cns openapi`）、署名付き Webhook で X・メール・CRM・サポートを隔離ワークフローへ統合（[外部ボットハンドブック](../../docs/handbooks/EXTERNAL_BOTS_AND_AUTOMATED_STREAMS_HANDBOOK.md)）。
-- **14 言語オフラインダッシュボード・FinOps・精鋭 MCP/ACP：** ゼロ CDN UI（`2,712` UI キー × `14` ロケール［アラビア語/ヘブライ語 RTL 対応］、路線図、チェーン＆フォローオン・コックピット、ナレッジグラフ＆網羅率レポート、アンビエント競合リゾルバ、アップストリームドリフト・レーダー）、実測カード単価 FinOps、`cns_extensions` SPI、`cns acp serve`、**`86` MCP ツール**（標準 `core` `20` ツール）（[Chief of Staff MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
+- **14 言語オフラインダッシュボード・FinOps・精鋭 MCP/ACP：** ゼロ CDN UI（`2,731` UI キー × `14` ロケール［アラビア語/ヘブライ語 RTL 対応］、路線図、チェーン＆フォローオン・コックピット、ナレッジグラフ＆網羅率レポート、アンビエント競合リゾルバ、アップストリームドリフト・レーダー）、実測カード単価 FinOps、`cns_extensions` SPI、`cns acp serve`、**`86` MCP ツール**（標準 `core` `20` ツール）（[Chief of Staff MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
 - **ゼロトラストプライバシー（`PRIV-06`）と Fair Source の自由：** 4 つのリポジトリプライバシー姿勢、OCI サンドボックス、`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge — **個人・研究・社内商用利用は 100% 無料**（[SECURITY.md](../../SECURITY.md) · [docs/LICENSING.md](../../docs/LICENSING.md)）。
 
 ---
@@ -150,11 +150,13 @@ cns ui
 
 ---
 
-## `v2.5.0` の新機能
+## `v2.5.1` の新機能
 
-- **オプトイン・ゼロノイズのアップストリームドリフト・レーダー＆段階的自動メンテナンス（`v2.5.0`）：** ゼロ依存の外部 CLI・MCP 仕様・IDE 統合・SDK アダプターをオプトイン（初期値 OFF）で監視し、通常のリリースノイズを除去して破壊的変更・プロトコル・セキュリティ上のドリフトのみを重複排除されたインボックスアラートとして起票します。利用リポジトリを厳格なコア境界および Lean 4（`78` モジュール / `683` 公開 / `863` 総定理）ゲートで保護しつつ、`report_only`・`approve_pr`・オプトイン `autopilot_patch`（`mandates.yaml`・Layer 0.5・Autopilot v2・隔離ワークツリー・各リポジトリ自身の `owned_adapters` のみの Draft PR に限定）モードを提供し、週次分離 Live-SDK Canary CI（`LangGraph`・`CrewAI`・`Google ADK`・`OpenAI Agents SDK`）、読み取り専用 `cns_upstream_status` MCP ツール（全 `86` ツール、`core=20` 維持）、14 言語ダッシュボードのレーダー制御を追加、Ubuntu CI の信頼性も向上させました（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [アップストリームドリフト・レーダーハンドブック](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
+- **ネイティブ OpenCode ライフサイクルフック、FinOps キャッシュヒット率＆自動帰属、オプトイン自動取り込み＆常駐ダッシュボードサービス（`v2.5.1`）：** ゼロ依存 TypeScript OpenCode プラグイン（`plugins/opencode-swarmcns/cns.ts`、`scripts/install_plugin.py --target opencode` で導入、`tool.execute.before` カードガード・リアルタイム `.cns-board/` 指令＆フォローオン注入・`cns doctor` `DOC-10`・`cns verify-repo` 監査）を追加。Antigravity・Claude Code・Codex 向けの正確なプロンプトキャッシュヒット率（`cns usage leaderboard --json`＋14 言語ダッシュボード KPI／列、`2,731` キー）、IDE セッション自動帰属、`gemini-4-hydrogen-tiered-high` 等の階層 Gemini 4 単価、初期値 OFF の **Auto-Import IDE Costs** 設定、ループバック限定 `cns site service install|uninstall|status|restart`（`launchd`/`systemd --user`、`~/.cns` 更新時の自動再起動）およびリモート転送 IP 固定・モバイルヘッダー改善を搭載しました（[`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)）。
 
 ### 最近のリリース
+
+- **オプトイン・ゼロノイズのアップストリームドリフト・レーダー＆段階的自動メンテナンス（`v2.5.0`）：** ゼロ依存の外部 CLI・MCP 仕様・IDE 統合・SDK アダプターをオプトイン（初期値 OFF）で監視し、通常のリリースノイズを除去して破壊的変更・プロトコル・セキュリティ上のドリフトのみを重複排除されたインボックスアラートとして起票します。利用リポジトリを厳格なコア境界および Lean 4（`78` モジュール / `683` 公開 / `863` 総定理）ゲートで保護しつつ、`report_only`・`approve_pr`・オプトイン `autopilot_patch` モードを提供し、週次分離 Live-SDK Canary CI（`LangGraph`・`CrewAI`・`Google ADK`・`OpenAI Agents SDK`）、読み取り専用 `cns_upstream_status` MCP ツール（全 `86` ツール、`core=20` 維持）、14 言語ダッシュボードのレーダー制御を追加、Ubuntu CI の信頼性も向上させました（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [アップストリームドリフト・レーダーハンドブック](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
 
 - **コミュニティ改善 — MCP `cns_claim` 重複警告、`strict_path_locks` ドキュメント強化 & 出力 `source_id` スタンプ（`v2.4.1`）：** 別 worktree 間のパス重複や共有追記パスの警告を MCP `cns_claim` および CLI `cns claim --json` 応答に直接表示し、`strict_path_locks: true` を明記、出力アーティファクトへの `PRIV-06` 安全な `source_id` スタンプ付与と macOS CI 高速化を実施しました（[`CHANGELOG.md#241--2026-12-16`](../../CHANGELOG.md#241--2026-12-16)）。
 
@@ -214,7 +216,7 @@ cns upstream status
 
 SwarmCNS は Cursor、Claude Code、Codex、Antigravity を横断して約 **1,500 万行のエージェントコード**を書いた実践から生まれ、その後 SwarmCNS 自身を用いたマルチ IDE Metaswarm で開発されています。**Nova Spivack** によって創設・維持され、以下のエージェントと協働して構築されました：
 
-1. **Antigravity** — `v0.1` から `v2.5.0` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
+1. **Antigravity** — `v0.1` から `v2.5.1` までコア Git-native CLI、MCP サーバー、ダッシュボード、モジュール、形式検証群を牽引した主構築エージェント兼 Metaswarm オーケストレーター。
 2. **Claude Code** — IDE 横断共同開発、Theory & Reasoning モジュール、マルチセッション検証。
 3. **Codex** — IDE 横断協調テスト、CLI 洗練、コードレビュー。
 4. **Grok Build（旧 Cursor）** — IDE 横断協調テスト、ワークスペース統合、UI 改善。

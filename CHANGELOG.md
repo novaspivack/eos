@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.1 — 2026-12-17
+
+### Added
+- **Native OpenCode TypeScript Lifecycle Hooks Plugin (`plugins/opencode-swarmcns/cns.ts`):** Added a zero-dependency TypeScript OpenCode plugin (pure Node/Bun built-ins only, zero npm dependencies) installed non-destructively via `scripts/install_plugin.py --target opencode` (global `~/.config/opencode/plugins/cns.ts` or repo-local `--prefix <repo>/.opencode`), providing parity with Antigravity & Claude Code hooks: `tool.execute.before` card-guard blocking raw file edits and shell writes targeting `_cns/EPIC.md` & `_cns/work/*.md` (while allowing `cns` CLI commands), live `.cns-board/` unread directive & follow-on radar injection via `experimental.chat.system.transform`, plus `cns doctor` (`DOC-10`) staleness checks and `cns verify-repo` `.opencode/plugins/` & `opencode.json` supply-chain auditing.
+- **Vendor-Accurate FinOps Prompt Cache Hit % & Auto-Attribution (`framework/cns_finops.py`, `framework/cns_finops_parsers.py`, `framework/epic.py`):**
+  - Computes exact vendor prompt cache hit ratios across Antigravity (`cache_read / (input + cache_read)`), Claude Code (`cache_read / (input + cache_write + cache_read)`), and Codex (`cached_input / input` without double-counting), preserving `cache_write_tokens` and `cache_denom_tokens` across 7-day rollups and exposing `cache_hit_ratio` / `cache_hit_pct` on every row and summary in `cns usage leaderboard --json`, CLI text tables, and the 14-locale Dashboard FinOps KPI card & per-model leaderboard column.
+  - Auto-records discoverable IDE session IDs on `cns claim` / `verify` / `release` and adds unambiguous single-card active claim-window fallback matching during ingestion (failing closed on overlapping multi-card windows) so Antigravity & IDE token spend attributes cleanly to verified cards.
+  - Adds `gemini-4-hydrogen-tiered-high` and 19 sibling tiered Gemini 4 variants (`gemini-4-{hydrogen,neon,carbon,helium}-tiered{,-low,-medium,-high,-xhigh}`) to `DEFAULT_PRICING_FALLBACK`.
+- **Opt-In Dashboard Auto-Import IDE Costs (`framework/cns_config.py`, `framework/cns_site.py`, `framework/site_assets/`):** Added a strictly opt-in (default OFF) **FinOps Auto-Import IDE Costs** toggle (`finops.auto_ingest_enabled: false`, bounded `finops.auto_ingest_cooldown_minutes` `5..1440`) in Dashboard Settings across all `14` UI locales (`2,731` UI keys × `14`, RTL-safe), triggering throttled, non-blocking repo-scoped `POST /api/finops/ingest` on refresh when explicitly enabled in writable mode with zero default `$HOME` reads.
+- **Opt-In Always-On Dashboard Service & Upgrade Auto-Restart (`framework/cns_service.py`, `framework/epic.py`, `scripts/install_global.py`):** Added strictly opt-in, loopback-only (`127.0.0.1`, `--no-open`) `cns site service install|uninstall|status|restart` managing macOS `launchd` LaunchAgents and Linux `systemd --user` units (supporting single-repo, `--repos` portfolio mode, and `--readonly`), plus automatic graceful restart of an already-installed Dashboard service during `scripts/install_global.py --upgrade` (`--no-restart-service` opt-out; zero daemons installed unless explicitly opted in).
+
+### Fixed
+- **Security & Mobile Hardening (`framework/cns_remote_transport.py`, `framework/cns_trust.py`, `framework/site_assets/styles.css`):** Pinned validated remote transport destination IPs against DNS-rebinding redirects, gated `cns_trust` global home lookups under `--no-global`, relaxed CI GraphRAG timing budgets, and polished mobile (`390×844`) Dashboard header wrapping.
+
 ## 2.5.0 — 2026-12-16
 
 ### Added

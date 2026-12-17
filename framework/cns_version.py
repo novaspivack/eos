@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-CNS_VERSION = "2.5.0"
+CNS_VERSION = "2.5.1"
 EOS_VERSION = CNS_VERSION
 
 CNS_WHATS_NEW: dict[str, Any] = {
     "version": CNS_VERSION,
-    "headline": "Opt-In Zero-Noise Upstream Drift Radar, Graduated Auto-Maintenance, Weekly Live-SDK Canary CI & 14-Locale Dashboard Radar",
+    "headline": "Native OpenCode TS Hooks, FinOps Prompt Cache Hit % & Auto-Attribution, Opt-In Auto-Import IDE Costs & Always-On Dashboard Service",
     "highlights": [
-        "Opt-in, default-OFF Upstream Drift Radar (`cns upstream init|check|ack|status|sweep` and read-only MCP `cns_upstream_status`) monitors external CLIs, protocols, APIs, and zero-dep adapters without duplicating Dependabot/Renovate, suppressing clean patch noise and enforcing hard core-boundary locks backed by Lean 4 `#78`.",
-        "Graduated periodic maintenance (`report_only`, `approve_pr`, `autopilot_patch`) deduplicates actionable drift into quarantined `#1 Inbox` cards (`cns next`) and isolated Draft PR plans, paired with a `$0` wake-on-alert sidecar and weekly isolated Live-SDK Canary CI (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`).",
-        "14-locale RTL-safe Dashboard Settings & Overview Upstream Drift Radar cards (`2,712` UI keys) with 1-click Dry-Run Check and Acknowledge actions, plus Ubuntu CI timing and worktree lock hardening.",
+        "Native zero-dependency OpenCode lifecycle hooks plugin (`plugins/opencode-swarmcns/cns.ts`, installed via `scripts/install_plugin.py --target opencode`) brings `tool.execute.before` card-guard and live `.cns-board/` directive & follow-on radar parity to OpenCode, backed by `cns doctor` (`DOC-10`) and `cns verify-repo` supply-chain auditing.",
+        "Vendor-accurate FinOps Prompt Cache Hit % metrics (Antigravity, Claude Code, Codex without double-counting) across `cns usage leaderboard --json` and 14-locale Dashboard FinOps KPI + table columns, plus automatic IDE session-ID & unambiguous claim-window card attribution and `gemini-4-hydrogen-tiered-high` (+ sibling tiered Gemini 4) pricing.",
+        "Strictly opt-in (default OFF) Dashboard Settings Auto-Import IDE Costs toggle (`finops.auto_ingest_enabled`) with cooldown-throttled repo-scoped `POST /api/finops/ingest`, plus opt-in loopback-only `cns site service install|uninstall|status|restart` (`launchd`/`systemd --user`) with graceful auto-restart during `~/.cns` upgrades and pinned-IP remote transport hardening.",
     ],
     "release_url": f"https://github.com/swarmcns/swarmcns/releases/tag/v{CNS_VERSION}",
 }
