@@ -20,7 +20,12 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping, Sequence
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover - Python <3.9 fallback
+    ZoneInfo = None  # type: ignore[assignment]
 
 try:
     import fcntl
@@ -312,7 +317,67 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_read_per_1m": 0.20,
             "billing_mode": "api",
         },
+        "gemini-4-neon-tiered": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-4-neon-tiered-low": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-4-neon-tiered-medium": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-4-neon-tiered-high": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-4-neon-tiered-xhigh": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
         "gemini-4-hydrogen": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-hydrogen-tiered": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-hydrogen-tiered-low": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-hydrogen-tiered-medium": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-hydrogen-tiered-high": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-hydrogen-tiered-xhigh": {
             "input_per_1m": 0.50,
             "output_per_1m": 3.0,
             "cache_read_per_1m": 0.05,
@@ -324,7 +389,67 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_read_per_1m": 0.125,
             "billing_mode": "api",
         },
+        "gemini-4-carbon-tiered": {
+            "input_per_1m": 1.25,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
+        "gemini-4-carbon-tiered-low": {
+            "input_per_1m": 1.25,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
+        "gemini-4-carbon-tiered-medium": {
+            "input_per_1m": 1.25,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
+        "gemini-4-carbon-tiered-high": {
+            "input_per_1m": 1.25,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
+        "gemini-4-carbon-tiered-xhigh": {
+            "input_per_1m": 1.25,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
         "gemini-4-helium": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.025,
+            "billing_mode": "api",
+        },
+        "gemini-4-helium-tiered": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.025,
+            "billing_mode": "api",
+        },
+        "gemini-4-helium-tiered-low": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.025,
+            "billing_mode": "api",
+        },
+        "gemini-4-helium-tiered-medium": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.025,
+            "billing_mode": "api",
+        },
+        "gemini-4-helium-tiered-high": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.025,
+            "billing_mode": "api",
+        },
+        "gemini-4-helium-tiered-xhigh": {
             "input_per_1m": 0.25,
             "output_per_1m": 1.50,
             "cache_read_per_1m": 0.025,
@@ -633,7 +758,15 @@ def _parse_iso_epoch(raw: Any) -> float | None:
         )
         try:
             naive = datetime.strptime(f"{day_s} {hh:02d}:{mm:02d}:{ss:02d}", "%Y-%m-%d %H:%M:%S")
-            if tz_tok in ("ET", "EST"):
+            if tz_tok == "ET":
+                if ZoneInfo is not None:
+                    try:
+                        return naive.replace(tzinfo=ZoneInfo("America/New_York")).timestamp()
+                    except Exception:  # noqa: BLE001
+                        pass
+                from datetime import timedelta
+                return naive.replace(tzinfo=timezone(timedelta(hours=-5))).timestamp()
+            if tz_tok == "EST":
                 from datetime import timedelta
                 return naive.replace(tzinfo=timezone(timedelta(hours=-5))).timestamp()
             if tz_tok == "EDT":
@@ -657,6 +790,92 @@ def _parse_iso_epoch(raw: Any) -> float | None:
         return None
 
 
+_ANTIGRAVITY_UUID_RE = re.compile(
+    r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+)
+
+
+def discover_active_session_id(env: Mapping[str, str] | None = None) -> str:
+    """Discover the active IDE / CLI conversation/session ID from ambient env vars (zero network)."""
+    src = os.environ if env is None else env
+    for key in (
+        "ANTIGRAVITY_CONVERSATION_ID",
+        "CNS_SESSION_ID",
+        "EOS_SESSION_ID",
+        "CLAUDE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
+        "CODEX_SESSION_ID",
+        "CURSOR_SESSION_ID",
+        "CURSOR_TRACE_ID",
+    ):
+        val = str(src.get(key) or "").strip()
+        if val:
+            return val
+    for dir_key in ("ANTIGRAVITY_ARTIFACT_DIR", "ANTIGRAVITY_BRAIN_DIR"):
+        raw_dir = str(src.get(dir_key) or "").strip()
+        if not raw_dir:
+            continue
+        m_uuid = _ANTIGRAVITY_UUID_RE.search(raw_dir)
+        if m_uuid:
+            return m_uuid.group(1)
+        parts = Path(raw_dir).parts
+        for idx, part in enumerate(parts[:-1]):
+            if part == "brain":
+                cand = parts[idx + 1]
+                if cand and cand not in (".", "..", ".system_generated"):
+                    return cand
+    return ""
+
+
+def compute_cache_hit_metrics(
+    tool: str,
+    input_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int = 0,
+) -> dict[str, Any]:
+    """Compute vendor-accurate prompt cache hit metrics without double-counting.
+
+    - Antigravity (``antigravity``): ``denom = input_tokens + cache_read_tokens``
+    - Claude Code (``claude`` / ``claude_code`` / ``claude-code``):
+      ``denom = input_tokens + cache_write_tokens + cache_read_tokens``
+    - Codex (``codex``): ``parse_codex_jsonl()`` stores ``input_tokens`` inclusive of
+      ``cached_input_tokens``, so ``denom = max(input_tokens, cache_read_tokens)``
+    - Other / generic tools: ``denom = input_tokens + cache_write_tokens + cache_read_tokens``
+    """
+    clean_tool = str(tool or "").strip().lower()
+    in_tok = _nonneg_int(input_tokens)
+    cr_tok = _nonneg_int(cache_read_tokens)
+    cw_tok = _nonneg_int(cache_write_tokens)
+
+    if clean_tool == "antigravity":
+        denom = in_tok + cr_tok
+    elif clean_tool in ("claude", "claude_code", "claude-code"):
+        denom = in_tok + cw_tok + cr_tok
+    elif clean_tool == "codex":
+        denom = max(in_tok, cr_tok)
+    else:
+        denom = in_tok + cw_tok + cr_tok
+
+    if denom <= 0:
+        return {
+            "cache_read_tokens": cr_tok,
+            "cache_write_tokens": cw_tok,
+            "cache_denom_tokens": 0,
+            "cache_hit_ratio": None,
+            "cache_hit_pct": None,
+        }
+
+    ratio = max(0.0, min(1.0, min(cr_tok, denom) / float(denom)))
+    return {
+        "cache_read_tokens": cr_tok,
+        "cache_write_tokens": cw_tok,
+        "cache_denom_tokens": denom,
+        "cache_hit_ratio": round(ratio, 4),
+        "cache_hit_pct": round(ratio * 100.0, 1),
+    }
+
+
 def resolve_model_family(raw_model_or_tool: Any, *, provider: str = "") -> str:
     """Resolve raw model, OpenRouter slug, or tool name to canonical family."""
     try:
@@ -667,7 +886,14 @@ def resolve_model_family(raw_model_or_tool: Any, *, provider: str = "") -> str:
 
 
 def _normalize_model_family(raw_model_or_tool: Any) -> str:
-    return resolve_model_family(raw_model_or_tool)
+    fam = resolve_model_family(raw_model_or_tool)
+    if fam == "unknown":
+        low = str(raw_model_or_tool or "").strip().lower()
+        if "gemini" in low or (
+            "antigravity" in low and any(tok in low for tok in ("neon", "hydrogen", "carbon", "helium"))
+        ):
+            return "google_gemini"
+    return fam
 
 
 def _normalize_pricing_model_entry(raw: Any, *, origin: str) -> dict[str, Any]:
@@ -997,6 +1223,36 @@ def _match_pricing_model(
     return matched_key, entry
 
 
+def resolve_model_pricing(
+    model: str = "",
+    *,
+    tool: str = "",
+    repo_root: Path | str | None = None,
+    pricing_table: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve pricing rates and match type for ``model``/``tool`` against effective pricing table."""
+    table = pricing_table if pricing_table is not None else load_pricing_table(repo_root)
+    models = table.get("models") if isinstance(table.get("models"), dict) else {}
+    matched_key, entry, match_type = _match_pricing_model_detail(models, model=model, tool=tool)
+    if entry is None:
+        return {
+            "priced": False,
+            "matched_model": "",
+            "match_type": "unpriced",
+            "billing_mode": "unknown",
+            "model_family": _normalize_model_family(model or tool),
+            "rates": None,
+        }
+    return {
+        "priced": True,
+        "matched_model": matched_key,
+        "match_type": match_type,
+        "billing_mode": str(entry.get("billing_mode") or "api").strip().lower(),
+        "model_family": _normalize_model_family(matched_key or model or tool),
+        "rates": dict(entry),
+    }
+
+
 def _validate_nonneg_finite_acus(acus: Any) -> float:
     if acus is None:
         return 0.0
@@ -1172,6 +1428,9 @@ def _empty_rollup() -> dict[str, Any]:
         "buckets": {},
         "summary": {
             "total_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "cache_denom_tokens": 0,
             "total_cost_usd": 0.0,
             "total_wall_seconds": 0.0,
             "total_acus": 0.0,
@@ -1327,6 +1586,8 @@ def archive_pruned_events(
                     "input_tokens": 0,
                     "output_tokens": 0,
                     "cache_read_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "cache_denom_tokens": 0,
                     "cost_usd": 0.0,
                     "wall_seconds": 0.0,
                     "acus": 0.0,
@@ -1343,6 +1604,20 @@ def archive_pruned_events(
             ev_in = _nonneg_int(ev.get("input_tokens"))
             ev_out = _nonneg_int(ev.get("output_tokens"))
             ev_cache = _nonneg_int(ev.get("cache_read_tokens"))
+            ev_cache_write = _nonneg_int(
+                ev.get("cache_write_tokens")
+                if ev.get("cache_write_tokens") is not None
+                else ev.get("cache_creation_tokens")
+            )
+            if ev.get("cache_denom_tokens") is not None:
+                ev_cache_denom = _nonneg_int(ev.get("cache_denom_tokens"))
+            else:
+                ev_cache_denom = compute_cache_hit_metrics(
+                    str(meta.get("tool") or ""),
+                    ev_in,
+                    ev_cache,
+                    ev_cache_write,
+                )["cache_denom_tokens"]
             ev_eff_tok = ev_tok if ev_tok > 0 else (ev_in + ev_out + ev_cache)
             ev_cost = _nonneg_float(ev.get("cost_usd"))
             ev_wall = _nonneg_float(ev.get("wall_seconds"))
@@ -1357,6 +1632,8 @@ def archive_pruned_events(
             bucket["input_tokens"] = _nonneg_int(bucket.get("input_tokens")) + ev_in
             bucket["output_tokens"] = _nonneg_int(bucket.get("output_tokens")) + ev_out
             bucket["cache_read_tokens"] = _nonneg_int(bucket.get("cache_read_tokens")) + ev_cache
+            bucket["cache_write_tokens"] = _nonneg_int(bucket.get("cache_write_tokens")) + ev_cache_write
+            bucket["cache_denom_tokens"] = _nonneg_int(bucket.get("cache_denom_tokens")) + ev_cache_denom
             bucket["cost_usd"] = round(_nonneg_float(bucket.get("cost_usd")) + ev_cost, 6)
             bucket["wall_seconds"] = round(_nonneg_float(bucket.get("wall_seconds")) + ev_wall, 6)
             bucket["acus"] = round(_nonneg_float(bucket.get("acus")) + ev_acus, 6)
@@ -1374,6 +1651,19 @@ def archive_pruned_events(
 
         if added_count > 0 or not finops_rollup_path(repo_root).is_file():
             total_tokens = sum(_nonneg_int(b.get("tokens")) for b in buckets.values())
+            total_cache_read = sum(_nonneg_int(b.get("cache_read_tokens")) for b in buckets.values())
+            total_cache_write = sum(_nonneg_int(b.get("cache_write_tokens")) for b in buckets.values())
+            total_cache_denom = sum(
+                _nonneg_int(b.get("cache_denom_tokens"))
+                if b.get("cache_denom_tokens") is not None
+                else compute_cache_hit_metrics(
+                    str(b.get("tool") or ""),
+                    _nonneg_int(b.get("input_tokens")),
+                    _nonneg_int(b.get("cache_read_tokens")),
+                    _nonneg_int(b.get("cache_write_tokens") if b.get("cache_write_tokens") is not None else b.get("cache_creation_tokens")),
+                )["cache_denom_tokens"]
+                for b in buckets.values()
+            )
             total_cost = round(sum(_nonneg_float(b.get("cost_usd")) for b in buckets.values()), 6)
             total_wall = round(sum(_nonneg_float(b.get("wall_seconds")) for b in buckets.values()), 6)
             total_acus = round(sum(_nonneg_float(b.get("acus")) for b in buckets.values()), 6)
@@ -1388,6 +1678,9 @@ def archive_pruned_events(
                 "buckets": buckets,
                 "summary": {
                     "total_tokens": total_tokens,
+                    "cache_read_tokens": total_cache_read,
+                    "cache_write_tokens": total_cache_write,
+                    "cache_denom_tokens": total_cache_denom,
                     "total_cost_usd": total_cost,
                     "total_wall_seconds": total_wall,
                     "total_acus": total_acus,
@@ -1557,6 +1850,17 @@ def _collect_repo_cards(root: Path) -> dict[str, Any]:
             if not writer_fam and (writer_model or writer_tool):
                 writer_fam = _normalize_model_family(writer_model or writer_tool)
             auditor_fam = str(fm.get("auditor_model_family") or "").strip()
+            card_agent = str(fm.get("agent") or fm.get("completed_by") or "").strip()
+            card_sids = tuple(
+                dict.fromkeys(
+                    s
+                    for s in (
+                        str(fm.get("session_id") or "").strip(),
+                        str(fm.get("claimed_session_id") or "").strip(),
+                    )
+                    if s
+                )
+            )
 
             rec = {
                 "uid": uid,
@@ -1575,6 +1879,12 @@ def _collect_repo_cards(root: Path) -> dict[str, Any]:
                 "writer_model": writer_model,
                 "writer_model_family": writer_fam,
                 "auditor_model_family": auditor_fam,
+                "agent": card_agent,
+                "session_ids": card_sids,
+                "claim_epoch": _nonneg_int(fm.get("claim_epoch")),
+                "_fm": dict(fm),
+                "_history": history,
+                "_epic_dir": ep_dir,
             }
             cards_by_uid[uid] = rec
             alias_to_uid[uid] = uid
@@ -1660,6 +1970,13 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
         in_tok = _nonneg_int(bucket.get("input_tokens"))
         out_tok = _nonneg_int(bucket.get("output_tokens"))
         cache_tok = _nonneg_int(bucket.get("cache_read_tokens"))
+        cache_write_tok = _nonneg_int(
+            bucket.get("cache_write_tokens")
+            if bucket.get("cache_write_tokens") is not None
+            else bucket.get("cache_creation_tokens")
+        )
+        raw_denom = bucket.get("cache_denom_tokens")
+        b_tool = str(bucket.get("tool") or "").strip()
         eff_tok = tokens if tokens > 0 else (in_tok + out_tok + cache_tok)
         b_cs = str(bucket.get("cost_source") or "explicit").strip().lower() or "explicit"
         b_cost_raw = bucket.get("cost_usd")
@@ -1675,7 +1992,7 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             b_unpriced_tokens = eff_tok
         records.append({
             "card_uid": str(bucket.get("card_uid") or "").strip(),
-            "tool": str(bucket.get("tool") or "").strip(),
+            "tool": b_tool,
             "model": str(bucket.get("model") or "").strip(),
             "model_family": str(bucket.get("model_family") or "").strip(),
             "runner": str(bucket.get("runner") or "").strip(),
@@ -1687,6 +2004,11 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             "claim_epoch": _nonneg_int(bucket.get("claim_epoch")),
             "kind": str(bucket.get("kind") or "claim").strip().lower() or "claim",
             "tokens": eff_tok,
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "cache_read_tokens": cache_tok,
+            "cache_write_tokens": cache_write_tok,
+            "cache_denom_tokens": _nonneg_int(raw_denom) if raw_denom is not None else None,
             "cost_usd": None if b_unpriced else b_cost,
             "unpriced": b_unpriced,
             "unpriced_events": b_unpriced_events,
@@ -1711,6 +2033,12 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
         in_tok = _nonneg_int(ev.get("input_tokens"))
         out_tok = _nonneg_int(ev.get("output_tokens"))
         cache_tok = _nonneg_int(ev.get("cache_read_tokens"))
+        cache_write_tok = _nonneg_int(
+            ev.get("cache_write_tokens")
+            if ev.get("cache_write_tokens") is not None
+            else ev.get("cache_creation_tokens")
+        )
+        raw_denom = ev.get("cache_denom_tokens")
         eff_tok = tokens if tokens > 0 else (in_tok + out_tok + cache_tok)
         kind = str(ev.get("kind") or "claim").strip().lower() or "claim"
         ts_ep = ev.get("ts_epoch")
@@ -1735,6 +2063,11 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             "claim_epoch": _nonneg_int(ev.get("claim_epoch")),
             "kind": kind,
             "tokens": eff_tok,
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "cache_read_tokens": cache_tok,
+            "cache_write_tokens": cache_write_tok,
+            "cache_denom_tokens": _nonneg_int(raw_denom) if raw_denom is not None else None,
             "cost_usd": None if ev_unpriced else ev_cost,
             "unpriced": ev_unpriced,
             "unpriced_events": 1 if (ev_unpriced and eff_tok > 0) else 0,
@@ -1750,14 +2083,20 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
 
 
 def _resolve_event_group(rec: dict[str, Any], card: dict[str, Any] | None) -> tuple[str, str, str]:
-    raw_tool = rec["tool"]
-    raw_model = rec["model"]
+    raw_tool = str(rec["tool"] or "").strip()
+    if raw_tool.lower() == "unknown":
+        raw_tool = ""
+    raw_model = str(rec["model"] or "").strip()
+    if raw_model.lower() == "unknown":
+        raw_model = ""
     same_writer_tool = bool(
         card is not None and (not raw_tool or not card["writer_tool"] or raw_tool == card["writer_tool"])
     )
     tool = raw_tool or (card["writer_tool"] if card else "") or "unknown"
     model = raw_model or (card["writer_model"] if (card and same_writer_tool) else "") or "unknown"
-    family = rec["model_family"]
+    family = str(rec["model_family"] or "").strip()
+    if family.lower() == "unknown":
+        family = ""
     if not family:
         if model != "unknown":
             family = _normalize_model_family(model)
@@ -1964,6 +2303,19 @@ def reprice_unpriced_records(
                 rollup["updated_at"] = _utc_iso()
                 rollup["summary"] = {
                     "total_tokens": sum(_nonneg_int(b.get("tokens")) for b in buckets.values()),
+                    "cache_read_tokens": sum(_nonneg_int(b.get("cache_read_tokens")) for b in buckets.values()),
+                    "cache_write_tokens": sum(_nonneg_int(b.get("cache_write_tokens")) for b in buckets.values()),
+                    "cache_denom_tokens": sum(
+                        _nonneg_int(b.get("cache_denom_tokens"))
+                        if b.get("cache_denom_tokens") is not None
+                        else compute_cache_hit_metrics(
+                            str(b.get("tool") or ""),
+                            _nonneg_int(b.get("input_tokens")),
+                            _nonneg_int(b.get("cache_read_tokens")),
+                            _nonneg_int(b.get("cache_write_tokens") if b.get("cache_write_tokens") is not None else b.get("cache_creation_tokens")),
+                        )["cache_denom_tokens"]
+                        for b in buckets.values()
+                    ),
                     "total_cost_usd": round(sum(_nonneg_float(b.get("cost_usd")) for b in buckets.values()), 6),
                     "total_wall_seconds": round(sum(_nonneg_float(b.get("wall_seconds")) for b in buckets.values()), 6),
                     "total_acus": round(sum(_nonneg_float(b.get("acus")) for b in buckets.values()), 6),
@@ -1990,6 +2342,533 @@ def _resolve_event_stage(rec: dict[str, Any], card: dict[str, Any] | None, raw_u
     return card_stage or raw_stage
 
 
+def _hash_session_id_short(raw_sid: str) -> str:
+    clean = str(raw_sid or "").strip()
+    if not clean:
+        return ""
+    return hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_history_ts_with_precision(raw: str) -> tuple[float | None, bool]:
+    s = str(raw or "").strip()
+    ep = _parse_iso_epoch(s)
+    if ep is None:
+        return None, False
+    is_minute = bool(
+        re.match(
+            r"^\d{4}-\d{2}-\d{2}[T\s]\d{1,2}:\d{2}(?:\s*(?:ET|EST|EDT|UTC))?$",
+            s,
+            re.IGNORECASE,
+        )
+    )
+    return ep, is_minute
+
+
+def _parse_started_with_et_fallback(raw: str) -> tuple[float | None, bool]:
+    s = str(raw or "").strip()
+    if not s:
+        return None, False
+    if re.match(r"^\d{4}-\d{2}-\d{2}[T\s]\d{1,2}:\d{2}$", s):
+        return _parse_history_ts_with_precision(f"{s} ET")
+    return _parse_history_ts_with_precision(s)
+
+
+_HIST_AGENT_ASSIGNED_RE = re.compile(
+    r"agent\s+([^\s;]+)\s+(?:assigned|replaced\s+by\s+([^\s;]+))",
+    re.IGNORECASE,
+)
+_HIST_STARTED_RE = re.compile(r"\(started\s+(\d{4}-\d{2}-\d{2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?)\)", re.IGNORECASE)
+
+
+def build_card_claim_window_index(
+    repo_root: Path | str,
+    *,
+    card_index: dict[str, Any] | None = None,
+    ledger_events: Sequence[dict[str, Any]] | None = None,
+    presence_rows: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Build a deterministic card session + claim-window attribution index.
+
+    Windows are stored as dicts (and ``claim_windows`` tuples
+    ``(card_uid, start_ts, end_ts, session_id, agent)``) derived from card YAML,
+    append-only ``## History`` transitions, board presence, and ledger claim/done events.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    c_idx = card_index if card_index is not None else _collect_repo_cards(root)
+    cards_by_uid: dict[str, dict[str, Any]] = c_idx.get("cards_by_uid") or {}
+    alias_to_uid: dict[str, str] = c_idx.get("alias_to_uid") or {}
+
+    if ledger_events is None:
+        try:
+            ledger_events = list(cns_device.load_usage_ledger(root).get("events") or [])
+        except Exception:  # noqa: BLE001
+            ledger_events = []
+
+    if presence_rows is None:
+        try:
+            import cns_board
+        except ImportError:  # pragma: no cover - package-relative fallback
+            try:
+                from . import cns_board
+            except ImportError:
+                cns_board = None  # type: ignore[assignment]
+        if cns_board is not None:
+            try:
+                presence_rows = list(cns_board.list_presence(root, include_inactive=True) or [])
+            except Exception:  # noqa: BLE001
+                presence_rows = []
+        else:
+            presence_rows = []
+
+    sid_to_uids: dict[str, set[str]] = collections.defaultdict(set)
+    hashed_sid_to_uids: dict[str, set[str]] = collections.defaultdict(set)
+    sid_to_actors: dict[str, set[str]] = collections.defaultdict(set)
+    uid_meta: dict[str, dict[str, Any]] = {}
+    windows: list[dict[str, Any]] = []
+
+    def _add_sid(sid: str, uid: str, actor: str = "") -> None:
+        clean_sid = str(sid or "").strip()
+        if not clean_sid or not uid:
+            return
+        sid_to_uids[clean_sid].add(uid)
+        h_sid = _hash_session_id_short(clean_sid)
+        if h_sid:
+            hashed_sid_to_uids[h_sid].add(uid)
+        if actor:
+            sid_to_actors[clean_sid].add(actor)
+            if h_sid:
+                sid_to_actors[h_sid].add(actor)
+
+    ledger_by_uid: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for ev in ledger_events:
+        if not isinstance(ev, dict):
+            continue
+        raw_c = str(ev.get("card_uid") or "").strip()
+        if not raw_c:
+            continue
+        canon_c = alias_to_uid.get(raw_c, raw_c if raw_c in cards_by_uid else "")
+        if not canon_c and "/" in raw_c:
+            tail = raw_c.rsplit("/", 1)[-1].strip()
+            canon_c = alias_to_uid.get(tail, raw_c)
+        if canon_c:
+            ledger_by_uid[canon_c].append(ev)
+            ev_sid = str(ev.get("session_id") or "").strip()
+            ev_actor = str(ev.get("actor") or "").strip()
+            if ev_sid and canon_c in cards_by_uid:
+                _add_sid(ev_sid, canon_c, actor=ev_actor)
+
+    for uid, card in sorted(cards_by_uid.items()):
+        fm = card.get("_fm") if isinstance(card.get("_fm"), dict) else {}
+        history = card.get("_history") if isinstance(card.get("_history"), list) else []
+        card_agent = str(card.get("agent") or fm.get("agent") or fm.get("completed_by") or "").strip()
+        card_tool = str(card.get("writer_tool") or fm.get("session_tool") or "").strip().lower()
+        card_sids = list(card.get("session_ids") or ())
+        primary_sid = card_sids[0] if len(card_sids) == 1 else ""
+        uid_meta[uid] = {
+            "stage": str(card.get("stage") or "").strip().upper(),
+            "actor": card_agent,
+            "tool": card_tool,
+            "claim_epoch": _nonneg_int(card.get("claim_epoch") or fm.get("claim_epoch")),
+        }
+        for s in card_sids:
+            _add_sid(s, uid, actor=card_agent)
+
+        card_windows: list[dict[str, Any]] = []
+        cur_start: float | None = None
+        cur_start_min = False
+        cur_agent = card_agent
+
+        for h in history:
+            txt = str(h.get("text") or "")
+            low = txt.lower()
+            h_ts, is_min = _parse_history_ts_with_precision(str(h.get("ts") or ""))
+            if h_ts is None:
+                continue
+
+            m_ag = _HIST_AGENT_ASSIGNED_RE.search(txt)
+            parsed_agent = ""
+            if m_ag:
+                parsed_agent = (m_ag.group(2) or m_ag.group(1) or "").strip()
+
+            is_start = bool(
+                re.search(r"(?:→|->)\s*in_progress\b", low)
+                or "assigned" in low
+                or "replaced by" in low
+                or re.search(r"\bclaimed\b", low)
+            )
+            is_end = bool(
+                re.search(r"status\s+in_progress\s*(?:→|->)\s*(?:done|todo|blocked|deferred|moved)\b", low)
+                or re.search(r"(?:→|->)\s*(?:done|todo|blocked|deferred|moved)\b", low)
+                or "cleared agent" in low
+                or "reclaimed" in low
+                or "rewound" in low
+            )
+
+            if is_start and not is_end:
+                if cur_start is not None:
+                    end_prev = h_ts + 59.999 if is_min else h_ts
+                    card_windows.append({
+                        "card_uid": uid,
+                        "start_ts": cur_start,
+                        "end_ts": max(cur_start, end_prev),
+                        "session_id": "",
+                        "agent": cur_agent or card_agent,
+                        "tool": card_tool,
+                        "_start_min": cur_start_min,
+                        "_end_min": is_min,
+                    })
+                cur_start = h_ts
+                cur_start_min = is_min
+                if parsed_agent:
+                    cur_agent = parsed_agent
+            elif is_end:
+                end_ts = h_ts + 59.999 if is_min else h_ts
+                if cur_start is None:
+                    m_st = _HIST_STARTED_RE.search(txt)
+                    if m_st:
+                        st_ep, st_min = _parse_started_with_et_fallback(m_st.group(1))
+                        if st_ep is not None:
+                            cur_start = st_ep
+                            cur_start_min = st_min
+                if cur_start is not None:
+                    card_windows.append({
+                        "card_uid": uid,
+                        "start_ts": cur_start,
+                        "end_ts": max(cur_start, end_ts),
+                        "session_id": "",
+                        "agent": cur_agent or card_agent,
+                        "tool": card_tool,
+                        "_start_min": cur_start_min,
+                        "_end_min": is_min,
+                    })
+                    cur_start = None
+                    cur_start_min = False
+
+        fm_claimed_ep = _parse_iso_epoch(fm.get("claimed_at")) or _parse_iso_epoch(fm.get("started_at"))
+        fm_started_ep, fm_started_min = _parse_started_with_et_fallback(str(fm.get("started") or ""))
+        fm_end_ep = (
+            _parse_iso_epoch(fm.get("completed_at"))
+            or _parse_iso_epoch(fm.get("completed"))
+            or _parse_iso_epoch(fm.get("done_at"))
+        )
+        eff_fm_start = fm_claimed_ep if fm_claimed_ep is not None else fm_started_ep
+        eff_fm_min = False if fm_claimed_ep is not None else fm_started_min
+
+        status = str(card.get("status") or "").strip().lower()
+        if status == "in_progress":
+            active_start = eff_fm_start if eff_fm_start is not None else cur_start
+            active_min = eff_fm_min if eff_fm_start is not None else cur_start_min
+            if active_start is not None:
+                card_windows.append({
+                    "card_uid": uid,
+                    "start_ts": active_start,
+                    "end_ts": None,
+                    "session_id": primary_sid,
+                    "agent": cur_agent or card_agent,
+                    "tool": card_tool,
+                    "_start_min": active_min,
+                    "_end_min": False,
+                })
+                cur_start = None
+        else:
+            if cur_start is not None and fm_end_ep is not None:
+                card_windows.append({
+                    "card_uid": uid,
+                    "start_ts": cur_start,
+                    "end_ts": max(cur_start, fm_end_ep),
+                    "session_id": primary_sid,
+                    "agent": cur_agent or card_agent,
+                    "tool": card_tool,
+                    "_start_min": cur_start_min,
+                    "_end_min": False,
+                })
+                cur_start = None
+            elif eff_fm_start is not None and fm_end_ep is not None and not card_windows:
+                card_windows.append({
+                    "card_uid": uid,
+                    "start_ts": eff_fm_start,
+                    "end_ts": max(eff_fm_start, fm_end_ep),
+                    "session_id": primary_sid,
+                    "agent": card_agent,
+                    "tool": card_tool,
+                    "_start_min": eff_fm_min,
+                    "_end_min": False,
+                })
+
+        # Enrich/supplement windows with ledger claim/done events for this card
+        ev_list = sorted(
+            ledger_by_uid.get(uid) or [],
+            key=lambda e: float(e.get("ts_epoch") or _parse_iso_epoch(e.get("ts")) or 0.0),
+        )
+        pending_claim_ev: dict[str, Any] | None = None
+        for ev in ev_list:
+            ev_ts = ev.get("ts_epoch")
+            if isinstance(ev_ts, bool) or not isinstance(ev_ts, (int, float)) or not math.isfinite(float(ev_ts)):
+                ev_ts = _parse_iso_epoch(ev.get("ts"))
+            if ev_ts is None or float(ev_ts) <= 0.0:
+                continue
+            ev_ep = float(ev_ts)
+            ev_kind = str(ev.get("kind") or "").strip().lower()
+            ev_out = str(ev.get("attempt_outcome") or "").strip().lower()
+            ev_sid = str(ev.get("session_id") or "").strip()
+            ev_act = str(ev.get("actor") or "").strip()
+            ev_tl = str(ev.get("tool") or "").strip().lower()
+
+            if ev_kind == "claim":
+                matched_w = None
+                for w in card_windows:
+                    if abs(w["start_ts"] - ev_ep) <= 120.0:
+                        matched_w = w
+                        break
+                if matched_w is not None:
+                    if matched_w["_start_min"]:
+                        matched_w["start_ts"] = ev_ep
+                        matched_w["_start_min"] = False
+                    if ev_sid and not matched_w["session_id"]:
+                        matched_w["session_id"] = ev_sid
+                    if ev_act and not matched_w["agent"]:
+                        matched_w["agent"] = ev_act
+                    if ev_tl and not matched_w["tool"]:
+                        matched_w["tool"] = ev_tl
+                else:
+                    pending_claim_ev = {"ts": ev_ep, "sid": ev_sid, "actor": ev_act, "tool": ev_tl}
+            elif ev_out in ("verified_done", *REWORK_ATTEMPT_OUTCOMES):
+                matched_end = False
+                for w in card_windows:
+                    if w["end_ts"] is not None and abs(w["end_ts"] - ev_ep) <= 120.0:
+                        if w["_end_min"]:
+                            w["end_ts"] = max(w["start_ts"], ev_ep)
+                            w["_end_min"] = False
+                        if ev_sid and not w["session_id"]:
+                            w["session_id"] = ev_sid
+                        if ev_act and not w["agent"]:
+                            w["agent"] = ev_act
+                        matched_end = True
+                        break
+                if not matched_end and cur_start is not None and ev_ep >= cur_start:
+                    card_windows.append({
+                        "card_uid": uid,
+                        "start_ts": cur_start,
+                        "end_ts": ev_ep,
+                        "session_id": ev_sid or primary_sid,
+                        "agent": ev_act or cur_agent or card_agent,
+                        "tool": ev_tl or card_tool,
+                        "_start_min": cur_start_min,
+                        "_end_min": False,
+                    })
+                    cur_start = None
+                    pending_claim_ev = None
+                elif not matched_end and pending_claim_ev is not None and ev_ep >= pending_claim_ev["ts"]:
+                    card_windows.append({
+                        "card_uid": uid,
+                        "start_ts": pending_claim_ev["ts"],
+                        "end_ts": ev_ep,
+                        "session_id": pending_claim_ev["sid"] or ev_sid or primary_sid,
+                        "agent": pending_claim_ev["actor"] or ev_act or card_agent,
+                        "tool": pending_claim_ev["tool"] or ev_tl or card_tool,
+                        "_start_min": False,
+                        "_end_min": False,
+                    })
+                    pending_claim_ev = None
+
+        if pending_claim_ev is not None and status == "in_progress":
+            if not any(w["end_ts"] is None for w in card_windows):
+                card_windows.append({
+                    "card_uid": uid,
+                    "start_ts": pending_claim_ev["ts"],
+                    "end_ts": None,
+                    "session_id": pending_claim_ev["sid"] or primary_sid,
+                    "agent": pending_claim_ev["actor"] or card_agent,
+                    "tool": pending_claim_ev["tool"] or card_tool,
+                    "_start_min": False,
+                    "_end_min": False,
+                })
+
+        if primary_sid:
+            for w in card_windows:
+                if not w["session_id"]:
+                    w["session_id"] = primary_sid
+
+        windows.extend(card_windows)
+
+    for prow in presence_rows:
+        if not isinstance(prow, dict):
+            continue
+        p_sid = str(prow.get("session_id") or "").strip()
+        p_card = str(prow.get("card") or prow.get("last_card") or "").strip()
+        p_epic = str(prow.get("epic") or "").strip()
+        p_agent = str(prow.get("agent") or "").strip()
+        if not (p_sid and p_card):
+            continue
+        resolved_uid = ""
+        if "/" in p_card:
+            resolved_uid = alias_to_uid.get(p_card, p_card if p_card in cards_by_uid else "")
+        elif p_epic:
+            cand = f"{p_epic}/{p_card}"
+            resolved_uid = alias_to_uid.get(cand, cand if cand in cards_by_uid else "")
+        else:
+            resolved_uid = alias_to_uid.get(p_card, "")
+        if resolved_uid:
+            _add_sid(p_sid, resolved_uid, actor=p_agent)
+            if resolved_uid in uid_meta and p_agent and not uid_meta[resolved_uid].get("actor"):
+                uid_meta[resolved_uid]["actor"] = p_agent
+
+    claim_window_tuples: list[tuple[str, float, float | None, str, str]] = [
+        (w["card_uid"], float(w["start_ts"]), float(w["end_ts"]) if w["end_ts"] is not None else None, w["session_id"], w["agent"])
+        for w in windows
+    ]
+
+    return {
+        "sid_to_uids": dict(sid_to_uids),
+        "hashed_sid_to_uids": dict(hashed_sid_to_uids),
+        "sid_to_actors": dict(sid_to_actors),
+        "uid_meta": uid_meta,
+        "alias_to_uid": alias_to_uid,
+        "windows": windows,
+        "claim_windows": claim_window_tuples,
+    }
+
+
+def _session_ids_compatible(win_sid: str, ev_sid: str) -> bool:
+    """True unless both session IDs are non-empty and identify different sessions."""
+    if not win_sid or not ev_sid:
+        return True
+    if win_sid == ev_sid:
+        return True
+    if _hash_session_id_short(win_sid) == ev_sid or _hash_session_id_short(ev_sid) == win_sid:
+        return True
+    return False
+
+
+def attribute_event_to_card(
+    event: dict[str, Any],
+    attr_index: dict[str, Any],
+    *,
+    now_epoch: float | None = None,
+) -> tuple[str, str, str, int, dict[str, Any] | None]:
+    """Attribute an event with no explicit ``card_uid`` to a single unambiguous card.
+
+    1. First match by ``session_id`` (raw or 16-hex hashed). If ``>1`` cards share the
+       same ``session_id``, allow a strictly unambiguous claim window among ONLY those
+       session-matched cards to disambiguate sequential cards in one conversation;
+       otherwise fail closed (``card_uid=""``) with an ``ambiguous_session_attribution`` warning.
+    2. Second, if ``session_id`` had zero card matches, fall back to active/completed
+       claim windows ``[start_ts, end_ts or now]``. Attributes ONLY when strictly ``1``
+       card matches (or matching ``tool``/``actor`` narrows overlapping concurrent cards
+       unambiguously to ``1``). Never guesses across ambiguous concurrent cards.
+    """
+    alias_to_uid: dict[str, str] = attr_index.get("alias_to_uid") or {}
+    uid_meta: dict[str, dict[str, Any]] = attr_index.get("uid_meta") or {}
+    sid_to_uids: dict[str, set[str]] = attr_index.get("sid_to_uids") or {}
+    hashed_sid_to_uids: dict[str, set[str]] = attr_index.get("hashed_sid_to_uids") or {}
+    sid_to_actors: dict[str, set[str]] = attr_index.get("sid_to_actors") or {}
+    windows: list[dict[str, Any]] = attr_index.get("windows") or []
+
+    explicit_uid = str(event.get("card_uid") or "").strip()
+    if explicit_uid:
+        canon = alias_to_uid.get(explicit_uid, explicit_uid)
+        meta = uid_meta.get(canon) or {}
+        st = str(event.get("stage") or meta.get("stage") or _infer_stage_from_card_id(canon)).strip().upper()
+        act = str(event.get("actor") or meta.get("actor") or "").strip()
+        ep = _nonneg_int(event.get("claim_epoch") or meta.get("claim_epoch"))
+        return canon, st, act, ep, None
+
+    ev_sid = str(event.get("_raw_session_id") or event.get("session_id") or "").strip()
+    ev_tool = str(event.get("tool") or "").strip().lower()
+    ev_actor = str(event.get("actor") or "").strip()
+    raw_ts = event.get("ts_epoch")
+    ev_ts: float | None = None
+    if not isinstance(raw_ts, bool) and isinstance(raw_ts, (int, float)) and math.isfinite(float(raw_ts)) and float(raw_ts) > 0.0:
+        ev_ts = float(raw_ts)
+    else:
+        parsed_ts = _parse_iso_epoch(event.get("timestamp") or event.get("ts"))
+        if parsed_ts is not None and parsed_ts > 0.0:
+            ev_ts = float(parsed_ts)
+    ref_now = float(now_epoch) if now_epoch is not None else time.time()
+
+    def _window_matches(w: dict[str, Any], ts_val: float) -> bool:
+        if ts_val < float(w["start_ts"]):
+            return False
+        end_ts = w.get("end_ts")
+        if end_ts is None:
+            return ts_val <= (ref_now + 5.0)
+        return ts_val <= float(end_ts)
+
+    def _return_uid(uid: str, fallback_actor: str = "") -> tuple[str, str, str, int, None]:
+        meta = uid_meta.get(uid) or {}
+        stage = str(meta.get("stage") or _infer_stage_from_card_id(uid))
+        eff_actor = fallback_actor or str(meta.get("actor") or "")
+        claim_epoch = _nonneg_int(meta.get("claim_epoch"))
+        return uid, stage, eff_actor, claim_epoch, None
+
+    actors = sorted(sid_to_actors.get(ev_sid) or set()) if ev_sid else []
+    sid_actor = actors[0] if len(actors) == 1 else ""
+
+    if ev_sid:
+        matched_set = set(sid_to_uids.get(ev_sid) or set())
+        if not matched_set:
+            matched_set = set(hashed_sid_to_uids.get(ev_sid) or set())
+        matched_uids = sorted(matched_set)
+        if len(matched_uids) == 1:
+            return _return_uid(matched_uids[0], ev_actor or sid_actor)
+        if len(matched_uids) > 1:
+            if ev_ts is not None and windows:
+                win_uids = sorted({
+                    w["card_uid"]
+                    for w in windows
+                    if w["card_uid"] in matched_set and _window_matches(w, ev_ts)
+                })
+                if len(win_uids) == 1:
+                    return _return_uid(win_uids[0], ev_actor or sid_actor)
+            warn = {
+                "tool": "attribution",
+                "code": "ambiguous_session_attribution",
+                "message": (
+                    f"Session {ev_sid!r} matched {len(matched_uids)} cards ({', '.join(matched_uids)}); "
+                    "bucketed as unattributed (card_uid='') without guessing."
+                ),
+                "path": "",
+                "line": None,
+            }
+            return "", "", ev_actor or sid_actor, 0, warn
+
+    # Step 2: Clean unambiguous time-window fallback
+    if ev_ts is not None and windows:
+        cand_windows = [
+            w for w in windows
+            if _window_matches(w, ev_ts) and _session_ids_compatible(str(w.get("session_id") or ""), ev_sid)
+        ]
+        cand_uids = sorted({w["card_uid"] for w in cand_windows})
+        if len(cand_uids) == 1:
+            return _return_uid(cand_uids[0], ev_actor or sid_actor)
+        if len(cand_uids) > 1:
+            # Narrow only when every overlapping candidate declares a tool/agent and strictly 1 matches
+            if ev_tool:
+                tools_by_uid: dict[str, set[str]] = collections.defaultdict(set)
+                for w in cand_windows:
+                    u = w["card_uid"]
+                    t = str(w.get("tool") or (uid_meta.get(u) or {}).get("tool") or "").strip().lower()
+                    if t:
+                        tools_by_uid[u].add(t)
+                if all(bool(tools_by_uid.get(u)) for u in cand_uids):
+                    tool_hits = [u for u in cand_uids if ev_tool in tools_by_uid[u]]
+                    if len(tool_hits) == 1:
+                        return _return_uid(tool_hits[0], ev_actor or sid_actor)
+            if ev_actor:
+                agents_by_uid: dict[str, set[str]] = collections.defaultdict(set)
+                for w in cand_windows:
+                    u = w["card_uid"]
+                    a = str(w.get("agent") or (uid_meta.get(u) or {}).get("actor") or "").strip()
+                    if a:
+                        agents_by_uid[u].add(a)
+                if all(bool(agents_by_uid.get(u)) for u in cand_uids):
+                    agent_hits = [u for u in cand_uids if ev_actor in agents_by_uid[u]]
+                    if len(agent_hits) == 1:
+                        return _return_uid(agent_hits[0], ev_actor or sid_actor)
+
+    return "", "", ev_actor or sid_actor, 0, None
+
+
 def compute_finops_leaderboard(
     repo_root: Path | str,
     epic_filter: str | None = None,
@@ -2009,6 +2888,11 @@ def compute_finops_leaderboard(
     policy: dict[str, Any] = card_index["policy"]
 
     records, archived_count, live_count = _combine_rollup_and_ledger_records(root)
+    attr_index = build_card_claim_window_index(
+        root,
+        card_index=card_index,
+        ledger_events=records,
+    )
 
     # Pre-scan rework claim_epochs and session_ids per resolved card so prior active
     # events in the same failed attempt epoch/session are attributed as rework.
@@ -2019,6 +2903,22 @@ def compute_finops_leaderboard(
     resolved_records: list[dict[str, Any]] = []
     for rec in records:
         raw_uid = rec["card_uid"]
+        eff_stage = rec["stage"]
+        eff_actor = rec["actor"]
+        eff_claim_epoch = rec["claim_epoch"]
+        if not raw_uid:
+            attr_uid, attr_stage, attr_actor, attr_ep, _attr_warn = attribute_event_to_card(
+                rec,
+                attr_index,
+            )
+            if attr_uid:
+                raw_uid = attr_uid
+                if not eff_stage:
+                    eff_stage = attr_stage
+                if not eff_actor:
+                    eff_actor = attr_actor
+                if eff_claim_epoch <= 0 and attr_ep > 0:
+                    eff_claim_epoch = attr_ep
         canonical_uid = alias_to_uid.get(raw_uid, "")
         card = cards_by_uid.get(canonical_uid) if canonical_uid else None
         card_key = canonical_uid or raw_uid
@@ -2028,11 +2928,19 @@ def compute_finops_leaderboard(
         if outcome in REWORK_ATTEMPT_OUTCOMES:
             if card_key:
                 cards_with_rework.add(card_key)
-                if rec["claim_epoch"] > 0:
-                    rework_epochs_by_card[card_key].add(rec["claim_epoch"])
+                if eff_claim_epoch > 0:
+                    rework_epochs_by_card[card_key].add(eff_claim_epoch)
                 if rec["session_id"]:
                     rework_sessions_by_card[card_key].add(rec["session_id"])
-        resolved_records.append({**rec, "_card": card, "_card_key": card_key})
+        resolved_records.append({
+            **rec,
+            "card_uid": raw_uid,
+            "stage": eff_stage,
+            "actor": eff_actor,
+            "claim_epoch": eff_claim_epoch,
+            "_card": card,
+            "_card_key": card_key,
+        })
 
     groups: dict[tuple[str, str, str], dict[str, Any]] = {}
     stages: dict[str, dict[str, Any]] = {}
@@ -2055,6 +2963,9 @@ def compute_finops_leaderboard(
                 "unattributed_cost_usd": 0.0,
                 "estimated_cost_usd": 0.0,
                 "total_tokens": 0,
+                "cache_read_tokens": 0,
+                "cache_write_tokens": 0,
+                "cache_denom_tokens": 0,
                 "total_acus": 0.0,
                 "claim_count": 0,
                 "retry_loop_stalls": 0,
@@ -2106,6 +3017,9 @@ def compute_finops_leaderboard(
     summary_unattributed_cost = 0.0
     summary_estimated_cost = 0.0
     summary_total_tokens = 0
+    summary_cache_read = 0
+    summary_cache_write = 0
+    summary_cache_denom = 0
     summary_total_acus = 0.0
     summary_claims = 0
     summary_stalls = 0
@@ -2154,13 +3068,30 @@ def compute_finops_leaderboard(
         stg = _get_stage(st_name)
 
         ev_tok = rec["tokens"]
+        ev_cr = _nonneg_int(rec.get("cache_read_tokens"))
+        ev_cw = _nonneg_int(rec.get("cache_write_tokens"))
+        if rec.get("cache_denom_tokens") is not None:
+            ev_denom = _nonneg_int(rec.get("cache_denom_tokens"))
+        else:
+            ev_denom = compute_cache_hit_metrics(
+                gk[0],
+                _nonneg_int(rec.get("input_tokens")),
+                ev_cr,
+                ev_cw,
+            )["cache_denom_tokens"]
         ev_cost = _nonneg_float(rec.get("cost_usd"))
         ev_wall = rec["wall_seconds"]
         ev_acus = _nonneg_float(rec.get("acus"))
         grp["total_tokens"] += ev_tok
+        grp["cache_read_tokens"] += ev_cr
+        grp["cache_write_tokens"] += ev_cw
+        grp["cache_denom_tokens"] += ev_denom
         grp["total_acus"] += ev_acus
         stg["total_tokens"] += ev_tok
         summary_total_tokens += ev_tok
+        summary_cache_read += ev_cr
+        summary_cache_write += ev_cw
+        summary_cache_denom += ev_denom
         summary_total_acus += ev_acus
 
         grp["claim_count"] += rec["claim_count"]
@@ -2336,6 +3267,17 @@ def compute_finops_leaderboard(
             else ""
         )
 
+        row_cr = _nonneg_int(grp["cache_read_tokens"])
+        row_cw = _nonneg_int(grp["cache_write_tokens"])
+        row_denom = _nonneg_int(grp["cache_denom_tokens"])
+        if row_denom > 0:
+            row_ratio = max(0.0, min(1.0, min(row_cr, row_denom) / float(row_denom)))
+            row_hit_ratio: float | None = round(row_ratio, 4)
+            row_hit_pct: float | None = round(row_ratio * 100.0, 1)
+        else:
+            row_hit_ratio = None
+            row_hit_pct = None
+
         rows.append({
             "tool": grp["tool"],
             "model": grp["model"],
@@ -2347,6 +3289,11 @@ def compute_finops_leaderboard(
             "unattributed_cost_usd": u_cost if row_has_telemetry else None,
             "estimated_cost_usd": round(grp["estimated_cost_usd"], 6) if row_has_telemetry else None,
             "total_tokens": grp["total_tokens"],
+            "cache_read_tokens": row_cr,
+            "cache_write_tokens": row_cw,
+            "cache_denom_tokens": row_denom,
+            "cache_hit_ratio": row_hit_ratio,
+            "cache_hit_pct": row_hit_pct,
             "total_acus": round(grp["total_acus"], 6),
             "first_pass_verify_rate": fp_rate,
             "retry_loop_rate": retry_rate,
@@ -2415,6 +3362,14 @@ def compute_finops_leaderboard(
             f"Prefix-fallback pricing applied for snapshot model(s) ({summary_prefix_fallback_events} event(s)): "
             f"{', '.join(sorted(summary_prefix_fallback_models))}."
         )
+    if summary_cache_denom > 0:
+        sum_ratio = max(0.0, min(1.0, min(summary_cache_read, summary_cache_denom) / float(summary_cache_denom)))
+        summary_hit_ratio: float | None = round(sum_ratio, 4)
+        summary_hit_pct: float | None = round(sum_ratio * 100.0, 1)
+    else:
+        summary_hit_ratio = None
+        summary_hit_pct = None
+
     summary = {
         "total_verified_cards": total_verified_cards,
         "verified_cost_usd": None if summary_hide_zero else round(summary_verified_cost, 6),
@@ -2425,6 +3380,11 @@ def compute_finops_leaderboard(
         if summary_hide_zero
         else round(summary_verified_cost + summary_rework_cost + summary_unattributed_cost, 6),
         "total_tokens": summary_total_tokens,
+        "cache_read_tokens": summary_cache_read,
+        "cache_write_tokens": summary_cache_write,
+        "cache_denom_tokens": summary_cache_denom,
+        "cache_hit_ratio": summary_hit_ratio,
+        "cache_hit_pct": summary_hit_pct,
         "total_acus": round(summary_total_acus, 6),
         "first_pass_verify_rate": round(len(summary_first_pass) / sum_att, 4) if sum_att > 0 else None,
         "retry_loop_rate": round(min(1.0, summary_stalls / sum_claim_denom), 4) if sum_claim_denom > 0 else 0.0,
@@ -2460,6 +3420,9 @@ def compute_finops_leaderboard(
         "pricing_status": pricing_status,
         "pricing_warnings": pricing_warnings,
     }
+
+
+build_finops_leaderboard = compute_finops_leaderboard
 
 
 def _collect_private_terms(repo_root: Path | str | None) -> list[str]:
@@ -2541,7 +3504,9 @@ def format_leaderboard_text(leaderboard: dict[str, Any]) -> str:
     data = leaderboard if isinstance(leaderboard, dict) else {}
     rows = [r for r in (data.get("rows") or []) if isinstance(r, dict)]
     summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
-    lines = [f"SwarmCNS FinOps Leaderboard ({len(rows)} group(s))"]
+    sum_ch = summary.get("cache_hit_pct")
+    sum_ch_str = f"{float(sum_ch):.1f}%" if isinstance(sum_ch, (int, float)) and not isinstance(sum_ch, bool) else "—"
+    lines = [f"SwarmCNS FinOps Leaderboard ({len(rows)} group(s), cache_hit={sum_ch_str})"]
     if summary.get("has_cost_telemetry") is False and (
         _nonneg_int(summary.get("total_verified_cards")) > 0 or rows
     ):
@@ -2587,6 +3552,8 @@ def format_leaderboard_text(leaderboard: dict[str, Any]) -> str:
         )
         cs_sum = row.get("cost_source_summary") if isinstance(row.get("cost_source_summary"), dict) else {}
         src_label = "No telemetry" if not row_tel else str(cs_sum.get("primary") or "unattributed")
+        ch_pct = row.get("cache_hit_pct")
+        ch_str = f"{float(ch_pct):.1f}%" if isinstance(ch_pct, (int, float)) and not isinstance(ch_pct, bool) else "—"
         extra_unpriced = ""
         if _nonneg_int(row.get("unpriced_events")) > 0:
             extra_unpriced = f" unpriced_tokens={_nonneg_int(row.get('unpriced_tokens'))}"
@@ -2597,7 +3564,7 @@ def format_leaderboard_text(leaderboard: dict[str, Any]) -> str:
             f"verified_cost={v_cost_str} "
             f"rework_cost={r_cost_str} "
             f"unattributed_cost={u_cost_str} "
-            f"tokens={row.get('total_tokens', 0)} first_pass={fp_str} source={src_label}{extra_unpriced}"
+            f"tokens={row.get('total_tokens', 0)} cache_hit={ch_str} first_pass={fp_str} source={src_label}{extra_unpriced}"
         )
     return "\n".join(lines) + "\n"
 
@@ -2808,6 +3775,8 @@ def record_explicit_usage(
     input_tokens: int = 0,
     output_tokens: int = 0,
     cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    cache_creation_tokens: int = 0,
     cost_usd: float | None = None,
     actor: str = "",
     tool: str = "",
@@ -2838,6 +3807,8 @@ def record_explicit_usage(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        cache_creation_tokens=cache_creation_tokens,
         cost_usd=cost_usd,
         actor=actor,
         tool=tool,
@@ -2867,8 +3838,13 @@ __all__ = [
     "VALID_BILLING_MODES",
     "VALID_COST_SOURCES",
     "archive_pruned_events",
+    "attribute_event_to_card",
+    "build_card_claim_window_index",
+    "build_finops_leaderboard",
     "check_pricing_staleness",
+    "compute_cache_hit_metrics",
     "compute_finops_leaderboard",
+    "discover_active_session_id",
     "estimate_event_cost",
     "evaluate_finops_attribution_gate",
     "finops_rollup_path",
@@ -2886,5 +3862,6 @@ __all__ = [
     "record_explicit_usage",
     "reprice_unpriced_records",
     "resolve_model_family",
+    "resolve_model_pricing",
     "summarize_unpriced_and_prefix_models",
 ]

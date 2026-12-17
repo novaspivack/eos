@@ -69,7 +69,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Mapping
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -1017,6 +1017,7 @@ def run_card_verification(
     model_family: str | None = None,
     holdout: bool = False,
     post_verify: bool = False,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute a real local verification command, write a hashable receipt log, and attach it to ``card.evidence:``.
 
@@ -1118,6 +1119,7 @@ def run_card_verification(
     cmd_argv_json = json.dumps(sanitized_argv, ensure_ascii=False)
     parsed_summary = _parse_verify_test_summary(stdout_txt, stderr_txt, exit_code)
     claim_epoch_val = card_claim_epoch(pre_card)
+    caller_sid = _detect_session_context(session_id)
 
     if len(stdout_txt) > _VERIFY_MAX_STREAM_CHARS:
         stdout_txt = "...[truncated head]...\n" + stdout_txt[-_VERIFY_MAX_STREAM_CHARS:]
@@ -1247,6 +1249,8 @@ def run_card_verification(
         fm_updates: dict[str, Any] = {"updated": today_et()}
         if ev_changed:
             fm_updates["evidence"] = cur_ev
+        if caller_sid and not card_now.opt("session_id"):
+            fm_updates["session_id"] = caller_sid
         if model_family and str(model_family).strip():
             raw_mf = str(model_family).strip()
             norm_mf = _eos_orch.normalize_model_family(raw_mf)
@@ -1289,7 +1293,7 @@ def run_card_verification(
         try:
             eff_actor = (agent or pre_card.opt("agent") or "").strip()
             eff_epoch = card_claim_epoch(pre_card)
-            eff_sid = (pre_card.opt("claimed_session_id") or pre_card.opt("session_id") or "").strip()
+            eff_sid = (caller_sid or pre_card.opt("claimed_session_id") or pre_card.opt("session_id") or "").strip()
             eff_tool = (pre_card.opt("writer_tool") or pre_card.opt("session_tool") or "").strip()
             eff_model = (pre_card.opt("writer_model") or "").strip()
             eff_mf = (pre_card.opt("writer_model_family") or "").strip()
@@ -5917,6 +5921,49 @@ def card_worktree_problems(epic: Epic, stored: str) -> list[str]:
     return problems
 
 
+_ANTIGRAVITY_UUID_RE = re.compile(
+    r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+)
+
+
+def _extract_antigravity_dir_session_id(env: Mapping[str, str] | None = None) -> str:
+    src = os.environ if env is None else env
+    for dir_key in ("ANTIGRAVITY_ARTIFACT_DIR", "ANTIGRAVITY_BRAIN_DIR"):
+        raw_dir = str(src.get(dir_key) or "").strip()
+        if not raw_dir:
+            continue
+        m_uuid = _ANTIGRAVITY_UUID_RE.search(raw_dir)
+        if m_uuid:
+            return m_uuid.group(1)
+        parts = Path(raw_dir).parts
+        for idx, part in enumerate(parts[:-1]):
+            if part == "brain":
+                cand = parts[idx + 1]
+                if cand and cand not in (".", "..", ".system_generated"):
+                    return cand
+    return ""
+
+
+def discover_active_session_id(env: Mapping[str, str] | None = None) -> str:
+    """Discover the active IDE / CLI conversation/session ID from ambient env vars (zero network)."""
+    src = os.environ if env is None else env
+    for key in (
+        "ANTIGRAVITY_CONVERSATION_ID",
+        "CNS_SESSION_ID",
+        "EOS_SESSION_ID",
+        "CLAUDE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
+        "CODEX_SESSION_ID",
+        "CURSOR_SESSION_ID",
+        "CURSOR_TRACE_ID",
+    ):
+        val = str(src.get(key) or "").strip()
+        if val:
+            return val
+    return _extract_antigravity_dir_session_id(src)
+
+
 def detect_agent_session() -> tuple[str | None, str | None]:
     """Auto-detect the active AI coding tool and conversation/session ID from ambient environment variables."""
     ag_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
@@ -5940,7 +5987,10 @@ def detect_agent_session() -> tuple[str | None, str | None]:
     )
     if cursor_id:
         return "cursor", cursor_id
-    cns_id = os.environ.get("CNS_SESSION_ID", "").strip()
+    ag_dir_id = _extract_antigravity_dir_session_id()
+    if ag_dir_id:
+        return "antigravity", ag_dir_id
+    cns_id = os.environ.get("CNS_SESSION_ID", "").strip() or os.environ.get("EOS_SESSION_ID", "").strip()
     if os.environ.get("TERM_PROGRAM", "").strip().lower() == "cursor":
         return "cursor", cns_id or None
     if cns_id:
@@ -5953,7 +6003,7 @@ def _detect_session_context(explicit_session_id: str | None = None) -> str:
     explicit = str(explicit_session_id or "").strip()
     if explicit:
         return explicit
-    cns_sid = os.environ.get("CNS_SESSION_ID", "").strip()
+    cns_sid = os.environ.get("CNS_SESSION_ID", "").strip() or os.environ.get("EOS_SESSION_ID", "").strip()
     if cns_sid:
         return cns_sid
     _tool, auto_sid = detect_agent_session()
@@ -7739,6 +7789,7 @@ def _maybe_record_claim_usage(
     was_already_claimed: bool,
     card_uid: str,
     actor: str,
+    session_id: str = "",
 ) -> None:
     if was_already_claimed:
         return
@@ -7748,6 +7799,7 @@ def _maybe_record_claim_usage(
             kind="claim",
             card_uid=card_uid,
             actor=actor,
+            session_id=str(session_id or "").strip(),
         )
 
 
@@ -7804,6 +7856,7 @@ def _record_lifecycle_usage_marker(
     attempt_outcome: str,
     stage: str = "",
     card_meta: dict[str, Any] | None = None,
+    session_id: str = "",
 ) -> None:
     """Best-effort FinOps lifecycle marker (skipped in synthetic non-git dirs without a ledger).
 
@@ -7818,6 +7871,14 @@ def _record_lifecycle_usage_marker(
         import cns_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
         attrib = _lifecycle_marker_attribution(card_uid, card_meta, stage)
+        meta = card_meta if isinstance(card_meta, dict) else {}
+        eff_sid = str(
+            session_id
+            or meta.get("claimed_session_id")
+            or meta.get("session_id")
+            or _detect_session_context()
+            or ""
+        ).strip()
         _eos_finops_parsers.record_explicit_usage(
             board_root,
             kind="usage",
@@ -7830,6 +7891,7 @@ def _record_lifecycle_usage_marker(
             model=attrib["model"],
             model_family=attrib["model_family"],
             stage=attrib["stage"],
+            session_id=eff_sid,
             claim_epoch=max(0, int(claim_epoch or 0)),
             attempt_outcome=attempt_outcome,
         )
@@ -9082,6 +9144,7 @@ def claim_card(
         was_already_claimed=was_already_claimed,
         card_uid=card_uid,
         actor=local_handle or clean_agent,
+        session_id=caller_sid,
     )
     _sync_auto_sentinel_best_effort(
         board_root,
@@ -9429,6 +9492,7 @@ def release_card(
                         status,
                         final_note,
                         clear_agent=True,
+                        session_id=caller_sid or card_sid or None,
                         clear_worktree=clear_worktree,
                         accept_worktree=accept_worktree,
                         completed_by=rel_agent,
@@ -9451,6 +9515,7 @@ def release_card(
                     status,
                     eff_note,
                     clear_agent=True,
+                    session_id=caller_sid or card_sid or None,
                     clear_worktree=clear_worktree,
                     accept_worktree=accept_worktree,
                 )
@@ -9535,6 +9600,7 @@ def release_card(
             attempt_outcome="verified_done",
             stage=str(card.meta.get("stage") or ""),
             card_meta=dict(card.meta),
+            session_id=caller_sid or card_sid or "",
         )
         try:
             import cns_recall as _eos_recall_rel  # noqa: PLC0415
@@ -11246,6 +11312,7 @@ def reclaim_card(
         attempt_outcome="rework_reclaim",
         stage=str(card_meta_copy.get("stage") or ""),
         card_meta=card_meta_copy,
+        session_id=caller_sid or card_sid or "",
     )
     if dest_status == "todo":
         _emit_wake_events_best_effort(
@@ -19985,6 +20052,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ver.add_argument("--model-family", dest="model_family", default=None, help="optional writer model or canonical model family recorded in the receipt")
     ver.add_argument("--holdout", action="store_true", help="enforce read-only holdout.paths integrity and record Holdout Gate: PASS in v2 receipt")
     ver.add_argument("--post-verify", dest="post_verify", action="store_true", help="explicitly mark the epic swarm phase as post_verify freeze upon passing verification")
+    ver.add_argument("--session-id", dest="session_id", default=None, help="optional session identifier recorded on card/usage")
     ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON receipt summary")
     ver.add_argument("verify_cmd", nargs="*", help="verification command after `--` (e.g. `-- pytest -q tests/test_auth.py`)")
 
@@ -20625,6 +20693,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     usg_rec.add_argument("--input-tokens", dest="input_tokens", type=int, default=0, help="non-negative integer input token count")
     usg_rec.add_argument("--output-tokens", dest="output_tokens", type=int, default=0, help="non-negative integer output token count")
     usg_rec.add_argument("--cache-read-tokens", dest="cache_read_tokens", type=int, default=0, help="non-negative integer cache-read token count")
+    usg_rec.add_argument("--cache-write-tokens", dest="cache_write_tokens", type=int, default=0, help="non-negative integer cache-write token count")
     usg_rec.add_argument("--cost-usd", dest="cost_usd", type=float, default=None, help="non-negative USD cost (estimated from pricing table if --model/--tool given)")
     usg_rec.add_argument("--acus", type=float, default=0.0, help="non-negative finite ACU count (e.g. Devin ACUs)")
     usg_rec.add_argument("--card", default="", help="optional card ID or epic/card UID")
@@ -24686,10 +24755,11 @@ def main(argv: list[str] | None = None) -> int:
                 in_tok = int(getattr(args, "input_tokens", 0) or 0)
                 out_tok = int(getattr(args, "output_tokens", 0) or 0)
                 cache_tok = int(getattr(args, "cache_read_tokens", 0) or 0)
+                cache_write_tok = int(getattr(args, "cache_write_tokens", 0) or 0)
                 raw_tok = getattr(args, "tokens", None)
                 acus_arg = float(getattr(args, "acus", 0.0) or 0.0)
-                if raw_tok is None and in_tok == 0 and out_tok == 0 and cache_tok == 0 and acus_arg <= 0.0:
-                    raise CnsError("--tokens, --input-tokens/--output-tokens/--cache-read-tokens, or --acus is required")
+                if raw_tok is None and in_tok == 0 and out_tok == 0 and cache_tok == 0 and cache_write_tok == 0 and acus_arg <= 0.0:
+                    raise CnsError("--tokens, --input-tokens/--output-tokens/--cache-read-tokens/--cache-write-tokens, or --acus is required")
                 tool_arg = str(getattr(args, "tool", "") or "").strip()
                 model_arg = str(getattr(args, "model", "") or "").strip()
                 cost_arg = getattr(args, "cost_usd", None)
@@ -24704,6 +24774,7 @@ def main(argv: list[str] | None = None) -> int:
                         input_tokens=in_tok,
                         output_tokens=out_tok,
                         cache_read_tokens=cache_tok,
+                        cache_write_tokens=cache_write_tok,
                         cost_usd=eff_cost,
                         actor=actor_name,
                         tool=tool_arg,
@@ -28505,6 +28576,7 @@ def main(argv: list[str] | None = None) -> int:
                 model_family=getattr(args, "model_family", None),
                 holdout=bool(getattr(args, "holdout", False)),
                 post_verify=bool(getattr(args, "post_verify", False)),
+                session_id=getattr(args, "session_id", None),
             )
             unread_dirs = _get_unread_coordinator_directives(shared_epic)
             if args.as_json:

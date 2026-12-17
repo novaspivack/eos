@@ -78,6 +78,8 @@ SUPPORTED_INGEST_TOOLS: tuple[str, ...] = ("claude", "codex", "antigravity", "op
 DEFERRED_INGEST_TOOLS: tuple[str, ...] = ()
 EXPLICIT_ONLY_TOOLS: tuple[str, ...] = ("devin",)
 
+discover_active_session_id = cns_finops.discover_active_session_id
+
 DEFAULT_MAX_FILE_BYTES: int = 16 * 1024 * 1024
 DEFAULT_MAX_LINES_PER_FILE: int = 50_000
 DEFAULT_MAX_FILES_PER_TOOL: int = 2000
@@ -1608,6 +1610,40 @@ def _claude_or_codex_file_in_scope(
     return True
 
 
+def _extract_antigravity_model(obj: dict[str, Any]) -> str:
+    """Extract an Antigravity model ID from allowlisted metadata fields without reading prompt/reply text."""
+    for key in ("model", "model_id", "modelId", "model_name", "modelName"):
+        val = str(obj.get(key) or "").strip()
+        if val and val.lower() != "unknown":
+            return val
+    for sub_key in ("metadata", "response", "payload"):
+        sub = obj.get(sub_key)
+        if isinstance(sub, dict):
+            for key in ("model", "model_id", "modelId", "model_name", "modelName"):
+                val = str(sub.get(key) or "").strip()
+                if val and val.lower() != "unknown":
+                    return val
+    return ""
+
+
+def _peek_antigravity_model_context(real_path: Path) -> str:
+    """Best-effort read of the first 32 lines of an Antigravity transcript for ``model``."""
+    if not real_path.is_file():
+        return ""
+    head = _iter_bounded_jsonl_lines(
+        real_path,
+        tool="antigravity",
+        offset=0,
+        max_file_bytes=64 * 1024,
+        max_lines_per_file=32,
+    )
+    for rec in head["records"]:
+        cand = _extract_antigravity_model(rec["obj"])
+        if cand:
+            return cand
+    return ""
+
+
 def parse_antigravity_transcript_jsonl(
     path: Path | str,
     offset: int = 0,
@@ -1638,11 +1674,15 @@ def parse_antigravity_transcript_jsonl(
     real_path_str = read_res["path"]
     conv_id = _antigravity_conversation_id(real_path_str) or str(initial_session_id or "").strip()
     ctx_model = str(initial_model or "").strip()
+    if ctx_model.lower() == "unknown":
+        ctx_model = ""
+    if offset > 0 and not ctx_model and real_path_str:
+        ctx_model = _peek_antigravity_model_context(Path(real_path_str))
 
     for rec in read_res["records"]:
         obj: dict[str, Any] = rec["obj"]
         line_no: int = rec["line_number"]
-        model = str(obj.get("model") or "").strip()
+        model = _extract_antigravity_model(obj)
         if model:
             ctx_model = model
         if str(obj.get("source") or "").strip().upper() != "MODEL":
@@ -1717,125 +1757,30 @@ def parse_antigravity_transcript_jsonl(
 
 
 def _build_session_attribution_index(repo_root: Path) -> dict[str, Any]:
-    """Build deterministic ``session_id -> metadata`` index from presence + card YAML."""
-    card_index = cns_finops._collect_repo_cards(repo_root)
-    cards_by_uid: dict[str, dict[str, Any]] = card_index["cards_by_uid"]
-    alias_to_uid: dict[str, str] = card_index["alias_to_uid"]
-    policy = card_index["policy"]
-    configured_streams = cns_privacy._load_all_configured_streams(repo_root)
-    epic_dirs = cns_privacy._discover_epic_dirs_for_privacy(repo_root, configured_streams, policy)
-    if any((repo_root / m / "EPIC.md").is_file() and (repo_root / m / "work").is_dir() for m in ("_cns", "_eos")):
-        res_root = repo_root.resolve()
-        if res_root not in epic_dirs:
-            epic_dirs.append(res_root)
-
-    sid_to_uids: dict[str, set[str]] = {}
-    sid_to_actors: dict[str, set[str]] = {}
-    uid_meta: dict[str, dict[str, Any]] = {}
-
-    def _add_hit(sid: str, raw_card: str, raw_epic: str = "", actor: str = "", claim_epoch: int = 0) -> None:
-        clean_sid = str(sid or "").strip()
-        if not clean_sid:
-            return
-        clean_card = str(raw_card or "").strip()
-        clean_epic = str(raw_epic or "").strip()
-        resolved_uid = ""
-        if clean_card:
-            if "/" in clean_card:
-                resolved_uid = alias_to_uid.get(clean_card, clean_card)
-            elif clean_epic:
-                cand = f"{clean_epic}/{clean_card}"
-                resolved_uid = alias_to_uid.get(cand, cand)
-            else:
-                resolved_uid = alias_to_uid.get(clean_card, "")
-        if not resolved_uid:
-            return
-        sid_to_uids.setdefault(clean_sid, set()).add(resolved_uid)
-        if actor:
-            sid_to_actors.setdefault(clean_sid, set()).add(actor)
-        if claim_epoch > 0 and resolved_uid in uid_meta and not uid_meta[resolved_uid].get("claim_epoch"):
-            uid_meta[resolved_uid]["claim_epoch"] = claim_epoch
-
-    for ep_dir in epic_dirs:
-        work_dir = ep_dir / "_cns" / "work" if (ep_dir / "_cns").is_dir() else ep_dir / "_eos" / "work"
-        if not work_dir.is_dir():
-            continue
-        epic_dir_id = ep_dir.name
-        for md_path in sorted(work_dir.glob("*.md")):
-            if md_path.is_symlink():
-                continue
-            fm, _body = cns_privacy._split_card_front_matter(md_path)
-            card_id = str(fm.get("id") or md_path.stem).strip()
-            uid = f"{epic_dir_id}/{card_id}"
-            card_rec = cards_by_uid.get(uid) or {}
-            stage = str(card_rec.get("stage") or fm.get("stage") or "").strip().upper() or cns_finops._infer_stage_from_card_id(card_id)
-            actor = str(fm.get("agent") or "").strip()
-            claim_epoch = cns_finops._nonneg_int(fm.get("claim_epoch"))
-            uid_meta[uid] = {
-                "stage": stage,
-                "actor": actor,
-                "claim_epoch": claim_epoch,
-            }
-            for key in ("session_id", "claimed_session_id"):
-                val = str(fm.get(key) or "").strip()
-                if val:
-                    _add_hit(val, uid, actor=actor, claim_epoch=claim_epoch)
-
-    try:
-        presence_rows = cns_board.list_presence(repo_root, include_inactive=True)
-    except Exception:  # noqa: BLE001
-        presence_rows = []
-
-    for prow in presence_rows:
-        if not isinstance(prow, dict):
-            continue
-        p_sid = str(prow.get("session_id") or "").strip()
-        p_card = str(prow.get("card") or prow.get("last_card") or "").strip()
-        p_epic = str(prow.get("epic") or "").strip()
-        p_agent = str(prow.get("agent") or "").strip()
-        if p_sid and p_card:
-            _add_hit(p_sid, p_card, p_epic, actor=p_agent)
-
-    return {
-        "sid_to_uids": sid_to_uids,
-        "sid_to_actors": sid_to_actors,
-        "uid_meta": uid_meta,
-    }
+    """Build deterministic ``session_id`` + claim-window attribution index from cards, presence & ledger."""
+    return cns_finops.build_card_claim_window_index(repo_root)
 
 
 def _resolve_session_attribution(
     session_id: str,
     attr_index: dict[str, Any],
+    *,
+    ts_epoch: float | None = None,
+    tool: str = "",
+    actor: str = "",
+    now_epoch: float | None = None,
 ) -> tuple[str, str, str, int, dict[str, Any] | None]:
     """Return ``(card_uid, stage, actor, claim_epoch, ambiguity_warning)``."""
-    clean_sid = str(session_id or "").strip()
-    if not clean_sid:
-        return "", "", "", 0, None
-
-    matched_uids = sorted(attr_index["sid_to_uids"].get(clean_sid) or set())
-    actors = sorted(attr_index["sid_to_actors"].get(clean_sid) or set())
-    actor = actors[0] if len(actors) == 1 else ""
-
-    if len(matched_uids) == 1:
-        uid = matched_uids[0]
-        meta = attr_index["uid_meta"].get(uid) or {}
-        stage = str(meta.get("stage") or cns_finops._infer_stage_from_card_id(uid))
-        eff_actor = actor or str(meta.get("actor") or "")
-        claim_epoch = cns_finops._nonneg_int(meta.get("claim_epoch"))
-        return uid, stage, eff_actor, claim_epoch, None
-
-    if len(matched_uids) > 1:
-        warn = _make_warning(
-            tool="attribution",
-            code="ambiguous_session_attribution",
-            message=(
-                f"Session {clean_sid!r} matched {len(matched_uids)} cards ({', '.join(matched_uids)}); "
-                "bucketed as unattributed (card_uid='') without guessing."
-            ),
-        )
-        return "", "", actor, 0, warn
-
-    return "", "", actor, 0, None
+    return cns_finops.attribute_event_to_card(
+        {
+            "session_id": str(session_id or "").strip(),
+            "ts_epoch": ts_epoch,
+            "tool": tool,
+            "actor": actor,
+        },
+        attr_index,
+        now_epoch=now_epoch,
+    )
 
 
 def _normalize_tools_arg(tools: Sequence[str] | str) -> list[str]:
@@ -2625,9 +2570,11 @@ def _record_otlp_events_to_ledger(
     if not projected_events:
         return 0
     pricing_table = cns_finops.load_pricing_table(repo_root)
+    attr_index = _build_session_attribution_index(repo_root)
     ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
     recorded = 0
     pending_batch: list[dict[str, Any]] = []
+    cw_extras: list[tuple[dict[str, Any], int]] = []
     for ev in projected_events:
         eff_tool = str(ev.get("tool_name") or ev.get("tool") or "antigravity").strip()
         eff_model = str(ev.get("model") or "").strip()
@@ -2654,34 +2601,49 @@ def _record_otlp_events_to_ledger(
         eff_ts = float(ev_ts) if ev_ts is not None else ref_epoch
         wall_s = round(cns_finops._nonneg_float(ev.get("duration_ms")) / 1000.0, 6)
         fp = str(ev.get("source_fingerprint") or "").strip()
-        pending_batch.append(
-            {
-                "kind": "usage",
-                "card_uid": "",
-                "tokens": total_tok,
-                "cost_usd": float(est["cost_usd"]),
-                "actor": "",
-                "now_epoch": eff_ts,
-                "tool": eff_tool,
-                "model": eff_model,
-                "model_family": cns_finops._normalize_model_family(eff_model or eff_tool),
-                "runner": runner,
-                "wall_seconds": wall_s,
-                "input_tokens": in_tok,
-                "output_tokens": out_tok,
-                "cache_read_tokens": cr_tok,
-                "cost_source": str(est["cost_source"]),
-                "stage": "",
-                "session_id": str(ev.get("session_id") or ""),
-                "claim_epoch": 0,
-                "attempt_outcome": "active",
-                "source_fingerprint": fp,
-                "acus": acus_val,
-            }
+        ev_sid = str(ev.get("session_id") or "")
+        card_uid, stage, actor, claim_epoch, _amb_warn = _resolve_session_attribution(
+            ev_sid,
+            attr_index,
+            ts_epoch=eff_ts,
+            tool=eff_tool,
+            now_epoch=ref_epoch,
         )
+        ev_cost_raw = est.get("cost_usd")
+        ev_cost = float(ev_cost_raw) if ev_cost_raw is not None else None
+        ev_unpriced = bool(est.get("unpriced")) or (ev_cost is None)
+        spec = {
+            "kind": "usage",
+            "card_uid": card_uid,
+            "tokens": total_tok,
+            "cost_usd": ev_cost,
+            "unpriced": ev_unpriced,
+            "actor": actor,
+            "now_epoch": eff_ts,
+            "tool": eff_tool,
+            "model": eff_model,
+            "model_family": cns_finops._normalize_model_family(eff_model or eff_tool),
+            "runner": runner,
+            "wall_seconds": wall_s,
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "cache_read_tokens": cr_tok,
+            "cost_source": str(est["cost_source"]),
+            "stage": stage,
+            "session_id": ev_sid,
+            "claim_epoch": claim_epoch,
+            "attempt_outcome": "active",
+            "source_fingerprint": fp,
+            "acus": acus_val,
+        }
+        pending_batch.append(spec)
+        if cw_tok > 0:
+            cw_extras.append((spec, cw_tok))
         recorded += 1
     if pending_batch:
-        cns_device.record_usage_events_batch(repo_root, pending_batch)
+        inserted = cns_device.record_usage_events_batch(repo_root, pending_batch)
+        if cw_extras and inserted:
+            _attach_cache_write_tokens_to_storage(repo_root, inserted, cw_extras)
     return recorded
 
 
@@ -3827,20 +3789,26 @@ def ingest_opencode_sqlite(
         attr_index = _build_session_attribution_index(root)
         ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
         oc_batch: list[dict[str, Any]] = []
+        oc_cw_extras: list[tuple[dict[str, Any], int]] = []
         for ev in events:
             fp = str(ev["source_fingerprint"])
             if fp in known_fps:
                 skipped_duplicates += 1
                 continue
+            ev_ts = ev["ts_epoch"] if ev["ts_epoch"] is not None else ref_epoch
             card_uid, stage, actor, claim_epoch, amb_warn = _resolve_session_attribution(
                 ev.get("_raw_session_id") or "",
                 attr_index,
+                ts_epoch=float(ev_ts),
+                tool="opencode",
+                now_epoch=ref_epoch,
             )
             if amb_warn is not None:
                 warnings.append(amb_warn)
             if ev["explicit_cost_usd"] is not None:
-                ev_cost = float(ev["explicit_cost_usd"])
+                ev_cost: float | None = float(ev["explicit_cost_usd"])
                 ev_cost_source = "explicit"
+                ev_unpriced = False
             else:
                 est = cns_finops.estimate_event_cost(
                     root,
@@ -3854,37 +3822,43 @@ def ingest_opencode_sqlite(
                     pricing_table=pricing_table,
                     now_epoch=ref_epoch,
                 )
-                ev_cost = float(est["cost_usd"])
+                ev_cost_raw = est.get("cost_usd")
+                ev_cost = float(ev_cost_raw) if ev_cost_raw is not None else None
+                ev_unpriced = bool(est.get("unpriced")) or (ev_cost is None)
                 ev_cost_source = str(est["cost_source"])
-            ev_ts = ev["ts_epoch"] if ev["ts_epoch"] is not None else ref_epoch
-            oc_batch.append(
-                {
-                    "kind": "usage",
-                    "card_uid": card_uid,
-                    "tokens": ev["tokens"],
-                    "cost_usd": ev_cost,
-                    "actor": actor,
-                    "now_epoch": float(ev_ts),
-                    "tool": "opencode",
-                    "model": ev["model"],
-                    "model_family": ev["model_family"],
-                    "runner": "opencode-sqlite-ro",
-                    "wall_seconds": ev["wall_seconds"],
-                    "input_tokens": ev["input_tokens"],
-                    "output_tokens": ev["output_tokens"],
-                    "cache_read_tokens": ev["cache_read_tokens"],
-                    "cost_source": ev_cost_source,
-                    "stage": stage,
-                    "session_id": ev["session_id"],
-                    "claim_epoch": claim_epoch,
-                    "attempt_outcome": "active",
-                    "source_fingerprint": fp,
-                }
-            )
+            spec = {
+                "kind": "usage",
+                "card_uid": card_uid,
+                "tokens": ev["tokens"],
+                "cost_usd": ev_cost,
+                "unpriced": ev_unpriced,
+                "actor": actor,
+                "now_epoch": float(ev_ts),
+                "tool": "opencode",
+                "model": ev["model"],
+                "model_family": ev["model_family"],
+                "runner": "opencode-sqlite-ro",
+                "wall_seconds": ev["wall_seconds"],
+                "input_tokens": ev["input_tokens"],
+                "output_tokens": ev["output_tokens"],
+                "cache_read_tokens": ev["cache_read_tokens"],
+                "cost_source": ev_cost_source,
+                "stage": stage,
+                "session_id": ev["session_id"],
+                "claim_epoch": claim_epoch,
+                "attempt_outcome": "active",
+                "source_fingerprint": fp,
+            }
+            oc_batch.append(spec)
+            cw_val = cns_finops._nonneg_int(ev.get("cache_write_tokens"))
+            if cw_val > 0:
+                oc_cw_extras.append((spec, cw_val))
             known_fps.add(fp)
             ingested_events += 1
         if oc_batch:
-            cns_device.record_usage_events_batch(root, oc_batch, now_epoch=now_epoch)
+            inserted_oc = cns_device.record_usage_events_batch(root, oc_batch, now_epoch=now_epoch)
+            if oc_cw_extras and inserted_oc:
+                _attach_cache_write_tokens_to_storage(root, inserted_oc, oc_cw_extras)
     else:
         ingested_events = len(events)
 
@@ -3915,6 +3889,147 @@ def ingest_opencode_sqlite(
         "parse_warnings": warnings,
         "warnings": warnings,
     }
+
+
+def _attach_cache_write_tokens_to_storage(
+    repo_root: Path,
+    inserted_events: Sequence[dict[str, Any]],
+    cw_extras: Sequence[tuple[dict[str, Any], int]],
+) -> None:
+    """Persist ``cache_write_tokens`` & ``cache_denom_tokens`` for newly inserted events when ``cw > 0``."""
+    if not inserted_events or not cw_extras:
+        return
+
+    fp_to_cw: dict[str, int] = {}
+    fallback_items: list[tuple[dict[str, Any], int]] = []
+    for spec, cw in cw_extras:
+        clean_cw = cns_finops._nonneg_int(cw)
+        if clean_cw <= 0:
+            continue
+        fp = str(spec.get("source_fingerprint") or "").strip()
+        if fp:
+            fp_to_cw[fp] = clean_cw
+        else:
+            fallback_items.append((spec, clean_cw))
+    if not fp_to_cw and not fallback_items:
+        return
+
+    inserted_fps = {
+        str(ev.get("source_fingerprint") or "").strip()
+        for ev in inserted_events
+        if str(ev.get("source_fingerprint") or "").strip()
+    }
+    remaining_fps = {fp: cw for fp, cw in fp_to_cw.items() if fp in inserted_fps}
+    remaining_fallback = list(fallback_items)
+
+    with cns_device._usage_ledger_lock(repo_root):
+        ledger = cns_device.load_usage_ledger(repo_root)
+        events = ledger.get("events") or []
+        changed = False
+        for ev in reversed(events):
+            if not isinstance(ev, dict):
+                continue
+            ev_fp = str(ev.get("source_fingerprint") or "").strip()
+            cw_val: int | None = None
+            if ev_fp and ev_fp in remaining_fps:
+                cw_val = remaining_fps.pop(ev_fp)
+            elif not ev_fp and remaining_fallback:
+                for idx, (spec, cand_cw) in enumerate(remaining_fallback):
+                    if (
+                        ev.get("ts_epoch") == spec.get("now_epoch", ev.get("ts_epoch"))
+                        and str(ev.get("card_uid") or "") == str(spec.get("card_uid") or "")
+                        and str(ev.get("tool") or "") == str(spec.get("tool") or "")
+                        and str(ev.get("model") or "") == str(spec.get("model") or "")
+                        and str(ev.get("session_id") or "") == str(spec.get("session_id") or "")
+                    ):
+                        cw_val = cand_cw
+                        remaining_fallback.pop(idx)
+                        break
+            if cw_val is not None and cw_val > 0:
+                ev["cache_write_tokens"] = cw_val
+                ev["cache_denom_tokens"] = cns_finops.compute_cache_hit_metrics(
+                    str(ev.get("tool") or ""),
+                    cns_finops._nonneg_int(ev.get("input_tokens")),
+                    cns_finops._nonneg_int(ev.get("cache_read_tokens")),
+                    cw_val,
+                )["cache_denom_tokens"]
+                changed = True
+        if changed:
+            cns_device._write_ledger_atomically(cns_device.usage_ledger_path(repo_root), ledger)
+
+    # Also update finops_rollup.json if any newly inserted events with cw > 0 were pruned (>7d) immediately
+    if remaining_fps or remaining_fallback:
+        pruned_targets: list[tuple[dict[str, Any], int]] = []
+        for ev in inserted_events:
+            ev_fp = str(ev.get("source_fingerprint") or "").strip()
+            if ev_fp and ev_fp in remaining_fps:
+                pruned_targets.append((ev, remaining_fps.pop(ev_fp)))
+            elif not ev_fp and remaining_fallback:
+                for idx, (spec, cand_cw) in enumerate(remaining_fallback):
+                    if (
+                        str(ev.get("card_uid") or "") == str(spec.get("card_uid") or "")
+                        and str(ev.get("tool") or "") == str(spec.get("tool") or "")
+                        and str(ev.get("model") or "") == str(spec.get("model") or "")
+                        and str(ev.get("session_id") or "") == str(spec.get("session_id") or "")
+                    ):
+                        pruned_targets.append((ev, cand_cw))
+                        remaining_fallback.pop(idx)
+                        break
+        if pruned_targets and cns_finops.finops_rollup_path(repo_root).is_file():
+            with cns_finops._finops_rollup_lock(repo_root):
+                rollup = cns_finops.load_finops_rollup(repo_root)
+                buckets = rollup.get("buckets") or {}
+                archived_ids = set(rollup.get("archived_event_ids") or [])
+                r_changed = False
+                for ev, cw_val in pruned_targets:
+                    ev_fp = str(ev.get("source_fingerprint") or "").strip()
+                    if ev_fp and f"fp:{ev_fp}" not in archived_ids:
+                        continue
+                    b_key, _meta = cns_finops._bucket_key_for_event(ev)
+                    bucket = buckets.get(b_key)
+                    if not isinstance(bucket, dict):
+                        continue
+                    base_denom = cns_finops.compute_cache_hit_metrics(
+                        str(ev.get("tool") or ""),
+                        cns_finops._nonneg_int(ev.get("input_tokens")),
+                        cns_finops._nonneg_int(ev.get("cache_read_tokens")),
+                        0,
+                    )["cache_denom_tokens"]
+                    with_cw_denom = cns_finops.compute_cache_hit_metrics(
+                        str(ev.get("tool") or ""),
+                        cns_finops._nonneg_int(ev.get("input_tokens")),
+                        cns_finops._nonneg_int(ev.get("cache_read_tokens")),
+                        cw_val,
+                    )["cache_denom_tokens"]
+                    delta_denom = max(0, with_cw_denom - base_denom)
+                    bucket["cache_write_tokens"] = cns_finops._nonneg_int(bucket.get("cache_write_tokens")) + cw_val
+                    prev_denom = (
+                        cns_finops._nonneg_int(bucket.get("cache_denom_tokens"))
+                        if bucket.get("cache_denom_tokens") is not None
+                        else cns_finops.compute_cache_hit_metrics(
+                            str(bucket.get("tool") or ""),
+                            cns_finops._nonneg_int(bucket.get("input_tokens")),
+                            cns_finops._nonneg_int(bucket.get("cache_read_tokens")),
+                            0,
+                        )["cache_denom_tokens"]
+                    )
+                    bucket["cache_denom_tokens"] = prev_denom + delta_denom
+                    r_changed = True
+                if r_changed:
+                    rollup["updated_at"] = cns_finops._utc_iso()
+                    rollup["summary"] = {
+                        "total_tokens": sum(cns_finops._nonneg_int(b.get("tokens")) for b in buckets.values()),
+                        "cache_read_tokens": sum(cns_finops._nonneg_int(b.get("cache_read_tokens")) for b in buckets.values()),
+                        "cache_write_tokens": sum(cns_finops._nonneg_int(b.get("cache_write_tokens")) for b in buckets.values()),
+                        "cache_denom_tokens": sum(cns_finops._nonneg_int(b.get("cache_denom_tokens")) for b in buckets.values()),
+                        "total_cost_usd": round(sum(cns_finops._nonneg_float(b.get("cost_usd")) for b in buckets.values()), 6),
+                        "total_wall_seconds": round(sum(cns_finops._nonneg_float(b.get("wall_seconds")) for b in buckets.values()), 6),
+                        "total_acus": round(sum(cns_finops._nonneg_float(b.get("acus")) for b in buckets.values()), 6),
+                        "total_events": sum(cns_finops._nonneg_int(b.get("event_count")) for b in buckets.values()),
+                        "unpriced_events": sum(cns_finops._nonneg_int(b.get("unpriced_events")) for b in buckets.values()),
+                        "unpriced_tokens": sum(cns_finops._nonneg_int(b.get("unpriced_tokens")) for b in buckets.values()),
+                    }
+                    cns_finops._write_json_0600(cns_finops.finops_rollup_path(repo_root), rollup)
 
 
 def _attach_acus_to_ledger_event(
@@ -4020,6 +4135,7 @@ def ingest_local_sessions(
         known_fps = _known_fingerprints(root)
         state_dirty = False
         pending_ledger_events: list[dict[str, Any]] = []
+        pending_cw_extras: list[tuple[dict[str, Any], int]] = []
 
         for tool_name in requested_tools:
             if tool_name in DEFERRED_INGEST_TOOLS:
@@ -4154,32 +4270,51 @@ def ingest_local_sessions(
                         ev_unpriced = bool(est.get("unpriced")) or (ev_cost is None)
                         ev_tokens = cns_finops._nonneg_int(ev.get("tokens"))
                         ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
+                        card_uid, stage, actor, claim_epoch, amb_warn = _resolve_session_attribution(
+                            ev.get("_raw_session_id") or ev.get("session_id") or "",
+                            attr_index,
+                            ts_epoch=float(ev_ts),
+                            tool="opencode",
+                            now_epoch=ref_epoch,
+                        )
+                        if amb_warn is not None:
+                            sid_tok = str(ev.get("_raw_session_id") or ev.get("session_id") or "")
+                            if sid_tok not in seen_ambiguity_sids:
+                                seen_ambiguity_sids.add(sid_tok)
+                                warnings.append(amb_warn)
+                                tool_stats["warnings"] += 1
                         if not dry_run:
-                            pending_ledger_events.append(
-                                {
-                                    "kind": "usage",
-                                    "card_uid": "",
-                                    "tokens": ev_tokens,
-                                    "cost_usd": ev_cost,
-                                    "unpriced": ev_unpriced,
-                                    "actor": "",
-                                    "now_epoch": float(ev_ts),
-                                    "tool": "opencode",
-                                    "model": str(ev.get("model") or ""),
-                                    "model_family": str(ev.get("model_family") or ""),
-                                    "runner": "opencode-sqlite-ro",
-                                    "wall_seconds": cns_finops._nonneg_float(ev.get("wall_seconds")),
-                                    "input_tokens": cns_finops._nonneg_int(ev.get("input_tokens")),
-                                    "output_tokens": cns_finops._nonneg_int(ev.get("output_tokens")),
-                                    "cache_read_tokens": cns_finops._nonneg_int(ev.get("cache_read_tokens")),
-                                    "cost_source": str(est["cost_source"]),
-                                    "stage": "",
-                                    "session_id": str(ev.get("session_id") or ""),
-                                    "claim_epoch": 0,
-                                    "attempt_outcome": "active",
-                                    "source_fingerprint": fp,
-                                }
+                            oc_spec = {
+                                "kind": "usage",
+                                "card_uid": card_uid,
+                                "tokens": ev_tokens,
+                                "cost_usd": ev_cost,
+                                "unpriced": ev_unpriced,
+                                "actor": actor,
+                                "now_epoch": float(ev_ts),
+                                "tool": "opencode",
+                                "model": str(ev.get("model") or ""),
+                                "model_family": str(ev.get("model_family") or ""),
+                                "runner": "opencode-sqlite-ro",
+                                "wall_seconds": cns_finops._nonneg_float(ev.get("wall_seconds")),
+                                "input_tokens": cns_finops._nonneg_int(ev.get("input_tokens")),
+                                "output_tokens": cns_finops._nonneg_int(ev.get("output_tokens")),
+                                "cache_read_tokens": cns_finops._nonneg_int(ev.get("cache_read_tokens")),
+                                "cost_source": str(est["cost_source"]),
+                                "stage": stage,
+                                "session_id": str(ev.get("session_id") or ""),
+                                "claim_epoch": claim_epoch,
+                                "attempt_outcome": "active",
+                                "source_fingerprint": fp,
+                            }
+                            pending_ledger_events.append(oc_spec)
+                            cw_oc = cns_finops._nonneg_int(
+                                ev.get("cache_write_tokens")
+                                if ev.get("cache_write_tokens") is not None
+                                else ev.get("cache_creation_tokens")
                             )
+                            if cw_oc > 0:
+                                pending_cw_extras.append((oc_spec, cw_oc))
                         if fp:
                             known_fps.add(fp)
                         ingested_events += 1
@@ -4331,9 +4466,13 @@ def ingest_local_sessions(
                         tool_stats["skipped_duplicates"] += 1
                         continue
 
+                    ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
                     card_uid, stage, actor, claim_epoch, amb_warn = _resolve_session_attribution(
                         ev.get("session_id") or "",
                         attr_index,
+                        ts_epoch=float(ev_ts),
+                        tool=tool_name,
+                        now_epoch=ref_epoch,
                     )
                     if amb_warn is not None:
                         sid_tok = str(ev.get("session_id") or "")
@@ -4342,6 +4481,11 @@ def ingest_local_sessions(
                             warnings.append(amb_warn)
                             tool_stats["warnings"] += 1
 
+                    ev_cw_tok = cns_finops._nonneg_int(
+                        ev.get("cache_creation_tokens")
+                        if ev.get("cache_creation_tokens") is not None
+                        else ev.get("cache_write_tokens")
+                    )
                     est = cns_finops.estimate_event_cost(
                         root,
                         model=str(ev.get("model") or ""),
@@ -4349,7 +4493,7 @@ def ingest_local_sessions(
                         input_tokens=cns_finops._nonneg_int(ev.get("input_tokens")),
                         output_tokens=cns_finops._nonneg_int(ev.get("output_tokens")),
                         cache_read_tokens=cns_finops._nonneg_int(ev.get("cache_read_tokens")),
-                        cache_creation_tokens=cns_finops._nonneg_int(ev.get("cache_creation_tokens")),
+                        cache_creation_tokens=ev_cw_tok,
                         total_tokens=cns_finops._nonneg_int(ev.get("tokens")),
                         pricing_table=pricing_table,
                         now_epoch=ref_epoch,
@@ -4363,34 +4507,34 @@ def ingest_local_sessions(
                     ev_cost = float(ev_cost_raw) if ev_cost_raw is not None else None
                     ev_unpriced = bool(est.get("unpriced")) or (ev_cost is None)
                     ev_tokens = cns_finops._nonneg_int(ev.get("tokens"))
-                    ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
 
                     if not dry_run:
-                        pending_ledger_events.append(
-                            {
-                                "kind": "usage",
-                                "card_uid": card_uid,
-                                "tokens": ev_tokens,
-                                "cost_usd": ev_cost,
-                                "unpriced": ev_unpriced,
-                                "actor": actor,
-                                "now_epoch": float(ev_ts),
-                                "tool": tool_name,
-                                "model": str(ev.get("model") or ""),
-                                "model_family": str(ev.get("model_family") or ""),
-                                "runner": "local-session-log",
-                                "wall_seconds": 0.0,
-                                "input_tokens": cns_finops._nonneg_int(ev.get("input_tokens")),
-                                "output_tokens": cns_finops._nonneg_int(ev.get("output_tokens")),
-                                "cache_read_tokens": cns_finops._nonneg_int(ev.get("cache_read_tokens")),
-                                "cost_source": str(est["cost_source"]),
-                                "stage": stage,
-                                "session_id": str(ev.get("session_id") or ""),
-                                "claim_epoch": claim_epoch,
-                                "attempt_outcome": "active",
-                                "source_fingerprint": fp,
-                            }
-                        )
+                        ev_spec = {
+                            "kind": "usage",
+                            "card_uid": card_uid,
+                            "tokens": ev_tokens,
+                            "cost_usd": ev_cost,
+                            "unpriced": ev_unpriced,
+                            "actor": actor,
+                            "now_epoch": float(ev_ts),
+                            "tool": tool_name,
+                            "model": str(ev.get("model") or ""),
+                            "model_family": str(ev.get("model_family") or ""),
+                            "runner": "local-session-log",
+                            "wall_seconds": 0.0,
+                            "input_tokens": cns_finops._nonneg_int(ev.get("input_tokens")),
+                            "output_tokens": cns_finops._nonneg_int(ev.get("output_tokens")),
+                            "cache_read_tokens": cns_finops._nonneg_int(ev.get("cache_read_tokens")),
+                            "cost_source": str(est["cost_source"]),
+                            "stage": stage,
+                            "session_id": str(ev.get("session_id") or ""),
+                            "claim_epoch": claim_epoch,
+                            "attempt_outcome": "active",
+                            "source_fingerprint": fp,
+                        }
+                        pending_ledger_events.append(ev_spec)
+                        if ev_cw_tok > 0:
+                            pending_cw_extras.append((ev_spec, ev_cw_tok))
                     if fp:
                         known_fps.add(fp)
                         prev_hash_set.add(fp)
@@ -4424,7 +4568,9 @@ def ingest_local_sessions(
             by_tool[tool_name] = tool_stats
 
         if not dry_run and pending_ledger_events:
-            cns_device.record_usage_events_batch(root, pending_ledger_events, now_epoch=now_epoch)
+            inserted_batch = cns_device.record_usage_events_batch(root, pending_ledger_events, now_epoch=now_epoch)
+            if pending_cw_extras and inserted_batch:
+                _attach_cache_write_tokens_to_storage(root, inserted_batch, pending_cw_extras)
 
         if not dry_run and (state_dirty or not ingest_state_path(root).is_file()):
             _save_ingest_state(root, {"version": 1, "files": state_files})
@@ -4460,6 +4606,8 @@ def record_explicit_usage(
     input_tokens: int = 0,
     output_tokens: int = 0,
     cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    cache_creation_tokens: int = 0,
     cost_usd: float | None = None,
     actor: str = "",
     tool: str = "",
@@ -4485,9 +4633,13 @@ def record_explicit_usage(
     clean_in = cns_device._validate_nonneg_int_arg(input_tokens, "input_tokens")
     clean_out = cns_device._validate_nonneg_int_arg(output_tokens, "output_tokens")
     clean_cr = cns_device._validate_nonneg_int_arg(cache_read_tokens, "cache_read_tokens")
+    clean_cw = cns_device._validate_nonneg_int_arg(
+        cache_write_tokens if cache_write_tokens else cache_creation_tokens,
+        "cache_write_tokens",
+    )
     clean_acus = cns_device._validate_nonneg_float_arg(acus, "acus")
     if tokens is None:
-        eff_tokens = clean_in + clean_out + clean_cr
+        eff_tokens = clean_in + clean_out + clean_cr + clean_cw
     else:
         eff_tokens = cns_device._validate_nonneg_int_arg(tokens, "tokens")
 
@@ -4526,6 +4678,7 @@ def record_explicit_usage(
             input_tokens=clean_in,
             output_tokens=clean_out,
             cache_read_tokens=clean_cr,
+            cache_creation_tokens=clean_cw,
             total_tokens=eff_tokens,
             acus=clean_acus,
             now_epoch=now_epoch,
@@ -4564,6 +4717,26 @@ def record_explicit_usage(
         _attach_acus_to_ledger_event(root, event, clean_acus)
     else:
         event["acus"] = 0.0
+    if clean_cw > 0:
+        _attach_cache_write_tokens_to_storage(
+            root,
+            [event],
+            [({
+                "source_fingerprint": source_fingerprint,
+                "now_epoch": event.get("ts_epoch"),
+                "card_uid": str(card_uid or "").strip(),
+                "tool": clean_tool,
+                "model": clean_model,
+                "session_id": str(session_id or "").strip(),
+            }, clean_cw)],
+        )
+        event["cache_write_tokens"] = clean_cw
+        event["cache_denom_tokens"] = cns_finops.compute_cache_hit_metrics(
+            clean_tool,
+            clean_in,
+            clean_cr,
+            clean_cw,
+        )["cache_denom_tokens"]
     return {
         "event": event,
         "cost_source": eff_cost_source,
