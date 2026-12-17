@@ -34,6 +34,7 @@ if _SCRIPTS_DIR not in sys.path:
 
 from cns_version import CNS_VERSION  # noqa: E402
 from cns_trust import CORE_REQUIRED_EOS_FILES, PRESERVED_UNHASHED_EOS_FILES, is_legacy_v1_shipped_rel  # noqa: E402
+import cns_service  # noqa: E402
 import install_plugin  # noqa: E402
 
 OFFICIAL_UPSTREAM_REPO = "swarmcns/swarmcns"
@@ -454,6 +455,117 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
     }
 
 
+def _maybe_restart_dashboard_service(
+    *,
+    upgrade: bool,
+    no_restart_service: bool,
+    dry_run: bool,
+    home_dir: Path | None = None,
+    target_dir: Path | None = None,
+    os_name: str | None = None,
+    subprocess_runner: Any | None = None,
+) -> dict[str, Any]:
+    """On ``--upgrade``, gracefully restart an already-installed opt-in Dashboard service (never installs new daemons)."""
+    if not upgrade or no_restart_service:
+        return {
+            "checked": False,
+            "installed": False,
+            "dashboard_service_restarted": False,
+            "message": None,
+            "warning": None,
+        }
+    raw_home = home_dir if home_dir is not None else Path.home()
+    eff_home = Path(raw_home).expanduser()
+    try:
+        eff_home = eff_home.resolve()
+    except OSError:
+        pass
+
+    try:
+        installed = cns_service.is_service_installed(
+            "dashboard",
+            os_name=os_name,
+            target_dir=target_dir,
+            home_dir=eff_home,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "checked": True,
+            "installed": False,
+            "dashboard_service_restarted": False,
+            "message": None,
+            "warning": f"Skipped dashboard service restart check: {exc}",
+        }
+
+    if not installed:
+        return {
+            "checked": True,
+            "installed": False,
+            "dashboard_service_restarted": False,
+            "message": None,
+            "warning": None,
+        }
+
+    try:
+        rst = cns_service.restart_services(
+            None,
+            services=("dashboard",),
+            os_name=os_name,
+            target_dir=target_dir,
+            home_dir=eff_home,
+            dry_run=dry_run,
+            subprocess_runner=subprocess_runner,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "checked": True,
+            "installed": True,
+            "dashboard_service_restarted": False,
+            "message": None,
+            "warning": f"Dashboard service restart failed (upgrade succeeded): {exc}",
+        }
+
+    if dry_run:
+        return {
+            "checked": True,
+            "installed": True,
+            "dashboard_service_restarted": False,
+            "dry_run_would_restart": bool(rst.get("planned")),
+            "message": "Dry run: installed SwarmCNS Dashboard service would be restarted.",
+            "warning": None,
+            "detail": rst,
+        }
+    if rst.get("restarted"):
+        method = rst["restarted"][0].get("method", "restart")
+        return {
+            "checked": True,
+            "installed": True,
+            "dashboard_service_restarted": True,
+            "message": f"Restarted installed SwarmCNS Dashboard service ({method}).",
+            "warning": None,
+            "detail": rst,
+        }
+    if rst.get("failed"):
+        err = rst["failed"][0].get("error", "unknown error")
+        return {
+            "checked": True,
+            "installed": True,
+            "dashboard_service_restarted": False,
+            "message": None,
+            "warning": f"Dashboard service restart failed (upgrade succeeded): {err}",
+            "detail": rst,
+        }
+    reason = (rst.get("skipped") or [{}])[0].get("reason", "skipped")
+    return {
+        "checked": True,
+        "installed": True,
+        "dashboard_service_restarted": False,
+        "message": f"Installed SwarmCNS Dashboard service detected (restart skipped: {reason}).",
+        "warning": None,
+        "detail": rst,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--prefix", type=Path, default=None, help="target global SwarmCNS prefix (default: ~/.cns)")
@@ -478,6 +590,12 @@ def main(argv: list[str] | None = None) -> int:
         help="optional user home override when auditing or upgrading IDE plugins (default: ~)",
     )
     ap.add_argument("--no-global-audit", action="store_true", help="skip read-only stale global IDE rule / plugin check")
+    ap.add_argument(
+        "--no-restart-service",
+        dest="no_restart_service",
+        action="store_true",
+        help="skip restarting an already-installed SwarmCNS Dashboard background service on --upgrade",
+    )
     ap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     args = ap.parse_args(argv)
     if args.dry_run:
@@ -514,10 +632,21 @@ def main(argv: list[str] | None = None) -> int:
         if args.no_global_audit
         else _audit_global_rules_and_plugins(CNS_VERSION, home_dir=args.home_dir)
     )
+    svc_restart = _maybe_restart_dashboard_service(
+        upgrade=args.upgrade,
+        no_restart_service=args.no_restart_service,
+        dry_run=args.dry_run,
+        home_dir=args.home_dir,
+    )
     if args.as_json:
         payload: dict[str, Any] = {k: (str(v) if isinstance(v, Path) else v) for k, v in res.items()}
         payload["stale_global_rules"] = audit["stale_global_rules"]
         payload["stale_plugins"] = audit["stale_plugins"]
+        payload["dashboard_service_restarted"] = bool(svc_restart["dashboard_service_restarted"])
+        if svc_restart.get("message"):
+            payload["dashboard_service_message"] = svc_restart["message"]
+        if svc_restart.get("warning"):
+            payload["dashboard_service_warning"] = svc_restart["warning"]
         if audit["plugin_upgrade_hint"]:
             payload["plugin_upgrade_hint"] = audit["plugin_upgrade_hint"]
         if upgraded_plugins is not None:
@@ -548,6 +677,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
         if audit["plugin_upgrade_hint"]:
             print(f"\n⚠️  {audit['plugin_upgrade_hint']}")
+        if svc_restart.get("message"):
+            print(f"\n{svc_restart['message']}")
+        if svc_restart.get("warning"):
+            print(f"\n⚠️  {svc_restart['warning']}")
         print(f'\nAdd `{res["launcher_path"].parent}` to your PATH, then verify external repos safely with:')
         print("  cns verify-repo --strict --repo /path/to/repo")
     return 0 if (upgraded_plugins is None or upgraded_plugins.get("ok")) else 1

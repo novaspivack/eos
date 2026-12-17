@@ -60,6 +60,7 @@ DEFAULT_ONBOARD_SERVICES: tuple[str, ...] = ("watcher", "reflex", "dashboard")
 LONG_RUNNING_SERVICES: frozenset[str] = frozenset({"dashboard", "mcp_http"})
 PERIODIC_SERVICES: frozenset[str] = frozenset({"watcher", "reflex", "chain"})
 VALID_MCP_HTTP_PROFILES: tuple[str, ...] = ("readonly", "owner_readonly", "inbox_only", "cos", "full")
+LOOPBACK_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
 
 SERVICE_ALIASES: dict[str, str] = {
     "email-watcher": "watcher",
@@ -116,6 +117,14 @@ LEGACY_LAUNCHD_TO_SERVICE: dict[str, str] = {
     "dev.epicos.tunnel": "tunnel",
 }
 
+_EPHEMERAL_PACKAGE_MARKERS: tuple[str, ...] = (
+    "/cache/",
+    "/.cache/",
+    "/uv/",
+    "/pipx/",
+    "archive-v0",
+)
+
 _EPHEMERAL_PATH_MARKERS: tuple[str, ...] = (
     "/cache/",
     "/.cache/",
@@ -155,6 +164,11 @@ def _is_ephemeral_path(raw_path: str) -> bool:
     return any(marker in norm for marker in _EPHEMERAL_PATH_MARKERS)
 
 
+def _is_ephemeral_package_path(raw_path: str) -> bool:
+    norm = str(raw_path or "").replace("\\", "/").lower()
+    return any(marker in norm for marker in _EPHEMERAL_PACKAGE_MARKERS)
+
+
 def _validate_token(raw: str, *, label: str) -> str:
     s = str(raw or "").strip()
     if not s or _has_control_chars(s) or "\x00" in s:
@@ -172,6 +186,56 @@ def _validate_interval(interval_seconds: int, *, label: str = "interval_seconds"
     if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, int) or interval_seconds < 15 or interval_seconds > 86400:
         raise ServiceValidationError(f"{label} must be an integer in 15..86400 seconds (got {interval_seconds!r})")
     return interval_seconds
+
+
+def _validate_loopback_host(host: str | None = "127.0.0.1") -> str:
+    if host is None:
+        return "127.0.0.1"
+    clean = _validate_token(str(host), label="dashboard host")
+    if clean not in LOOPBACK_HOSTS:
+        raise ServiceValidationError(
+            f"Dashboard service must bind loopback only ({', '.join(LOOPBACK_HOSTS)}); refusing {host!r}"
+        )
+    return clean
+
+
+def _validate_dashboard_repos(repos: Sequence[Path | str] | None) -> list[str]:
+    if not repos:
+        return []
+    raw_items: Sequence[Path | str] = [repos] if isinstance(repos, (str, Path)) else repos
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        tok = _validate_token(str(item), label="dashboard repo")
+        if _is_ephemeral_package_path(tok):
+            raise ServiceValidationError(f"Refusing ephemeral cache path in dashboard repos: {tok!r}")
+        raw = Path(tok).expanduser()
+        if raw.is_symlink():
+            raise ServiceSecurityError(f"Refusing symlinked dashboard repo path: {raw}")
+        for anc in raw.parents:
+            if anc.is_symlink() and str(anc) not in _MACOS_OS_SYMLINK_PARENTS:
+                raise ServiceSecurityError(f"Refusing symlinked parent directory for dashboard repo: {anc}")
+        resolved = raw.resolve()
+        if not resolved.exists() or not resolved.is_dir():
+            raise ServiceValidationError(f"Dashboard repo path must be an existing directory: {resolved}")
+        res_str = str(resolved)
+        if _has_control_chars(res_str) or "\x00" in res_str:
+            raise ServiceValidationError(f"Invalid dashboard repo path: {res_str!r}")
+        if res_str not in seen:
+            seen.add(res_str)
+            out.append(res_str)
+    return out
+
+
+def _service_filename_and_id(service: str, eff_os: str) -> tuple[str, str]:
+    if eff_os == "macos":
+        label = MACOS_SERVICE_LABELS[service]
+        return f"{label}.plist", label
+    if eff_os == "linux":
+        unit = LINUX_UNIT_NAMES[service]
+        return f"{unit}.service", unit
+    task = WINDOWS_TASK_NAMES[service]
+    return f"{task}.xml", task
 
 
 def detect_os_name(os_name: str | None = None) -> str:
@@ -282,11 +346,18 @@ def _resolve_portable_eos_command(
 ) -> list[str]:
     """Resolve a portable, non-ephemeral EOS command prefix for OS background services."""
     if cns_bin is not None:
-        return [_validate_token(cns_bin, label="cns_bin")]
+        tok = _validate_token(cns_bin, label="cns_bin")
+        if _is_ephemeral_package_path(tok):
+            raise ServiceValidationError(f"Refusing ephemeral cache path for cns_bin: {tok!r}")
+        return [tok]
 
     py_cand = _validate_token(python_executable or sys.executable or "python3", label="python_executable")
+    if _is_ephemeral_package_path(py_cand):
+        raise ServiceValidationError(f"Refusing ephemeral cache path for python_executable: {py_cand!r}")
     if epic_script is not None:
         ep_tok = _validate_token(str(Path(epic_script).expanduser()), label="epic_script")
+        if _is_ephemeral_package_path(ep_tok):
+            raise ServiceValidationError(f"Refusing ephemeral cache path for epic_script: {ep_tok!r}")
         return [py_cand, ep_tok]
 
     pkg_mode = (
@@ -377,6 +448,9 @@ def _service_subcommand_argv(
     service: str,
     *,
     port: int = 8765,
+    host: str = "127.0.0.1",
+    repos: Sequence[Path | str] | None = None,
+    writable: bool = True,
     mcp_port: int = 8766,
     mcp_profile: str = "owner_readonly",
     interval_seconds: int = 60,
@@ -391,8 +465,17 @@ def _service_subcommand_argv(
     if service == "chain":
         return ["chain", "tick", "--all", "--json"]
     if service == "dashboard":
+        clean_host = _validate_loopback_host(host)
         clean_port = _validate_port(port, label="dashboard port")
-        return ["site", "serve", "--writable", "--port", str(clean_port)]
+        clean_repos = _validate_dashboard_repos(repos)
+        argv = ["site", "serve"]
+        if writable:
+            argv.append("--writable")
+        argv.extend(["--host", clean_host, "--port", str(clean_port), "--no-open"])
+        if clean_repos:
+            argv.append("--repos")
+            argv.extend(clean_repos)
+        return argv
     if service == "mcp_http":
         clean_mcp_port = _validate_port(mcp_port, label="mcp_port")
         clean_prof = str(mcp_profile or "owner_readonly").strip()
@@ -653,6 +736,9 @@ def render_service_configs(
     target_dir: Path | str | None = None,
     home_dir: Path | str | None = None,
     port: int = 8765,
+    host: str = "127.0.0.1",
+    repos: Sequence[Path | str] | None = None,
+    writable: bool = True,
     mcp_port: int = 8766,
     mcp_profile: str = "owner_readonly",
     interval_seconds: int = 60,
@@ -666,6 +752,8 @@ def render_service_configs(
     root = _resolve_repo_root(repo_root)
     eff_os = detect_os_name(os_name)
     norm_services = normalize_services(services, default=DEFAULT_ONBOARD_SERVICES)
+    eff_host = _validate_loopback_host(host)
+    eff_repos = _validate_dashboard_repos(repos)
     eff_interval = _validate_interval(int(interval_seconds), label="interval_seconds")
     eff_reflex_interval = _validate_interval(
         int(reflex_interval_seconds if reflex_interval_seconds is not None else eff_interval),
@@ -703,6 +791,9 @@ def render_service_configs(
         sub_argv = _service_subcommand_argv(
             svc,
             port=port,
+            host=eff_host,
+            repos=eff_repos or None,
+            writable=writable,
             mcp_port=mcp_port,
             mcp_profile=mcp_profile,
             interval_seconds=svc_interval,
@@ -830,6 +921,10 @@ def render_service_configs(
         "zero_admin_elevation": True,
         "services": rendered,
         "count": len(rendered),
+        "dashboard_host": eff_host,
+        "dashboard_port": _validate_port(port, label="dashboard port") if "dashboard" in norm_services else port,
+        "dashboard_writable": bool(writable),
+        "dashboard_repos": eff_repos,
         "linger_guidance": (
             "On headless Linux servers, run `loginctl enable-linger $USER` so systemd user units "
             "continue running across logouts and reboots."
@@ -837,6 +932,9 @@ def render_service_configs(
             else None
         ),
     }
+
+
+render_service_spec = render_service_configs
 
 
 def _can_invoke_host_service_tools(
@@ -935,6 +1033,9 @@ def install_services(
     activate: bool = True,
     subprocess_runner: Callable[..., Any] | None = None,
     port: int = 8765,
+    host: str = "127.0.0.1",
+    repos: Sequence[Path | str] | None = None,
+    writable: bool = True,
     mcp_port: int = 8766,
     mcp_profile: str = "owner_readonly",
     interval_seconds: int = 60,
@@ -952,6 +1053,9 @@ def install_services(
         target_dir=target_dir,
         home_dir=home_dir,
         port=port,
+        host=host,
+        repos=repos,
+        writable=writable,
         mcp_port=mcp_port,
         mcp_profile=mcp_profile,
         interval_seconds=interval_seconds,
@@ -1181,6 +1285,180 @@ def uninstall_services(
     }
 
 
+def is_service_installed(
+    service: str = "dashboard",
+    *,
+    os_name: str | None = None,
+    target_dir: Path | str | None = None,
+    home_dir: Path | str | None = None,
+) -> bool:
+    """Read-only, symlink-safe check for whether an opt-in OS service file is installed."""
+    svc = normalize_services((service,))[0]
+    eff_os = detect_os_name(os_name)
+    base_dir = Path(target_dir).expanduser() if target_dir is not None else _default_service_dir(eff_os, home_dir=home_dir)
+    fname, _svc_id = _service_filename_and_id(svc, eff_os)
+    try:
+        dest = _assert_safe_dir_and_dest(base_dir, fname)
+    except (ServiceSecurityError, ServiceValidationError, OSError):
+        return False
+    try:
+        return dest.is_file() and not dest.is_symlink()
+    except OSError:
+        return False
+
+
+def restart_services(
+    repo_root: Path | str | None = None,
+    services: Sequence[str] | str | None = ("dashboard",),
+    *,
+    os_name: str | None = None,
+    target_dir: Path | str | None = None,
+    home_dir: Path | str | None = None,
+    dry_run: bool = False,
+    subprocess_runner: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Gracefully restart already-installed user-level OS services (never installs missing daemons)."""
+    if repo_root is not None:
+        _resolve_repo_root(repo_root)
+    eff_os = detect_os_name(os_name)
+    norm_services = normalize_services(services, default=("dashboard",))
+    base_dir = Path(target_dir).expanduser() if target_dir is not None else _default_service_dir(eff_os, home_dir=home_dir)
+    if target_dir is not None or home_dir is not None or not dry_run:
+        _assert_safe_dir_and_dest(base_dir)
+
+    can_exec = _can_invoke_host_service_tools(
+        target_dir_overridden=(target_dir is not None or home_dir is not None),
+        subprocess_runner=subprocess_runner,
+        activate=True,
+    )
+    uid = os.getuid() if hasattr(os, "getuid") else 501
+
+    restarted: list[dict[str, Any]] = []
+    planned: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    cmd_results: list[dict[str, Any]] = []
+
+    for svc in norm_services:
+        fname, svc_id = _service_filename_and_id(svc, eff_os)
+        dest_path = _assert_safe_dir_and_dest(base_dir, fname)
+        if not dest_path.is_file() or dest_path.is_symlink():
+            skipped.append({"service": svc, "id": svc_id, "reason": "not_installed"})
+            continue
+
+        if eff_os == "macos":
+            planned_cmds = [
+                ["launchctl", "kickstart", "-k", f"gui/{uid}/{svc_id}"],
+            ]
+        elif eff_os == "linux":
+            planned_cmds = [
+                ["systemctl", "--user", "daemon-reload"],
+                ["systemctl", "--user", "restart", f"{svc_id}.service"],
+            ]
+        else:
+            tn = f"SwarmCNS\\{svc_id}"
+            planned_cmds = [
+                ["schtasks", "/End", "/TN", tn],
+                ["schtasks", "/Run", "/TN", tn],
+            ]
+
+        if dry_run:
+            planned.append({"service": svc, "id": svc_id, "dest_path": str(dest_path), "commands": planned_cmds})
+            continue
+
+        if not can_exec:
+            reason = "host_mutation_blocked_under_pytest" if os.environ.get("PYTEST_CURRENT_TEST") else "isolated_target_dir"
+            skipped.append({"service": svc, "id": svc_id, "dest_path": str(dest_path), "reason": reason})
+            continue
+
+        if eff_os == "macos":
+            kick_res = _run_os_cmd(
+                ["launchctl", "kickstart", "-k", f"gui/{uid}/{svc_id}"],
+                subprocess_runner=subprocess_runner,
+            )
+            cmd_results.append(kick_res)
+            if kick_res["ok"]:
+                restarted.append({"service": svc, "id": svc_id, "dest_path": str(dest_path), "method": "kickstart"})
+            else:
+                bootout_res = _run_os_cmd(
+                    ["launchctl", "bootout", f"gui/{uid}", str(dest_path)],
+                    subprocess_runner=subprocess_runner,
+                )
+                cmd_results.append(bootout_res)
+                boot_res = _run_os_cmd(
+                    ["launchctl", "bootstrap", f"gui/{uid}", str(dest_path)],
+                    subprocess_runner=subprocess_runner,
+                )
+                cmd_results.append(boot_res)
+                if boot_res["ok"]:
+                    restarted.append(
+                        {"service": svc, "id": svc_id, "dest_path": str(dest_path), "method": "bootout+bootstrap"}
+                    )
+                else:
+                    failed.append(
+                        {
+                            "service": svc,
+                            "id": svc_id,
+                            "dest_path": str(dest_path),
+                            "error": boot_res["stderr"] or boot_res["stdout"] or kick_res["stderr"] or "launchctl restart failed",
+                        }
+                    )
+        elif eff_os == "linux":
+            reload_res = _run_os_cmd(
+                ["systemctl", "--user", "daemon-reload"],
+                subprocess_runner=subprocess_runner,
+            )
+            cmd_results.append(reload_res)
+            rst_res = _run_os_cmd(
+                ["systemctl", "--user", "restart", f"{svc_id}.service"],
+                subprocess_runner=subprocess_runner,
+            )
+            cmd_results.append(rst_res)
+            if rst_res["ok"]:
+                restarted.append(
+                    {"service": svc, "id": svc_id, "dest_path": str(dest_path), "method": "systemctl-restart"}
+                )
+            else:
+                failed.append(
+                    {
+                        "service": svc,
+                        "id": svc_id,
+                        "dest_path": str(dest_path),
+                        "error": rst_res["stderr"] or rst_res["stdout"] or reload_res["stderr"] or "systemctl restart failed",
+                    }
+                )
+        else:
+            tn = f"SwarmCNS\\{svc_id}"
+            end_res = _run_os_cmd(["schtasks", "/End", "/TN", tn], subprocess_runner=subprocess_runner)
+            cmd_results.append(end_res)
+            run_res = _run_os_cmd(["schtasks", "/Run", "/TN", tn], subprocess_runner=subprocess_runner)
+            cmd_results.append(run_res)
+            if run_res["ok"]:
+                restarted.append({"service": svc, "id": svc_id, "dest_path": str(dest_path), "method": "schtasks-run"})
+            else:
+                failed.append(
+                    {
+                        "service": svc,
+                        "id": svc_id,
+                        "dest_path": str(dest_path),
+                        "error": run_res["stderr"] or run_res["stdout"] or "schtasks restart failed",
+                    }
+                )
+
+    return {
+        "ok": len(failed) == 0,
+        "dry_run": bool(dry_run),
+        "os_name": eff_os,
+        "target_dir": str(base_dir),
+        "activated": bool(can_exec and not dry_run),
+        "restarted": restarted,
+        "planned": planned,
+        "skipped": skipped,
+        "failed": failed,
+        "command_results": cmd_results,
+    }
+
+
 def migrate_launchd_services(
     repo_root: Path | str,
     *,
@@ -1386,6 +1664,10 @@ def register_service_cli(
     _add_common_svc_args(p_un)
     p_un.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview removals without deleting service files")
 
+    p_rst = svc_sub.add_parser("restart", help="restart already-installed user background services (no-op if not installed)")
+    _add_common_svc_args(p_rst)
+    p_rst.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview restart commands without executing")
+
     svc_la = svc_sub.add_parser("install-launchd", help="legacy alias: generate/install macOS ~/Library/LaunchAgents/ai.swarmcns.*.plist")
     svc_la.add_argument("--with-tunnel", dest="with_tunnel", action="store_true", help="also include ai.swarmcns.tunnel cloudflared plist")
     svc_la.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview generated plists without writing files")
@@ -1560,6 +1842,188 @@ def run_service_cli(args: argparse.Namespace, repo_root: Path | str) -> int:
             print(f"service uninstall{tag} ({res['os_name']}): removed {res['count']} file(s)")
         return 0
 
+    if cmd == "restart":
+        res = restart_services(
+            repo_root,
+            services=services or VALID_SERVICES,
+            os_name=os_name,
+            target_dir=target_dir,
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            tag = " (dry-run)" if res.get("dry_run") else ""
+            print(
+                f"service restart{tag} ({res['os_name']}): "
+                f"restarted={len(res['restarted'])} planned={len(res['planned'])} "
+                f"skipped={len(res['skipped'])} failed={len(res['failed'])}"
+            )
+        return 0 if res.get("ok", True) else 1
+
+    return 2
+
+
+def register_site_service_subparser(site_subparsers: Any) -> Any:
+    """Register ``cns site service <install|uninstall|status|restart>`` under ``cns site``.
+
+    Coordinator wiring in ``framework/epic.py``:
+      1) Parser setup (under ``si_sub``):
+         ``import cns_service as _cns_site_svc_cli; _cns_site_svc_cli.register_site_service_subparser(si_sub)``
+      2) Dispatch (under ``if args.cmd in ("site", "ui"):``):
+         ``if args.site_cmd == "service": return _cns_site_svc_cli.cmd_site_service(args, repo_root=repo_root)``
+    """
+    svc_p = site_subparsers.add_parser(
+        "service",
+        help="opt-in always-on loopback Dashboard background service (launchd / systemd --user / Task Scheduler)",
+    )
+    svc_sub = svc_p.add_subparsers(dest="site_service_cmd", required=True)
+
+    def _add_base(parser: Any) -> None:
+        parser.add_argument("--os", dest="os_name", default=None, choices=VALID_SERVICE_OSES, help="target OS (defaults to current host)")
+        parser.add_argument("--target-dir", dest="target_dir", type=Path, default=None, help="override OS user service directory")
+        parser.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        parser.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+        parser.set_defaults(streams_config=None)
+
+    p_ins = svc_sub.add_parser("install", help="install opt-in always-on loopback Dashboard service")
+    _add_base(p_ins)
+    p_ins.add_argument("--port", type=int, default=8765, help="loopback dashboard port (default: 8765)")
+    p_ins.add_argument("--repos", nargs="+", type=Path, default=None, help="multiple repository roots for Portfolio mode")
+    p_ins.add_argument("--readonly", action="store_true", help="serve dashboard read-only (omits --writable)")
+    p_ins.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files or activating service")
+    p_ins.add_argument("--no-activate", dest="no_activate", action="store_true", help="write config file without invoking OS service manager")
+
+    p_un = svc_sub.add_parser("uninstall", help="unload and remove the Dashboard background service")
+    _add_base(p_un)
+    p_un.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview removal without deleting service file")
+
+    p_st = svc_sub.add_parser("status", help="inspect Dashboard background service installation and runtime state")
+    _add_base(p_st)
+
+    p_rst = svc_sub.add_parser("restart", help="gracefully restart an already-installed Dashboard background service")
+    _add_base(p_rst)
+    p_rst.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview restart command without executing")
+    return svc_p
+
+
+register_site_service_subcommand = register_site_service_subparser
+
+
+def cmd_site_service(
+    args: argparse.Namespace,
+    *,
+    repo_root: Path,
+    subprocess_runner: Callable[..., Any] | None = None,
+) -> int:
+    """Execute ``cns site service <install|uninstall|status|restart>``."""
+    import json
+
+    cmd = str(getattr(args, "site_service_cmd", "") or "")
+    as_json = bool(getattr(args, "as_json", False))
+    os_name = getattr(args, "os_name", None)
+    target_dir = getattr(args, "target_dir", None)
+    repos = getattr(args, "repos", None)
+
+    if getattr(args, "repo", None) is not None:
+        eff_repo = Path(args.repo).expanduser().resolve()
+    elif repos:
+        eff_repo = Path(repos[0]).expanduser().resolve()
+    else:
+        eff_repo = Path(repo_root).expanduser().resolve()
+
+    if cmd == "install":
+        port = int(getattr(args, "port", 8765) or 8765)
+        writable = not bool(getattr(args, "readonly", False))
+        res = install_services(
+            eff_repo,
+            os_name=os_name,
+            services=("dashboard",),
+            target_dir=target_dir,
+            dry_run=bool(getattr(args, "dry_run", False)),
+            activate=not bool(getattr(args, "no_activate", False)),
+            subprocess_runner=subprocess_runner,
+            port=port,
+            host="127.0.0.1",
+            repos=repos,
+            writable=writable,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            tag = " (dry-run)" if res.get("dry_run") else ""
+            item = res["services"][0]
+            mode = "writable" if writable else "readonly"
+            scope = f"portfolio ({len(res['dashboard_repos'])} repos)" if res.get("dashboard_repos") else "single-repo"
+            print(f"site service install{tag} ({res['os_name']}): {item['id']} -> {item['dest_path']}")
+            print(f"  url: http://127.0.0.1:{res['dashboard_port']}/ ({mode}, {scope}, --no-open)")
+            if res.get("linger_guidance"):
+                print(f"  note: {res['linger_guidance']}")
+        return 0
+
+    if cmd == "uninstall":
+        res = uninstall_services(
+            eff_repo,
+            os_name=os_name,
+            services=("dashboard",),
+            target_dir=target_dir,
+            dry_run=bool(getattr(args, "dry_run", False)),
+            subprocess_runner=subprocess_runner,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            tag = " (dry-run)" if res.get("dry_run") else ""
+            print(f"site service uninstall{tag} ({res['os_name']}): removed {res['count']} file(s)")
+        return 0
+
+    if cmd == "status":
+        res = service_status(
+            eff_repo,
+            os_name=os_name,
+            services=("dashboard",),
+            target_dir=target_dir,
+            subprocess_runner=subprocess_runner,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            item = res["services"][0]
+            state = "installed" if item["installed"] else "not-installed"
+            if item["runtime_active"] is True:
+                state += ", active"
+            elif item["runtime_active"] is False:
+                state += ", inactive"
+            print(f"site service status ({res['os_name']}): {item['id']} -> {state} ({item['dest_path']})")
+        return 0
+
+    if cmd == "restart":
+        res = restart_services(
+            eff_repo,
+            services=("dashboard",),
+            os_name=os_name,
+            target_dir=target_dir,
+            dry_run=bool(getattr(args, "dry_run", False)),
+            subprocess_runner=subprocess_runner,
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            tag = " (dry-run)" if res.get("dry_run") else ""
+            if res.get("restarted"):
+                m = res["restarted"][0]
+                print(f"site service restart{tag} ({res['os_name']}): restarted {m['id']} via {m['method']}")
+            elif res.get("planned"):
+                m = res["planned"][0]
+                print(f"site service restart{tag} ({res['os_name']}): would restart {m['id']} ({m['dest_path']})")
+            elif res.get("failed"):
+                m = res["failed"][0]
+                print(f"site service restart{tag} ({res['os_name']}): failed to restart {m['id']}: {m['error']}")
+            else:
+                reason = (res.get("skipped") or [{}])[0].get("reason", "not_installed")
+                print(f"site service restart{tag} ({res['os_name']}): skipped ({reason})")
+        return 0 if res.get("ok", True) else 1
+
     return 2
 
 
@@ -1568,6 +2032,7 @@ __all__ = [
     "LEGACY_LAUNCHD_TO_SERVICE",
     "LINUX_UNIT_NAMES",
     "LONG_RUNNING_SERVICES",
+    "LOOPBACK_HOSTS",
     "MACOS_SERVICE_LABELS",
     "PERIODIC_SERVICES",
     "SERVICE_ALIASES",
@@ -1580,12 +2045,18 @@ __all__ = [
     "VALID_SERVICE_OSES",
     "WINDOWS_TASK_NAMES",
     "build_clean_service_path",
+    "cmd_site_service",
     "detect_os_name",
     "install_services",
+    "is_service_installed",
     "migrate_launchd_services",
     "normalize_services",
     "register_service_cli",
+    "register_site_service_subcommand",
+    "register_site_service_subparser",
     "render_service_configs",
+    "render_service_spec",
+    "restart_services",
     "run_service_cli",
     "service_status",
     "uninstall_services",
