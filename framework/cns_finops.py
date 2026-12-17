@@ -1381,9 +1381,10 @@ def estimate_event_cost(
             cache_write_rate = in_rate * 1.25
         else:
             cache_write_rate = in_rate
+        billable_in_tok = max(0, in_tok - cache_tok) if clean_tool == "codex" else in_tok
         cost_usd = round(
             (
-                in_tok * in_rate
+                billable_in_tok * in_rate
                 + out_tok * _nonneg_float(entry.get("output_per_1m"))
                 + cache_tok * _nonneg_float(entry.get("cache_read_per_1m"))
                 + cache_write_tok * cache_write_rate
@@ -2628,7 +2629,8 @@ def build_card_claim_window_index(
                         matched_w["session_id"] = ev_sid
                     if ev_act and not matched_w["agent"]:
                         matched_w["agent"] = ev_act
-                    if ev_tl and not matched_w["tool"]:
+                    if ev_tl:
+                        matched_w["claim_tool"] = ev_tl
                         matched_w["tool"] = ev_tl
                 else:
                     pending_claim_ev = {"ts": ev_ep, "sid": ev_sid, "actor": ev_act, "tool": ev_tl}
@@ -2653,6 +2655,7 @@ def build_card_claim_window_index(
                         "session_id": ev_sid or primary_sid,
                         "agent": ev_act or cur_agent or card_agent,
                         "tool": ev_tl or card_tool,
+                        "claim_tool": ev_tl,
                         "_start_min": cur_start_min,
                         "_end_min": False,
                     })
@@ -2666,6 +2669,7 @@ def build_card_claim_window_index(
                         "session_id": pending_claim_ev["sid"] or ev_sid or primary_sid,
                         "agent": pending_claim_ev["actor"] or ev_act or card_agent,
                         "tool": pending_claim_ev["tool"] or ev_tl or card_tool,
+                        "claim_tool": pending_claim_ev["tool"] or ev_tl,
                         "_start_min": False,
                         "_end_min": False,
                     })
@@ -2680,6 +2684,7 @@ def build_card_claim_window_index(
                     "session_id": pending_claim_ev["sid"] or primary_sid,
                     "agent": pending_claim_ev["actor"] or card_agent,
                     "tool": pending_claim_ev["tool"] or card_tool,
+                    "claim_tool": pending_claim_ev["tool"],
                     "_start_min": False,
                     "_end_min": False,
                 })
@@ -2842,12 +2847,12 @@ def attribute_event_to_card(
         if len(cand_uids) == 1:
             return _return_uid(cand_uids[0], ev_actor or sid_actor)
         if len(cand_uids) > 1:
-            # Narrow only when every overlapping candidate declares a tool/agent and strictly 1 matches
+            # Narrow only when every overlapping candidate declares an explicit claim_tool/agent and strictly 1 matches
             if ev_tool:
                 tools_by_uid: dict[str, set[str]] = collections.defaultdict(set)
                 for w in cand_windows:
                     u = w["card_uid"]
-                    t = str(w.get("tool") or (uid_meta.get(u) or {}).get("tool") or "").strip().lower()
+                    t = str(w.get("claim_tool") or "").strip().lower()
                     if t:
                         tools_by_uid[u].add(t)
                 if all(bool(tools_by_uid.get(u)) for u in cand_uids):

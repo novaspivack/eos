@@ -20,3 +20,16 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+## D-20261217-01 — OpenCode card-guard targeted-edit parity with cns_card_guard.py
+
+- **date/time (ET):** 2026-12-17 10:15
+- **by:** Orchestrator
+- **decision:** In `plugins/opencode-swarmcns/cns.ts` (`tool.execute.before`), unconditionally block file-creation/overwrite tools (`write`, `write_file`, `write_to_file`, `create_file`, `createfile`) and mutating shell writes targeting `_cns/EPIC.md` or `_cns/work/<ID>.md` (and legacy `_eos/`), while allowing targeted edit/patch tools (`edit`, `patch`, `multiedit`, `str_replace`, `apply_patch`) strictly on existing compliant cards (blocking creation/deletion/move or edits to non-existent cards).
+- **verbatim:** none recorded
+- **rationale:** Matches `plugins/antigravity-swarmcns/hooks/cns_card_guard.py` and `plugins/agent-plugin/skills/cns-card/SKILL.md` across all IDE ecosystems so agents can enrich Scope/Acceptance/Key facts on existing CLI-created cards without friction while raw hand-written card creation remains mechanically blocked.
+- **supersedes:** []
+- **amends:** []
+- **standing:** false
+- **reviewed_by_owner:** no
+- **source:** Cold Cross-Model `@verifier` Round-1 P2-2 finding on `EPIC_052_P25` (`052_000_P25 §1`).

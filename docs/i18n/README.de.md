@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: f81dd4d52778ce831396017cfd1057e9d4c207a358162a1c18fcaa5c433effdd -->
+<!-- cns-i18n-source-sha256: 29ba4207521ee12df64af4f6be8955f96dd8feba6a721e776c29532c8355863c -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — Das zentrale Nervensystem für KI-Coding-Agenten](../../docs/images/swarmcns-cover.png)
 

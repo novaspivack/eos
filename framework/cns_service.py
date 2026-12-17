@@ -1241,8 +1241,14 @@ def uninstall_services(
     )
     eff_os = rendered["os_name"]
     dest_dir = Path(rendered["target_dir"])
+    home_overridden = False
+    if home_dir is not None:
+        try:
+            home_overridden = Path(home_dir).expanduser().resolve() != Path.home().expanduser().resolve()
+        except OSError:
+            home_overridden = True
     can_exec = _can_invoke_host_service_tools(
-        target_dir_overridden=(target_dir is not None or home_dir is not None),
+        target_dir_overridden=(target_dir is not None or home_overridden),
         subprocess_runner=subprocess_runner,
         activate=True,
     )
@@ -1326,8 +1332,14 @@ def restart_services(
     if target_dir is not None or home_dir is not None or not dry_run:
         _assert_safe_dir_and_dest(base_dir)
 
+    home_overridden = False
+    if home_dir is not None:
+        try:
+            home_overridden = Path(home_dir).expanduser().resolve() != Path.home().expanduser().resolve()
+        except OSError:
+            home_overridden = True
     can_exec = _can_invoke_host_service_tools(
-        target_dir_overridden=(target_dir is not None or home_dir is not None),
+        target_dir_overridden=(target_dir is not None or home_overridden),
         subprocess_runner=subprocess_runner,
         activate=True,
     )

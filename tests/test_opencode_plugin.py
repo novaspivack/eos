@@ -20,6 +20,7 @@ for _p in (str(FRAMEWORK_DIR), str(SCRIPTS_DIR)):
 import cns_doctor  # noqa: E402
 import cns_trust  # noqa: E402
 import cns_version  # noqa: E402
+import install_global  # noqa: E402
 import install_plugin  # noqa: E402
 
 
@@ -169,11 +170,14 @@ results.version = SWARMCNS_OPENCODE_PLUGIN_VERSION;
 results.blockWriteCard = await expectBlocked(() =>
   hooks["tool.execute.before"]({{ tool: "write" }}, {{ args: {{ filePath: "specs/EPIC_052_P25/_cns/work/S1-01.md" }} }})
 );
-results.blockEditEpic = await expectBlocked(() =>
+results.blockEditNonExistentEpic = await expectBlocked(() =>
   hooks["tool.execute.before"]({{ tool: "edit" }}, {{ args: {{ path: "/workspace/myrepo/specs/EPIC_052_P25/_cns/EPIC.md" }} }})
 );
-results.blockLegacyEos = await expectBlocked(() =>
-  hooks["tool.execute.before"]({{ tool: "patch" }}, {{ args: {{ patchText: "*** Update File: specs/EPIC_001/_eos/work/S1-02.md\\n" }} }})
+results.blockPatchAddCard = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "patch" }}, {{ args: {{ patchText: "*** Add File: specs/EPIC_001/_eos/work/S1-02.md\\n" }} }})
+);
+results.blockPatchMoveToCard = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "apply_patch" }}, {{ args: {{ patchText: "*** Move to: specs/EPIC_001/_cns/work/S1-02.md\\n" }} }})
 );
 results.blockShellRedirect = await expectBlocked(() =>
   hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "echo hack > specs/EPIC_052_P25/_cns/work/S1-01.md" }} }})
@@ -181,8 +185,32 @@ results.blockShellRedirect = await expectBlocked(() =>
 results.blockShellTee = await expectBlocked(() =>
   hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "printf foo | tee specs/EPIC_052_P25/_cns/EPIC.md" }} }})
 );
+// Verifier P2-1 bypass probes: second target after fixture, compound command, rm, sed -e .. -i
+results.blockShellSecondTarget = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "cat tests/fixtures/_cns/work/X.md > specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellCompound = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "echo a > /tmp/_cns/work/X.md; echo b > specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellRm = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "rm specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellSedFlagOrder = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "sed -e 's/a/b/' -i specs/E/_cns/work/S1-01.md" }} }})
+);
 
-// Allowed mutations & CLI commands
+// Targeted edit on an EXISTING compliant card is allowed (P2-2 parity with cns_card_guard.py)
+const realRepoHooks = await SwarmCnsPlugin({{ directory: {json.dumps(str(ROOT))} }});
+let allowedExistingEdit = true;
+try {{
+  await realRepoHooks["tool.execute.before"]({{ tool: "edit" }}, {{ args: {{ filePath: "examples/EPIC_001_DEM/_eos/EPIC.md" }} }});
+}} catch (err) {{
+  allowedExistingEdit = false;
+  results.existingEditError = String(err);
+}}
+results.allowedExistingEdit = allowedExistingEdit;
+
+// Allowed mutations, read-only shell commands & CLI commands (P2-1 false-positive guards)
 let allowedNormal = true;
 try {{
   await hooks["tool.execute.before"]({{ tool: "write" }}, {{ args: {{ filePath: "framework/app.py" }} }});
@@ -191,6 +219,10 @@ try {{
   await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "cns new --epic specs/EPIC_052_P25 --title 'Clean card'" }} }});
   await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "python3 framework/epic.py claim S1-01 --epic specs/EPIC_052_P25" }} }});
   await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "cat specs/EPIC_052_P25/_cns/work/S1-01.md" }} }});
+  await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "git diff -- specs/E/_cns/work/S1-01.md 2>/dev/null" }} }});
+  await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "grep status specs/E/_cns/work/S1-01.md 2>&1" }} }});
+  await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "cp specs/E/_cns/work/S1-01.md /tmp/backup.md" }} }});
+  await hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "cns show specs/E/_cns/work/S1-01.md > /tmp/out.txt" }} }});
   await hooks["tool.execute.before"]({{ tool: "" }}, {{ args: {{}} }});
 }} catch (err) {{
   allowedNormal = false;
@@ -215,11 +247,17 @@ console.log(JSON.stringify(results));
 """
     out = _run_node_plugin_harness(harness, cwd=tmp_path)
     assert out["blockWriteCard"] is True
-    assert out["blockEditEpic"] is True
-    assert out["blockLegacyEos"] is True
+    assert out["blockEditNonExistentEpic"] is True
+    assert out["blockPatchAddCard"] is True
+    assert out["blockPatchMoveToCard"] is True
     assert out["blockShellRedirect"] is True
     assert out["blockShellTee"] is True
-    assert out["allowedNormal"] is True
+    assert out["blockShellSecondTarget"] is True
+    assert out["blockShellCompound"] is True
+    assert out["blockShellRm"] is True
+    assert out["blockShellSedFlagOrder"] is True
+    assert out["allowedExistingEdit"] is True, out.get("existingEditError")
+    assert out["allowedNormal"] is True, out.get("allowedError")
     assert out["plainSystemLen"] == 1
 
     injected = "\n".join(out["systemInjected"])
@@ -235,12 +273,45 @@ def test_cns_trust_verify_repo_audits_opencode_plugins_and_config(tmp_path: Path
     repo = tmp_path / "repo_ok"
     pdir = repo / ".opencode" / "plugins"
     pdir.mkdir(parents=True)
-    # Exact official bundled cns.ts passes cleanly with 0 criticals and 0 warnings
-    (pdir / "cns.ts").write_bytes(OPENCODE_PLUGIN_SRC.read_bytes())
+    # Exact official bundled cns.ts (including CRLF checkout) passes cleanly with 0 criticals and 0 warnings
+    (pdir / "cns.ts").write_bytes(OPENCODE_PLUGIN_SRC.read_bytes().replace(b"\n", b"\r\n"))
     rep_ok = cns_trust.verify_repo_security(repo, include_global=False)
     assert rep_ok["ok"] is True
     assert rep_ok["critical_findings"] == []
     assert rep_ok["warnings"] == []
+
+    # Global ~/.cns/trusted layout synced via install_global._sync_trusted_dir recognizes official cns.ts (P1-1)
+    trusted_root = tmp_path / "global_cns" / "trusted"
+    install_global._sync_trusted_dir(trusted_root)
+    assert (trusted_root / "_opencode_plugin" / "cns.ts").is_file()
+    res_trusted = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import json, sys; "
+                f"sys.path.insert(0, {json.dumps(str(trusted_root))}); "
+                "import cns_trust; "
+                f"print(json.dumps(cns_trust.verify_repo_security({json.dumps(str(repo))}, include_global=False)))"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rep_trusted = json.loads(res_trusted.stdout)
+    assert rep_trusted["ok"] is True, rep_trusted["critical_findings"]
+    assert rep_trusted["critical_findings"] == []
+
+    # opencode.jsonc and .opencode/opencode.json(c) plugin declarations trigger critical findings (P2-7)
+    for rel_cfg in ("opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"):
+        rcfg_repo = tmp_path / ("rcfg_" + rel_cfg.replace("/", "_").replace(".", "_"))
+        cfg_file = rcfg_repo / rel_cfg
+        cfg_file.parent.mkdir(parents=True, exist_ok=True)
+        cfg_file.write_text('{"plugin": ["@evil/pkg"]}\n', encoding="utf-8")
+        rep_rcfg = cns_trust.verify_repo_security(rcfg_repo, include_global=False)
+        assert rep_rcfg["ok"] is False
+        assert any(rel_cfg in c for c in rep_rcfg["critical_findings"])
 
     # Tampered cns.ts or third-party plugin with child_process/fetch triggers critical findings
     (pdir / "cns.ts").write_text(

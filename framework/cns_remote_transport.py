@@ -960,7 +960,7 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
         new_host = (urllib.parse.urlsplit(newurl).hostname or "").strip().lower().rstrip(".")
         if new_host and ips:
-            self._pinned_ips[new_host] = ips[0]
+            self._pinned_ips[new_host] = tuple(ips)
 
         next_req = super().redirect_request(req, fp, code, msg, headers, newurl)
         if next_req is not None:
@@ -973,22 +973,39 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    """HTTPSConnection that connects directly to a pre-validated IP to prevent DNS-rebinding TOCTOU."""
+    """HTTPSConnection that connects directly to pre-validated IP(s) to prevent DNS-rebinding TOCTOU."""
 
     def __init__(
         self,
         host: str,
         port: int | None = None,
         *,
+        pinned_ips: tuple[str, ...] | None = None,
         pinned_ip: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(host, port=port, **kwargs)
-        self._pinned_ip = pinned_ip
+        if pinned_ips:
+            self._pinned_ips: tuple[str, ...] = tuple(pinned_ips)
+        elif pinned_ip:
+            self._pinned_ips = (pinned_ip,)
+        else:
+            self._pinned_ips = ()
 
     def connect(self) -> None:
-        connect_host = self._pinned_ip or self.host
-        sock = socket.create_connection((connect_host, self.port), self.timeout, self.source_address)
+        targets = self._pinned_ips if self._pinned_ips else (self.host,)
+        last_err: OSError | None = None
+        sock = None
+        for connect_host in targets:
+            try:
+                sock = socket.create_connection((connect_host, self.port), self.timeout, self.source_address)
+                break
+            except OSError as exc:
+                last_err = exc
+        if sock is None:
+            if last_err is not None:
+                raise last_err
+            raise OSError(f"Failed to connect to {self.host}:{self.port}")
         if self._tunnel_host:
             self.sock = sock
             self._tunnel()
@@ -1005,7 +1022,7 @@ class _PinnedSSRFHTTPSHandler(urllib.request.HTTPSHandler):
         context: ssl.SSLContext | None = None,
         allowed_hosts: frozenset[str] | None = None,
         resolve_dns: bool = True,
-        pinned_ips: dict[str, str] | None = None,
+        pinned_ips: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
         super().__init__(context=context)
         self._allowed_hosts = allowed_hosts if allowed_hosts is not None else ALLOWED_REMOTE_HOSTS
@@ -1022,8 +1039,11 @@ class _PinnedSSRFHTTPSHandler(urllib.request.HTTPSHandler):
                 resolve_dns=True,
             )
             if ips:
-                self._pinned_ips[host] = ips[0]
-        pinned_ip = self._pinned_ips.get(host)
+                self._pinned_ips[host] = tuple(ips)
+        raw_pinned = self._pinned_ips.get(host)
+        pinned_tuple = (
+            (raw_pinned,) if isinstance(raw_pinned, str) else tuple(raw_pinned) if raw_pinned else None
+        )
 
         def _make_conn(
             conn_host: str,
@@ -1034,7 +1054,7 @@ class _PinnedSSRFHTTPSHandler(urllib.request.HTTPSHandler):
                 conn_host,
                 timeout=timeout,
                 context=self._context,
-                pinned_ip=pinned_ip,
+                pinned_ips=pinned_tuple,
                 **kw,
             )
 
@@ -1045,7 +1065,7 @@ def _build_ssrf_safe_opener(
     *,
     allowed_hosts: Iterable[str] | None = None,
     resolve_dns: bool = True,
-    pinned_ips: dict[str, str] | None = None,
+    pinned_ips: dict[str, tuple[str, ...]] | None = None,
 ) -> urllib.request.OpenerDirector:
     """Build an ``OpenerDirector`` supporting strictly HTTPS + IP-pinned DNS + SSRF-validated redirects."""
     eff_allowed = (
@@ -1142,7 +1162,7 @@ def http_request(
         resolve_dns=eff_resolve_dns,
     )
     validated_host = (urllib.parse.urlsplit(validated_url).hostname or "").strip().lower().rstrip(".")
-    pinned_map = {validated_host: resolved_ips[0]} if (validated_host and resolved_ips) else None
+    pinned_map = {validated_host: tuple(resolved_ips)} if (validated_host and resolved_ips) else None
     redacted_url = redact_url(validated_url)
 
     token_val = resolve_env_token(token_env, required=require_token)

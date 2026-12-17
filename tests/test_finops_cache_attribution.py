@@ -586,3 +586,104 @@ def test_tiered_gemini4_models_resolve_pricing_and_family(
     assert est["unpriced"] is False
     assert est["cost_source"] == "estimated_fallback"
     assert est["cost_usd"] == pytest.approx(expected_in + expected_out + expected_cr)
+
+
+def test_cross_session_forced_release_preserves_claimer_session_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression for P2-3: releasing a card from another session must not overwrite claimer's session_id."""
+    repo, ep_dir = _init_repo(tmp_path, "cross_session_rel")
+    _write_card(ep_dir, "S1-01", status="todo", stage="S1")
+
+    ep = epic_mod.Epic(ep_dir)
+    # Claim under worker session
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "worker-session-111")
+    epic_mod.claim_card(ep, "S1-01", agent="worker-a", owns_paths=["src/app.py"])
+
+    # Forced release under coordinator session
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "coordinator-session-999")
+    epic_mod.release_card(
+        ep,
+        "S1-01",
+        agent="worker-a",
+        status="todo",
+        note="Handing back from coordinator",
+        force=True,
+    )
+
+    loaded = epic_mod.parse_card(ep_dir / "_cns" / "work" / "S1-01.md")
+    assert loaded.opt("session_id") == "worker-session-111"
+
+
+def test_codex_estimate_event_cost_does_not_double_bill_cached_tokens(tmp_path: Path) -> None:
+    """Regression for P2-6: Codex input_tokens includes cached tokens; bill uncached at input rate + cached at cache rate."""
+    est = cns_finops.estimate_event_cost(
+        tmp_path,
+        model="gpt-5.3-codex",
+        tool="codex",
+        input_tokens=1_000_000,
+        cache_read_tokens=800_000,
+        output_tokens=100_000,
+    )
+    # 200k uncached * $1.75/1M = $0.35 + 800k cached * $0.175/1M = $0.14 + 100k out * $14.0/1M = $1.40 => $1.89
+    assert est["cost_usd"] == pytest.approx(1.89, abs=1e-6)
+
+
+def test_concurrent_window_tool_narrowing_prefers_ledger_claim_tool(tmp_path: Path) -> None:
+    """Regression for P2-4: ledger claim tool overrides card creator writer_tool during concurrent disambiguation."""
+    repo, ep_dir = _init_repo(tmp_path, "claim_tool_pref")
+    _write_card(ep_dir, "S1-01", status="in_progress", claimed_at="2026-12-17T10:00:00Z", writer_tool="antigravity")
+    _write_card(ep_dir, "S1-02", status="in_progress", claimed_at="2026-12-17T10:00:00Z", writer_tool="antigravity")
+
+    t0 = cns_finops._parse_iso_epoch("2026-12-17T10:00:00Z")
+    cns_device.record_usage_event(
+        repo, kind="claim", card_uid="EPIC_000_CNS/S1-01", actor="w1", tool="claude", now_epoch=t0
+    )
+    cns_device.record_usage_event(
+        repo, kind="claim", card_uid="EPIC_000_CNS/S1-02", actor="w2", tool="codex", now_epoch=t0
+    )
+    idx = cns_finops.build_card_claim_window_index(repo)
+    uid, _st, _act, _ep, warn = cns_finops.attribute_event_to_card(
+        {"session_id": "", "ts_epoch": t0 + 60.0, "tool": "codex"},
+        idx,
+        now_epoch=t0 + 120.0,
+    )
+    assert uid == "EPIC_000_CNS/S1-02"
+    assert warn is None
+
+
+def test_pinned_https_connection_falls_back_across_dual_stack_pinned_ips(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression for P2-5: _PinnedHTTPSConnection tries each validated IP in order on connect failure."""
+    import ssl
+    import cns_remote_transport
+
+    attempted: list[str] = []
+
+    class _DummySock:
+        pass
+
+    class _DummyCtx:
+        verify_mode = ssl.CERT_REQUIRED
+        check_hostname = True
+        post_handshake_auth = None
+
+        def wrap_socket(self, sock, server_hostname=None):
+            return (sock, server_hostname)
+
+    def _fake_create_conn(addr, timeout=None, source_address=None):
+        host_ip, _port = addr
+        attempted.append(host_ip)
+        if host_ip == "2001:db8::1":
+            raise OSError("IPv6 unreachable")
+        return _DummySock()
+
+    monkeypatch.setattr(cns_remote_transport.socket, "create_connection", _fake_create_conn)
+    conn = cns_remote_transport._PinnedHTTPSConnection(
+        "api.github.com",
+        443,
+        context=_DummyCtx(),
+        pinned_ips=("2001:db8::1", "140.82.121.6"),
+    )
+    conn.connect()
+    assert attempted == ["2001:db8::1", "140.82.121.6"]
+    assert conn.sock[1] == "api.github.com"

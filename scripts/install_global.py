@@ -225,6 +225,11 @@ def _sync_trusted_dir(trusted_dir: Path) -> tuple[dict[str, object], Path]:
         if instr_src.is_file():
             _atomic_write_bytes(trusted_dir / "instructions" / instr_name, instr_src.read_bytes(), mode=0o444)
 
+    opencode_src = ROOT / "plugins" / "opencode-swarmcns" / "cns.ts"
+    if opencode_src.is_file() and not opencode_src.is_symlink():
+        current_rel_files.add("_opencode_plugin/cns.ts")
+        _atomic_write_bytes(trusted_dir / "_opencode_plugin" / "cns.ts", opencode_src.read_bytes(), mode=0o444)
+
     modules_root = ROOT / "modules"
     if modules_root.is_dir():
         for mod_src in sorted(modules_root.rglob("*")):
@@ -486,7 +491,7 @@ def _maybe_restart_dashboard_service(
             "dashboard",
             os_name=os_name,
             target_dir=target_dir,
-            home_dir=eff_home,
+            home_dir=home_dir,
         )
     except Exception as exc:  # noqa: BLE001
         return {
@@ -512,7 +517,7 @@ def _maybe_restart_dashboard_service(
             services=("dashboard",),
             os_name=os_name,
             target_dir=target_dir,
-            home_dir=eff_home,
+            home_dir=home_dir,
             dry_run=dry_run,
             subprocess_runner=subprocess_runner,
         )

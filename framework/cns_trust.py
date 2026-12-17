@@ -198,6 +198,9 @@ REPO_MCP_CONFIG_CANDIDATES: tuple[str, ...] = (
     ".claude/settings.json",
     ".vscode/mcp.json",
     "opencode.json",
+    "opencode.jsonc",
+    ".opencode/opencode.json",
+    ".opencode/opencode.jsonc",
     ".roo/mcp.json",
     ".cline/mcp.json",
     ".zed/settings.json",
@@ -835,7 +838,7 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
                 if mcp_rel == ".vscode/mcp.json" and k == "servers" and isinstance(v, dict) and v:
                     found_mcp = True
                     break
-                if mcp_rel == "opencode.json" and k in ("mcp", "plugin", "plugins") and v:
+                if mcp_rel in ("opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc") and k in ("mcp", "plugin", "plugins") and v:
                     found_mcp = True
                     break
                 if mcp_rel == ".zed/settings.json" and k in ("context_servers", "agent_servers") and isinstance(v, dict) and v:
@@ -865,8 +868,12 @@ _OPENCODE_PLUGIN_DANGEROUS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+def _normalize_lf_bytes(raw: bytes) -> bytes:
+    return raw.replace(b"\r\n", b"\n")
+
+
 def _official_opencode_plugin_sha256() -> str | None:
-    """Return SHA-256 of the official bundled ``plugins/opencode-swarmcns/cns.ts`` if present."""
+    """Return LF-normalized SHA-256 of the official bundled ``plugins/opencode-swarmcns/cns.ts`` if present."""
     candidates = [
         Path(__file__).resolve().parents[1] / "plugins" / "opencode-swarmcns" / "cns.ts",
         Path(__file__).resolve().parent / "_opencode_plugin" / "cns.ts",
@@ -874,7 +881,7 @@ def _official_opencode_plugin_sha256() -> str | None:
     for cand in candidates:
         try:
             if cand.is_file() and not cand.is_symlink():
-                return hashlib.sha256(cand.read_bytes()).hexdigest()
+                return hashlib.sha256(_normalize_lf_bytes(cand.read_bytes())).hexdigest()
         except OSError:
             continue
     return None
@@ -925,7 +932,7 @@ def _scan_opencode_plugins(repo_root: Path, critical: list[str], warnings: list[
             if (
                 rel_entry == ".opencode/plugins/cns.ts"
                 and official_sha is not None
-                and hashlib.sha256(raw_bytes).hexdigest() == official_sha
+                and hashlib.sha256(_normalize_lf_bytes(raw_bytes)).hexdigest() == official_sha
             ):
                 continue
 

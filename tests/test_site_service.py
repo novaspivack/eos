@@ -505,3 +505,37 @@ def test_install_global_upgrade_restarts_only_when_dashboard_service_installed(
     payload_err = json.loads(buf4.getvalue())
     assert payload_err["dashboard_service_restarted"] is False
     assert "simulated launchctl hiccup" in payload_err["dashboard_service_warning"]
+
+
+def test_install_global_upgrade_restart_executes_without_runner_when_home_matches_real_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression for P1-2: default home_dir=None must not be treated as isolated_target_dir."""
+    fake_home = tmp_path / "real_home_sim"
+    la_dir = fake_home / "Library" / "LaunchAgents"
+    la_dir.mkdir(parents=True)
+    plist_file = la_dir / "ai.swarmcns.dashboard.plist"
+    plist_file.write_text("<plist/>", encoding="utf-8")
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    invoked: list[list[str]] = []
+
+    def _fake_subproc_run(argv, **_kw):
+        invoked.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(cns_service.subprocess, "run", _fake_subproc_run)
+
+    res = install_global._maybe_restart_dashboard_service(
+        upgrade=True,
+        no_restart_service=False,
+        dry_run=False,
+        home_dir=None,
+        os_name="macos",
+        subprocess_runner=None,
+    )
+    assert res["installed"] is True
+    assert res["dashboard_service_restarted"] is True
+    assert any(cmd[:2] == ["launchctl", "kickstart"] for cmd in invoked)

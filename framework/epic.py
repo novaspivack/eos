@@ -1293,7 +1293,7 @@ def run_card_verification(
         try:
             eff_actor = (agent or pre_card.opt("agent") or "").strip()
             eff_epoch = card_claim_epoch(pre_card)
-            eff_sid = (caller_sid or pre_card.opt("claimed_session_id") or pre_card.opt("session_id") or "").strip()
+            eff_sid = (pre_card.opt("claimed_session_id") or pre_card.opt("session_id") or caller_sid or "").strip()
             eff_tool = (pre_card.opt("writer_tool") or pre_card.opt("session_tool") or "").strip()
             eff_model = (pre_card.opt("writer_model") or "").strip()
             eff_mf = (pre_card.opt("writer_model_family") or "").strip()
@@ -9494,7 +9494,7 @@ def release_card(
                         status,
                         final_note,
                         clear_agent=True,
-                        session_id=caller_sid or card_sid or None,
+                        session_id=card_sid or caller_sid or None,
                         clear_worktree=clear_worktree,
                         accept_worktree=accept_worktree,
                         completed_by=rel_agent,
@@ -9517,7 +9517,7 @@ def release_card(
                     status,
                     eff_note,
                     clear_agent=True,
-                    session_id=caller_sid or card_sid or None,
+                    session_id=card_sid or caller_sid or None,
                     clear_worktree=clear_worktree,
                     accept_worktree=accept_worktree,
                 )
@@ -9557,7 +9557,7 @@ def release_card(
                 board_root,
                 agent=rel_agent,
                 status="released",
-                session_id=caller_sid or card_sid or None,
+                session_id=card_sid or caller_sid or None,
                 epic=target_epic.name,
                 card=card_id,
                 owns_paths=[],
@@ -9602,7 +9602,7 @@ def release_card(
             attempt_outcome="verified_done",
             stage=str(card.meta.get("stage") or ""),
             card_meta=dict(card.meta),
-            session_id=caller_sid or card_sid or "",
+            session_id=card_sid or caller_sid or "",
         )
         try:
             import cns_recall as _eos_recall_rel  # noqa: PLC0415
@@ -11314,7 +11314,7 @@ def reclaim_card(
         attempt_outcome="rework_reclaim",
         stage=str(card_meta_copy.get("stage") or ""),
         card_meta=card_meta_copy,
-        session_id=caller_sid or card_sid or "",
+        session_id=card_sid or caller_sid or "",
     )
     if dest_status == "todo":
         _emit_wake_events_best_effort(
