@@ -268,6 +268,43 @@
     </div>
   </template>
 
+  <template id="finopsAutoIngestSettingsTemplate">
+    <div id="settingsFinopsAutoIngestCard" class="panel preflight-settings-card finops-auto-ingest-card">
+      <div class="streams-settings-head">
+        <div class="streams-settings-title-wrap">
+          <strong class="streams-settings-heading" data-i18n="settings.finops_auto_ingest_title">FinOps Auto-Import IDE Costs</strong>
+          <div class="streams-settings-sub" data-i18n="settings.finops_auto_ingest_subtitle">Off by default — zero background $HOME reads. When enabled, the writable Dashboard silently runs repo-scoped IDE cost ingestion at most once per cooldown interval.</div>
+        </div>
+      </div>
+      <form id="settingsFinopsAutoIngestForm" class="inline-form">
+        <label class="checkbox-label">
+          <input type="checkbox" id="settingsFinopsAutoIngestEnabled" name="auto_ingest_enabled">
+          <span data-i18n="settings.finops_auto_ingest_enable_label">Automatically import repo-scoped IDE costs while Dashboard is open (opt-in)</span>
+        </label>
+        <div class="preflight-settings-grid">
+          <label class="stream-settings-ctl">
+            <span class="stream-settings-ctl-label" data-i18n="settings.finops_auto_ingest_cooldown_label">Minimum Cooldown (minutes)</span>
+            <div class="finops-auto-ingest-cooldown-row">
+              <select id="settingsFinopsAutoIngestCooldownPreset" name="auto_ingest_cooldown_preset">
+                <option value="5" data-i18n="settings.finops_auto_ingest_cooldown_5">5 min</option>
+                <option value="15" data-i18n="settings.finops_auto_ingest_cooldown_15">15 min (Default)</option>
+                <option value="30" data-i18n="settings.finops_auto_ingest_cooldown_30">30 min</option>
+                <option value="60" data-i18n="settings.finops_auto_ingest_cooldown_60">60 min</option>
+                <option value="180" data-i18n="settings.finops_auto_ingest_cooldown_180">180 min</option>
+                <option value="custom" data-i18n="settings.finops_auto_ingest_cooldown_custom">Custom (5–1440 min)</option>
+              </select>
+              <input type="number" id="settingsFinopsAutoIngestCooldown" name="auto_ingest_cooldown_minutes" dir="ltr" min="5" max="1440" step="1" value="15">
+            </div>
+          </label>
+        </div>
+        <div class="preflight-settings-actions">
+          <span id="settingsFinopsAutoIngestStatus" class="privacy-status-msg" aria-live="polite" hidden></span>
+          <button type="submit" id="settingsFinopsAutoIngestSaveBtn" class="btn btn-primary btn-sm" data-i18n="settings.finops_auto_ingest_save_btn">Save FinOps Auto-Import</button>
+        </div>
+      </form>
+    </div>
+  </template>
+
   <aside id="chatDrawer" class="chat-drawer" data-i18n-aria-label="chat.drawer_aria" aria-label="SwarmCNS Agentic Assistant" hidden>
     <div class="chat-header">
       <div style="min-width:0">

@@ -4700,12 +4700,26 @@ def _local_grounded_chat(
             "writable": writable,
         }
 
+    if re.search(r"\b(?:cns\s+site\s+service|site\s+service|dashboard\s+service)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**SwarmCNS v{CNS_VERSION} Opt-In Dashboard Service (`cns site service`, `framework/cns_service.py`):**\n"
+                "- **Lifecycle Commands:** Manage a loopback-only background Dashboard daemon via `cns site service install|uninstall|status|restart` (macOS `launchd` and Linux `systemd --user`).\n"
+                "- **Flags & Portfolio Mode:** Supports single-repo or `--repos` multi-repo portfolio mode, `--port`, `--writable` / `--readonly`, `--no-open`, and `--dry-run`.\n"
+                "- **Safe Upgrades:** `scripts/install_global.py --upgrade` restarts an already-installed Dashboard service automatically (`--no-restart-service` to skip) and never installs background daemons unless explicitly opted in."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
     if re.search(r"\b(?:opencode|cline|roo|openhands|zed|goose|amp)\b", low):
         return {
             "provider": "local",
             "reply": (
-                f"**EOS v{CNS_VERSION} Multi-IDE & Agent Client Support (`framework/cns_clients.py`):**\n"
+                f"**SwarmCNS v{CNS_VERSION} Multi-IDE, OpenCode Hooks & Agent Client Support (`framework/cns_clients.py`):**\n"
                 "- **Supported Clients:** Auto-detected and wired by `cns init`, `cns mcp config --client <name>`, and `scripts/install_plugin.py --target ...` across **Antigravity** (`GEMINI.md`), **Claude Code** (`CLAUDE.md`), **Cursor** (`.cursor/rules/cns.mdc`), **Codex** (`AGENTS.md`), **OpenCode** (`opencode.md` / `.config/opencode`), **Cline** (`.clinerules` / `.cline/mcp.json`), **Roo Code** (`.roo/rules/cns.md` / `.roo/mcp.json`), **Windsurf** (`.windsurfrules`), **Cognition Devin**, **OpenHands**, **Zed** (`zed`), **Goose** (`goose`), and **Amp** (`amp`).\n"
+                "- **OpenCode Lifecycle Hooks (`plugins/opencode-swarmcns/cns.ts`):** `scripts/install_plugin.py --target opencode` installs `plugins/cns.ts` into `~/.config/opencode/plugins/cns.ts` (or `.opencode/plugins/cns.ts` with `--prefix .opencode`) for `tool.execute.before` card-guard protection, `experimental.chat.system.transform` live `.cns-board/` directive & follow-on radar injection, and `cns trust verify-repo` static supply-chain auditing (`DOC-10`).\n"
                 "- **Non-Destructive:** Marker-mode rule files use reversible `<!-- cns:start -->` / `<!-- cns:end -->` blocks so existing team instructions stay intact."
             ),
             "proposals": [],
@@ -4746,8 +4760,10 @@ def _local_grounded_chat(
         "finops", "leaderboard", "cost per verified", "which model", "rework cost",
         "eos top", "terminal control room", "usage ingest", "usage leaderboard",
         "cheapest model", "lowest rework", "otlp", "--portfolio", "portfolio cockpit",
+        "cache hit", "cache_hit", "prompt cache", "auto-import", "auto import",
+        "auto_ingest", "auto-ingest", "import ide costs",
     )):
-        lines = [f"**EOS v{CNS_VERSION} `eos top` Control Room & Empirical FinOps Leaderboard (`framework/cns_top.py`, `framework/cns_finops.py`):**"]
+        lines = [f"**SwarmCNS v{CNS_VERSION} `cns top` (`eos top`) Control Room & Empirical FinOps Leaderboard (`framework/cns_top.py`, `framework/cns_finops.py`):**"]
         if repo_root is not None and cns_finops is not None:
             try:
                 inc_priv = not bool((snapshot.get("meta") or {}).get("exclude_private"))
@@ -4759,11 +4775,13 @@ def _local_grounded_chat(
                 v_s = cns_finops.format_usd_or_unmetered(lb_sum.get("verified_cost_usd"), has_telemetry=sum_tel, decimals=4, unmetered_label="No telemetry")
                 r_s = cns_finops.format_usd_or_unmetered(lb_sum.get("rework_cost_usd"), has_telemetry=sum_tel, decimals=4, unmetered_label="No telemetry")
                 u_s = cns_finops.format_usd_or_unmetered(lb_sum.get("unattributed_cost_usd"), has_telemetry=sum_tel, decimals=4, unmetered_label="No telemetry")
+                sum_cache_pct = lb_sum.get("cache_hit_pct")
+                sum_cache_s = f" · Cache Hit `{sum_cache_pct}%`" if sum_cache_pct is not None else ""
                 lines.append(
                     f"- **Live Repo Summary:** **{lb_sum.get('total_verified_cards', 0)}** verified card(s) · "
                     f"Verified `{v_s}` · "
                     f"Rework `{r_s}` · "
-                    f"Unattributed `{u_s}` · "
+                    f"Unattributed `{u_s}`{sum_cache_s} · "
                     f"Pricing source: `{p_st.get('cost_source', 'estimated_fallback')}`"
                     + (" *(stale)*" if p_st.get("is_stale") else "")
                 )
@@ -4775,20 +4793,24 @@ def _local_grounded_chat(
                         rw_s = cns_finops.format_usd_or_unmetered(r.get("rework_cost_usd"), has_telemetry=r_tel, decimals=4, unmetered_label="No telemetry")
                         fp = r.get("first_pass_verify_rate")
                         fp_s = f"{round(float(fp) * 100)}%" if fp is not None else "n/a"
+                        r_cache_pct = r.get("cache_hit_pct")
+                        r_cache_s = f" · cache hit `{r_cache_pct}%`" if r_cache_pct is not None else ""
                         lines.append(
                             f"  - `{r.get('tool')}/{r.get('model')}`: **{r.get('verified_cards', 0)}** verified · "
                             f"**{cpvc_s}/card** · rework `{rw_s}` · "
-                            f"1st-pass verify `{fp_s}` (`{r.get('cost_source_summary', {}).get('primary', 'estimated_fallback')}`)"
+                            f"1st-pass verify `{fp_s}`{r_cache_s} (`{r.get('cost_source_summary', {}).get('primary', 'estimated_fallback')}`)"
                         )
                 else:
-                    lines.append("- **No FinOps rows yet:** Record usage via `epic.py usage record --tool claude --model claude-sonnet-4-5 --tokens 12000 --cost-usd 0.08 --card <EPIC>/<CARD>` or import local logs via `epic.py usage ingest --tool all`.")
+                    lines.append("- **No FinOps rows yet:** Record usage via `cns usage record --tool claude --model claude-sonnet-4-5 --tokens 12000 --cost-usd 0.08 --card <EPIC>/<CARD>` or import local logs via `cns usage ingest --tool all`.")
             except Exception:  # noqa: BLE001
                 pass
         else:
-            lines.append("- Run `epic.py usage record` or `epic.py usage ingest --tool all` to track Verified-Done vs. Rework vs. Unattributed cost per model/tool.")
-        lines.append("- **Terminal Control Room (`eos top`):** Run `python3 eos/epic.py top` (or `eos top --portfolio` for multi-repo portfolio view, `--once --json`, `--status-line`, `stat()`-gated zero-token TUI with `[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` Message, `[l]` Leaderboard, `[q]` Quit).")
-        lines.append("- **OTLP / OpenCode / Devin FinOps & Bake-Offs:** `cns_finops_parsers.py` ingests OTLP, OpenCode, Cognition Devin, Claude Code, and Codex telemetry; compare stack cost/rework with `eos bakeoff` and view Scorecards in the **FinOps** tab (`GET /api/bakeoffs`).")
-        lines.append("- **Dashboard & MCP:** Open the **FinOps** tab (or click **Copy Anonymized Share Card**), run `epic.py usage leaderboard --share-card`, or query MCP `cns_finops_leaderboard` / `cns://finops`.")
+            lines.append("- Run `cns usage record` or `cns usage ingest --tool all` to track Verified-Done vs. Rework vs. Unattributed cost per model/tool.")
+        lines.append("- **Prompt Cache Hit %:** Displays vendor-accurate `cache_hit_pct` / `cache_hit_ratio` in the FinOps summary KPI strip and per-model leaderboard across Antigravity, Claude Code, and Codex.")
+        lines.append("- **Opt-In Auto-Import IDE Costs (`finops.auto_ingest_enabled`):** Off by default (`false` — zero background `$HOME` reads). Enable in **Settings → General → FinOps Auto-Import IDE Costs** (`5..1440` min cooldown, default `15`) to run throttled repo-scoped `POST /api/finops/ingest` while the writable Dashboard is open, or trigger manually via **Import IDE Costs**.")
+        lines.append("- **Terminal Control Room (`cns top` / `eos top`):** Run `python3 cns/epic.py top` (or `cns top --portfolio` for multi-repo portfolio view, `--once --json`, `--status-line`, `stat()`-gated zero-token TUI with `[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` Message, `[l]` Leaderboard, `[q]` Quit).")
+        lines.append("- **OTLP / OpenCode / Devin FinOps & Bake-Offs:** `cns_finops_parsers.py` ingests OTLP, OpenCode, Cognition Devin, Claude Code, and Codex telemetry; compare stack cost/rework with `cns bakeoff` and view Scorecards in the **FinOps** tab (`GET /api/bakeoffs`).")
+        lines.append("- **Dashboard & MCP:** Open the **FinOps** tab (or click **Copy Anonymized Share Card**), run `cns usage leaderboard --share-card`, or query MCP `cns_finops_leaderboard` / `cns://finops`.")
         return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
 
     if any(k in low for k in ("slash command", "/cns-", "/cns ", "/eos-", "/eos ", "slash-command", "slash pack")) or low.strip() in ("/cns", "/eos"):
@@ -4893,6 +4915,7 @@ def _local_grounded_chat(
         "autonomy level", "autonomy levels", "autonomy ladder", "advanced-test-lab", "run_lab.py", "scale_sim.py", "d-20261213-04", "non-code persona", "unpause-board",
         "cns chain", "cns_chain", "cns followon", "cns_followon", "followons.json", "strategy brief", "strategy_brief",
         "cns upstream", "cns_upstream", "upstream drift", "drift radar", "upstream_watch", "remediation_mode", "upstream-canary", "cns_upstream_status", "upstreamdriftgatematrix",
+        "cache hit", "cache_hit", "auto-import ide costs", "auto_ingest", "cns site service", "site service", "opencode hooks", "cns.ts",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()

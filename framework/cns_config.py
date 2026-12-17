@@ -7443,3 +7443,73 @@ def load_upstream_watch_config(
         "clamped_off": clamped_off,
         "clamped_mode": clamped_mode,
     }
+
+
+DEFAULT_FINOPS_AUTO_INGEST_ENABLED: bool = False
+DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES: int = 15
+MIN_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES: int = 5
+MAX_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES: int = 1440
+
+
+def load_finops_config(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Parse optional ``finops:`` configuration block with strict opt-in defaults."""
+    defaults: dict[str, Any] = {
+        "auto_ingest_enabled": DEFAULT_FINOPS_AUTO_INGEST_ENABLED,
+        "auto_ingest_cooldown_minutes": DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+    }
+    if cfg is None:
+        try:
+            cfg = load_config()
+        except SwarmCNSConfigError:
+            cfg = {}
+    if not isinstance(cfg, Mapping):
+        return defaults
+    raw = cfg.get("finops")
+    if not isinstance(raw, Mapping):
+        return defaults
+    out = dict(defaults)
+    if "auto_ingest_enabled" in raw and raw["auto_ingest_enabled"] is not None:
+        coerced = _coerce_opt_bool(raw.get("auto_ingest_enabled"))
+        if coerced is not None:
+            out["auto_ingest_enabled"] = bool(coerced)
+    out["auto_ingest_cooldown_minutes"] = _clamp_int_bound(
+        raw.get("auto_ingest_cooldown_minutes"),
+        default=DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+        minimum=MIN_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+        maximum=MAX_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+    )
+    return out
+
+
+def validate_finops_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``finops:`` block in ``cns_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("finops")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["finops must be a mapping"]
+    errors: list[str] = []
+    known = {"auto_ingest_enabled", "auto_ingest_cooldown_minutes"}
+    unknown = sorted(str(k) for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"finops has unknown key(s): {', '.join(unknown)}")
+    if "auto_ingest_enabled" in raw and raw["auto_ingest_enabled"] is not None:
+        if not isinstance(raw["auto_ingest_enabled"], bool):
+            errors.append("finops.auto_ingest_enabled must be a boolean")
+    if "auto_ingest_cooldown_minutes" in raw and raw["auto_ingest_cooldown_minutes"] is not None:
+        val = raw["auto_ingest_cooldown_minutes"]
+        if (
+            isinstance(val, bool)
+            or not isinstance(val, int)
+            or val < MIN_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES
+            or val > MAX_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES
+        ):
+            errors.append(
+                f"finops.auto_ingest_cooldown_minutes must be an integer between "
+                f"{MIN_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES} and {MAX_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES}"
+            )
+    return errors

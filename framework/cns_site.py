@@ -1761,6 +1761,22 @@ def render_site_html(
     except (TypeError, ValueError):
         eff_pending_decisions = 0
     eff_reg_banner_dismissed = False
+    eff_finops_auto_ingest_enabled = cns_config.DEFAULT_FINOPS_AUTO_INGEST_ENABLED
+    eff_finops_auto_ingest_cooldown_minutes = cns_config.DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES
+    if meta.get("repo_root"):
+        try:
+            _rr_cfg = cns_config.load_repo_config(repo_root=Path(meta["repo_root"]))
+            _fn_cfg = cns_config.load_finops_config(_rr_cfg)
+            eff_finops_auto_ingest_enabled = bool(_fn_cfg.get("auto_ingest_enabled", False))
+            eff_finops_auto_ingest_cooldown_minutes = int(
+                _fn_cfg.get(
+                    "auto_ingest_cooldown_minutes",
+                    cns_config.DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+                )
+            )
+        except Exception:
+            eff_finops_auto_ingest_enabled = cns_config.DEFAULT_FINOPS_AUTO_INGEST_ENABLED
+            eff_finops_auto_ingest_cooldown_minutes = cns_config.DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES
     if is_live and meta.get("repo_root"):
         try:
             eff_reg_banner_dismissed = bool(
@@ -1805,6 +1821,8 @@ def render_site_html(
         "worktrees_gc_api": f"{prefix}/worktrees/gc" if is_write else None,
         "finops_leaderboard_api": f"{prefix}/finops/leaderboard" if is_live else None,
         "finops_ingest_api": f"{prefix}/finops/ingest" if is_write else None,
+        "finops_auto_ingest_enabled": eff_finops_auto_ingest_enabled,
+        "finops_auto_ingest_cooldown_minutes": eff_finops_auto_ingest_cooldown_minutes,
         "doctor_notice_api": f"{prefix}/doctor/notice" if is_live else None,
         "recall_api": f"{prefix}/recall" if is_live else None,
         "wake_triggers_api": f"{prefix}/wake-triggers" if is_live else None,
@@ -4997,6 +5015,10 @@ def _enrich_settings_payload(payload: dict[str, Any], *, repo_root: Path | str |
     }
     out["extension_tabs"] = _collect_extension_tabs_for_repo(repo_root)
     pf_cfg: dict[str, Any] = {"mode": "light", "block_on": "hard_only"}
+    finops_cfg: dict[str, Any] = {
+        "auto_ingest_enabled": cns_config.DEFAULT_FINOPS_AUTO_INGEST_ENABLED,
+        "auto_ingest_cooldown_minutes": cns_config.DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+    }
     if repo_root is not None:
         try:
             rr = Path(repo_root).expanduser().resolve()
@@ -5006,10 +5028,21 @@ def _enrich_settings_payload(payload: dict[str, Any], *, repo_root: Path | str |
                 if (cfg_p is not None and cfg_p.is_file() and not cfg_p.is_symlink())
                 else {}
             )
-            pf_cfg = cns_config.load_preflight_config(loaded_c if isinstance(loaded_c, dict) else {})
+            cfg_dict = loaded_c if isinstance(loaded_c, dict) else {}
+            pf_cfg = cns_config.load_preflight_config(cfg_dict)
+            finops_cfg = cns_config.load_finops_config(cfg_dict)
         except Exception:  # noqa: BLE001
             pf_cfg = {"mode": "light", "block_on": "hard_only"}
+            finops_cfg = {
+                "auto_ingest_enabled": cns_config.DEFAULT_FINOPS_AUTO_INGEST_ENABLED,
+                "auto_ingest_cooldown_minutes": cns_config.DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES,
+            }
     out["preflight"] = pf_cfg
+    out["finops"] = finops_cfg
+    out["finops_auto_ingest_enabled"] = bool(finops_cfg.get("auto_ingest_enabled", False))
+    out["finops_auto_ingest_cooldown_minutes"] = int(
+        finops_cfg.get("auto_ingest_cooldown_minutes", cns_config.DEFAULT_FINOPS_AUTO_INGEST_COOLDOWN_MINUTES)
+    )
     return out
 
 
@@ -6949,6 +6982,11 @@ class _RepoContext:
                     "first_pass_verify_rate": (lb_sum or {}).get("first_pass_verify_rate"),
                     "retry_loop_rate": (lb_sum or {}).get("retry_loop_rate"),
                     "median_cycle_seconds": (lb_sum or {}).get("median_cycle_seconds"),
+                    "cache_read_tokens": int((lb_sum or {}).get("cache_read_tokens") or 0),
+                    "cache_write_tokens": int((lb_sum or {}).get("cache_write_tokens") or 0),
+                    "cache_denom_tokens": int((lb_sum or {}).get("cache_denom_tokens") or 0),
+                    "cache_hit_ratio": (lb_sum or {}).get("cache_hit_ratio"),
+                    "cache_hit_pct": (lb_sum or {}).get("cache_hit_pct"),
                     "pricing_cost_source": str((p_st or {}).get("cost_source") or "estimated_fallback"),
                     "pricing_is_stale": bool((p_st or {}).get("is_stale", False)),
                     "row_count": len(lb.get("rows") or []) if isinstance(lb, dict) else 0,
@@ -10580,12 +10618,39 @@ def create_live_server(
                             },
                         )
                         return
-                if isinstance(body.get("preflight"), dict):
+                pf_in: dict[str, Any] | None = None
+                if "preflight" in body and body.get("preflight") is not None:
+                    if not isinstance(body.get("preflight"), dict):
+                        self._send_json(400, {"error": "invalid_preflight_settings", "message": "preflight must be a mapping"})
+                        return
                     pf_in = dict(body["preflight"])
                     pf_errs = cns_config.validate_preflight_config({"preflight": pf_in})
                     if pf_errs:
                         self._send_json(400, {"error": "invalid_preflight_settings", "message": "; ".join(pf_errs)})
                         return
+
+                finops_keys_present = (
+                    "finops" in body
+                    or "finops_auto_ingest_enabled" in body
+                    or "finops_auto_ingest_cooldown_minutes" in body
+                )
+                finops_in: dict[str, Any] | None = None
+                if finops_keys_present:
+                    raw_fn = body.get("finops")
+                    if "finops" in body and raw_fn is not None and not isinstance(raw_fn, dict):
+                        self._send_json(400, {"error": "invalid_finops_settings", "message": "finops must be a mapping"})
+                        return
+                    finops_in = dict(raw_fn) if isinstance(raw_fn, dict) else {}
+                    if "finops_auto_ingest_enabled" in body and "auto_ingest_enabled" not in finops_in:
+                        finops_in["auto_ingest_enabled"] = body.get("finops_auto_ingest_enabled")
+                    if "finops_auto_ingest_cooldown_minutes" in body and "auto_ingest_cooldown_minutes" not in finops_in:
+                        finops_in["auto_ingest_cooldown_minutes"] = body.get("finops_auto_ingest_cooldown_minutes")
+                    fn_errs = cns_config.validate_finops_config({"finops": finops_in})
+                    if fn_errs:
+                        self._send_json(400, {"error": "invalid_finops_settings", "message": "; ".join(fn_errs)})
+                        return
+
+                if pf_in is not None or finops_in is not None:
                     cfg_p = cns_config.resolve_repo_config_file(ctx.repo_root)
                     if cfg_p is None:
                         cfg_p = ctx.repo_root / "cns" / "cns_repo_config.yaml"
@@ -10599,16 +10664,25 @@ def create_live_server(
                     )
                     if not isinstance(cur_cfg, dict):
                         cur_cfg = {}
-                    norm_pf = cns_config.load_preflight_config({"preflight": pf_in})
-                    cur_cfg["preflight"] = norm_pf
+                    if pf_in is not None:
+                        cur_cfg["preflight"] = cns_config.load_preflight_config({"preflight": pf_in})
+                    if finops_in is not None:
+                        merged_finops = dict(cur_cfg.get("finops")) if isinstance(cur_cfg.get("finops"), dict) else {}
+                        merged_finops.update(finops_in)
+                        cur_cfg["finops"] = cns_config.load_finops_config({"finops": merged_finops})
                     cfg_p.parent.mkdir(parents=True, exist_ok=True)
                     import yaml as _yaml_pf  # noqa: PLC0415
                     from _atomic import atomic_write_text as _awt_pf  # noqa: PLC0415
 
                     _awt_pf(cfg_p, _yaml_pf.safe_dump(cur_cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
-                    body_for_chat = {k: v for k, v in body.items() if k != "preflight"}
-                else:
-                    body_for_chat = body
+
+                _repo_cfg_post_keys = {
+                    "preflight",
+                    "finops",
+                    "finops_auto_ingest_enabled",
+                    "finops_auto_ingest_cooldown_minutes",
+                }
+                body_for_chat = {k: v for k, v in body.items() if k not in _repo_cfg_post_keys}
                 try:
                     if any(k not in ("scope",) for k in body_for_chat):
                         updated = cns_chat_store.save_settings(ctx.repo_root, body_for_chat, scope=scope)

@@ -450,6 +450,8 @@
     finopsData: null,
     finopsLoading: false,
     finopsIngesting: false,
+    finopsAutoIngestInFlight: false,
+    finopsAutoIngestLastRunByRepo: {},
     finopsError: "",
     finopsRepo: null,
     finopsEpicFilter: "all",
@@ -1957,7 +1959,8 @@
     }
   }
 
-  async function apiPostJson(url, payload) {
+  async function apiPostJson(url, payload, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
     incrementFetchSeq();
     const res = await fetch(url, {
       method: "POST",
@@ -1974,7 +1977,7 @@
       data = {};
     }
     checkResponseBootAndCsrf(res, data);
-    if (res && res.ok) {
+    if (res && res.ok && !options.silentSync) {
       broadcastSyncEvent("data-mutated", { url: String(url || "") });
     }
     return { res, data };
@@ -19977,9 +19980,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       (d.decisions || []).forEach((dec) => lines.push(`- \`${dec.id}\` (${dec.epic_id}) — **${dec.title}**: ${dec.summary || ""}`));
     } else if (p.tab === "finops") {
       lines.push(`## ${t("finops.title")}`, "");
+      const sum = d.summary && typeof d.summary === "object" ? d.summary : {};
+      const sumCache = formatFinopsCacheHitPct(sum.cache_hit_pct, sum.cache_hit_ratio);
+      if (sumCache !== "—") {
+        lines.push(`- **${t("finops.kpi_cache_hit")}:** ${sumCache}`, "");
+      }
       const rows = Array.isArray(d.rows) ? d.rows : [];
       rows.forEach((r) => {
-        lines.push(`- \`${r.tool}/${r.model}\`: ${r.verified_cards || 0} ${t("finops.col_verified_cards")}, ${formatFinopsUsd(r.cost_per_verified_card_usd)}/card`);
+        const rowCache = formatFinopsCacheHitPct(r.cache_hit_pct, r.cache_hit_ratio);
+        const cachePart = rowCache !== "—" ? `, ${t("finops.col_cache_hit")}: ${rowCache}` : "";
+        lines.push(`- \`${r.tool}/${r.model}\`: ${r.verified_cards || 0} ${t("finops.col_verified_cards")}, ${formatFinopsUsd(r.cost_per_verified_card_usd)}/card${cachePart}`);
       });
     } else {
       lines.push("```json", JSON.stringify(d, null, 2), "```");
@@ -22477,6 +22487,215 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     hostEl.appendChild(card);
   }
 
+  function _clampFinopsCooldown(rawVal, fallbackVal) {
+    const def = Number.isFinite(Number(fallbackVal)) ? Number(fallbackVal) : 15;
+    if (rawVal === null || rawVal === undefined || typeof rawVal === "boolean" || String(rawVal).trim() === "") {
+      return def;
+    }
+    const parsed = Number(rawVal);
+    if (!Number.isFinite(parsed)) return def;
+    return Math.max(5, Math.min(1440, Math.round(parsed)));
+  }
+
+  function getFinopsAutoIngestPolicy() {
+    const s = state.chatSettings && typeof state.chatSettings === "object" ? state.chatSettings : null;
+    const fn = s && s.finops && typeof s.finops === "object" ? s.finops : null;
+    let enabled = false;
+    let cooldown = 15;
+    if (fn && typeof fn.auto_ingest_enabled === "boolean") {
+      enabled = Boolean(fn.auto_ingest_enabled);
+      cooldown = _clampFinopsCooldown(fn.auto_ingest_cooldown_minutes, 15);
+    } else if (s && typeof s.finops_auto_ingest_enabled === "boolean") {
+      enabled = Boolean(s.finops_auto_ingest_enabled);
+      cooldown = _clampFinopsCooldown(s.finops_auto_ingest_cooldown_minutes, 15);
+    } else if (RUNTIME && typeof RUNTIME.finops_auto_ingest_enabled === "boolean") {
+      enabled = Boolean(RUNTIME.finops_auto_ingest_enabled);
+      cooldown = _clampFinopsCooldown(RUNTIME.finops_auto_ingest_cooldown_minutes, 15);
+    }
+    return { enabled, cooldown_minutes: cooldown };
+  }
+
+  function syncRuntimeFinopsAutoIngest(settingsObj) {
+    if (!settingsObj || typeof settingsObj !== "object" || !RUNTIME) return;
+    const fn = settingsObj.finops && typeof settingsObj.finops === "object" ? settingsObj.finops : null;
+    if (fn && typeof fn.auto_ingest_enabled === "boolean") {
+      RUNTIME.finops_auto_ingest_enabled = Boolean(fn.auto_ingest_enabled);
+      RUNTIME.finops_auto_ingest_cooldown_minutes = _clampFinopsCooldown(fn.auto_ingest_cooldown_minutes, 15);
+    } else if (typeof settingsObj.finops_auto_ingest_enabled === "boolean") {
+      RUNTIME.finops_auto_ingest_enabled = Boolean(settingsObj.finops_auto_ingest_enabled);
+      RUNTIME.finops_auto_ingest_cooldown_minutes = _clampFinopsCooldown(settingsObj.finops_auto_ingest_cooldown_minutes, 15);
+    }
+  }
+
+  async function saveFinopsAutoIngestSettingsRequest(enabledVal, cooldownVal, statusEl, saveBtn) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.settings_api || RUNTIME.untrusted_forced_readonly) {
+      showToast(t("settings.finops_auto_ingest_readonly_hint"), "warn");
+      return null;
+    }
+    const rawStr = String(cooldownVal == null ? "" : cooldownVal).trim();
+    const parsed = Number(rawStr);
+    if (!rawStr || !Number.isInteger(parsed) || parsed < 5 || parsed > 1440) {
+      const badMsg = t("settings.finops_auto_ingest_cooldown_invalid");
+      if (statusEl) setPrivacyStatusMsg(statusEl, badMsg, "error");
+      showToast(badMsg, "error");
+      return null;
+    }
+    const enabled = Boolean(enabledVal);
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.settings_api, {
+        scope: "repo",
+        finops: {
+          auto_ingest_enabled: enabled,
+          auto_ingest_cooldown_minutes: parsed,
+        },
+      });
+      if (!res || !res.ok || !data || data.ok === false) {
+        const errMsg = (data && (data.message || data.error)) || t("settings.finops_auto_ingest_save_failed");
+        if (statusEl) setPrivacyStatusMsg(statusEl, errMsg, "error");
+        showToast(errMsg, "error");
+        return null;
+      }
+      if (data.settings && typeof data.settings === "object") {
+        state.chatSettings = data.settings;
+        syncRuntimeFinopsAutoIngest(data.settings);
+      } else {
+        if (!state.chatSettings || typeof state.chatSettings !== "object") state.chatSettings = {};
+        state.chatSettings.finops = { auto_ingest_enabled: enabled, auto_ingest_cooldown_minutes: parsed };
+        state.chatSettings.finops_auto_ingest_enabled = enabled;
+        state.chatSettings.finops_auto_ingest_cooldown_minutes = parsed;
+        syncRuntimeFinopsAutoIngest(state.chatSettings);
+      }
+      const savedPolicy = getFinopsAutoIngestPolicy();
+      const msg = t("settings.finops_auto_ingest_saved_toast", {
+        state: savedPolicy.enabled ? t("settings.finops_auto_ingest_state_on") : t("settings.finops_auto_ingest_state_off"),
+        minutes: savedPolicy.cooldown_minutes,
+      });
+      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "ok");
+      showToast(msg, "ok");
+      return data;
+    } catch (_err) {
+      const errMsg = t("settings.finops_auto_ingest_save_failed");
+      if (statusEl) setPrivacyStatusMsg(statusEl, errMsg, "error");
+      showToast(errMsg, "error");
+      return null;
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = !(RUNTIME && RUNTIME.writable && RUNTIME.settings_api && !RUNTIME.untrusted_forced_readonly);
+      }
+    }
+  }
+
+  function renderFinopsAutoIngestSettingsSection(hostEl) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    clearDomNode(hostEl);
+
+    const policy = getFinopsAutoIngestPolicy();
+    const canSave = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.settings_api && !RUNTIME.untrusted_forced_readonly);
+    const presets = ["5", "15", "30", "60", "180"];
+
+    const card = makePrivacyEl("div", "panel preflight-settings-card finops-auto-ingest-card");
+    card.id = "settingsFinopsAutoIngestCard";
+
+    const head = makePrivacyEl("div", "streams-settings-head");
+    const titleWrap = makePrivacyEl("div", "streams-settings-title-wrap");
+    titleWrap.appendChild(makePrivacyEl("strong", "streams-settings-heading", t("settings.finops_auto_ingest_title")));
+    titleWrap.appendChild(makePrivacyEl("div", "streams-settings-sub", t("settings.finops_auto_ingest_subtitle")));
+    head.appendChild(titleWrap);
+    card.appendChild(head);
+
+    const form = makePrivacyEl("form", "inline-form");
+    form.id = "settingsFinopsAutoIngestForm";
+
+    const toggleLbl = makePrivacyEl("label", "checkbox-label");
+    const toggleChk = makePrivacyEl("input");
+    toggleChk.type = "checkbox";
+    toggleChk.id = "settingsFinopsAutoIngestEnabled";
+    toggleChk.name = "auto_ingest_enabled";
+    toggleChk.checked = Boolean(policy.enabled);
+    toggleChk.disabled = !canSave;
+    toggleLbl.appendChild(toggleChk);
+    toggleLbl.appendChild(makePrivacyEl("span", "", t("settings.finops_auto_ingest_enable_label")));
+    form.appendChild(toggleLbl);
+
+    const grid = makePrivacyEl("div", "preflight-settings-grid");
+    const cdField = makePrivacyEl("label", "stream-settings-ctl");
+    cdField.appendChild(makePrivacyEl("span", "stream-settings-ctl-label", t("settings.finops_auto_ingest_cooldown_label")));
+    const cdRow = makePrivacyEl("div", "finops-auto-ingest-cooldown-row");
+
+    const presetSel = makePrivacyEl("select");
+    presetSel.id = "settingsFinopsAutoIngestCooldownPreset";
+    presetSel.name = "auto_ingest_cooldown_preset";
+    presetSel.disabled = !canSave;
+    [
+      ["5", t("settings.finops_auto_ingest_cooldown_5")],
+      ["15", t("settings.finops_auto_ingest_cooldown_15")],
+      ["30", t("settings.finops_auto_ingest_cooldown_30")],
+      ["60", t("settings.finops_auto_ingest_cooldown_60")],
+      ["180", t("settings.finops_auto_ingest_cooldown_180")],
+      ["custom", t("settings.finops_auto_ingest_cooldown_custom")],
+    ].forEach(([val, lbl]) => {
+      const opt = makePrivacyEl("option", "", lbl);
+      opt.value = val;
+      presetSel.appendChild(opt);
+    });
+    const cdStr = String(policy.cooldown_minutes);
+    presetSel.value = presets.includes(cdStr) ? cdStr : "custom";
+
+    const cdInput = makePrivacyEl("input");
+    cdInput.type = "number";
+    cdInput.id = "settingsFinopsAutoIngestCooldown";
+    cdInput.name = "auto_ingest_cooldown_minutes";
+    cdInput.setAttribute("dir", "ltr");
+    cdInput.min = "5";
+    cdInput.max = "1440";
+    cdInput.step = "1";
+    cdInput.value = cdStr;
+    cdInput.disabled = !canSave;
+
+    presetSel.addEventListener("change", () => {
+      if (presets.includes(String(presetSel.value))) {
+        cdInput.value = String(presetSel.value);
+      }
+    });
+    cdInput.addEventListener("input", () => {
+      const v = String(cdInput.value || "").trim();
+      presetSel.value = presets.includes(v) ? v : "custom";
+    });
+
+    cdRow.appendChild(presetSel);
+    cdRow.appendChild(cdInput);
+    cdField.appendChild(cdRow);
+    grid.appendChild(cdField);
+    form.appendChild(grid);
+
+    if (!canSave) {
+      form.appendChild(makePrivacyEl("div", "privacy-readonly-hint", t("settings.finops_auto_ingest_readonly_hint")));
+    }
+
+    const actions = makePrivacyEl("div", "preflight-settings-actions");
+    const statusEl = makePrivacyEl("span", "privacy-status-msg", "");
+    statusEl.id = "settingsFinopsAutoIngestStatus";
+    statusEl.setAttribute("aria-live", "polite");
+    statusEl.hidden = true;
+    actions.appendChild(statusEl);
+
+    const saveBtn = makePrivacyEl("button", "btn btn-primary btn-sm", t("settings.finops_auto_ingest_save_btn"));
+    saveBtn.type = "submit";
+    saveBtn.id = "settingsFinopsAutoIngestSaveBtn";
+    saveBtn.disabled = !canSave;
+    actions.appendChild(saveBtn);
+    form.appendChild(actions);
+
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      void saveFinopsAutoIngestSettingsRequest(toggleChk.checked, cdInput.value, statusEl, saveBtn);
+    });
+
+    card.appendChild(form);
+    hostEl.appendChild(card);
+  }
+
   function renderShippedGcSettingsSection(hostEl) {
     if (!hostEl) return;
     clearDomNode(hostEl);
@@ -23490,6 +23709,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           const res = await fetch(RUNTIME.settings_api, { cache: "no-store" });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           state.chatSettings = await res.json();
+          syncRuntimeFinopsAutoIngest(state.chatSettings);
           if (state.chatSettings && typeof state.chatSettings.registration_banner_dismissed === "boolean") {
             if (state.chatSettings.registration_banner_dismissed) {
               state.registrationBannerDismissed = true;
@@ -23808,6 +24028,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <button type="button" id="settingsShowWhatsNewBtn" class="btn btn-sm">${esc(t("whats_new.show_btn"))}</button>
         </div>
         <div id="settingsPreflightMount"></div>
+        <div id="settingsFinopsAutoIngestMount"></div>
         <div id="settingsShippedGcMount"></div>
         <div id="settingsUpstreamWatchMount"></div>
       </div>
@@ -23853,6 +24074,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const preflightHost = document.getElementById("settingsPreflightMount");
     if (preflightHost) {
       renderPreflightSettingsSection(preflightHost);
+    }
+    const finopsAutoIngestHost = document.getElementById("settingsFinopsAutoIngestMount");
+    if (finopsAutoIngestHost) {
+      renderFinopsAutoIngestSettingsSection(finopsAutoIngestHost);
     }
     const shippedGcHost = document.getElementById("settingsShippedGcMount");
     if (shippedGcHost) {
@@ -25312,6 +25537,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     } catch (e) {}
     finally {
       snapshotRefreshInFlight = false;
+      if (!force && state.autoRefresh) {
+        void maybeAutoIngestFinops({ reason: "snapshot_refresh" });
+      }
     }
   }
 
@@ -26420,6 +26648,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     return `${Math.round(Number(val) * 100)}%`;
   }
 
+  function formatFinopsCacheHitPct(pct, ratio) {
+    if (pct !== null && pct !== undefined && typeof pct !== "boolean" && Number.isFinite(Number(pct))) {
+      const clampedPct = Math.max(0, Math.min(100, Number(pct)));
+      return `${clampedPct.toFixed(1)}%`;
+    }
+    if (ratio !== null && ratio !== undefined && typeof ratio !== "boolean" && Number.isFinite(Number(ratio))) {
+      const clampedRatioPct = Math.max(0, Math.min(100, Number(ratio) * 100));
+      return `${clampedRatioPct.toFixed(1)}%`;
+    }
+    return "—";
+  }
+
   function formatFinopsDuration(secs) {
     if (secs === null || secs === undefined || Number.isNaN(Number(secs))) return "—";
     const s = Math.max(0, Number(secs));
@@ -26543,15 +26783,117 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
+  function buildFinopsIngestUrl() {
+    const base = RUNTIME && RUNTIME.finops_ingest_api ? String(RUNTIME.finops_ingest_api) : "";
+    if (!base) return "";
+    if (base.includes("/api/repos/") || /[?&]repo=/.test(base)) return base;
+    const explicitRepo = String((RUNTIME && RUNTIME.repo_id) || (SNAP && SNAP.meta && SNAP.meta.repo_id) || "").trim();
+    if (!explicitRepo) return base;
+    const sep = base.includes("?") ? "&" : "?";
+    return `${base}${sep}repo=${encodeURIComponent(explicitRepo)}`;
+  }
+
+  function getFinopsAutoIngestStorageKey(repoId) {
+    return `cns-finops-auto-ingest-ts:${String(repoId || "repo")}`;
+  }
+
+  function getFinopsAutoIngestLastRunMs(repoId) {
+    const key = String(repoId || "repo");
+    const memTs = Number((state.finopsAutoIngestLastRunByRepo && state.finopsAutoIngestLastRunByRepo[key]) || 0);
+    let lsTs = 0;
+    try {
+      if (typeof localStorage !== "undefined" && localStorage) {
+        lsTs = Number(localStorage.getItem(getFinopsAutoIngestStorageKey(key)) || 0);
+      }
+    } catch (_err) {
+      lsTs = 0;
+    }
+    return Math.max(Number.isFinite(memTs) ? memTs : 0, Number.isFinite(lsTs) ? lsTs : 0);
+  }
+
+  function recordFinopsAutoIngestRun(repoId, tsMs) {
+    const key = String(repoId || "repo");
+    const val = Number.isFinite(Number(tsMs)) ? Number(tsMs) : Date.now();
+    if (!state.finopsAutoIngestLastRunByRepo || typeof state.finopsAutoIngestLastRunByRepo !== "object") {
+      state.finopsAutoIngestLastRunByRepo = {};
+    }
+    state.finopsAutoIngestLastRunByRepo[key] = val;
+    try {
+      if (typeof localStorage !== "undefined" && localStorage) {
+        localStorage.setItem(getFinopsAutoIngestStorageKey(key), String(val));
+      }
+    } catch (_err) {}
+  }
+
+  async function maybeAutoIngestFinops(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const policy = getFinopsAutoIngestPolicy();
+    if (!policy.enabled) return false;
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.finops_ingest_api || RUNTIME.untrusted_forced_readonly) return false;
+    if (state.finopsIngesting || state.finopsAutoIngestInFlight) return false;
+    if (_HAS_DOCUMENT && document.hidden && !options.ignoreHidden) return false;
+
+    const activeRepo = getActiveRepoId();
+    const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+    const lastTs = getFinopsAutoIngestLastRunMs(activeRepo);
+    const cooldownMs = policy.cooldown_minutes * 60 * 1000;
+    if (lastTs > 0 && nowMs - lastTs < cooldownMs) return false;
+
+    const ingestUrl = buildFinopsIngestUrl();
+    if (!ingestUrl) return false;
+
+    const epicFilter = state.finopsEpicFilter && state.finopsEpicFilter !== "all" ? state.finopsEpicFilter : "";
+    const cacheKey = `${activeRepo}|${epicFilter}`;
+
+    recordFinopsAutoIngestRun(activeRepo, nowMs);
+    state.finopsAutoIngestInFlight = true;
+    state.finopsIngesting = true;
+    try {
+      const { res, data } = await apiPostJson(
+        ingestUrl,
+        { epic: epicFilter || null },
+        { silentSync: true }
+      );
+      if (!res || !res.ok || !data || data.ok === false) return false;
+      const imported = Number((data.ingested_events != null ? data.ingested_events : data.imported) || 0);
+      if (imported > 0) {
+        broadcastSyncEvent("data-mutated", { url: ingestUrl });
+        if (data.leaderboard && typeof data.leaderboard === "object") {
+          state.finopsData = data.leaderboard;
+          state.finopsRepo = cacheKey;
+          state.finopsError = "";
+        } else {
+          state.finopsRepo = null;
+        }
+        if (state.tab === "finops") {
+          if (data.leaderboard && typeof data.leaderboard === "object") {
+            renderFinops({ skipFetch: true });
+          } else {
+            await fetchFinopsLeaderboard(true);
+          }
+        }
+      }
+      return true;
+    } catch (_err) {
+      return false;
+    } finally {
+      state.finopsAutoIngestInFlight = false;
+      state.finopsIngesting = false;
+    }
+  }
+
   async function ingestFinopsTelemetry() {
     if (!RUNTIME.finops_ingest_api || state.finopsIngesting) return;
     const activeRepo = getActiveRepoId();
     const epicFilter = state.finopsEpicFilter && state.finopsEpicFilter !== "all" ? state.finopsEpicFilter : "";
     const cacheKey = `${activeRepo}|${epicFilter}`;
+    const ingestUrl = buildFinopsIngestUrl();
+    if (!ingestUrl) return;
+    recordFinopsAutoIngestRun(activeRepo, Date.now());
     state.finopsIngesting = true;
     if (state.tab === "finops") renderFinops({ skipFetch: true });
     try {
-      const { res, data } = await apiPostJson(RUNTIME.finops_ingest_api, { epic: epicFilter || null });
+      const { res, data } = await apiPostJson(ingestUrl, { epic: epicFilter || null });
       if (!res.ok || !data || data.ok === false) {
         showToast((data && data.message) || t("finops.ingest_failed"), "error");
         return;
@@ -26730,10 +27072,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       { label: t("finops.kpi_first_pass"), val: formatFinopsRate(sum.first_pass_verify_rate) },
       { label: t("finops.kpi_retry_loop"), val: formatFinopsRate(sum.retry_loop_rate) },
       { label: t("finops.kpi_median_cycle"), val: formatFinopsDuration(sum.median_cycle_seconds) },
+      { label: t("finops.kpi_cache_hit"), val: formatFinopsCacheHitPct(sum.cache_hit_pct, sum.cache_hit_ratio), ltr: true },
     ].forEach((k) => {
       const card = _makeSafeEl("div", "kpi-card");
       card.appendChild(_makeSafeEl("div", "kpi-label", k.label));
-      card.appendChild(_makeSafeEl("div", "kpi-value", k.val));
+      const valEl = _makeSafeEl("div", "kpi-value");
+      if (k.ltr) {
+        const span = _makeSafeEl("span", "finops-num-ltr", k.val);
+        span.setAttribute("dir", "ltr");
+        valEl.appendChild(span);
+      } else {
+        valEl.textContent = String(k.val);
+      }
+      card.appendChild(valEl);
       kpiGrid.appendChild(card);
     });
     hostEl.appendChild(kpiGrid);
@@ -26765,6 +27116,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         t("finops.col_first_pass"),
         t("finops.col_retry_loop"),
         t("finops.col_median_cycle"),
+        t("finops.col_cache_hit"),
         t("finops.col_source"),
       ].forEach((lbl) => htr.appendChild(_makeSafeEl("th", "", lbl)));
       thead.appendChild(htr);
@@ -26807,6 +27159,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         tr.appendChild(_makeSafeEl("td", "", formatFinopsRate(r.first_pass_verify_rate)));
         tr.appendChild(_makeSafeEl("td", "", formatFinopsRate(r.retry_loop_rate)));
         tr.appendChild(_makeSafeEl("td", "", formatFinopsDuration(r.median_cycle_seconds)));
+
+        const tdCache = document.createElement("td");
+        const cacheSpan = _makeSafeEl("span", "finops-num-ltr", formatFinopsCacheHitPct(r.cache_hit_pct, r.cache_hit_ratio));
+        cacheSpan.setAttribute("dir", "ltr");
+        tdCache.appendChild(cacheSpan);
+        tr.appendChild(tdCache);
 
         const tdSrc = document.createElement("td");
         const primarySrc = rowUnmetered
@@ -26880,6 +27238,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const cacheKey = `${activeRepo}|${epicFilter}`;
     if (RUNTIME.finops_leaderboard_api && !options.skipFetch && state.finopsRepo !== cacheKey && !state.finopsLoading && !state.finopsError) {
       fetchFinopsLeaderboard(false);
+    }
+    if (RUNTIME.finops_ingest_api && !options.skipFetch) {
+      void maybeAutoIngestFinops({ reason: "finops_tab" });
     }
     renderFinopsLeaderboardDom(el, state.finopsData, {
       loading: state.finopsLoading,
@@ -29176,6 +29537,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       formatFinopsUsd,
       formatFinopsRate,
       formatFinopsDuration,
+      formatFinopsCacheHitPct,
+      buildFinopsIngestUrl,
+      getFinopsAutoIngestPolicy,
+      maybeAutoIngestFinops,
+      renderFinopsAutoIngestSettingsSection,
+      saveFinopsAutoIngestSettingsRequest,
       renderFinopsLeaderboardDom,
       renderFinops,
       sanitizeSvgDataUri,

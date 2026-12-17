@@ -6662,6 +6662,29 @@ dialog.rewind-dialog {
   text-align: start;
 }
 
+.finops-num-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.finops-auto-ingest-cooldown-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.finops-auto-ingest-cooldown-row select {
+  flex: 1 1 160px;
+}
+
+.finops-auto-ingest-cooldown-row input[type="number"] {
+  width: 96px;
+  flex: 0 0 auto;
+}
+
 .finops-advisory-banner {
   padding-block: 9px;
   padding-inline: 12px;
@@ -9667,7 +9690,8 @@ dialog.rewind-dialog {
 [dir="rtl"] .kg-unlinked-table th,
 [dir="rtl"] .kg-unlinked-table td,
 [dir="rtl"] .dirty-diff-provenance-strip,
-[dir="rtl"] .preflight-settings-card {
+[dir="rtl"] .preflight-settings-card,
+[dir="rtl"] .finops-auto-ingest-card {
   text-align: start;
 }
 
