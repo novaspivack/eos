@@ -1,0 +1,25 @@
+EOS Verification Receipt (v2.5.1)
+Card: S1-03
+Epic: EPIC_052_P25
+Agent: site-service
+Git HEAD: 710f15269c0761ffb898788aa271e777c0dec8ee
+Owned Files SHA-256: sha256:8b03169049d830cce1bf72ab0ba5cdba9f04ca00bb06ca7551629ef6b091cf8b
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_site_service.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-17T15:43:46Z
+Finished (UTC): 2026-12-17T15:43:47Z
+Duration (s): 1.103
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_site_service.py"]
+Parsed Test Summary: 6 passed
+Holdout Gate: NONE
+
+--- STDOUT ---
+......                                                                   [100%]
+6 passed in 0.82s
+
+--- STDERR ---
+

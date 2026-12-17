@@ -1,7 +1,7 @@
 ---
 id: EPIC_052_P25
 title: "SwarmCNS v2.5.1: OpenCode Hooks, FinOps Cache Hit % & Auto-Attribution, Auto-Import & Dashboard Service"
-status: active
+status: complete
 scope: "Ship SwarmCNS v2.5.1 with native OpenCode TypeScript lifecycle hooks, FinOps prompt cache hit % + session auto-attribution + tiered Gemini 4 pricing, opt-in Dashboard Auto-Import IDE Costs, and opt-in cns site service with upgrade auto-restart"
 supersedes: []
 superseded_by: []

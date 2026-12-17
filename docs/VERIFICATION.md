@@ -63,6 +63,28 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.5.1 verification (Native OpenCode TypeScript Lifecycle Hooks, FinOps Prompt Cache Hit % & Auto-Attribution, Opt-In Auto-Import IDE Costs, Always-On Dashboard Service & Hardening)
+
+Verified 2026-12-17 on macOS across 100% of the pytest suite (`291` test files), `$0` Sim-Lab, static AST/i18n/privacy/rules/stale/supply-chain invariants, Lean 4 zero-drift check, three-round Cold Independent Read-Only `@verifier` audits, and Gate 5B live local upgrade + real-browser QA:
+
+- **Full Pytest Suite (`291` test files) & Targeted Suites:**
+  - Full 8-shard parallel suite: `3,388 passed, 1 skipped, 1 failed` (`test_preflight_tier1_light_under_200ms_on_100_epic_repo`: `501.21ms < 200.0ms` under 8-shard CPU contention) -> immediately re-verified standalone (`tests/test_v240_preflight_gate.py`: `8 passed in 0.64s`) -> **`3,389 passed, 1 skipped, 0 failed`**.
+  - Targeted `v2.5.1` suites (`test_opencode_plugin.py`, `test_finops_cache_attribution.py`, `test_site_service.py`, `test_remote_transport_v190.py`, `test_zero_trust_supply_chain.py`, `test_finops_dashboard_ux.py`, `test_cns_assistant.py`): `121 passed, 0 failed`.
+  - Gate 3B `$0` Digital-Twin Sim-Lab (`epic.py sim-lab --json`): `6/6` scenarios passed (`8.80s`, `$0.00`).
+- **Formal Drift & Static Ratchets:**
+  - `scripts/check_cns_invariants.py`: PASS (`0` errors; `14` version manifests synced to `2.5.1`, `2,731` UI keys × `14` locales, `14/14` `docs/i18n/` SHA-256 parity).
+  - `scripts/export_cns_tables_to_lean.py --check`: PASS (`78` Lean 4 modules / `683` public / `863` total theorems, `0` drift).
+  - `epic.py check-rules --strict` (`0` errors, `0` warnings), `epic.py check-privacy --strict` (`0` errors, `0` warnings), `epic.py stale --strict` (`0` stale), and `epic.py validate --strict --epic examples/EPIC_001_DEM` & `specs/EPIC_052_P25`: all PASS.
+- **Gate 5B Live Local E2E & Real-Browser QA (`http://127.0.0.1:8769/`):**
+  - Disposable `install.py --upgrade --force`: exited `0` in `2.75s`; `scripts/install_plugin.py --target opencode --prefix <repo>/.opencode`: `ok: true`, `version: 2.5.1`, `has_cns_ts: true`.
+  - Real-Browser QA (Desktop `1440×900` EN, Arabic `ar` RTL, Mobile `390×844` EN; all `5` screenshots visually inspected): **`0` console errors**, **`0` failed/aborted HTTP requests** across `50` requests, `6.5s` Auto-Refresh stability window with zero flicker/blanking/reload loops. Verified Overview (`What's New · v2.5.1`), FinOps (`CACHE HIT %` KPI `97.0% -> 100.0%` after clicking **Import IDE Costs** `POST /api/finops/ingest?repo=swarmcns` `200 OK` importing `429` events / `55` sessions + per-model `Cache Hit %` column), Settings (`FinOps Auto-Import IDE Costs` toggle OFF by default, `15`-min cooldown), Arabic `<html dir="rtl" lang="ar">` LTR-isolated numeric cells, and Mobile `390×844` zero horizontal overflow.
+- **Cold Independent Read-Only `@verifier` Audits (`Claude Opus 5.5 (High)`, 3 rounds):**
+  - Rounds 1–2 surfaced and verified fixes for `_sync_trusted_dir()` `_opencode_plugin/cns.ts` packaging + CRLF SHA normalization + vendored-repo `verify-repo` exemption, `install_global.py` default `home_dir` service auto-restart activation, shell card-guard segment/redirect (`&>`, `>|`, no-space `>`, `dd of=`, `cp ... _cns/work/`) & `D-20261217-01` `cns_card_guard.py` parity, `card_sid or caller_sid` preservation, explicit `claim_tool` attribution narrowing, dual-stack pinned-IP tuple fallback, Codex uncached-vs-cached token billing, and multi-path `opencode.json(c)` supply-chain auditing (`09c63cf`, `710f152`).
+  - Round 3 delta audit (`710f152`): **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested Limits:** Local macOS environment does not have `lake` or `tla2tools.jar` installed, so full Lean 4 kernel compilation (`78` modules) and TLA+ TLC verification (`26/26` configs) execute on GitHub Actions `formal.yml` prior to tagging `v2.5.1`; Linux `systemd --user` service activation is verified via mocked `systemctl` unit tests on macOS (macOS `launchd` plist generation and `install_global.py --upgrade` restart hook verified locally).
+
+---
+
 ## v2.5.0 verification (Opt-In Zero-Noise Upstream Ecosystem Drift Radar, Graduated Auto-Maintenance, Live-SDK Canary CI, 14-Locale Dashboard UI, Lean 4 `#78` & Ubuntu CI Reliability Fixes)
 
 Verified 2026-12-16 on macOS across the full parallel pytest suite, formal Lean 4 (`78` modules) and TLA+ (`26/26` configs) suites, `$0` Sim-Lab, Zero-Mock Stranger CLI E2E, static AST/i18n/privacy/rules/stale/supply-chain invariants, 4-round Cold Independent Read-Only `@verifier` audits, and Gate 5B live real-browser QA:

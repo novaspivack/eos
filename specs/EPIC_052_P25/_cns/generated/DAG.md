@@ -4,14 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Native OpenCode TypeScript lifecycle hooks plugin and supply-chain audit
-- [S1-02](../work/S1-02.md) — FinOps prompt cache hit ratios, Antigravity session auto-attribution and tiered Gemini 4 pricing
-- [S1-03](../work/S1-03.md) — Opt-in cns site service (launchd/systemd) always-on Dashboard and upgrade auto-restart
-- [S1-04](../work/S1-04.md) — Dashboard FinOps Cache Hit % KPI/column, opt-in Auto-Import IDE Costs toggle and 14-locale UI sync
+_None._
 
 ## In progress
 
@@ -27,27 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: S1-01 (todo) → S2-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Native OpenCode TypeScript lifecycle hooks plugin and suppl…"]:::todo
-    S1_02["S1-02 · FinOps prompt cache hit ratios, Antigravity session auto-at…"]:::todo
-    S1_03["S1-03 · Opt-in cns site service (launchd/systemd) always-on Dashboa…"]:::todo
-    S1_04["S1-04 · Dashboard FinOps Cache Hit % KPI/column, opt-in Auto-Import…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · v2.5.1 docs, Assistant Knowledge, 14-locale docs/i18n, Gate…"]:::todo
-  end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-  S1_04 --> S2_01
-```
+_No open cards._
