@@ -4497,6 +4497,8 @@ def validate(
             rep.errors.extend(cns_config.validate_housekeeping_config(repo_cfg))
         if "preflight" in repo_cfg and repo_cfg.get("preflight") is not None:
             rep.errors.extend(cns_config.validate_preflight_config(repo_cfg))
+        if "finops" in repo_cfg and repo_cfg.get("finops") is not None:
+            rep.errors.extend(cns_config.validate_finops_config(repo_cfg))
         if "adoption" in repo_cfg and repo_cfg.get("adoption") is not None:
             rep.errors.extend(cns_config.validate_adoption_config(repo_cfg))
         if ("shared_additive_paths" in repo_cfg and repo_cfg.get("shared_additive_paths") is not None) or (
@@ -20638,6 +20640,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     si_snap.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
     si_snap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    import cns_service as _cns_site_svc_cli  # noqa: PLC0415
+    _cns_site_svc_cli.register_site_service_subparser(si_sub)
+
     ui_p = sub.add_parser("ui", help="launch the live interactive SwarmCNS Dashboard on localhost (shortcut for 'site serve --writable')")
     ui_p.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
     ui_p.add_argument("--repos", nargs="+", type=Path, default=None, help="multiple repository roots to serve in Portfolio mode")
@@ -24454,8 +24459,9 @@ def main(argv: list[str] | None = None) -> int:
             script_dir = Path(__file__).resolve().parent
             script_repo = find_repo_root(script_dir)
             repos_arg = getattr(args, "repos", None)
-            if args.repo is not None:
-                repo_root = args.repo.expanduser().resolve()
+            repo_arg = getattr(args, "repo", None)
+            if repo_arg is not None:
+                repo_root = Path(repo_arg).expanduser().resolve()
             elif repos_arg:
                 repo_root = Path(repos_arg[0]).expanduser().resolve()
             elif script_dir.name != "framework" and script_repo is not None:
@@ -24463,6 +24469,10 @@ def main(argv: list[str] | None = None) -> int:
                 repo_root = script_repo
             else:
                 repo_root = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
+            if args.site_cmd == "service":
+                import cns_service as _cns_site_svc  # noqa: PLC0415
+
+                return _cns_site_svc.cmd_site_service(args, repo_root=repo_root)
             env_cfg = os.environ.get(cns_config.CONFIG_ENV_VAR, "").strip()
             repo_cfg = cns_config.resolve_repo_config_file(repo_root)
             default_cfg = cns_config.config_path().resolve()
