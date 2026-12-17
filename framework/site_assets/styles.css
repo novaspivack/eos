@@ -1379,6 +1379,7 @@ button.kpi-card:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -2050,6 +2051,15 @@ button.kpi-card:focus-visible {
 
 .section-heading:has(> .pane-collapse-btn) > .pill {
   flex-shrink: 0;
+}
+
+@media (max-width: 680px) {
+  .section-heading:has(> .pane-collapse-btn) > .toolbar-group {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
 }
 
 .pane-header-bar {

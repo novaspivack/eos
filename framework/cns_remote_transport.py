@@ -30,6 +30,7 @@ import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -762,15 +763,15 @@ def effective_allowed_hosts(
     return frozenset(hosts)
 
 
-def validate_outbound_url(
+def resolve_and_validate_outbound_url(
     url: str,
     *,
     allowed_hosts: Iterable[str] | None = None,
     allow_smtp_host: str | None = None,
     repo_root: Path | str | None = None,
     resolve_dns: bool = True,
-) -> str:
-    """Validate an outbound URL against HTTPS-only, allowlist, and SSRF IP/DNS rules."""
+) -> tuple[str, list[str]]:
+    """Validate an outbound URL and return ``(cleaned_url, validated_ips)`` for DNS pinning."""
     if not isinstance(url, str):
         raise RemoteTransportValidationError("Outbound URL must be a string", code="invalid_url")
     if _has_control_chars(url):
@@ -842,7 +843,7 @@ def validate_outbound_url(
         )
 
     if not resolve_dns:
-        return cleaned
+        return cleaned, []
 
     target_port = port or 443
     try:
@@ -860,6 +861,7 @@ def validate_outbound_url(
         )
 
     seen_ips: set[str] = set()
+    ordered_ips: list[str] = []
     for info in addr_infos:
         sockaddr = info[4]
         if not sockaddr:
@@ -886,7 +888,33 @@ def validate_outbound_url(
                 f"Blocked DNS resolution to {reason} for {hostname!r}",
                 code="ssrf_dns_private_ip",
             )
+        ordered_ips.append(raw_ip)
 
+    if not ordered_ips:
+        raise RemoteTransportSSRFError(
+            f"DNS resolution yielded no usable addresses for outbound host {hostname!r}",
+            code="ssrf_dns_empty",
+        )
+
+    return cleaned, ordered_ips
+
+
+def validate_outbound_url(
+    url: str,
+    *,
+    allowed_hosts: Iterable[str] | None = None,
+    allow_smtp_host: str | None = None,
+    repo_root: Path | str | None = None,
+    resolve_dns: bool = True,
+) -> str:
+    """Validate an outbound URL against HTTPS-only, allowlist, and SSRF IP/DNS rules."""
+    cleaned, _ = resolve_and_validate_outbound_url(
+        url,
+        allowed_hosts=allowed_hosts,
+        allow_smtp_host=allow_smtp_host,
+        repo_root=repo_root,
+        resolve_dns=resolve_dns,
+    )
     return cleaned
 
 
@@ -901,9 +929,11 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         *,
         allowed_hosts: frozenset[str] | None = None,
         resolve_dns: bool = True,
+        pinned_ips: dict[str, str] | None = None,
     ) -> None:
         self.allowed_hosts = allowed_hosts if allowed_hosts is not None else ALLOWED_REMOTE_HOSTS
         self.resolve_dns = resolve_dns
+        self._pinned_ips = pinned_ips if pinned_ips is not None else {}
 
     def redirect_request(
         self,
@@ -915,7 +945,7 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         try:
-            validate_outbound_url(
+            _, ips = resolve_and_validate_outbound_url(
                 newurl,
                 allowed_hosts=self.allowed_hosts,
                 resolve_dns=self.resolve_dns,
@@ -928,10 +958,13 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
                     pass
             raise
 
+        new_host = (urllib.parse.urlsplit(newurl).hostname or "").strip().lower().rstrip(".")
+        if new_host and ips:
+            self._pinned_ips[new_host] = ips[0]
+
         next_req = super().redirect_request(req, fp, code, msg, headers, newurl)
         if next_req is not None:
-            orig_host = (urllib.parse.urlsplit(req.full_url).hostname or "").lower()
-            new_host = (urllib.parse.urlsplit(newurl).hostname or "").lower()
+            orig_host = (urllib.parse.urlsplit(req.full_url).hostname or "").strip().lower().rstrip(".")
             if orig_host != new_host:
                 for hdr_key in list(next_req.headers.keys()):
                     if hdr_key.lower() in ("authorization", "x-api-key", "x-goog-api-key", "cookie"):
@@ -939,24 +972,106 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         return next_req
 
 
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection that connects directly to a pre-validated IP to prevent DNS-rebinding TOCTOU."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int | None = None,
+        *,
+        pinned_ip: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(host, port=port, **kwargs)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        connect_host = self._pinned_ip or self.host
+        sock = socket.create_connection((connect_host, self.port), self.timeout, self.source_address)
+        if self._tunnel_host:
+            self.sock = sock
+            self._tunnel()
+        sni_host = self._tunnel_host if self._tunnel_host else self.host
+        self.sock = self._context.wrap_socket(sock, server_hostname=sni_host)
+
+
+class _PinnedSSRFHTTPSHandler(urllib.request.HTTPSHandler):
+    """HTTPSHandler that pins DNS-resolved IPs per host across validate -> connect."""
+
+    def __init__(
+        self,
+        *,
+        context: ssl.SSLContext | None = None,
+        allowed_hosts: frozenset[str] | None = None,
+        resolve_dns: bool = True,
+        pinned_ips: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(context=context)
+        self._allowed_hosts = allowed_hosts if allowed_hosts is not None else ALLOWED_REMOTE_HOSTS
+        self._resolve_dns = resolve_dns
+        self._pinned_ips = pinned_ips if pinned_ips is not None else {}
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        parsed = urllib.parse.urlsplit(req.full_url)
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        if self._resolve_dns and host and host not in self._pinned_ips:
+            _, ips = resolve_and_validate_outbound_url(
+                req.full_url,
+                allowed_hosts=self._allowed_hosts,
+                resolve_dns=True,
+            )
+            if ips:
+                self._pinned_ips[host] = ips[0]
+        pinned_ip = self._pinned_ips.get(host)
+
+        def _make_conn(
+            conn_host: str,
+            timeout: float = socket._GLOBAL_DEFAULT_TIMEOUT,  # type: ignore[assignment]
+            **kw: Any,
+        ) -> _PinnedHTTPSConnection:
+            return _PinnedHTTPSConnection(
+                conn_host,
+                timeout=timeout,
+                context=self._context,
+                pinned_ip=pinned_ip,
+                **kw,
+            )
+
+        return self.do_open(_make_conn, req)
+
+
 def _build_ssrf_safe_opener(
     *,
     allowed_hosts: Iterable[str] | None = None,
     resolve_dns: bool = True,
+    pinned_ips: dict[str, str] | None = None,
 ) -> urllib.request.OpenerDirector:
-    """Build an ``OpenerDirector`` supporting strictly HTTPS + SSRF-validated redirects."""
+    """Build an ``OpenerDirector`` supporting strictly HTTPS + IP-pinned DNS + SSRF-validated redirects."""
     eff_allowed = (
         frozenset(str(h).strip().lower().rstrip(".") for h in allowed_hosts if str(h or "").strip())
         if allowed_hosts is not None
         else ALLOWED_REMOTE_HOSTS
     )
+    ip_map = dict(pinned_ips) if pinned_ips else {}
     opener = urllib.request.OpenerDirector()
     ssl_ctx = ssl.create_default_context()
     opener.add_handler(urllib.request.UnknownHandler())
-    opener.add_handler(urllib.request.HTTPSHandler(context=ssl_ctx))
+    opener.add_handler(
+        _PinnedSSRFHTTPSHandler(
+            context=ssl_ctx,
+            allowed_hosts=eff_allowed,
+            resolve_dns=resolve_dns,
+            pinned_ips=ip_map,
+        )
+    )
     opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
     opener.add_handler(
-        _SSRFGuardedRedirectHandler(allowed_hosts=eff_allowed, resolve_dns=resolve_dns)
+        _SSRFGuardedRedirectHandler(
+            allowed_hosts=eff_allowed,
+            resolve_dns=resolve_dns,
+            pinned_ips=ip_map,
+        )
     )
     opener.add_handler(urllib.request.HTTPErrorProcessor())
     return opener
@@ -1020,12 +1135,14 @@ def http_request(
         else effective_allowed_hosts(repo_root=repo_root)
     )
     eff_resolve_dns = resolve_dns if transport_fn is None else False
-    validated_url = validate_outbound_url(
+    validated_url, resolved_ips = resolve_and_validate_outbound_url(
         url,
         allowed_hosts=eff_allowed,
         repo_root=repo_root,
         resolve_dns=eff_resolve_dns,
     )
+    validated_host = (urllib.parse.urlsplit(validated_url).hostname or "").strip().lower().rstrip(".")
+    pinned_map = {validated_host: resolved_ips[0]} if (validated_host and resolved_ips) else None
     redacted_url = redact_url(validated_url)
 
     token_val = resolve_env_token(token_env, required=require_token)
@@ -1134,6 +1251,7 @@ def http_request(
     active_opener = opener if opener is not None else _build_ssrf_safe_opener(
         allowed_hosts=eff_allowed,
         resolve_dns=resolve_dns,
+        pinned_ips=pinned_map,
     )
     req = urllib.request.Request(
         validated_url,
@@ -3425,6 +3543,7 @@ __all__ = [
     "redact_url",
     "remote_cursors_path",
     "remote_fuse_path",
+    "resolve_and_validate_outbound_url",
     "resolve_env_token",
     "save_remote_cursor",
     "scan_diff_for_secrets",

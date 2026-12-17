@@ -598,7 +598,8 @@ def test_chaos_fuzz_5000_node_graphrag_ppr_privacy_and_salience(tmp_path: Path) 
     for gw in rng.sample([0.0, 0.25, 0.5, 0.75], 4):
         res = cns_recall.query_recall(repo, "obsidian_ppr_needle", refresh=False, graph_weight=gw, exclude_private=True)
         assert any(a["card_id"] == "S2-0043" for a in res["anchors"])
-    assert time.monotonic() - t0 < 15.0
+    ppr_budget_s = 30.0 if os.environ.get("CI") else 15.0
+    assert time.monotonic() - t0 < ppr_budget_s
 
     # Pre-redirection is_private=0 blocks traversal through S9-02
     pub_redir = cns_recall.query_recall(repo, "quantum_redirect_token", refresh=False, exclude_private=True, graph_weight=0.5)

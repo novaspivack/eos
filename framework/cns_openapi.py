@@ -1777,15 +1777,18 @@ def _execute_remote_https(
         # cns_remote_transport.http_request allows GET/HEAD/POST/PUT/PATCH/DELETE;
         # handle OPTIONS using cns_remote_transport's own SSRF validator and opener.
         allowed_tuple = tuple(allowed_hosts)
-        validated_url = cns_remote_transport.validate_outbound_url(
+        validated_url, resolved_ips = cns_remote_transport.resolve_and_validate_outbound_url(
             url,
             allowed_hosts=allowed_tuple,
             repo_root=repo_root,
             resolve_dns=resolve_dns,
         )
+        validated_host = (cns_remote_transport.urllib.parse.urlsplit(validated_url).hostname or "").strip().lower().rstrip(".")
+        pinned_map = {validated_host: resolved_ips[0]} if (validated_host and resolved_ips) else None
         opener = cns_remote_transport._build_ssrf_safe_opener(
             allowed_hosts=allowed_tuple,
             resolve_dns=resolve_dns,
+            pinned_ips=pinned_map,
         )
         req_mod = cns_remote_transport.urllib.request
         err_mod = cns_remote_transport.urllib.error

@@ -1130,20 +1130,19 @@ def _verify_eos_manifest_and_files(
 
         # 4. Optional SSH detached signature verification (CNS_MANIFEST.json.sig + OFFICIAL_SIGNERS)
         sig_path = cns_dir / MANIFEST_SIG_FILENAME
-        if global_home is not None:
-            gh_base = Path(global_home).expanduser()
-            eff_global_eos_home = (
-                (gh_base / ".eos")
-                if (not (gh_base / ".cns").exists() and (gh_base / ".eos").exists())
-                else (gh_base / ".cns")
-            )
-        else:
-            eff_global_eos_home = global_eos_home()
-        signers_candidates = (
-            [eff_global_eos_home / "trusted" / OFFICIAL_SIGNERS_FILENAME] if include_global else []
-        ) + [
-            cns_dir / OFFICIAL_SIGNERS_FILENAME,
-        ]
+        signers_candidates: list[Path] = []
+        if include_global:
+            if global_home is not None:
+                gh_base = Path(global_home).expanduser()
+                eff_global_eos_home = (
+                    (gh_base / ".eos")
+                    if (not (gh_base / ".cns").exists() and (gh_base / ".eos").exists())
+                    else (gh_base / ".cns")
+                )
+            else:
+                eff_global_eos_home = global_eos_home()
+            signers_candidates.append(eff_global_eos_home / "trusted" / OFFICIAL_SIGNERS_FILENAME)
+        signers_candidates.append(cns_dir / OFFICIAL_SIGNERS_FILENAME)
         signers_file = next((p for p in signers_candidates if not p.is_symlink() and p.is_file()), None)
         if check_signature and sig_path.is_file() and signers_file is not None:
             proc = subprocess.run(

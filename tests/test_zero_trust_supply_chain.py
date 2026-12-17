@@ -1194,3 +1194,26 @@ def test_dashboard_trust_origin_blocks_file_url_and_global_banner_present() -> N
     assert "updateGlobalTrustAlertBanner()" in app_js
     assert 'openGovernanceModal()' in app_js
     assert "openTeamGovernanceModal" not in app_js
+
+
+def test_verify_repo_security_include_global_false_never_touches_global_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """include_global=False must not invoke global_eos_home() or inspect ~/.cns."""
+    repo = tmp_path / "offline_manifest_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(
+        [sys.executable, str(SCRIPTS / "install.py"), "--destination", str(repo)],
+        check=True,
+        capture_output=True,
+    )
+    assert (repo / "cns" / "CNS_MANIFEST.json").is_file()
+
+    def _forbid_global_home() -> Path:
+        raise AssertionError("global_eos_home() must not be called when include_global=False")
+
+    monkeypatch.setattr(cns_trust, "global_eos_home", _forbid_global_home)
+    rep = cns_trust.verify_repo_security(repo, include_global=False)
+    assert rep["ok"] is True
+    assert rep["critical_findings"] == []

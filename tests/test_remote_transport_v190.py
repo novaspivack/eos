@@ -787,3 +787,79 @@ def test_open_autopilot_pr_enforces_pr_fuse_and_quarantine_rejects_non_autopilot
             branch="main",
             transport_fn=_fake_transport,
         )
+
+
+def test_remote_transport_ssrf_opener_pins_resolved_ip_against_dns_rebind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_build_ssrf_safe_opener pins validated IPs into _PinnedSSRFHTTPSHandler across initial & redirect hops."""
+    dns_calls = {"n": 0}
+
+    def fake_getaddrinfo(host: str, port: Any, *args: Any, **kwargs: Any):
+        dns_calls["n"] += 1
+        if host == "api.github.com":
+            # First lookup returns public IP; any unpinned second lookup would rebind to loopback
+            ip = "140.82.112.6" if dns_calls["n"] == 1 else "127.0.0.1"
+            return [(2, 1, 6, "", (ip, 443))]
+        if host == "api.cloudflare.com":
+            return [(2, 1, 6, "", ("104.16.132.229", 443))]
+        return [(2, 1, 6, "", ("127.0.0.1", 443))]
+
+    monkeypatch.setattr(ert.socket, "getaddrinfo", fake_getaddrinfo)
+
+    cleaned, ips = ert.resolve_and_validate_outbound_url(
+        "https://api.github.com/repos/org/repo",
+        resolve_dns=True,
+    )
+    assert cleaned == "https://api.github.com/repos/org/repo"
+    assert ips == ["140.82.112.6"]
+
+    opener = ert._build_ssrf_safe_opener(pinned_ips={"api.github.com": ips[0]})
+    https_handlers = [h for h in opener.handlers if isinstance(h, ert._PinnedSSRFHTTPSHandler)]
+    assert len(https_handlers) == 1
+    https_handler = https_handlers[0]
+    assert https_handler._pinned_ips["api.github.com"] == "140.82.112.6"
+
+    # Verify connect() dials the pinned public IP while preserving SNI hostname
+    connected_to: list[tuple[str, int]] = []
+    wrapped_sni: list[str] = []
+
+    class _FakeSock:
+        pass
+
+    class _FakeCtx:
+        verify_mode = ert.ssl.CERT_REQUIRED
+        check_hostname = True
+
+        def wrap_socket(self, sock: Any, *, server_hostname: str) -> Any:
+            wrapped_sni.append(server_hostname)
+            return sock
+
+    def _fake_create_conn(addr: tuple[str, int], timeout: Any = None, source_address: Any = None) -> Any:
+        connected_to.append(addr)
+        return _FakeSock()
+
+    monkeypatch.setattr(ert.socket, "create_connection", _fake_create_conn)
+    conn = ert._PinnedHTTPSConnection(
+        "api.github.com",
+        443,
+        context=_FakeCtx(),  # type: ignore[arg-type]
+        pinned_ip=https_handler._pinned_ips["api.github.com"],
+    )
+    conn.connect()
+    assert connected_to == [("140.82.112.6", 443)]
+    assert wrapped_sni == ["api.github.com"]
+
+    # Redirect to another allowlisted host shares & updates pinned_ips map
+    redir_handler = next(h for h in opener.handlers if isinstance(h, ert._SSRFGuardedRedirectHandler))
+    req = urllib.request.Request("https://api.github.com/repos/org/repo")
+    next_req = redir_handler.redirect_request(
+        req,
+        io.BytesIO(b""),
+        302,
+        "Found",
+        {},
+        "https://api.cloudflare.com/client/v4/user",
+    )
+    assert next_req is not None
+    assert https_handler._pinned_ips["api.cloudflare.com"] == "104.16.132.229"
