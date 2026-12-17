@@ -82,8 +82,8 @@ CLIENT_DETECTION_SPECS: tuple[ClientDetectionSpec, ...] = (
     ClientDetectionSpec(
         client_id="opencode",
         display_name="OpenCode",
-        repo_markers=("opencode.json", "opencode.md", ".opencode"),
-        home_markers=(".config/opencode",),
+        repo_markers=("opencode.json", "opencode.md", ".opencode", ".opencode/plugins"),
+        home_markers=(".config/opencode", ".config/opencode/plugins/cns.ts"),
         plugin_target="opencode",
         plugin_prefix_rel=".config/opencode",
         repo_rule_path="opencode.md",

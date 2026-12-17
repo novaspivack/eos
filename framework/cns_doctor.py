@@ -780,6 +780,27 @@ def _scan_installed_ide_plugins(
             }
         )
 
+    def _read_opencode_ts_version(p: Path) -> str | None:
+        try:
+            if not p.is_file() or p.is_symlink():
+                return None
+            head = p.read_text(encoding="utf-8", errors="replace")[:2048]
+        except OSError as exc:
+            if skipped is not None:
+                skipped.append(f"{p} ({type(exc).__name__})")
+            return None
+        for line in head.splitlines():
+            s = line.strip()
+            if s.startswith("// SwarmCNS-Plugin-Version:"):
+                v = s.split(":", 1)[1].strip()
+                if v:
+                    return v
+            if "SWARMCNS_OPENCODE_PLUGIN_VERSION" in s and "=" in s:
+                rhs = s.split("=", 1)[1].strip().rstrip(";").strip().strip('"').strip("'")
+                if rhs:
+                    return rhs
+        return None
+
     for spec in cns_clients.CLIENT_DETECTION_SPECS:
         target = spec.plugin_target
         if not target or target == "antigravity" or not spec.plugin_prefix_rel:
@@ -797,13 +818,34 @@ def _scan_installed_ide_plugins(
             stamp = prefix / ".eos-plugin.json"
         has_stamp, ver = _read_stamp_version(stamp)
         if has_stamp:
+            entry: dict[str, Any] = {
+                "target": target,
+                "path": str(stamp),
+                "install_dir": str(prefix),
+                "version": ver,
+                "legacy_unstamped": ver is None,
+            }
+            if target == "opencode":
+                hook_path = prefix / "plugins" / "cns.ts"
+                entry["opencode_hook_present"] = _safe_file(hook_path)
+                if not entry["opencode_hook_present"]:
+                    entry["missing_hook"] = True
+                else:
+                    hook_ver = _read_opencode_ts_version(hook_path)
+                    entry["hook_version"] = hook_ver
+            installed.append(entry)
+            continue
+        if target == "opencode" and _safe_file(prefix / "plugins" / "cns.ts"):
+            hook_path = prefix / "plugins" / "cns.ts"
+            hook_ver = _read_opencode_ts_version(hook_path)
             installed.append(
                 {
                     "target": target,
-                    "path": str(stamp),
+                    "path": str(hook_path),
                     "install_dir": str(prefix),
-                    "version": ver,
-                    "legacy_unstamped": ver is None,
+                    "version": hook_ver,
+                    "legacy_unstamped": hook_ver is None,
+                    "opencode_hook_present": True,
                 }
             )
             continue
@@ -4987,39 +5029,75 @@ def run_doctor(
         )
 
     # 9. Multi-IDE EOS plugin staleness check (DOC-10)
+    cur_sv = parse_semver(CNS_VERSION)
+    stale_plugins: list[dict[str, Any]] = []
     if include_global:
         installed_plugins = _scan_installed_ide_plugins(eff_global_home, skipped=skipped_global)
-        cur_sv = parse_semver(CNS_VERSION)
-        stale_plugins: list[dict[str, Any]] = []
         for p in installed_plugins:
             pver = p.get("version")
             p_sv = parse_semver(str(pver)) if pver else None
-            if p_sv is None or (cur_sv is not None and p_sv < cur_sv):
+            hook_ver = p.get("hook_version")
+            hook_sv = parse_semver(str(hook_ver)) if hook_ver else None
+            if (
+                p_sv is None
+                or (cur_sv is not None and p_sv < cur_sv)
+                or bool(p.get("missing_hook"))
+                or (hook_ver is not None and (hook_sv is None or (cur_sv is not None and hook_sv < cur_sv)))
+            ):
                 stale_plugins.append(p)
-        if stale_plugins:
-            desc_parts: list[str] = []
-            for p in stale_plugins:
-                pver = p.get("version")
-                if pver:
-                    desc_parts.append(f"{p['target']} (installed v{pver}, expected >= v{CNS_VERSION})")
-                else:
-                    desc_parts.append(f"{p['target']} (un-stamped legacy, expected v{CNS_VERSION})")
-            _add(
-                code="DOC-10",
-                category="stale_ide_plugin",
-                severity="warning",
-                path=", ".join(p["path"] for p in stale_plugins),
-                summary=(
-                    f"{len(stale_plugins)} installed SwarmCNS IDE plugin(s) lag SwarmCNS v{CNS_VERSION} "
-                    f"or lack a version stamp: {', '.join(desc_parts)}."
-                ),
-                recommendation=(
-                    "Run `python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade` "
-                    "(or `python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins`) "
-                    "to refresh all installed IDE plugins."
-                ),
-                details={"expected_version": CNS_VERSION, "stale_plugins": stale_plugins},
-            )
+    # Also inspect repo-local `.opencode/plugins/cns.ts` when present (even with `--no-global`).
+    repo_opencode_hook = root / ".opencode" / "plugins" / "cns.ts"
+    try:
+        if repo_opencode_hook.is_file() and not repo_opencode_hook.is_symlink():
+            raw_head = repo_opencode_hook.read_text(encoding="utf-8", errors="replace")[:2048]
+            local_ver: str | None = None
+            for ln in raw_head.splitlines():
+                s = ln.strip()
+                if s.startswith("// SwarmCNS-Plugin-Version:"):
+                    local_ver = s.split(":", 1)[1].strip() or None
+                    break
+                if "SWARMCNS_OPENCODE_PLUGIN_VERSION" in s and "=" in s:
+                    local_ver = s.split("=", 1)[1].strip().rstrip(";").strip().strip('"').strip("'") or None
+                    break
+            local_sv = parse_semver(local_ver) if local_ver else None
+            if local_sv is None or (cur_sv is not None and local_sv < cur_sv):
+                stale_plugins.append(
+                    {
+                        "target": "opencode-repo",
+                        "path": str(repo_opencode_hook),
+                        "install_dir": str(root / ".opencode"),
+                        "version": local_ver,
+                        "legacy_unstamped": local_ver is None,
+                    }
+                )
+    except OSError:
+        pass
+    if stale_plugins:
+        desc_parts: list[str] = []
+        for p in stale_plugins:
+            pver = p.get("version")
+            if p.get("missing_hook"):
+                desc_parts.append(f"{p['target']} (missing native plugins/cns.ts hook, run --upgrade)")
+            elif pver:
+                desc_parts.append(f"{p['target']} (installed v{pver}, expected >= v{CNS_VERSION})")
+            else:
+                desc_parts.append(f"{p['target']} (un-stamped legacy, expected v{CNS_VERSION})")
+        _add(
+            code="DOC-10",
+            category="stale_ide_plugin",
+            severity="warning",
+            path=", ".join(p["path"] for p in stale_plugins),
+            summary=(
+                f"{len(stale_plugins)} installed SwarmCNS IDE plugin(s) lag SwarmCNS v{CNS_VERSION} "
+                f"or lack a version stamp: {', '.join(desc_parts)}."
+            ),
+            recommendation=(
+                "Run `python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade` "
+                "(or `python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins`) "
+                "to refresh all installed IDE plugins."
+            ),
+            details={"expected_version": CNS_VERSION, "stale_plugins": stale_plugins},
+        )
 
     # 10. Local-only private stream & card leak-prevention check (DOC-11)
     # Note: PRIV-05 is owned by DOC-19 below so a single PRIV-05 leak is never double-reported.

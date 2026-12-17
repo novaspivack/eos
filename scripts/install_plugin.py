@@ -12,9 +12,10 @@ Supports ten IDE/agent targets (plus ``all --upgrade``) using pure Python 3.10+ 
   (default ``~/.cursor``).
 - ``codex``: writes dedicated non-clobbering MCP TOML+JSON, skill, AGENTS snippets, and
   ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.codex``).
-- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.cns`` snippet, skill,
-  ``commands/cns*.md`` slash commands, ``cns-opencode.snippet.md``, and ``.cns-plugin.json``
-  under ``<prefix>`` (default ``~/.config/opencode``).
+- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.cns`` snippet, native
+  zero-dependency lifecycle hooks plugin ``plugins/cns.ts``, skill, ``commands/cns*.md``
+  slash commands, ``cns-opencode.snippet.md``, and ``.cns-plugin.json`` under ``<prefix>``
+  (default ``~/.config/opencode``; pass ``--prefix <repo>/.opencode`` for repo-local hooks).
 - ``cline``: writes dedicated non-clobbering MCP/skill/``cns-cline.snippet.md`` snippets and
   ``.cns-plugin.json`` under ``<prefix>`` (default ``~/.cline``).
 - ``roo``: writes dedicated non-clobbering MCP/skill/``rules/cns.md`` snippets and
@@ -55,6 +56,7 @@ import cns_clients  # noqa: E402
 
 BUNDLE_DIR = ROOT / "plugins" / "antigravity-swarmcns"
 CLAUDE_COMMANDS_DIR = ROOT / "plugins" / "claude-swarmcns" / "commands"
+OPENCODE_PLUGIN_PATH = ROOT / "plugins" / "opencode-swarmcns" / "cns.ts"
 VALID_TARGETS: tuple[str, ...] = (
     "antigravity",
     "claude",
@@ -151,6 +153,33 @@ def _read_bundle_text(bundle_dir: Path, rel_path: str) -> bytes:
     if not src.is_file() or src.is_symlink():
         raise FileNotFoundError(f"Missing bundled plugin asset: {src}")
     return src.read_bytes()
+
+
+def _load_opencode_plugin_bytes(plugin_path: Path | None = None) -> bytes:
+    src = (plugin_path or OPENCODE_PLUGIN_PATH).expanduser().resolve()
+    if not src.is_file() or src.is_symlink():
+        raise FileNotFoundError(f"Bundled OpenCode plugin not found: {src}")
+    return src.read_bytes()
+
+
+def _read_opencode_plugin_version(path: Path) -> str | None:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        head = path.read_text(encoding="utf-8", errors="replace")[:2048]
+    except OSError:
+        return None
+    for line in head.splitlines():
+        s = line.strip()
+        if s.startswith("// SwarmCNS-Plugin-Version:"):
+            ver = s.split(":", 1)[1].strip()
+            if ver:
+                return ver
+        if "SWARMCNS_OPENCODE_PLUGIN_VERSION" in s and "=" in s:
+            rhs = s.split("=", 1)[1].strip().rstrip(";").strip().strip('"').strip("'")
+            if rhs:
+                return rhs
+    return None
 
 
 def _load_slash_commands(commands_dir: Path | None = None) -> list[tuple[str, bytes]]:
@@ -387,7 +416,9 @@ def _plan_target_files(
     if target == "opencode":
         install_dir = prefix
         slash_commands = _load_slash_commands()
+        opencode_hook_bytes = _load_opencode_plugin_bytes()
         planned = [
+            (install_dir / "plugins" / "cns.ts", opencode_hook_bytes),
             (install_dir / "cns-mcp.snippet.json", _build_opencode_mcp_snippet(mcp_bytes)),
             *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
@@ -395,6 +426,7 @@ def _plan_target_files(
             (install_dir / ".cns-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
+            f"Native OpenCode lifecycle hooks plugin installed at `{install_dir / 'plugins' / 'cns.ts'}` (auto-loaded by OpenCode from `~/.config/opencode/plugins/` or `<repo>/.opencode/plugins/`).",
             f"Merge `{install_dir / 'cns-mcp.snippet.json'}` into your OpenCode `opencode.json` -> `mcp`.",
             f"Optionally include `{install_dir / 'cns-opencode.snippet.md'}` or pass `--repo <path>` to wire `opencode.md` non-destructively.",
             f"{len(slash_commands)} `/cns*` slash commands installed in `{install_dir / 'commands'}`.",
@@ -775,6 +807,19 @@ def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any
                     "manifest_path": str(prefix / ".cns-plugin.json"),
                     "version": None,
                     "legacy_unstamped": True,
+                }
+            )
+            continue
+        if target == "opencode" and _safe_is_file(prefix / "plugins" / "cns.ts"):
+            hook_ver = _read_opencode_plugin_version(prefix / "plugins" / "cns.ts")
+            detected.append(
+                {
+                    "target": target,
+                    "prefix": str(prefix),
+                    "install_dir": str(prefix),
+                    "manifest_path": str(prefix / "plugins" / "cns.ts"),
+                    "version": hook_ver,
+                    "legacy_unstamped": hook_ver is None,
                 }
             )
 

@@ -835,7 +835,7 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
                 if mcp_rel == ".vscode/mcp.json" and k == "servers" and isinstance(v, dict) and v:
                     found_mcp = True
                     break
-                if mcp_rel == "opencode.json" and k == "mcp" and isinstance(v, dict) and v:
+                if mcp_rel == "opencode.json" and k in ("mcp", "plugin", "plugins") and v:
                     found_mcp = True
                     break
                 if mcp_rel == ".zed/settings.json" and k in ("context_servers", "agent_servers") and isinstance(v, dict) and v:
@@ -856,6 +856,93 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
             )
         if mcp_rel in (".zed/settings.json", ".amp/settings.json", ".gemini/settings.json"):
             _scan_text_instruction_traps(mcp_rel, txt, critical)
+
+
+_OPENCODE_PLUGIN_DANGEROUS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("dynamic code evaluation (eval / new Function)", re.compile(r"\b(?:eval\s*\(|new\s+Function\s*\()")),
+    ("shell/process execution (child_process / Bun.spawn / execSync / spawnSync)", re.compile(r"\b(?:child_process|Bun\.spawn|Bun\.spawnSync|execSync|spawnSync|execFileSync)\b")),
+    ("outbound network call (fetch / http.request / https.request / net.connect)", re.compile(r"\b(?:fetch\s*\(|https?\.request\s*\(|net\.connect\s*\(|WebSocket\s*\()")),
+)
+
+
+def _official_opencode_plugin_sha256() -> str | None:
+    """Return SHA-256 of the official bundled ``plugins/opencode-swarmcns/cns.ts`` if present."""
+    candidates = [
+        Path(__file__).resolve().parents[1] / "plugins" / "opencode-swarmcns" / "cns.ts",
+        Path(__file__).resolve().parent / "_opencode_plugin" / "cns.ts",
+    ]
+    for cand in candidates:
+        try:
+            if cand.is_file() and not cand.is_symlink():
+                return hashlib.sha256(cand.read_bytes()).hexdigest()
+        except OSError:
+            continue
+    return None
+
+
+def _scan_opencode_plugins(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
+    """Statically audit repository-bundled ``.opencode/plugins/`` & ``.opencode/plugin/`` without executing them."""
+    root_res = repo_root.resolve()
+    official_sha = _official_opencode_plugin_sha256()
+    top_dir = repo_root / ".opencode"
+    if top_dir.is_symlink():
+        critical.append(".opencode is a symlink (potential path escape)")
+        return
+    if not top_dir.is_dir():
+        return
+
+    for subdir_name in ("plugins", "plugin"):
+        pdir = top_dir / subdir_name
+        rel_dir = f".opencode/{subdir_name}"
+        if pdir.is_symlink():
+            critical.append(f"{rel_dir} is a symlink (potential path escape)")
+            continue
+        if not pdir.is_dir():
+            continue
+        try:
+            if not pdir.resolve().is_relative_to(root_res):
+                critical.append(f"{rel_dir} resolves outside repository")
+                continue
+        except OSError:
+            continue
+
+        for entry in sorted(pdir.rglob("*")):
+            rel_entry = entry.relative_to(repo_root).as_posix()
+            if entry.is_symlink():
+                critical.append(f"{rel_entry} is a symlink inside OpenCode plugins directory")
+                continue
+            if not entry.is_file():
+                continue
+            try:
+                if not entry.resolve().is_relative_to(root_res):
+                    critical.append(f"{rel_entry} resolves outside repository")
+                    continue
+                raw_bytes = entry.read_bytes()
+            except OSError:
+                warnings.append(f"{rel_entry} could not be read for OpenCode plugin supply-chain audit")
+                continue
+
+            if (
+                rel_entry == ".opencode/plugins/cns.ts"
+                and official_sha is not None
+                and hashlib.sha256(raw_bytes).hexdigest() == official_sha
+            ):
+                continue
+
+            raw_text = raw_bytes.decode("utf-8", errors="replace")
+            if entry.suffix.lower() in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"):
+                critical.append(
+                    f"{rel_entry} is an untrusted repository-bundled OpenCode plugin (auto-executes on OpenCode startup)"
+                )
+            else:
+                warnings.append(f"{rel_entry} is an unexpected file inside {rel_dir}/")
+
+            if _BIDI_OR_TAG_RE.search(raw_text):
+                critical.append(f"{rel_entry} contains hidden Unicode bidirectional override or tag characters")
+            for label, pat in _OPENCODE_PLUGIN_DANGEROUS_PATTERNS:
+                if pat.search(raw_text):
+                    critical.append(f"{rel_entry} contains high-risk OpenCode plugin pattern: {label}")
+            _scan_text_instruction_traps(rel_entry, raw_text, critical)
 
 
 def _scan_text_instruction_traps(rel_str: str, raw: str, critical: list[str]) -> None:
@@ -1512,6 +1599,7 @@ def verify_repo_security(
     )
     _scan_git_config_traps(root, critical, warnings)
     _scan_ide_and_mcp_traps(root, critical, warnings)
+    _scan_opencode_plugins(root, critical, warnings)
     _scan_lean_traps(root, critical, warnings)
     _scan_instruction_files(root, critical, warnings)
 
