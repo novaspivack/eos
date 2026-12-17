@@ -198,6 +198,25 @@ results.blockShellRm = await expectBlocked(() =>
 results.blockShellSedFlagOrder = await expectBlocked(() =>
   hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "sed -e 's/a/b/' -i specs/E/_cns/work/S1-01.md" }} }})
 );
+// Verifier P2-R2a redirect & dd/dir-copy probes
+results.blockShellNoSpaceRedir = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "echo hack>specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellAmpRedir = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "echo hack &> specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellAmpAppend = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "echo hack &>> specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellClobber = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "echo hack >| specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellDd = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "dd if=/dev/zero of=specs/E/_cns/work/S1-01.md" }} }})
+);
+results.blockShellCpToWorkDir = await expectBlocked(() =>
+  hooks["tool.execute.before"]({{ tool: "bash" }}, {{ args: {{ command: "cp /tmp/x.md specs/E/_cns/work/" }} }})
+);
 
 // Targeted edit on an EXISTING compliant card is allowed (P2-2 parity with cns_card_guard.py)
 const realRepoHooks = await SwarmCnsPlugin({{ directory: {json.dumps(str(ROOT))} }});
@@ -256,6 +275,12 @@ console.log(JSON.stringify(results));
     assert out["blockShellCompound"] is True
     assert out["blockShellRm"] is True
     assert out["blockShellSedFlagOrder"] is True
+    assert out["blockShellNoSpaceRedir"] is True
+    assert out["blockShellAmpRedir"] is True
+    assert out["blockShellAmpAppend"] is True
+    assert out["blockShellClobber"] is True
+    assert out["blockShellDd"] is True
+    assert out["blockShellCpToWorkDir"] is True
     assert out["allowedExistingEdit"] is True, out.get("existingEditError")
     assert out["allowedNormal"] is True, out.get("allowedError")
     assert out["plainSystemLen"] == 1

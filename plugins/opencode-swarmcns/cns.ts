@@ -10,9 +10,9 @@
  * Zero npm dependencies, zero network access, zero subprocesses.
  *
  * Provides parity with Antigravity & Claude Code SwarmCNS hooks:
- * 1. `tool.execute.before`: mechanical card-guard blocking raw file writes/edits
- *    and shell overwrite redirections targeting `_cns/EPIC.md`, `_cns/work/<ID>.md`
- *    (and legacy `_eos/`), while allowing `cns` CLI invocations and non-card files.
+ * 1. `tool.execute.before`: mechanical card-guard blocking raw file creation/overwrites
+ *    and shell writes targeting `_cns/EPIC.md`, `_cns/work/<ID>.md` (and legacy `_eos/`),
+ *    while allowing targeted edits to existing compliant cards, `cns` CLI invocations, and non-card files.
  * 2. `experimental.chat.system.transform` + `session.created`: bounded,
  *    symlink-safe live `.cns-board/` unread directive and open follow-on radar
  *    injection (failing open silently in non-SwarmCNS repositories).
@@ -82,7 +82,8 @@ const TEMP_OR_TEST_SEGMENTS = new Set<string>([
 ]);
 
 const CNS_CARD_OR_EPIC_RE = /(?:^|\/)(?:_cns|_eos)\/(?:EPIC\.md|work\/[^/]+\.md)$/i;
-const SHELL_CNS_TARGET_RE = /(?:_cns|_eos)\/(?:EPIC\.md|work\/[^\s"'`|;&)]+\.md)/i;
+const CNS_WORK_DIR_RE = /(?:^|\/)(?:_cns|_eos)\/work\/?$/i;
+const SHELL_CNS_TARGET_RE = /(?:_cns|_eos)\/(?:EPIC\.md|work(?:\/[^\s"'`|;&)]*)?)/i;
 const SHELL_CNS_CLI_RE =
   /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:(?:\/[^\s]*\/)?(?:python3?(?:\.\d+)?\s+)?(?:(?:[^\s]*\/)?(?:epic\.py|cns|scns|swarmcns)))\b/i;
 
@@ -291,6 +292,14 @@ function isProtectedCardExists(rawPath: string, cwd?: string): boolean {
   }
 }
 
+function isProtectedCnsWorkDirPath(rawPath: string, cwd?: string): boolean {
+  const norm = normalizePosixPath(rawPath, cwd);
+  if (!norm || !CNS_WORK_DIR_RE.test(norm)) {
+    return false;
+  }
+  return !isTempOrTestPath(norm, cwd);
+}
+
 export function isShellMutatingProtectedCnsCard(command: string, cwd?: string): boolean {
   const rawCmd = String(command || "").trim();
   if (!rawCmd || !SHELL_CNS_TARGET_RE.test(rawCmd)) {
@@ -302,16 +311,19 @@ export function isShellMutatingProtectedCnsCard(command: string, cwd?: string): 
     .replace(/(?:^|\s)(?:\d+)?\s*>&\s*\d+(?=\s|$|[;|&])/g, " ")
     .replace(/(?:^|\s)2>\s*\/dev\/null(?=\s|$|[;|&])/g, " ");
 
-  // Split into sub-commands on `;`, `&&`, `||`, newlines, and pipes so every target is checked independently.
-  const segments = cleaned.split(/(?:&&|\|\||[;\r\n|])+/).map((s) => s.trim()).filter(Boolean);
+  // Split into sub-commands on `;`, `&&`, `||`, newlines, and standalone pipes (preserving `>|` and `&>`).
+  const segments = cleaned
+    .split(/(?:&&|\|\||[;\r\n]|(?<![>&])\|)+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   for (const seg of segments) {
     if (!SHELL_CNS_TARGET_RE.test(seg)) {
       continue;
     }
 
-    // 1. Check explicit output redirections (`>`, `>>`, `>|`) targeting a protected card path.
-    const redirRe = /(?:^|[\s0-9])(?:>>|>\|?)\s*(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))/g;
+    // 1. Check explicit output redirections (`>`, `>>`, `>|`, `&>`, `&>>`, `1>`, etc.) with or without leading space.
+    const redirRe = /(?:&>>?|\d*>>|\d*>\|?)\s*(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))/g;
     let rm: RegExpExecArray | null;
     while ((rm = redirRe.exec(seg)) !== null) {
       const target = (rm[1] ?? rm[2] ?? rm[3] ?? "").trim();
@@ -321,7 +333,7 @@ export function isShellMutatingProtectedCnsCard(command: string, cwd?: string): 
     }
 
     // Remove output redirections (`> target`) when inspecting the base command & operands.
-    const baseSeg = seg.replace(/(?:^|[\s0-9])(?:>>|>\|?)\s*(?:"[^"]+"|'[^']+'|[^\s;|&]+)/g, " ").trim();
+    const baseSeg = seg.replace(/(?:&>>?|\d*>>|\d*>\|?)\s*(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))/g, " ").trim();
     if (!baseSeg || !SHELL_CNS_TARGET_RE.test(baseSeg)) {
       continue;
     }
@@ -359,7 +371,20 @@ export function isShellMutatingProtectedCnsCard(command: string, cwd?: string): 
       continue;
     }
 
-    // 4. `sed` / `perl` in-place (`-i` anywhere in flags, e.g. `sed -e ... -i <card>`).
+    // 4. `dd of=<card>` writes directly to card/epic.
+    if (bin === "dd") {
+      for (const t of rest) {
+        if (t.startsWith("of=")) {
+          const dest = t.slice(3).trim();
+          if (dest && isProtectedCnsCardPath(dest, cwd)) {
+            return true;
+          }
+        }
+      }
+      continue;
+    }
+
+    // 5. `sed` / `perl` in-place (`-i` anywhere in flags, e.g. `sed -e ... -i <card>`).
     if (bin === "sed" || bin === "perl") {
       const hasInPlace = rest.some((t) => t === "--in-place" || /^-[A-Za-z]*i/.test(t));
       if (hasInPlace && rest.some((t) => isProtectedCnsCardPath(t, cwd))) {
@@ -368,7 +393,7 @@ export function isShellMutatingProtectedCnsCard(command: string, cwd?: string): 
       continue;
     }
 
-    // 5. `cp` / `mv`: block when destination is a protected card (or `mv` moves a protected card away);
+    // 6. `cp` / `mv`: block when destination is a protected card or `_cns/work/` dir (or `mv` moves a card away);
     // allow read-only `cp <card> /tmp/backup`.
     if (bin === "cp" || bin === "mv") {
       let targetDirOpt = "";
@@ -387,16 +412,19 @@ export function isShellMutatingProtectedCnsCard(command: string, cwd?: string): 
       if (bin === "mv" && posArgs.some((op) => isProtectedCnsCardPath(op, cwd))) {
         return true;
       }
-      if (targetDirOpt && isProtectedCnsCardPath(targetDirOpt, cwd)) {
+      if (targetDirOpt && (isProtectedCnsCardPath(targetDirOpt, cwd) || isProtectedCnsWorkDirPath(targetDirOpt, cwd))) {
         return true;
       }
-      if (posArgs.length >= 2 && isProtectedCnsCardPath(posArgs[posArgs.length - 1], cwd)) {
-        return true;
+      if (posArgs.length >= 2) {
+        const dest = posArgs[posArgs.length - 1];
+        if (isProtectedCnsCardPath(dest, cwd) || isProtectedCnsWorkDirPath(dest, cwd)) {
+          return true;
+        }
       }
       continue;
     }
 
-    // 6. Inline script writers (`python -c` / `node -e`) targeting a protected card with write primitives.
+    // 7. Inline script writers (`python -c` / `node -e`) targeting a protected card with write primitives.
     if (/^python3?(?:\.\d+)?$/.test(bin) || bin === "node") {
       const hasInline = rest.some((t) => t === "-c" || t === "-e");
       const hasWriteOp = /\b(?:open|write|write_text|write_bytes|writeFile|unlink|rename|replace|truncate)\b/i.test(

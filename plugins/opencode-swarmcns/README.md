@@ -4,7 +4,7 @@ Zero-dependency TypeScript lifecycle hooks plugin for [OpenCode](https://opencod
 
 ## What It Provides
 
-1. **`tool.execute.before` Card-Guard:** Mechanically blocks raw file writes/edits (`write`, `edit`, `patch`, `multiedit`, `apply_patch`, etc.) and raw shell redirections (`>`, `>>`, `tee`, `sed -i`, etc.) targeting `_cns/EPIC.md`, `_cns/work/<ID>.md`, or legacy `_eos/` equivalents, while allowing all legitimate `cns` / `epic.py` CLI invocations and normal repository edits.
+1. **`tool.execute.before` Card-Guard:** Mechanically blocks raw file creation/overwrites (`write`, `write_file`, `create_file`, etc.), raw patch creation/move/deletion, and mutating shell writes (`>`, `>>`, `>|`, `&>`, `tee`, `sed -i`, `rm`, `dd of=`, etc.) targeting `_cns/EPIC.md`, `_cns/work/<ID>.md`, or legacy `_eos/` equivalents, while allowing targeted edits to existing compliant cards, all legitimate `cns` / `epic.py` CLI invocations, and normal repository edits.
 2. **Live `.cns-board/` Directive & Follow-On Radar (`experimental.chat.system.transform`):** Injects unread SwarmCNS cross-session board directives and open follow-on counts directly into OpenCode sessions with bounded, symlink-safe reads (failing open silently in non-SwarmCNS repos).
 
 ## Installation

@@ -814,11 +814,11 @@ def test_remote_transport_ssrf_opener_pins_resolved_ip_against_dns_rebind(
     assert cleaned == "https://api.github.com/repos/org/repo"
     assert ips == ["140.82.112.6"]
 
-    opener = ert._build_ssrf_safe_opener(pinned_ips={"api.github.com": ips[0]})
+    opener = ert._build_ssrf_safe_opener(pinned_ips={"api.github.com": tuple(ips)})
     https_handlers = [h for h in opener.handlers if isinstance(h, ert._PinnedSSRFHTTPSHandler)]
     assert len(https_handlers) == 1
     https_handler = https_handlers[0]
-    assert https_handler._pinned_ips["api.github.com"] == "140.82.112.6"
+    assert https_handler._pinned_ips["api.github.com"] == ("140.82.112.6",)
 
     # Verify connect() dials the pinned public IP while preserving SNI hostname
     connected_to: list[tuple[str, int]] = []
@@ -844,7 +844,7 @@ def test_remote_transport_ssrf_opener_pins_resolved_ip_against_dns_rebind(
         "api.github.com",
         443,
         context=_FakeCtx(),  # type: ignore[arg-type]
-        pinned_ip=https_handler._pinned_ips["api.github.com"],
+        pinned_ips=https_handler._pinned_ips["api.github.com"],
     )
     conn.connect()
     assert connected_to == [("140.82.112.6", 443)]
@@ -862,4 +862,4 @@ def test_remote_transport_ssrf_opener_pins_resolved_ip_against_dns_rebind(
         "https://api.cloudflare.com/client/v4/user",
     )
     assert next_req is not None
-    assert https_handler._pinned_ips["api.cloudflare.com"] == "104.16.132.229"
+    assert https_handler._pinned_ips["api.cloudflare.com"] == ("104.16.132.229",)

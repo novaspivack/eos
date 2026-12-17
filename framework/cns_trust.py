@@ -1206,7 +1206,7 @@ def _verify_eos_manifest_and_files(
                 ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
                 if isinstance(ref_hashes, dict) and ref_ver == cns_ver:
                     for rel_posix, ref_sha in sorted(ref_hashes.items()):
-                        if rel_posix.startswith("modules/") and not (cns_dir / rel_posix).exists():
+                        if rel_posix.startswith(("modules/", "_opencode_plugin/")) and not (cns_dir / rel_posix).exists():
                             continue
                         repo_sha = file_hashes.get(rel_posix)
                         if repo_sha != ref_sha:
