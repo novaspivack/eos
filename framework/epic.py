@@ -18819,7 +18819,12 @@ def _handle_cli_audit_public_command(args: argparse.Namespace) -> int:
         kwargs["max_bytes"] = int(args.max_bytes)
     if getattr(args, "output", None) is not None:
         kwargs["output_path"] = Path(args.output).expanduser()
+    kwargs["strict"] = bool(getattr(args, "strict", False))
+    kwargs["allow_truncated_history"] = bool(getattr(args, "allow_truncated_history", False))
     report = _call_with_supported_kwargs(run_fn, repo_root, **kwargs)
+    if report.get("warnings"):
+        for warn_line in report["warnings"]:
+            print(str(warn_line), file=sys.stderr)
     if getattr(args, "as_json", False):
         print(json.dumps(report, indent=2, default=str))
     else:
@@ -20985,6 +20990,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cpriv.add_argument("--strict", action="store_true", help="treat warnings (e.g. non-git verification limits) as errors")
     cpriv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     cpriv.add_argument(
+        "--staged-blobs",
+        dest="staged_blobs",
+        action="store_true",
+        help="also scan the staged Git index blobs (not the worktree) for secrets, private markers, PRIV-05 and PRIV-06 (pre-commit)",
+    )
+    cpriv.add_argument(
+        "--pushed-refs-stdin",
+        dest="pushed_refs_stdin",
+        action="store_true",
+        help="also scan every blob in the commit ranges named by pre-push stdin lines '<local_ref> <local_sha> <remote_ref> <remote_sha>'",
+    )
+    cpriv.add_argument("--remote", dest="remote_name", default=None, help="remote name for new-branch pushes (pre-push first argument)")
+    cpriv.add_argument(
         "--redact-findings",
         dest="redact_findings",
         action="store_true",
@@ -21044,7 +21062,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp.add_argument("--max-blobs", dest="max_blobs", type=int, default=None, help="max historical Git blobs to scan")
         sp.add_argument("--max-bytes", dest="max_bytes", type=int, default=None, help="max bytes per scanned Git blob")
         sp.add_argument("--output", type=Path, default=None, help="optional output path for the 0600 audit punch-list Markdown report")
-        sp.add_argument("--strict", action="store_true", help="exit 1 if any P0/P1 findings exist")
+        sp.add_argument("--strict", action="store_true", help="exit 1 if any P0/P1 findings exist (truncated history scans are P1 unless --allow-truncated-history)")
+        sp.add_argument(
+            "--allow-truncated-history",
+            dest="allow_truncated_history",
+            action="store_true",
+            help="explicit opt-in: keep Plane-2 history truncation (max-blobs/max-bytes/failed cat-file) a P2 warning under --strict (coverage stays incomplete)",
+        )
         sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     priv_aud = priv_sub.add_parser("audit-publish", help="run offline read-only 5-plane publication audit (alias for `audit-public`)")
@@ -23223,10 +23247,20 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["ok"] else 1
         if args.cmd == "check-privacy":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            pushed_updates: list[dict[str, str]] | None = None
+            if getattr(args, "pushed_refs_stdin", False):
+                try:
+                    pushed_updates = cns_privacy.parse_pre_push_ref_updates(sys.stdin.read())
+                except ValueError as exc:
+                    print(f"check-privacy: {exc} (failing closed)", file=sys.stderr)
+                    return 1
             report = cns_privacy.check_privacy(
                 repo_root,
                 strict=bool(args.strict),
                 redact_findings=getattr(args, "redact_findings", None),
+                staged_blobs=bool(getattr(args, "staged_blobs", False)),
+                pushed_refs=pushed_updates,
+                remote_name=getattr(args, "remote_name", None),
             )
             if args.as_json:
                 print(json.dumps(report, indent=2))

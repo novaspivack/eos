@@ -1641,11 +1641,7 @@ def list_private_streams(repo_root: Path | str) -> list[dict[str, Any]]:
     return result
 
 
-def _split_card_front_matter(path: Path) -> tuple[dict[str, Any], str]:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return {}, ""
+def _split_front_matter_text(text: str) -> tuple[dict[str, Any], str]:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return {}, text
@@ -1661,6 +1657,14 @@ def _split_card_front_matter(path: Path) -> tuple[dict[str, Any], str]:
                 return {}, body
             return {}, body
     return {}, text
+
+
+def _split_card_front_matter(path: Path) -> tuple[dict[str, Any], str]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}, ""
+    return _split_front_matter_text(text)
 
 
 def enforce_card_write_privacy(
@@ -3196,16 +3200,571 @@ def check_priv06_references(
     ]
 
 
+def _priv05_mapping_hits(mapping: dict[str, Any]) -> list[str]:
+    """Return PRIV-05 markers (private-department policy / private_email PII) found in ``mapping``."""
+    hits: list[str] = []
+    if mapping.get("private_department") is True:
+        hits.append("private_department: true")
+    src_vis = str(mapping.get("source_visibility") or "").strip().lower()
+    if src_vis == "private_email":
+        hits.append("source_visibility: private_email")
+    for pii_key in _PRIV05_PII_KEYS:
+        val = mapping.get(pii_key)
+        if val is not None and str(val).strip():
+            hits.append(f"{pii_key} PII")
+    return hits
+
+
+def _priv05_parse_reason(exc: BaseException) -> str:
+    """Content-free parse-failure reason (never echoes file text, which may hold secrets)."""
+    if isinstance(exc, yaml.MarkedYAMLError):
+        mark = exc.problem_mark
+        loc = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+        return f"{type(exc).__name__}: {exc.problem or 'invalid YAML'}{loc}"
+    if isinstance(exc, json.JSONDecodeError):
+        return f"JSONDecodeError: {exc.msg} at line {exc.lineno}, column {exc.colno}"
+    return type(exc).__name__
+
+
+def _priv05_load_mappings(suffix: str, raw: str) -> tuple[list[dict[str, Any]], str | None]:
+    """Parse ``raw`` as JSON (``.json``) or multi-document YAML; return ``(mappings, parse_error_reason)``."""
+    try:
+        if suffix == ".json":
+            docs: list[Any] = [json.loads(raw)]
+        else:
+            loader = getattr(cns_config, "_YAML_SAFE_LOADER", yaml.SafeLoader)
+            docs = list(yaml.load_all(raw, Loader=loader))
+    except Exception as exc:  # noqa: BLE001 - surfaced as an explicit fail-closed PRIV-05 finding
+        return [], _priv05_parse_reason(exc)
+    return [d for d in docs if isinstance(d, dict)], None
+
+
+def _priv05_structured_findings(
+    rel_path: str,
+    suffix: str,
+    raw: str | None,
+    *,
+    strict: bool,
+    local_dir_name: str,
+    read_error: str | None = None,
+) -> list[dict[str, Any]]:
+    """PRIV-05 findings for one tracked/staged ``.yaml``/``.yml``/``.json`` payload (fail-closed on parse errors)."""
+    fmt = "JSON" if suffix == ".json" else "YAML"
+    err = read_error
+    mappings: list[dict[str, Any]] = []
+    if err is None and raw is not None:
+        mappings, err = _priv05_load_mappings(suffix, raw)
+    if err is not None:
+        return [
+            {
+                "code": "PRIV-05",
+                "severity": "error" if strict else "warning",
+                "path": rel_path,
+                "reason": (
+                    f"Tracked or staged {fmt} file {rel_path!r} could not be parsed ({err}); PRIV-05 cannot "
+                    f"verify it is free of private-department policy or private_email PII (failing closed)."
+                ),
+                "remediation": (
+                    f"Fix the {fmt} syntax in {rel_path!r}, or untrack it (`git rm --cached {rel_path}`) "
+                    f"if it is not meant to be committed."
+                ),
+                "details": {"priv05_hits": ["unparseable_structured_file"], "parse_error": err},
+            }
+        ]
+    for mapping in mappings:
+        hits = _priv05_mapping_hits(mapping)
+        if hits:
+            return [
+                {
+                    "code": "PRIV-05",
+                    "severity": "error",
+                    "path": rel_path,
+                    "reason": (
+                        f"Tracked or staged file {rel_path!r} contains private-department policy or "
+                        f"private_email PII ({', '.join(hits)})."
+                    ),
+                    "remediation": (
+                        f"Untrack/unstage (`git rm --cached {rel_path}` / `git reset HEAD -- {rel_path}`) and store "
+                        f"private policies in `{local_dir_name}/private/policies/` or strip sender PII from tracked cards."
+                    ),
+                    "details": {"priv05_hits": hits},
+                }
+            ]
+    return []
+
+
+# --- Git blob scanning (staged index blobs for pre-commit, pushed ref ranges for pre-push) ---------------
+
+BLOB_SCAN_MAX_BYTES = 32 * 1024 * 1024
+_BLOB_SCAN_CHUNK = 128
+_GIT_BLOB_TIMEOUT_S = 300
+_GIT_ZERO_SHA_RE = re.compile(r"^0{40,64}$")
+_CARD_BLOB_RE = re.compile(r"(?:^|/)_(?:cns|eos)/work/[^/]+\.md$")
+_PRIVATE_BLOB_PREFIXES: tuple[str, ...] = (
+    ".cns-local/",
+    ".eos-local/",
+    "internal/private/",
+    "internal/founder-private/",
+)
+
+
+def parse_pre_push_ref_updates(text: str) -> list[dict[str, str]]:
+    """Parse ``pre-push`` stdin lines (``<local_ref> <local_sha> <remote_ref> <remote_sha>``)."""
+    updates: list[dict[str, str]] = []
+    for lineno, line in enumerate(str(text or "").splitlines(), start=1):
+        if not line.strip():
+            continue
+        parts = line.split()
+        if len(parts) != 4 or not all(re.fullmatch(r"[0-9a-fA-F]{40,64}", p) for p in (parts[1], parts[3])):
+            raise ValueError(f"malformed pre-push ref update on stdin line {lineno}")
+        updates.append(
+            {"local_ref": parts[0], "local_sha": parts[1], "remote_ref": parts[2], "remote_sha": parts[3]}
+        )
+    return updates
+
+
+def _blob_finding(
+    code: str,
+    severity: str,
+    path: str,
+    reason: str,
+    remediation: str,
+    source: str,
+    sha: str,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    details: dict[str, Any] = {"source": source, "blob_sha": sha[:12]}
+    if extra:
+        details.update(extra)
+    return {
+        "code": code,
+        "severity": severity,
+        "path": path,
+        "reason": reason,
+        "remediation": remediation,
+        "details": details,
+    }
+
+
+def _git_staged_blob_entries(root: Path) -> tuple[list[tuple[str, str]], str | None]:
+    """Return ``[(blob_sha, rel_path)]`` for index entries differing from HEAD (index blobs, not the worktree)."""
+    proc = _run_git(
+        root,
+        ["diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=ACMRT"],
+        timeout=_GIT_BLOB_TIMEOUT_S,
+    )
+    if proc.returncode != 0:
+        return [], "git diff --cached failed"
+    toks = proc.stdout.split(b"\x00")
+    entries: list[tuple[str, str]] = []
+    idx = 0
+    while idx + 1 < len(toks):
+        meta = toks[idx].decode("utf-8", errors="replace")
+        path = toks[idx + 1].decode("utf-8", errors="replace").replace("\\", "/")
+        idx += 2
+        fields = meta.lstrip(":").split()
+        if len(fields) < 5:
+            return entries, "unparseable git diff --cached --raw output"
+        new_mode, new_sha = fields[1], fields[3]
+        if new_mode == "160000" or _GIT_ZERO_SHA_RE.match(new_sha):
+            continue
+        entries.append((new_sha, path))
+    return entries, None
+
+
+def _git_pushed_range_entries(
+    root: Path,
+    update: dict[str, str],
+    remote_name: str | None,
+) -> tuple[list[tuple[str, str]], str | None]:
+    """Return ``[(object_sha, path)]`` for objects introduced by one pushed ref update."""
+    local_sha, remote_sha = update["local_sha"], update["remote_sha"]
+    if _GIT_ZERO_SHA_RE.match(local_sha):
+        return [], None  # ref deletion pushes no objects
+    new_ref_args = [local_sha, "--not", f"--remotes={remote_name}" if remote_name else "--remotes"]
+    attempts: list[list[str]] = []
+    if not _GIT_ZERO_SHA_RE.match(remote_sha):
+        attempts.append([f"{remote_sha}..{local_sha}"])
+    attempts.append(new_ref_args)
+    last_err = "git rev-list failed"
+    for rng in attempts:
+        proc = _run_git(root, ["rev-list", "--objects", *rng], timeout=_GIT_BLOB_TIMEOUT_S)
+        if proc.returncode != 0:
+            last_err = f"git rev-list --objects {' '.join(rng[:1])} failed"
+            continue
+        out: list[tuple[str, str]] = []
+        for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+            sha, _, path = line.partition(" ")
+            if sha:
+                out.append((sha, path.replace("\\", "/")))
+        return out, None
+    return [], last_err
+
+
+def _git_blob_sizes(root: Path, shas: list[str]) -> tuple[dict[str, tuple[str, int]], str | None]:
+    """Map ``sha -> (object_type, size)`` via ``git cat-file --batch-check``."""
+    if not shas:
+        return {}, None
+    proc = _run_git(
+        root,
+        ["cat-file", "--batch-check"],
+        input_bytes=("\n".join(shas) + "\n").encode("ascii"),
+        timeout=_GIT_BLOB_TIMEOUT_S,
+    )
+    if proc.returncode != 0:
+        return {}, "git cat-file --batch-check failed"
+    sizes: dict[str, tuple[str, int]] = {}
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[2].isdigit():
+            sizes[parts[0]] = (parts[1], int(parts[2]))
+    return sizes, None
+
+
+def _git_read_blobs(root: Path, shas: list[str]) -> tuple[dict[str, bytes], str | None]:
+    """Read blob contents for ``shas`` with one ``git cat-file --batch`` call."""
+    if not shas:
+        return {}, None
+    proc = _run_git(
+        root,
+        ["cat-file", "--batch"],
+        input_bytes=("\n".join(shas) + "\n").encode("ascii"),
+        timeout=_GIT_BLOB_TIMEOUT_S,
+    )
+    if proc.returncode != 0:
+        return {}, "git cat-file --batch failed"
+    data = proc.stdout
+    pos = 0
+    out: dict[str, bytes] = {}
+    while pos < len(data):
+        nl = data.find(b"\n", pos)
+        if nl < 0:
+            return out, "malformed git cat-file --batch output"
+        parts = data[pos:nl].decode("utf-8", errors="replace").split()
+        pos = nl + 1
+        if len(parts) == 2 and parts[1] == "missing":
+            continue
+        if len(parts) != 3 or not parts[2].isdigit():
+            return out, "malformed git cat-file --batch header"
+        size = int(parts[2])
+        if parts[1] == "blob":
+            out[parts[0]] = data[pos : pos + size]
+        pos += size + 1
+    return out, None
+
+
+def _blob_path_findings(
+    rel: str,
+    sha: str,
+    source: str,
+    *,
+    root: Path,
+    policy: dict[str, Any],
+    private_stream_paths: list[str],
+    staged: bool,
+) -> list[dict[str, Any]]:
+    low = rel.lower()
+    code = "PRIV-03" if staged else "PRIV-04"
+    where = "is staged in the Git index" if staged else "is committed in the pushed range"
+    out: list[dict[str, Any]] = []
+    if low.startswith((".cns-local/private/policies/", ".eos-local/private/policies/")):
+        return [
+            _blob_finding(
+                "PRIV-05",
+                "error",
+                rel,
+                f"Private-department policy {rel!r} {where}.",
+                f"Remove it from the index/history (`git rm --cached {rel}`) and keep the local state dir gitignored.",
+                source,
+                sha,
+                {"priv05_hits": ["private_policies_dir"]},
+            )
+        ]
+    storage_root = str(policy.get("private_storage_root") or DEFAULT_PRIVATE_STORAGE_ROOT).strip("/").lower()
+    prefixes = [*_PRIVATE_BLOB_PREFIXES, *( [storage_root + "/"] if storage_root else [] )]
+    prefixes.extend(p.strip("/").lower() + "/" for p in private_stream_paths if p.strip("/"))
+    if rel in _PRIVATE_META_FILES or low.startswith(tuple(prefixes)):
+        out.append(
+            _blob_finding(
+                code,
+                "error",
+                rel,
+                f"Private SwarmCNS state or private-stream file {rel!r} {where}.",
+                f"Remove it (`git rm --cached {rel}`), keep private storage gitignored, and rewrite any commit already "
+                f"carrying it before pushing.",
+                source,
+                sha,
+            )
+        )
+    return out
+
+
+def _blob_content_findings(
+    rel: str,
+    sha: str,
+    text: str,
+    source: str,
+    *,
+    root: Path,
+    policy: dict[str, Any],
+    strict: bool,
+    redact_findings: bool,
+    local_dir_name: str,
+    path_flagged: bool,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    synthetic = cns_secret_patterns.is_synthetic_fixture_path(rel)
+    skip_priv05 = rel.startswith(_PRIV05_SKIP_PREFIXES)
+
+    cls = classify_content_privacy(text, rel_path=rel, policy=policy, repo_root=root)
+    for hb in cls.get("hard_blocks") or []:
+        if hb.get("rule_code") == "hard_never_commit":
+            out.append(
+                _blob_finding(
+                    "PRIV-08",
+                    "error",
+                    rel,
+                    f"Blob for {rel!r} contains a raw secret/credential or credential file ({hb.get('label')}; "
+                    f"preview {hb.get('preview')}).",
+                    f"Remove and rotate the exposed credential; rewrite any commit already carrying it before pushing.",
+                    source,
+                    sha,
+                    {"kind": hb.get("kind"), "decision": "deny_hard_never_commit"},
+                )
+            )
+        elif hb.get("rule_code") == "local_private_only" and not (path_flagged or synthetic or skip_priv05):
+            out.append(
+                _blob_finding(
+                    "PRIV-02",
+                    "error",
+                    rel,
+                    f"Blob for {rel!r} carries an explicit local_private / private_email marker.",
+                    f"Move it into a gitignored private stream (`cns privacy move`) and keep it out of Git.",
+                    source,
+                    sha,
+                    {"decision": "block_private_in_tracked_path"},
+                )
+            )
+
+    suffix = Path(rel).suffix.lower()
+    if not skip_priv05 and not rel.startswith("framework/cns_templates/"):
+        if suffix in (".yaml", ".yml", ".json"):
+            for f in _priv05_structured_findings(
+                rel, suffix, text, strict=strict, local_dir_name=local_dir_name
+            ):
+                f.setdefault("details", {}).update({"source": source, "blob_sha": sha[:12]})
+                out.append(f)
+        elif suffix == ".md":
+            fm, _body = _split_front_matter_text(text)
+            hits = _priv05_mapping_hits(fm) if fm else []
+            if hits:
+                out.append(
+                    _blob_finding(
+                        "PRIV-05",
+                        "error",
+                        rel,
+                        f"Blob for {rel!r} contains private-department policy or private_email PII ({', '.join(hits)}).",
+                        f"Unstage/remove it and store private policies in `{local_dir_name}/private/policies/`.",
+                        source,
+                        sha,
+                        {"priv05_hits": hits},
+                    )
+                )
+
+    if _CARD_BLOB_RE.search(rel) and not path_flagged:
+        card_meta, card_body = _split_front_matter_text(text)
+        for p6 in check_priv06_references(
+            root,
+            card_path=rel,
+            meta=card_meta,
+            body=card_body,
+            policy=policy,
+            redact_findings=redact_findings,
+        ):
+            details = dict(p6.get("details") or {})
+            details.update({"source": source, "blob_sha": sha[:12]})
+            out.append({**p6, "details": details})
+    return out
+
+
+def check_git_blobs(
+    repo_root: Path | str,
+    *,
+    staged: bool = False,
+    pushed_refs: list[dict[str, str]] | None = None,
+    remote_name: str | None = None,
+    strict: bool = False,
+    redact_findings: bool | None = None,
+) -> dict[str, Any]:
+    """Scan Git object contents (not the worktree) for secrets, private markers, PRIV-05 and PRIV-06.
+
+    ``staged=True`` inspects the blobs currently in the index (``pre-commit``), so partial staging
+    and a cleaned worktree cannot hide staged content. ``pushed_refs`` (``pre-push`` ref updates)
+    inspects every blob introduced by the pushed commit range, so a leak removed by a later commit
+    is still caught. Git failures fail closed with a ``PRIV-00`` error finding.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    redact = resolve_redact_findings(redact_findings)
+    findings: list[dict[str, Any]] = []
+    scanned = 0
+    local_dir_name = _display_local_state_dir(root)
+
+    def _fail(reason: str) -> None:
+        findings.append(
+            {
+                "code": "PRIV-00",
+                "severity": "error",
+                "path": "<git-blobs>",
+                "reason": f"Git blob privacy scan could not complete: {reason} (failing closed).",
+                "remediation": "Verify the repository is healthy (`git fsck`) and re-run the privacy check.",
+            }
+        )
+
+    def _summary() -> dict[str, Any]:
+        err = sum(1 for f in findings if f["severity"] == "error")
+        warn = sum(1 for f in findings if f["severity"] == "warning")
+        return {
+            "ok": err == 0 and (not strict or warn == 0),
+            "strict": bool(strict),
+            "repo_root": str(root),
+            "is_git_repo": _is_git_repo(root),
+            "blobs_scanned": scanned,
+            "findings": findings,
+            "counts": {"errors": err, "warnings": warn, "total": len(findings)},
+        }
+
+    if not _is_git_repo(root):
+        _fail("not a Git repository")
+        return _summary()
+    try:
+        policy = load_privacy_policy(root)
+    except PrivacyPolicyError as exc:
+        _fail(f"privacy policy is malformed ({exc})")
+        return _summary()
+
+    sources: list[tuple[str, bool, list[tuple[str, str]]]] = []
+    if staged:
+        entries, err = _git_staged_blob_entries(root)
+        if err:
+            _fail(err)
+        sources.append(("staged index", True, entries))
+    for upd in pushed_refs or []:
+        entries, err = _git_pushed_range_entries(root, upd, remote_name)
+        if err:
+            _fail(f"{err} for {upd.get('remote_ref', '?')}")
+            continue
+        sources.append((f"pushed range {upd.get('local_ref', '?')}", False, entries))
+
+    with repo_scan_scope():
+        streams = _load_all_configured_streams(root)
+        private_stream_paths: list[str] = []
+        for s in streams:
+            if bool(s.get("private", False)) or s.get("_normalized_visibility") == "local_private":
+                private_stream_paths.extend(_stream_paths(s, root))
+        seen: set[tuple[str, str, str]] = set()
+        for source, is_staged, entries in sources:
+            uniq: dict[str, str] = {}
+            for sha, path in entries:
+                if path:
+                    uniq.setdefault(sha, path)
+            meta, err = _git_blob_sizes(root, list(uniq))
+            if err:
+                _fail(err)
+                continue
+            blob_shas = [s for s in uniq if meta.get(s, ("", 0))[0] == "blob"]
+            for off in range(0, len(blob_shas), _BLOB_SCAN_CHUNK):
+                chunk = [s for s in blob_shas[off : off + _BLOB_SCAN_CHUNK] if meta[s][1] <= BLOB_SCAN_MAX_BYTES]
+                for s in blob_shas[off : off + _BLOB_SCAN_CHUNK]:
+                    if meta[s][1] > BLOB_SCAN_MAX_BYTES:
+                        findings.append(
+                            _blob_finding(
+                                "PRIV-WARN",
+                                "warning",
+                                uniq[s],
+                                f"Blob for {uniq[s]!r} exceeds {BLOB_SCAN_MAX_BYTES} bytes and was not content-scanned.",
+                                "Review it manually or keep it out of Git.",
+                                source,
+                                s,
+                            )
+                        )
+                contents, err = _git_read_blobs(root, chunk)
+                if err:
+                    _fail(err)
+                for sha in chunk:
+                    if sha not in contents:
+                        _fail(f"blob {sha[:12]} could not be read")
+                        continue
+                    rel = uniq[sha].lstrip("/")
+                    while rel.startswith("./"):
+                        rel = rel[2:]
+                    if (source, sha, rel) in seen:
+                        continue
+                    seen.add((source, sha, rel))
+                    scanned += 1
+                    path_findings = _blob_path_findings(
+                        rel,
+                        sha,
+                        source,
+                        root=root,
+                        policy=policy,
+                        private_stream_paths=private_stream_paths,
+                        staged=is_staged,
+                    )
+                    findings.extend(path_findings)
+                    raw = contents[sha]
+                    if b"\x00" in raw[:8192]:
+                        continue
+                    text = raw.decode("utf-8-sig", errors="replace")
+                    findings.extend(
+                        _blob_content_findings(
+                            rel,
+                            sha,
+                            text,
+                            source,
+                            root=root,
+                            policy=policy,
+                            strict=strict,
+                            redact_findings=redact,
+                            local_dir_name=local_dir_name,
+                            path_flagged=bool(path_findings),
+                        )
+                    )
+    return _summary()
+
+
 def check_privacy(
     repo_root: Path | str,
     strict: bool = False,
     *,
     redact_findings: bool | None = None,
+    staged_blobs: bool = False,
+    pushed_refs: list[dict[str, str]] | None = None,
+    remote_name: str | None = None,
 ) -> dict[str, Any]:
-    """Audit all private streams and private-policy cards against ``.gitignore`` and Git index/HEAD."""
+    """Audit all private streams and private-policy cards against ``.gitignore`` and Git index/HEAD.
+
+    ``staged_blobs`` / ``pushed_refs`` additionally scan staged index blobs and pushed ref ranges
+    (see :func:`check_git_blobs`) and merge those findings into the returned report.
+    """
     redact = resolve_redact_findings(redact_findings)
     with repo_scan_scope():
-        return _check_privacy_impl(repo_root, strict=strict, redact_findings=redact)
+        report = _check_privacy_impl(repo_root, strict=strict, redact_findings=redact)
+    if staged_blobs or pushed_refs:
+        blob_report = check_git_blobs(
+            repo_root,
+            staged=staged_blobs,
+            pushed_refs=pushed_refs,
+            remote_name=remote_name,
+            strict=strict,
+            redact_findings=redact,
+        )
+        report["findings"] = [*report["findings"], *blob_report["findings"]]
+        err_count = sum(1 for f in report["findings"] if f["severity"] == "error")
+        warn_count = sum(1 for f in report["findings"] if f["severity"] == "warning")
+        report["counts"] = {"errors": err_count, "warnings": warn_count, "total": len(report["findings"])}
+        report["ok"] = err_count == 0 and (not strict or warn_count == 0)
+        report["blobs_scanned"] = blob_report["blobs_scanned"]
+    return report
 
 
 def _check_privacy_impl(
@@ -3595,16 +4154,7 @@ def _check_privacy_impl(
         def _check_priv05_mapping(rel_p: str, mapping: dict[str, Any]) -> None:
             if rel_p in priv05_seen:
                 return
-            hits: list[str] = []
-            if mapping.get("private_department") is True:
-                hits.append("private_department: true")
-            src_vis = str(mapping.get("source_visibility") or "").strip().lower()
-            if src_vis == "private_email":
-                hits.append("source_visibility: private_email")
-            for pii_key in _PRIV05_PII_KEYS:
-                val = mapping.get(pii_key)
-                if val is not None and str(val).strip():
-                    hits.append(f"{pii_key} PII")
+            hits = _priv05_mapping_hits(mapping)
             if hits:
                 priv05_seen.add(rel_p)
                 _add_finding(
@@ -3657,22 +4207,26 @@ def _check_privacy_impl(
                 fm, _ = _split_card_front_matter(full_p)
                 if fm:
                     _check_priv05_mapping(norm_rel, fm)
-            elif suf in (".yaml", ".yml"):
+            elif suf in (".yaml", ".yml", ".json"):
+                # Parse failures are surfaced as explicit PRIV-05 findings (fail closed), never swallowed.
+                raw_s: str | None = None
+                read_err: str | None = None
                 try:
-                    raw_y = full_p.read_text(encoding="utf-8", errors="replace")
-                    parsed_y = cns_config.yaml_safe_load(raw_y)
-                    if isinstance(parsed_y, dict):
-                        _check_priv05_mapping(norm_rel, parsed_y)
-                except Exception:  # noqa: BLE001
-                    pass
-            elif suf == ".json":
-                try:
-                    raw_j = full_p.read_text(encoding="utf-8", errors="replace")
-                    parsed_j = json.loads(raw_j)
-                    if isinstance(parsed_j, dict):
-                        _check_priv05_mapping(norm_rel, parsed_j)
-                except Exception:  # noqa: BLE001
-                    pass
+                    raw_s = full_p.read_text(encoding="utf-8-sig", errors="replace")
+                except OSError as exc:
+                    read_err = f"read failed: {type(exc).__name__}"
+                if norm_rel in priv05_seen:
+                    continue
+                for fnd in _priv05_structured_findings(
+                    norm_rel,
+                    suf,
+                    raw_s,
+                    strict=bool(strict),
+                    local_dir_name=local_dir_name,
+                    read_error=read_err,
+                ):
+                    priv05_seen.add(norm_rel)
+                    findings.append(fnd)
 
         # (b) Unignored .cns-local/private/policies/ or .eos-local/private/policies/ on disk
         for local_dir_name in (".cns-local", ".eos-local"):
@@ -3755,7 +4309,12 @@ def _resolve_git_hooks_dir(root: Path) -> Path:
     return p.resolve() if p.is_absolute() else (root / p).resolve()
 
 
-def _build_hook_block(root: Path) -> str:
+def _build_hook_block(root: Path, hook_name: str | None = None) -> str:
+    """Build the delimited POSIX-sh privacy block for a Git hook.
+
+    ``pre-commit`` additionally scans staged index blobs (``--staged-blobs``) and ``pre-push``
+    scans every blob in the pushed ref ranges read from stdin (``--pushed-refs-stdin``).
+    """
     if (root / "cns" / "epic.py").is_file():
         local_epic = (root / "cns" / "epic.py").resolve()
     elif (root / "eos" / "epic.py").is_file():
@@ -3767,30 +4326,47 @@ def _build_hook_block(root: Path) -> str:
     py_exe = Path(sys.executable).resolve() if sys.executable else Path("/usr/bin/python3")
     q_py = shlex.quote(str(py_exe))
     q_epic = shlex.quote(str(local_epic))
+
+    pre: list[str] = []
+    feed = ""
+    extra = ""
+    if hook_name == "pre-commit":
+        extra = " --staged-blobs"
+    elif hook_name == "pre-push":
+        extra = ' --pushed-refs-stdin --remote "$_cns_remote"'
+        feed = "printf '%s\\n' \"$_cns_refs\" | "
+        pre = [
+            '_cns_remote="$1"',
+            '_cns_refs=""',
+            'if [ ! -t 0 ]; then _cns_refs="$(cat)"; fi',
+        ]
+    chk = f"check-privacy --repo \"$_cns_repo_root\" --strict{extra}"
     lines = [
         PRIVACY_HOOK_START,
         "# Enforces PRIV-01..PRIV-05 (private streams/cards, private-department policies, and private_email PII)",
-        '_eos_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
-        '_eos_py=""',
+        "# plus secret/PRIV-05/PRIV-06 scans of staged index blobs (pre-commit) and pushed commit ranges (pre-push)",
+        *pre,
+        '_cns_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
+        '_cns_py=""',
         'if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then',
-        '  _eos_py="$(command -v python3)"',
+        '  _cns_py="$(command -v python3)"',
         f"elif [ -x {q_py} ]; then",
-        f"  _eos_py={q_py}",
+        f"  _cns_py={q_py}",
         "elif command -v python3 >/dev/null 2>&1; then",
-        '  _eos_py="$(command -v python3)"',
+        '  _cns_py="$(command -v python3)"',
         "fi",
-        'if [ -f "$_eos_repo_root/cns/epic.py" ] && [ -n "$_eos_py" ]; then',
-        '  "$_eos_py" "$_eos_repo_root/cns/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
-        'elif [ -f "$_eos_repo_root/eos/epic.py" ] && [ -n "$_eos_py" ]; then',
-        '  "$_eos_py" "$_eos_repo_root/eos/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
-        'elif [ -f "$_eos_repo_root/framework/epic.py" ] && [ -n "$_eos_py" ]; then',
-        '  "$_eos_py" "$_eos_repo_root/framework/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        'if [ -f "$_cns_repo_root/cns/epic.py" ] && [ -n "$_cns_py" ]; then',
+        f'  {feed}"$_cns_py" "$_cns_repo_root/cns/epic.py" {chk} || exit 1',
+        'elif [ -f "$_cns_repo_root/eos/epic.py" ] && [ -n "$_cns_py" ]; then',
+        f'  {feed}"$_cns_py" "$_cns_repo_root/eos/epic.py" {chk} || exit 1',
+        'elif [ -f "$_cns_repo_root/framework/epic.py" ] && [ -n "$_cns_py" ]; then',
+        f'  {feed}"$_cns_py" "$_cns_repo_root/framework/epic.py" {chk} || exit 1',
         "elif command -v cns >/dev/null 2>&1; then",
-        '  cns --repo "$_eos_repo_root" check-privacy --strict || exit 1',
+        f"  {feed}cns --repo \"$_cns_repo_root\" check-privacy --strict{extra} || exit 1",
         "elif command -v eos >/dev/null 2>&1; then",
-        '  eos --repo "$_eos_repo_root" check-privacy --strict || exit 1',
-        f"elif [ -f {q_epic} ] && [ -n \"$_eos_py\" ]; then",
-        f'  "$_eos_py" {q_epic} check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        f"  {feed}eos --repo \"$_cns_repo_root\" check-privacy --strict{extra} || exit 1",
+        f'elif [ -f {q_epic} ] && [ -n "$_cns_py" ]; then',
+        f'  {feed}"$_cns_py" {q_epic} {chk} || exit 1',
         "else",
         '  echo "ERROR: SwarmCNS privacy hook could not locate epic.py or cns CLI (failing closed)" >&2',
         "  exit 1",
@@ -3874,9 +4450,9 @@ def install_privacy_hooks(
     if not targets:
         raise ValueError("At least one of pre_commit or pre_push must be True")
 
-    block = _build_hook_block(root)
     installed: list[dict[str, str]] = []
     for hook_name in targets:
+        block = _build_hook_block(root, hook_name)
         hook_path = hooks_dir / hook_name
         action = _upsert_hook_file(hook_path, block)
         installed.append({"hook": hook_name, "path": str(hook_path), "action": action})

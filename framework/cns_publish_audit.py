@@ -10,6 +10,7 @@ path) and emits 3 human-only dry-run remediation paths (never auto-executed).
 from __future__ import annotations
 
 import configparser
+import logging
 import os
 import re
 import shlex
@@ -19,6 +20,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+_LOG = logging.getLogger(__name__)
 
 try:
     from _atomic import atomic_write_text
@@ -980,6 +983,8 @@ def _scan_plane2_git_history(
     max_blobs: int,
     max_bytes: int,
     collector: _FindingCollector,
+    strict: bool = False,
+    allow_truncated_history: bool = False,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     eff_max_blobs = max(0, int(max_blobs))
     eff_max_bytes = max(0, int(max_bytes))
@@ -1209,9 +1214,21 @@ def _scan_plane2_git_history(
                             )
 
     unscanned_blobs = beyond_limit + skipped_oversize_blobs + failed_chunk_blobs
+    # Strict audits fail closed on any unscanned history unless explicitly overridden.
+    truncation_overridden = bool(allow_truncated_history and unscanned_blobs > 0)
+    truncation_severity = "P1" if (strict and not allow_truncated_history) else "P2"
+    if truncation_overridden:
+        _LOG.warning(
+            "audit-public --allow-truncated-history: %d historical blob(s) were NOT content-scanned "
+            "(%d beyond max_blobs, %d over max_bytes, %d failed cat-file); history coverage is incomplete.",
+            unscanned_blobs,
+            beyond_limit,
+            skipped_oversize_blobs,
+            failed_chunk_blobs,
+        )
     if failed_chunk_blobs > 0:
         collector.add(
-            "P2",
+            truncation_severity,
             "plane2_git_history",
             "HISTORY_BATCH_SCAN_FAILED",
             "<git-history>",
@@ -1224,13 +1241,18 @@ def _scan_plane2_git_history(
             },
         )
     if unscanned_blobs > 0:
+        override_note = (
+            " WARNING: truncated history explicitly accepted via --allow-truncated-history; coverage is incomplete."
+            if truncation_overridden
+            else ""
+        )
         collector.add(
-            "P2",
+            truncation_severity,
             "plane2_git_history",
             "UNSCANNED_HISTORY_BLOBS",
             "<git-history>",
-            f"{unscanned_blobs} historical Git blob(s) were not content-scanned ({beyond_limit} beyond max_blobs={eff_max_blobs}, {skipped_oversize_blobs} > max_bytes={eff_max_bytes}, {failed_chunk_blobs} failed cat-file).",
-            f"Re-run with `--max-blobs {total_unique}` (or publish via clean orphan Path A) for complete history coverage.",
+            f"{unscanned_blobs} historical Git blob(s) were not content-scanned ({beyond_limit} beyond max_blobs={eff_max_blobs}, {skipped_oversize_blobs} > max_bytes={eff_max_bytes}, {failed_chunk_blobs} failed cat-file).{override_note}",
+            f"Re-run with `--max-blobs {total_unique}` (or publish via clean orphan Path A) for complete history coverage, or pass `--allow-truncated-history` to accept incomplete coverage explicitly.",
             details={
                 "total_unique_blobs": total_unique,
                 "beyond_max_blobs": beyond_limit,
@@ -1252,6 +1274,7 @@ def _scan_plane2_git_history(
     return {
         "is_git_repo": True,
         "beyond_max_blobs": beyond_limit,
+        "truncation_overridden": truncation_overridden,
     }, stats
 
 
@@ -1903,8 +1926,15 @@ def run_publish_audit(
     exceptions_path: Path | str | None = None,
     ledger_path: Path | str | None = None,
     allow_tracked_output: bool = False,
+    strict: bool = False,
+    allow_truncated_history: bool = False,
 ) -> dict[str, Any]:
-    """Run an offline, read-only 5-plane pre-publication audit on ``repo_root``."""
+    """Run an offline, read-only 5-plane pre-publication audit on ``repo_root``.
+
+    With ``strict=True`` any Plane-2 history truncation (blobs beyond ``max_blobs``, blobs over
+    ``max_bytes``, or failed ``git cat-file --batch`` chunks) is a ``P1`` blocker. Passing
+    ``allow_truncated_history=True`` keeps it a ``P2`` warning and logs a loud warning instead.
+    """
     root = Path(repo_root).expanduser().resolve()
     exc_path = Path(exceptions_path).expanduser().resolve() if exceptions_path is not None else None
     collector = _FindingCollector()
@@ -1955,6 +1985,8 @@ def run_publish_audit(
         max_blobs=max_blobs,
         max_bytes=max_bytes,
         collector=collector,
+        strict=strict,
+        allow_truncated_history=allow_truncated_history,
     )
     plane3 = _scan_plane3_git_metadata(
         root,
@@ -2020,6 +2052,16 @@ def run_publish_audit(
         "history_stats": history_stats,
         "remediation_paths": remediation_paths,
         "report_path": None,
+        "strict": bool(strict),
+        "allow_truncated_history": bool(allow_truncated_history),
+        "warnings": (
+            [
+                "WARNING: --allow-truncated-history in effect; "
+                f"{history_stats.get('unscanned_blobs', 0)} historical blob(s) were not content-scanned."
+            ]
+            if plane2.get("truncation_overridden")
+            else []
+        ),
     }
 
     if write_report:
@@ -2053,6 +2095,8 @@ def format_publish_audit_report(report: dict[str, Any]) -> str:
             f"| unscanned={stats.get('unscanned_blobs', 0)}"
         ),
     ]
+    for warn in report.get("warnings") or []:
+        lines.append(str(warn))
     if report.get("report_path"):
         lines.append(f"Report:     {report['report_path']} (mode 0600)")
 

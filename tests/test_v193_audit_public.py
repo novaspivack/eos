@@ -389,8 +389,20 @@ def test_cli_audit_public_and_privacy_audit_publish_strict(tmp_path: Path) -> No
     clean_repo = _init_clean_git_repo(tmp_path, name="cli_clean")
     epic_py = ROOT / "framework" / "epic.py"
 
+    # Strict audits fail closed on truncated history coverage, so raise the byte cap above the
+    # installed runtime's largest blobs to prove a fully scanned clean repo passes.
     proc_ok = subprocess.run(
-        [sys.executable, str(epic_py), "audit-public", "--repo", str(clean_repo), "--strict", "--json"],
+        [
+            sys.executable,
+            str(epic_py),
+            "audit-public",
+            "--repo",
+            str(clean_repo),
+            "--strict",
+            "--max-bytes",
+            "8000000",
+            "--json",
+        ],
         capture_output=True,
         text=True,
         check=False,

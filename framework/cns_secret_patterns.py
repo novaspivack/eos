@@ -14,6 +14,8 @@ from typing import Any
 _BEARER_PROSE_PHRASE_RE = re.compile(r"^[a-z]{1,18}(?:[./-][a-z]{1,18})+\.?$")
 _BEARER_PREFIX_RE = re.compile(r"^bearer\s+(.+)$", re.IGNORECASE)
 
+_AGE_BECH32_UPPER = "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L"
+
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "OpenRouter API key",
@@ -84,6 +86,18 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:\s/@<>]+:[^@\s/<>]+@[A-Za-z0-9][^\s\"'<>]*",
             re.IGNORECASE,
         ),
+    ),
+    (
+        # age X25519 (``AGE-SECRET-KEY-1...``) and post-quantum (``AGE-SECRET-KEY-PQ-1...``)
+        # identities are upper-case Bech32. Public ``age1...`` / ``age1pq1...`` recipients are
+        # lower-case and intentionally never match (this pattern is case-sensitive).
+        "age secret key",
+        re.compile(rf"\bAGE-SECRET-KEY-(?:PQ-)?1[{_AGE_BECH32_UPPER}]{{20,}}"),
+    ),
+    (
+        # age plugin identities: ``AGE-PLUGIN-<NAME>-1<bech32 data>`` (e.g. hardware-token stubs).
+        "age plugin identity",
+        re.compile(rf"\bAGE-PLUGIN-[A-Z0-9][A-Z0-9._+-]*-1[{_AGE_BECH32_UPPER}]{{10,}}"),
     ),
 )
 
@@ -156,6 +170,8 @@ _SECRET_KIND_BY_LABEL: dict[str, str] = {
     "Bearer token": "bearer_token",
     "Private key PEM header": "pem_private_key",
     "Database credential URL": "db_credential_url",
+    "age secret key": "age_secret_key",
+    "age plugin identity": "age_plugin_identity",
 }
 
 _PII_KIND_BY_LABEL: dict[str, str] = {
@@ -200,7 +216,14 @@ def _luhn_valid(digits: str) -> bool:
 
 
 def _redact_preview(raw_match: str, kind: str) -> str:
-    if kind in ("pem_private_key", "db_credential_url", "bearer_token", "jwt"):
+    if kind in (
+        "pem_private_key",
+        "db_credential_url",
+        "bearer_token",
+        "jwt",
+        "age_secret_key",
+        "age_plugin_identity",
+    ):
         return f"[REDACTED:{kind}]"
     if kind == "ssn":
         return "***-**-****"
