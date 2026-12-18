@@ -1415,13 +1415,16 @@ def _scan_plane2_git_history(
             if truncation_overridden
             else ""
         )
+        rerun_flags = f"--max-blobs {total_unique}"
+        if skipped_oversize_blobs > 0:
+            rerun_flags += f" --max-bytes <bytes larger than the biggest skipped blob; currently {eff_max_bytes}>"
         collector.add(
             truncation_severity,
             "plane2_git_history",
             "UNSCANNED_HISTORY_BLOBS",
             "<git-history>",
             f"{unscanned_blobs} historical Git blob(s) were not content-scanned ({beyond_limit} beyond max_blobs={eff_max_blobs}, {skipped_oversize_blobs} > max_bytes={eff_max_bytes}, {failed_chunk_blobs} failed cat-file).{override_note}",
-            f"Re-run with `--max-blobs {total_unique}` (or publish via clean orphan Path A) for complete history coverage, or pass `--allow-truncated-history` to accept incomplete coverage explicitly.",
+            f"Re-run with `{rerun_flags}` (or publish via clean orphan Path A) for complete history coverage, or pass `--allow-truncated-history` to accept incomplete coverage explicitly.",
             details={
                 "total_unique_blobs": total_unique,
                 "beyond_max_blobs": beyond_limit,

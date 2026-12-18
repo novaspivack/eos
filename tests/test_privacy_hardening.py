@@ -529,3 +529,25 @@ def test_backlog_unknown_visibility_label_clamps_to_local_private() -> None:
     assert cns_backlog._normalize_item_visibility(ep_is_priv=False, raw_vis="public") == "public"
     assert cns_backlog._normalize_item_visibility(ep_is_priv=False, raw_vis=None) == "public"
     assert cns_backlog._normalize_item_visibility(ep_is_priv=True, raw_vis="public") == "local_private"
+
+
+def test_title_may_name_runtime_state_files_but_not_private_refs(tmp_path: Path) -> None:
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    ok = _write_card(
+        pub_ep,
+        "S1-02",
+        front={"title": "Add Device Capacity Profile (.eos-local/device_profile.json) & .cns-local/usage_ledger.json guard"},
+    )
+    assert _p6(repo, ok) == []
+    for title in (
+        "Move deal notes (.cns-local/private/deals.md)",
+        "Mirror .eos-local/streams/crm/notes.md",
+        "Follow up CRM-02",
+        f"Track {PRIVATE_EPIC}",
+        "See internal/private/plan.md",
+    ):
+        bad = _write_card(pub_ep, "S1-03", front={"title": title})
+        assert _p6(repo, bad), title
+    # Non-prose keys keep blocking every local-state path, runtime files included.
+    assert _p6(repo, _write_card(pub_ep, "S1-04", front={"evidence": [".cns-local/device_profile.json"]}))
+    assert _p6(repo, _write_card(pub_ep, "S1-05", front={"owns_paths": [".eos-local/usage_ledger.json"]}))

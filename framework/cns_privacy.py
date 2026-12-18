@@ -2895,6 +2895,13 @@ _PRIV06_OPAQUE_METADATA_KEYS: frozenset[str] = frozenset(
         "trust_tier",
     }
 )
+# Human prose front-matter keys: they may mention built-in root runtime state files directly under
+# ``.cns-local/`` / ``.eos-local/`` (never ``private/`` or ``streams/`` and never nested paths).
+_PRIV06_PROSE_METADATA_KEYS: frozenset[str] = frozenset({"title", "summary", "description"})
+_PRIV06_RUNTIME_STATE_FILE_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])\.(?:cns|eos)-local/(?!(?:private|streams)(?![A-Za-z0-9._-]))"
+    r"[A-Za-z0-9._-]+(?![A-Za-z0-9._/-])"
+)
 
 
 def _iter_string_leaves(val: Any, _depth: int = 0) -> Any:
@@ -3231,6 +3238,10 @@ def check_priv06_references(
         if key_s in _PRIV06_OPAQUE_METADATA_KEYS:
             continue
         for v in _iter_string_leaves(raw_val):
+            if key_s in _PRIV06_PROSE_METADATA_KEYS:
+                # Prose may name built-in runtime state files (``.cns-local/device_profile.json``);
+                # private/stream paths, private IDs and every path in non-prose keys stay blocked.
+                v = _PRIV06_RUNTIME_STATE_FILE_RE.sub(" ", v)
             if not v.strip():
                 continue
             hit = _matches_private_ref(v)
@@ -3707,10 +3718,12 @@ def _git_range_introduced_paths(root: Path, rng: list[str]) -> tuple[list[tuple[
 
     Unlike ``rev-list --objects`` this does not dedupe by blob SHA, so a private path whose content
     already exists on the remote (an empty ``.gitkeep``, a copy of a public file) is still listed.
+    ``-c`` adds merge commits' combined diff (paths differing from every parent), so an evil merge
+    that introduces a private path is listed without re-listing files merged from public parents.
     """
     proc = _run_git(
         root,
-        ["log", "--raw", "-z", "--root", "--no-renames", "--no-abbrev", "--diff-filter=ACMRT", "--format=", *rng],
+        ["log", "--raw", "-z", "-c", "--root", "--no-renames", "--no-abbrev", "--diff-filter=ACMRT", "--format=", *rng],
         timeout=_GIT_BLOB_TIMEOUT_S,
     )
     if proc.returncode != 0:
@@ -3727,10 +3740,13 @@ def _git_range_introduced_paths(root: Path, rng: list[str]) -> tuple[list[tuple[
             return out, "unparseable git log --raw output"
         path = toks[idx + 1].decode("utf-8", errors="replace").replace("\\", "/")
         idx += 2
+        # ``:<mode> <mode> <sha> <sha> <st>`` for one parent; combined (``-c``) merges use N leading
+        # colons and N parent modes/SHAs before the result mode/SHA.
+        n_parents = len(meta) - len(meta.lstrip(":"))
         fields = meta.lstrip(":").split()
-        if len(fields) < 5:
+        if len(fields) < 2 * n_parents + 3:
             return out, "unparseable git log --raw output"
-        new_mode, new_sha = fields[1], fields[3]
+        new_mode, new_sha = fields[n_parents], fields[2 * n_parents + 1]
         if new_mode == "160000" or _GIT_ZERO_SHA_RE.match(new_sha):
             continue
         out.append((new_sha, path))
@@ -3815,7 +3831,8 @@ def _redact_blob_path_finding(finding: dict[str, Any], rel: str) -> dict[str, An
     out = dict(finding)
     for key in ("path", "reason", "remediation"):
         if isinstance(out.get(key), str):
-            out[key] = out[key].replace(rel, token)
+            # ``repr`` first: reasons format paths with ``!r`` (escaped newlines/quotes differ from raw).
+            out[key] = out[key].replace(repr(rel), repr(token)).replace(rel, token)
     details = dict(out.get("details") or {})
     details["redacted"] = True
     out["details"] = details
@@ -4165,8 +4182,12 @@ def check_git_blobs(
                             path_flagged=bool(path_findings),
                         )
                         if redact:
+                            # A private path must never reappear in a content finding (PRIV-05/PRIV-08 on a
+                            # path-flagged blob); PRIV-02/PRIV-05 paths are redacted even on tracked paths.
                             content_findings = [
-                                _redact_blob_path_finding(f, rel) if f.get("code") == "PRIV-02" else f
+                                _redact_blob_path_finding(f, rel)
+                                if (path_findings or f.get("code") in ("PRIV-02", "PRIV-05"))
+                                else f
                                 for f in content_findings
                             ]
                         findings.extend(content_findings)

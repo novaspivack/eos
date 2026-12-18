@@ -759,6 +759,77 @@ def test_newline_path_in_pushed_range_is_reported_intact(tmp_path: Path) -> None
     upd = {"local_ref": "refs/heads/main", "local_sha": after, "remote_ref": "refs/heads/main", "remote_sha": before}
     report = cns_privacy.check_git_blobs(repo, pushed_refs=[upd], remote_name="origin", strict=True)
     assert "internal/private/evil\nname.txt" in {f["path"] for f in _codes(report, "PRIV-04")}
+    red = cns_privacy.check_git_blobs(repo, pushed_refs=[upd], remote_name="origin", strict=True, redact_findings=True)
+    blob = json.dumps(red["findings"])
+    assert "evil" not in blob and repr("internal/private/evil\nname.txt") not in str(red["findings"])
+    assert cns_privacy.private_ref_token("internal/private/evil\nname.txt") in blob
+
+
+def test_redacted_blob_scan_never_leaks_private_path_in_content_findings(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    policy_rel = ".cns-local/private/policies/acme_merger.yaml"
+    keys_rel = "internal/private/secret_project/keys.yaml"
+    for rel, content in (
+        (policy_rel, "private_department: true\n"),
+        (keys_rel, f"identity: {_age_secret()}\nbroken: [\n"),
+    ):
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        _git(repo, "add", "-f", rel)
+
+    raw = cns_privacy.check_git_blobs(repo, staged=True, strict=True)
+    raw_codes = {(f["code"], f["path"]) for f in raw["findings"]}
+    assert ("PRIV-05", policy_rel) in raw_codes
+    assert ("PRIV-03", keys_rel) in raw_codes and ("PRIV-08", keys_rel) in raw_codes
+
+    red = cns_privacy.check_git_blobs(repo, staged=True, strict=True, redact_findings=True)
+    dumped = json.dumps(red["findings"])
+    for needle in ("acme_merger", "secret_project", _age_secret()):
+        assert needle not in dumped, needle
+    assert red["ok"] is False
+    assert {f["code"] for f in red["findings"]} >= {"PRIV-03", "PRIV-05", "PRIV-08"}
+
+    # The same blobs in a pushed range are redacted identically.
+    (tmp_path / "pushed").mkdir()
+    repo2, _remote = _repo_with_remote(tmp_path / "pushed")
+    before = _git(repo2, "rev-parse", "HEAD").stdout.strip()
+    p = repo2 / policy_rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("private_department: true\n", encoding="utf-8")
+    _git(repo2, "add", "-f", policy_rel)
+    _git(repo2, "commit", "-m", "leak policy")
+    after = _git(repo2, "rev-parse", "HEAD").stdout.strip()
+    upd = {"local_ref": "refs/heads/main", "local_sha": after, "remote_ref": "refs/heads/main", "remote_sha": before}
+    pushed = cns_privacy.check_git_blobs(repo2, pushed_refs=[upd], remote_name="origin", strict=True, redact_findings=True)
+    assert pushed["ok"] is False and "acme_merger" not in json.dumps(pushed["findings"])
+
+
+def test_evil_merge_introducing_private_path_with_preexisting_blob_is_flagged(tmp_path: Path) -> None:
+    repo, _remote = _repo_with_remote_and_public_blobs(tmp_path)
+    before = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _git(repo, "checkout", "-b", "side")
+    (repo / "notes" / "side.txt").write_text("side work\n", encoding="utf-8")
+    _git(repo, "add", "notes/side.txt")
+    _git(repo, "commit", "-m", "side work")
+    _git(repo, "checkout", "main")
+    (repo / "notes" / "main.txt").write_text("main work\n", encoding="utf-8")
+    _git(repo, "add", "notes/main.txt")
+    _git(repo, "commit", "-m", "main work")
+    _git(repo, "merge", "--no-commit", "--no-ff", "side")
+    gk = repo / ".cns-local" / "private" / ".gitkeep"
+    gk.parent.mkdir(parents=True, exist_ok=True)
+    gk.write_text("", encoding="utf-8")  # empty blob already published as notes/empty.txt
+    _git(repo, "add", "-f", ".cns-local/private/.gitkeep")
+    _git(repo, "commit", "-m", "evil merge")
+    _git(repo, "rm", "-q", "--cached", ".cns-local/private/.gitkeep")
+    _git(repo, "commit", "-m", "remove it")
+    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    upd = {"local_ref": "refs/heads/main", "local_sha": after, "remote_ref": "refs/heads/main", "remote_sha": before}
+    report = cns_privacy.check_git_blobs(repo, pushed_refs=[upd], remote_name="origin", strict=True)
+    assert ".cns-local/private/.gitkeep" in {f["path"] for f in _codes(report, "PRIV-04")}
+    # Files merged unchanged from a parent are not re-listed by the combined diff.
+    assert "notes/side.txt" not in {f["path"] for f in report["findings"]}
 
 
 def test_pushed_range_excludes_content_already_on_other_remote_branches(tmp_path: Path) -> None:
