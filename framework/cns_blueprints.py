@@ -1462,6 +1462,7 @@ def _check_plan_privacy(
                 card_path=dest,
                 meta=parsed_fm,
                 body=parsed_body,
+                redact_findings=cns_privacy.resolve_redact_findings(None),
             )
             if priv06_hits:
                 raise cns_privacy.PrivacyPolicyError(
@@ -1613,6 +1614,7 @@ def _write_plan_atomically(
                 card_path=dest,
                 meta=parsed_fm,
                 body=parsed_body,
+                redact_findings=cns_privacy.resolve_redact_findings(None),
             )
             if priv06_hits:
                 raise cns_privacy.PrivacyPolicyError(

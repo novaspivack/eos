@@ -132,8 +132,10 @@ HARD_NEVER_COMMIT_PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Payment card PAN", _PAN_RE),
 )
 
+# ``/home/linuxbrew/`` is the canonical shared Homebrew-on-Linux prefix (a system account, not a
+# personal home directory), so it is excluded.
 LOCAL_HOME_PATH_PATTERN: re.Pattern[str] = re.compile(
-    r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)"
+    r"(?:/Users/[A-Za-z0-9._-]+/|/home/(?!linuxbrew/)[A-Za-z0-9._-]+/)"
 )
 
 _SYNTHETIC_FIXTURE_PREFIXES: tuple[str, ...] = (

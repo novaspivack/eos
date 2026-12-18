@@ -24023,7 +24023,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <div id="settingsWhatsNewCard" class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div>
             <strong style="font-size:13.5px">✨ ${esc(t("whats_new.settings_title"))}</strong>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("whats_new.settings_desc", { version: String((SNAP && SNAP.whats_new && SNAP.whats_new.version) || INITIAL_EOS_VERSION || "2.3.2") }))}</div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("whats_new.settings_desc", { version: String((SNAP && SNAP.whats_new && SNAP.whats_new.version) || INITIAL_EOS_VERSION || "0.0.0-unknown") }))}</div>
           </div>
           <button type="button" id="settingsShowWhatsNewBtn" class="btn btn-sm">${esc(t("whats_new.show_btn"))}</button>
         </div>

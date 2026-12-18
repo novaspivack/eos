@@ -499,7 +499,7 @@ def _inspect_special_eos_files(
                 "OWNER_INBOX_LEAK",
                 rel,
                 f"Tracked STATE.md embeds raw OWNER_INBOX body content ({len(leaked_ids)} reference(s): {', '.join(leaked_ids[:3])}).",
-                f"Re-render {rel} with `eos state` (metadata-only summary) and scrub prior commits if raw directives were sensitive.",
+                f"Re-render {rel} with `cns state` (metadata-only summary) and scrub prior commits if raw directives were sensitive.",
                 details={"leaked_refs": leaked_ids[:10]},
                 track_scrub_path=True,
             )
@@ -766,7 +766,7 @@ def _scan_plane1_working_tree(
                         "LOCAL_PRIVATE_CARD_TRACKED",
                         norm,
                         f"Tracked Markdown artifact {norm!r} carries local_private/private_email metadata.",
-                        f"Move `{norm}` into gitignored `.eos-local/streams/` via `eos privacy move` and scrub history.",
+                        f"Move `{norm}` into gitignored `.cns-local/streams/` via `cns privacy move` and scrub history.",
                         track_scrub_path=True,
                     )
                 elif norm_vis == "repo_private":
@@ -797,7 +797,7 @@ def _scan_plane1_working_tree(
                             "PRIVATE_POLICY_CARD_TRACKED",
                             norm,
                             f"Tracked card {norm!r} matches private policy ({'; '.join(reasons[:3])}).",
-                            f"Move `{norm}` into a gitignored private stream via `eos privacy move`.",
+                            f"Move `{norm}` into a gitignored private stream via `cns privacy move`.",
                             details={"reasons": reasons},
                             track_scrub_path=True,
                         )
@@ -1019,18 +1019,30 @@ def _collect_unique_git_blobs_with_status(
         status["revlist_error"] = _git_stderr_excerpt(rev_proc)
         return [], status
     sha_to_paths: dict[str, list[str]] = {}
-    for raw_line in rev_proc.stdout.splitlines():
-        line = raw_line.decode("utf-8", errors="replace")
-        if not line:
-            continue
-        parts = line.split(" ", 1)
-        sha = parts[0].strip()
-        if not sha:
-            continue
-        rep_path = _norm_rel(parts[1]) if len(parts) == 2 else ""
+    # ``rev-list --objects`` prints each path only up to its first newline (older Git versions may
+    # emit the remainder as a continuation line, which the shared parser re-joins instead of misreading
+    # it as an object SHA). Full newline-safe paths come from ``git log --raw -z`` below.
+    for sha, raw_path in cns_privacy._parse_rev_list_objects(rev_proc.stdout):
+        rep_path = _norm_rel(raw_path) if raw_path else ""
         bucket = sha_to_paths.setdefault(sha, [])
         if rep_path and rep_path not in bucket:
             bucket.append(rep_path)
+    if not partial_clone:
+        # Skipped for partial clones: walking trees there could lazily fetch from the promisor remote.
+        full_paths: dict[str, list[str]] = {}
+        introduced, log_err = cns_privacy._git_range_introduced_paths(root, ["--all"])
+        if log_err:
+            # Object enumeration itself succeeded; only full path names degrade to rev-list's.
+            status["path_enumeration_error"] = log_err
+            _LOG.warning("audit-public: %s; reporting rev-list path names (may be cut at newlines)", log_err)
+        for sha, raw_path in introduced:
+            rep_path = _norm_rel(raw_path) if raw_path else ""
+            if rep_path and sha in sha_to_paths:
+                bucket = full_paths.setdefault(sha, [])
+                if rep_path not in bucket:
+                    bucket.append(rep_path)
+        for sha, paths in full_paths.items():
+            sha_to_paths[sha] = paths
 
     if not sha_to_paths:
         return [], status
@@ -1402,7 +1414,7 @@ def _scan_plane2_git_history(
             "HISTORY_BATCH_SCAN_FAILED",
             "<git-history>",
             f"`git cat-file --batch` failed for {failed_chunk_blobs} historical blob(s) across {failed_chunks} chunk(s) ({first_batch_err}).",
-            "Verify Git object integrity (`git fsck`) and re-run `eos audit-public`, or publish via clean orphan Path A.",
+            "Verify Git object integrity (`git fsck`) and re-run `cns audit-public`, or publish via clean orphan Path A.",
             details={
                 "failed_chunk_blobs": failed_chunk_blobs,
                 "failed_chunks": failed_chunks,
@@ -1832,7 +1844,7 @@ def _scan_plane4_cross_boundary_impl(
             "ACTIVE_PRIVACY_EXCEPTION",
             exc_rel,
             f"Active privacy exception {exc_id} ([{exc_rule}] by {exc_rec.get('granted_by', 'human')}: {_safe_redact(exc_reason)}) requires human re-confirmation before public release.",
-            f"Re-confirm `{exc_rel}` is safe for public exposure or revoke exception `{exc_id}` via `eos privacy exception revoke {exc_id}`.",
+            f"Re-confirm `{exc_rel}` is safe for public exposure or revoke exception `{exc_id}` via `cns privacy exception revoke {exc_id}`.",
             details={
                 "exception_id": exc_id,
                 "rule_code": exc_rule,
@@ -1910,7 +1922,7 @@ def _build_remediation_paths(
     )
 
     path_a_cmds = [
-        "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY EOS",
+        "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY SWARMCNS",
         "# 1. Create a fresh staging copy of sanitized HEAD with zero prior history or refs/pull/*",
         f"git clone --depth 1 file://{shlex.quote(str(root))} ../{shlex.quote(repo_name)}-public-clean",
         f"cd ../{shlex.quote(repo_name)}-public-clean",
@@ -1922,16 +1934,16 @@ def _build_remediation_paths(
         "# git push -u origin public-release:main",
     ]
     path_b_cmds = [
-        "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY EOS",
+        "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY SWARMCNS",
         "# Keep the existing private repo (CRM, internal history, private epics) private.",
         "# Export an allowlisted public slice into a separate public-mirror checkout:",
-        f"eos --repo {shlex.quote(str(root))} site export-public --out ../{shlex.quote(repo_name)}-public-mirror",
-        f"eos --repo ../{shlex.quote(repo_name)}-public-mirror audit-public --strict",
+        f"cns --repo {shlex.quote(str(root))} site export-public --out ../{shlex.quote(repo_name)}-public-mirror",
+        f"cns --repo ../{shlex.quote(repo_name)}-public-mirror audit-public --strict",
     ]
     path_c_cmds = [
-        "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY EOS",
+        "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY SWARMCNS",
         f"# {secret_warning}",
-        "# WARNING: Rewriting history invalidates every commit SHA, GPG signature, and EOS evidence hash.",
+        "# WARNING: Rewriting history invalidates every commit SHA, GPG signature, and SwarmCNS evidence hash.",
         "# WARNING: NEVER rely on force-pushing an existing shared GitHub repo — GitHub refs/pull/* and forks survive!",
         f"git clone --mirror {shlex.quote(str(root))} ../{shlex.quote(repo_name)}-rewrite.git",
         f"cd ../{shlex.quote(repo_name)}-rewrite.git",
@@ -1957,7 +1969,7 @@ def _build_remediation_paths(
             "human_only": True,
             "recommended": False,
             "summary": "Keep full private repo, CRM, and history private while publishing an allowlisted public mirror slice.",
-            "warnings": ["Re-run `eos audit-public --strict` against the public mirror before every sync."],
+            "warnings": ["Re-run `cns audit-public --strict` against the public mirror before every sync."],
             "commands": path_b_cmds,
         },
         "C": {
@@ -1968,7 +1980,7 @@ def _build_remediation_paths(
             "summary": "Scrub sensitive paths from full Git history on a mirror clone and push to a brand-new remote.",
             "warnings": [
                 secret_warning,
-                "All commit SHAs, GPG signatures, and EOS evidence hashes invalidate upon rewrite.",
+                "All commit SHAs, GPG signatures, and SwarmCNS evidence hashes invalidate upon rewrite.",
                 "Never rely on force-pushing an existing shared GitHub repo to erase PR/fork caches (refs/pull/* survives force-push).",
             ],
             "commands": path_c_cmds,

@@ -943,6 +943,7 @@ def run_bulk_card_operation(
                     meta=plan["new_meta"],
                     body=plan["new_body"],
                     policy=policy,
+                    redact_findings=cns_privacy.resolve_redact_findings(None),
                 )
                 if p6_hits:
                     raise cns_privacy.PrivacyPolicyError(
@@ -1044,6 +1045,7 @@ def run_bulk_card_operation(
                                 meta=plan["new_meta"],
                                 body=plan["new_body"],
                                 policy=policy,
+                                redact_findings=cns_privacy.resolve_redact_findings(None),
                             )
                             if p6_hits:
                                 raise cns_privacy.PrivacyPolicyError(

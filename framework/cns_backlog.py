@@ -552,6 +552,7 @@ def promote_card(
                 card_path=dest_path,
                 meta=cand_meta,
                 body=cand_body,
+                redact_findings=cns_privacy.resolve_redact_findings(None),
             )
             if p6_hits:
                 raise cns_privacy.PrivacyPolicyError(

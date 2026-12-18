@@ -1032,6 +1032,11 @@ _TRUSTED_SSH_KEYGEN_DIRS: tuple[str, ...] = (
     "/usr/local/bin",
     "/opt/homebrew/bin",
     "/opt/local/bin",
+    # NixOS system profile / multi-user Nix default profile (symlinks into /nix/store).
+    "/run/current-system/sw/bin",
+    "/nix/var/nix/profiles/default/bin",
+    # Linuxbrew (Homebrew on Linux) shared prefix.
+    "/home/linuxbrew/.linuxbrew/bin",
 )
 # A resolved (symlink-followed) target must live under one of these roots.
 _TRUSTED_SSH_KEYGEN_ROOTS: tuple[str, ...] = (
@@ -1039,6 +1044,10 @@ _TRUSTED_SSH_KEYGEN_ROOTS: tuple[str, ...] = (
     "/bin",
     "/opt/homebrew",
     "/opt/local",
+    "/nix/store",
+    "/nix/var/nix/profiles",
+    "/run/current-system",
+    "/home/linuxbrew/.linuxbrew",
 )
 
 

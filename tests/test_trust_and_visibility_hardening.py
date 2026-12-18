@@ -527,6 +527,67 @@ def test_resolve_ssh_keygen_accepts_symlink_staying_inside_trusted_roots(trusted
     assert cns_trust._resolve_trusted_ssh_keygen() == str(real.resolve())
 
 
+def test_nixos_and_linuxbrew_ssh_keygen_locations_are_allowlisted() -> None:
+    for d in ("/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin", "/home/linuxbrew/.linuxbrew/bin"):
+        assert d in cns_trust._TRUSTED_SSH_KEYGEN_DIRS
+    for r in ("/nix/store", "/nix/var/nix/profiles", "/run/current-system", "/home/linuxbrew/.linuxbrew"):
+        assert r in cns_trust._TRUSTED_SSH_KEYGEN_ROOTS
+    # Every entry stays absolute; the user's own ~/.linuxbrew is never trusted.
+    assert all(os.path.isabs(p) for p in (*cns_trust._TRUSTED_SSH_KEYGEN_DIRS, *cns_trust._TRUSTED_SSH_KEYGEN_ROOTS))
+    assert not any(".linuxbrew" in p and not p.startswith("/home/linuxbrew/") for p in cns_trust._TRUSTED_SSH_KEYGEN_DIRS)
+
+
+@pytest.fixture
+def chrooted_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Re-root the real NixOS/Linuxbrew allowlist entries under a synthetic filesystem root."""
+    fs = (tmp_path / "fs").resolve()
+    fs.mkdir()
+    fs.chmod(0o755)
+    monkeypatch.setattr(
+        cns_trust, "_TRUSTED_SSH_KEYGEN_DIRS", tuple(f"{fs}{d}" for d in cns_trust._TRUSTED_SSH_KEYGEN_DIRS)
+    )
+    monkeypatch.setattr(
+        cns_trust, "_TRUSTED_SSH_KEYGEN_ROOTS", tuple(f"{fs}{r}" for r in cns_trust._TRUSTED_SSH_KEYGEN_ROOTS)
+    )
+    return fs
+
+
+def _nix_layout(fs: Path) -> Path:
+    real = _make_exe(fs / "nix" / "store" / "abc123-openssh-9.9" / "bin" / "ssh-keygen")
+    for d in (fs / "nix", fs / "nix" / "store", real.parent.parent, real.parent):
+        d.chmod(0o755)
+    profile_bin = fs / "run" / "current-system" / "sw" / "bin"
+    profile_bin.mkdir(parents=True)
+    (profile_bin / "ssh-keygen").symlink_to(real)
+    return real
+
+
+def test_resolve_ssh_keygen_accepts_nixos_profile_symlink_into_store(chrooted_allowlist: Path) -> None:
+    real = _nix_layout(chrooted_allowlist)
+    assert cns_trust._resolve_trusted_ssh_keygen() == str(real.resolve())
+
+
+def test_resolve_ssh_keygen_accepts_linuxbrew_prefix(chrooted_allowlist: Path) -> None:
+    real = _make_exe(chrooted_allowlist / "home" / "linuxbrew" / ".linuxbrew" / "Cellar" / "openssh" / "bin" / "ssh-keygen")
+    brew_bin = chrooted_allowlist / "home" / "linuxbrew" / ".linuxbrew" / "bin"
+    brew_bin.mkdir(parents=True)
+    (brew_bin / "ssh-keygen").symlink_to(real)
+    assert cns_trust._resolve_trusted_ssh_keygen() == str(real.resolve())
+
+
+def test_resolve_ssh_keygen_nixos_world_writable_store_dir_rejected(chrooted_allowlist: Path) -> None:
+    real = _nix_layout(chrooted_allowlist)
+    real.parent.chmod(0o777)
+    with pytest.raises(cns_trust.UntrustedExecutableError, match="world-writable"):
+        cns_trust._resolve_trusted_ssh_keygen()
+
+
+def test_resolve_ssh_keygen_nixos_profile_inside_repo_rejected(chrooted_allowlist: Path) -> None:
+    _nix_layout(chrooted_allowlist)
+    with pytest.raises(cns_trust.UntrustedExecutableError, match="inside repository"):
+        cns_trust._resolve_trusted_ssh_keygen(repo_root=chrooted_allowlist / "nix")
+
+
 def _signed_manifest_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "signed_repo"
     repo.mkdir()

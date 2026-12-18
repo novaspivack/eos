@@ -551,3 +551,95 @@ def test_title_may_name_runtime_state_files_but_not_private_refs(tmp_path: Path)
     # Non-prose keys keep blocking every local-state path, runtime files included.
     assert _p6(repo, _write_card(pub_ep, "S1-04", front={"evidence": [".cns-local/device_profile.json"]}))
     assert _p6(repo, _write_card(pub_ep, "S1-05", front={"owns_paths": [".eos-local/usage_ledger.json"]}))
+
+
+# ---------------------------------------------------------------------------
+# 6. Uniform CI=true PRIV-06 redaction in bulk / backlog-promote / blueprint callers
+# ---------------------------------------------------------------------------
+
+
+def test_priv06_message_callers_all_pass_redact_findings() -> None:
+    """Ratchet: every PRIV-06 caller that surfaces findings in errors resolves CI redaction."""
+    import ast
+
+    for mod in ("cns_backlog.py", "cns_bulk.py", "cns_blueprints.py", "epic.py"):
+        tree = ast.parse((FRAMEWORK / mod).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)):
+                continue
+            fn = node.value.func
+            if isinstance(fn, ast.Attribute) and fn.attr == "check_priv06_references":
+                kws = {k.arg for k in node.value.keywords}
+                assert "redact_findings" in kws, f"{mod}:{node.lineno} must pass redact_findings"
+
+
+def test_bulk_priv06_refusal_redacts_under_ci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cns_bulk
+
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    for ci_value, expect_raw in (("true", False), ("", True)):
+        monkeypatch.setenv("CI", ci_value)
+        with pytest.raises(cns_privacy.PrivacyPolicyError) as exc:
+            cns_bulk.run_bulk_card_operation(
+                repo,
+                epic_paths=[pub_ep],
+                ids=["S1-01"],
+                add_related=["CRM-02"],
+                apply=True,
+                epic_mod=epic_mod,
+            )
+        text = str(exc.value) + json.dumps(getattr(exc.value, "details", {}) or {}, default=str)
+        assert ("CRM-02" in text) is expect_raw, text
+        if not expect_raw:
+            assert cns_privacy.private_ref_token("CRM-02") in text
+
+
+def test_blueprint_plan_priv06_refusal_redacts_under_ci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cns_blueprints
+
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    plan = [
+        {
+            "id": "S1-09",
+            "title": "Blueprint card",
+            "stage": "S1",
+            "status": "todo",
+            "depends_on": ["CRM-02"],
+            "spec": [],
+            "scope": "Scope.",
+            "acceptance": "Done.",
+            "key_facts": "",
+            "tags": [],
+            "extra_meta": {},
+        }
+    ]
+    epic = epic_mod.load_epic(pub_ep)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(cns_privacy.PrivacyPolicyError) as exc:
+        cns_blueprints._check_plan_privacy(plan, repo_root=repo, epic=epic, epic_mod=epic_mod)
+    text = str(exc.value) + json.dumps(getattr(exc.value, "details", {}) or {}, default=str)
+    assert "CRM-02" not in text and cns_privacy.private_ref_token("CRM-02") in text
+
+
+def test_backlog_promote_passes_ci_redaction_to_priv06(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cns_backlog
+
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    dest = repo / "specs" / "EPIC_002_DST"
+    epic_mod.init_epic(dest, "EPIC_002_DST", "Dest", light=True)
+    _write_card(pub_ep, "S1-07", front={"status": "deferred"}, body="## Scope\nFollow up CRM-02.\n")
+    seen: list[Any] = []
+    real = cns_privacy.check_priv06_references
+
+    def _spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("redact_findings"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cns_privacy, "check_priv06_references", _spy)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(Exception) as exc:
+        cns_backlog.promote_card(
+            repo, src_card_id="S1-07", from_epic=str(pub_ep), to_epic=str(dest), dry_run=True, epic_mod=epic_mod
+        )
+    assert seen and all(v is True for v in seen), seen
+    assert "CRM-02" not in str(exc.value)

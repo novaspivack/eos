@@ -596,3 +596,54 @@ def test_version_ratchet_ignores_pycache_and_live_tree_is_clean(tmp_path: Path) 
     live: list[str] = []
     invariants.check_no_hardcoded_cns_version_fallbacks(live)
     assert live == []
+
+
+# ---------------------------------------------------------------------------
+# v2.5.2 hygiene: newline-safe history enumeration, current brand in remediation, JS version fallback
+# ---------------------------------------------------------------------------
+
+
+def test_history_enumeration_is_newline_safe(tmp_path: Path) -> None:
+    repo = tmp_path / "nl_repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Maintainer")
+    _git(repo, "config", "user.email", "maintainer@users.noreply.github.com")
+    _git(repo, "config", "commit.gpgsign", "false")
+    weird = repo / "docs" / "evil\nname.txt"
+    weird.parent.mkdir(parents=True)
+    weird.write_text("plain public text\n", encoding="utf-8")
+    _git(repo, "add", "--", "docs/evil\nname.txt")
+    _git(repo, "commit", "-m", "weird path")
+
+    blobs, status = cns_publish_audit._collect_unique_git_blobs_with_status(repo)
+    assert status["revlist_failed"] is False
+    assert status["batch_check_failed_shas"] == 0, "continuation lines must not be misread as missing objects"
+    assert any("docs/evil\nname.txt" in paths for _sha, paths, _size in blobs)
+
+    report = cns_publish_audit.run_publish_audit(repo, write_report=False, strict=True)
+    all_codes = _codes(report, "P0") | _codes(report, "P1") | _codes(report, "P2")
+    assert not all_codes & {"HISTORY_ENUMERATION_FAILED", "HISTORY_BATCH_SCAN_FAILED", "UNSCANNED_HISTORY_BLOBS"}
+
+
+def test_publish_audit_user_facing_text_uses_current_cli_brand() -> None:
+    src = (FRAMEWORK / "cns_publish_audit.py").read_text(encoding="utf-8")
+    for legacy in ("`eos audit-public", "`eos privacy", "`eos state`", '"eos --repo', "AUTO-EXECUTED BY EOS", "EOS evidence hash"):
+        assert legacy not in src, legacy
+
+
+def test_dashboard_js_has_no_hardcoded_semver_fallback() -> None:
+    import re
+
+    js = (FRAMEWORK / "site_assets" / "app.js").read_text(encoding="utf-8")
+    stale = re.findall(r"\|\|\s*[\"']v?\d+\.\d+\.\d+[\"']", js)
+    assert stale == [], f"hardcoded version fallbacks in app.js: {stale}"
+    assert '"0.0.0-unknown"' in js
+
+
+def test_local_home_path_pattern_exempts_shared_linuxbrew_prefix_only() -> None:
+    pat = cns_secret_patterns.LOCAL_HOME_PATH_PATTERN
+    assert pat.search("/home/linuxbrew/.linuxbrew/bin/ssh-keygen") is None
+    assert pat.search("/home/alice/.ssh/id_ed25519")
+    assert pat.search("/home/linuxbrewer/notes.txt")
+    assert pat.search("/Users/bob/dev/repo")
