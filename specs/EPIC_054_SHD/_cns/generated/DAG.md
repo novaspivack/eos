@@ -4,13 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Unify PRIV-06 relation-key registry, core-stage prefix coverage, and redacted CI findings
-- [S1-02](../work/S1-02.md) — Fail-closed PRIV-05 parse errors, blob/range Git hooks, audit-public strict truncation, and age secret patterns
-- [S1-03](../work/S1-03.md) — Harden normalize_visibility fallbacks, cns_trust ssh-keygen resolution, and stale CNS_VERSION fallbacks
+_None._
 
 ## In progress
 
@@ -26,25 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: S1-01 (todo) → S2-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Unify PRIV-06 relation-key registry, core-stage prefix cove…"]:::todo
-    S1_02["S1-02 · Fail-closed PRIV-05 parse errors, blob/range Git hooks, aud…"]:::todo
-    S1_03["S1-03 · Harden normalize_visibility fallbacks, cns_trust ssh-keygen…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Full verification, docs/assistant sync, cross-seam sweep, a…"]:::todo
-  end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-```
+_No open cards._

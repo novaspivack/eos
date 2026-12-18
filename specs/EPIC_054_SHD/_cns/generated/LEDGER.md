@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 054_000_SHD_MASTER_ORCHESTRATION | 054_000_SHD_MASTER_ORCHESTRATION: 0 of 4 done | 4 of 4 | — | S1-01, S1-02, S1-03, S2-01 |
+| 054_000_SHD_MASTER_ORCHESTRATION | 054_000_SHD_MASTER_ORCHESTRATION: 4 of 4 done | 4 of 4 | — | S1-01, S1-02, S1-03, S2-01 |
 
 ## Cards
 
@@ -24,12 +24,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Unify PRIV-06 relation-key registry, core-stage prefix coverage, and redacted CI findings | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Fail-closed PRIV-05 parse errors, blob/range Git hooks, audit-public strict truncation, and age secret patterns | todo | — | — | — | — | — |
-| [S1-03](../work/S1-03.md) | Harden normalize_visibility fallbacks, cns_trust ssh-keygen resolution, and stale CNS_VERSION fallbacks | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Unify PRIV-06 relation-key registry, core-stage prefix coverage, and redacted CI findings | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Fail-closed PRIV-05 parse errors, blob/range Git hooks, audit-public strict truncation, and age secret patterns | done | — | — | — | — | — |
+| [S1-03](../work/S1-03.md) | Harden normalize_visibility fallbacks, cns_trust ssh-keygen resolution, and stale CNS_VERSION fallbacks | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Full verification, docs/assistant sync, cross-seam sweep, and cold verifier gate | todo | — | — | — | — | S1-01, S1-02, S1-03 |
+| [S2-01](../work/S2-01.md) | Full verification, docs/assistant sync, cross-seam sweep, and cold verifier gate | done | — | — | — | — | S1-01, S1-02, S1-03 |

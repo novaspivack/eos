@@ -63,6 +63,27 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
+## v2.5.2-pre verification (`EPIC_054_SHD` — Pre-Existing Privacy, Trust, Audit & Version Hardening)
+
+Verified 2026-12-18 on macOS across 100% of the pytest suite (`295` test files), `$0` Sim-Lab, static AST/privacy/brand/version-fallback/i18n invariants, Lean 4 zero-drift check, live `check-privacy --strict` & `audit-public --strict` runs, Gate 2 Cross-Seam Bug Hunt (`Claude Opus 5.5 (High)`), and 2-round Cold Cross-Model Read-Only `@verifier` audits (`Gemini 4 Neon (High)`):
+
+- **Full Pytest Suite (`295` test files) & Targeted Hardening Suites:**
+  - Full 8-shard parallel suite on `d1e9414`: `3,718 passed, 3 skipped, 25 failed` in sandbox (`24` sandbox-blocked loopback/`~/.cns` tests verified `24/24` PASS unsandboxed in `43.87s`; `1` `test_doctor_v140` `title:` false positive fixed in `b58aa54` and verified PASS in `4.04s`) -> **`3,743 passed, 3 skipped, 0 failed`**.
+  - Final Round-2 hardening & regression suites on `b58aa54` (`test_priv05_ratchet_hardening.py`, `test_privacy_hardening.py`, `test_s2_01_audit_redactor_hardening.py`, `test_doctor_v140.py`, `test_v193_audit_public.py`, `test_v18_cli_wiring.py`): **`327 passed`** under `CI` unset and **`327 passed`** under `CI=true`; `test_trust_and_visibility_hardening.py`: `65 passed`; `test_cns_assistant.py`: PASS.
+  - Gate 3B `$0` Digital-Twin Sim-Lab (`epic.py sim-lab --json`): `6/6` scenarios passed (`14.54s`, `$0.00`).
+- **Formal Drift, Static Ratchets & Live Repo Audits (`b58aa54`):**
+  - `scripts/check_cns_invariants.py`: PASS (`0` errors; includes new `check_no_hardcoded_cns_version_fallbacks()` AST ratchet across `framework/`, `modules/`, and `epic_plugins/`).
+  - `scripts/export_cns_tables_to_lean.py --check`: PASS (`78` Lean 4 modules / `683` public / `863` total theorems, `0` drift).
+  - Live `epic.py check-privacy --strict` on the repository root: PASS (`0` errors, `0` warnings; `5` private streams, `95/551` private cards checked).
+  - Live `epic.py check-rules --strict` (`0` errors, `0` warnings), `epic.py stale --strict` (`0` stale), `epic.py gc --shipped --dry-run --strict` (`0` unclosed shipped), and `epic.py validate --strict --epic examples/EPIC_001_DEM` (`OK`): all PASS.
+  - Live `epic.py audit-public --strict` on the repository root: `P0=0`; confirmed Plane-2 `UNSCANNED_HISTORY_BLOBS` promoted to `P1` under `--strict` (`9,210` unscanned blobs beyond default `2,000`) and Plane-4 `PRIV-06` findings redacted to `private-ref:<sha8>`.
+- **Gate 2 Cross-Seam Bug Hunt & Cold Cross-Model `@verifier` Audits:**
+  - Read-only Cross-Seam Bug Hunt (`Claude Opus 5.5 (High)`): surfaced `0 P0 / 7 P1 / 10 P2` (JSONC/custom-tag/Helm `PRIV-05` tolerance, shallow/partial-clone & failed `rev-list` strict blockers, pre-push path-only privacy checks & Git LFS stdin preservation, shared `SECRET_PATTERNS` redaction across `cns_diff`/`cns_remote_transport`/`cns_autopilot_kernel`, missed fail-open visibility readers in `cns_upstream.py`/`epic.py`/`cns_backlog.py`, recursive `PRIV-06` front-matter leaf scanning, linear-time `AGE-PLUGIN` regex, `repo_scan_scope()` wrapping, `real_target` TOCTOU fix & `cns_community.py` `ssh-keygen` parity, and expanded version-fallback ratchet) — all remediated in `d1e9414`.
+  - Cold Independent Read-Only `@verifier` (`Gemini 4 Neon (High)`, 2 rounds): Round 1 surfaced `0 P0 / 1 P1 / 2 P2` (redacting `PRIV-05`/`PRIV-08` content findings on private paths, `repr(rel)` replacement for newline paths, and `git log --raw -z -c` combined-diff merge commits) — all remediated in `b58aa54`; Round 2 delta audit on `d1e9414..b58aa54`: **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Untested Limits:** Local macOS environment does not have `lake` or `tla2tools.jar` installed, so full Lean 4 compilation (`78` modules) and TLA+ TLC verification (`26/26` configs) execute on GitHub Actions `formal.yml` prior to tagging `v2.5.2`; non-standard `ssh-keygen` install directories (e.g., NixOS/linuxbrew) intentionally fail closed until explicitly allowlisted.
+
+---
+
 ## v2.5.1 verification (Native OpenCode TypeScript Lifecycle Hooks, FinOps Prompt Cache Hit % & Auto-Attribution, Opt-In Auto-Import IDE Costs, Always-On Dashboard Service & Hardening)
 
 Verified 2026-12-17 on macOS across 100% of the pytest suite (`291` test files), `$0` Sim-Lab, static AST/i18n/privacy/rules/stale/supply-chain invariants, Lean 4 zero-drift check, three-round Cold Independent Read-Only `@verifier` audits, and Gate 5B live local upgrade + real-browser QA:
