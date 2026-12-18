@@ -20984,6 +20984,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cpriv.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     cpriv.add_argument("--strict", action="store_true", help="treat warnings (e.g. non-git verification limits) as errors")
     cpriv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    cpriv.add_argument(
+        "--redact-findings",
+        dest="redact_findings",
+        action="store_true",
+        default=None,
+        help="replace private IDs/paths in PRIV-06 findings with stable private-ref:<sha8> tokens (automatic when CI=true)",
+    )
 
     priv = sub.add_parser(
         "privacy",
@@ -23216,7 +23223,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["ok"] else 1
         if args.cmd == "check-privacy":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
-            report = cns_privacy.check_privacy(repo_root, strict=bool(args.strict))
+            report = cns_privacy.check_privacy(
+                repo_root,
+                strict=bool(args.strict),
+                redact_findings=getattr(args, "redact_findings", None),
+            )
             if args.as_json:
                 print(json.dumps(report, indent=2))
             else:

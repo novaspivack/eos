@@ -1537,6 +1537,7 @@ def _scan_plane4_cross_boundary(
                 meta=fm,
                 body=body,
                 policy=policy,
+                redact_findings=True,
             )
             for hit in p6_hits:
                 priv06_count += 1

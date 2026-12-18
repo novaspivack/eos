@@ -2848,12 +2848,59 @@ def classify_content_privacy(
     }
 
 
+_PRIV06_EXACT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_PRIV06_REDACT_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def private_ref_token(ref: str) -> str:
+    """Stable compact opaque token (``private-ref:<sha8>``) standing in for a private identifier or path."""
+    digest = hashlib.sha256(str(ref).strip().encode("utf-8", errors="replace")).hexdigest()
+    return f"private-ref:{digest[:8]}"
+
+
+def resolve_redact_findings(redact_findings: bool | None = None) -> bool:
+    """Explicit flag wins; ``None`` auto-enables redaction when ``CI`` is truthy (e.g. ``CI=true``)."""
+    if redact_findings is not None:
+        return bool(redact_findings)
+    return os.environ.get("CI", "").strip().lower() in _PRIV06_REDACT_TRUTHY
+
+
+def _epic_work_card_ids(ep_dir: Path, *, read_front_matter: bool) -> set[str]:
+    """Card IDs stored under ``<epic>/_cns|_eos/work`` (file stem, plus front-matter ``id`` when requested)."""
+    ids: set[str] = set()
+    for meta_dir in ("_cns", "_eos"):
+        work_dir = ep_dir / meta_dir / "work"
+        if not work_dir.is_dir():
+            continue
+        try:
+            entries = sorted(work_dir.glob("*.md"))
+        except OSError:
+            continue
+        for card_file in entries:
+            if card_file.is_symlink() or not card_file.is_file():
+                continue
+            if _PRIV06_EXACT_ID_RE.match(card_file.stem):
+                ids.add(card_file.stem)
+            if read_front_matter:
+                fm, _body = _split_card_front_matter(card_file)
+                fm_id = fm.get("id")
+                if isinstance(fm_id, str) and _PRIV06_EXACT_ID_RE.match(fm_id.strip()):
+                    ids.add(fm_id.strip())
+    return ids
+
+
 def _priv06_epic_scope(
     root: Path,
     configured_streams: list[dict[str, Any]],
     eff_policy: dict[str, Any],
-) -> tuple[set[str], Any, Any]:
-    """Repo-wide private epic IDs and private-exclusive card-ID regexes for PRIV-06.
+) -> tuple[set[str], Any, Any, Any]:
+    """Repo-wide private epic IDs and private card-ID regexes for PRIV-06.
+
+    Returns ``(private_epic_ids, exclusive_prefix_id_re, exclusive_prefix_num_re, exact_private_card_id_re)``.
+    The exact-ID regex covers cards that live in private epics even when their prefix is a built-in
+    or public stage (e.g. a private ``CRM-02``); IDs that also exist as a public card are excluded
+    from bare-ID matching because a bare reference is then indistinguishable from the public card
+    (epic-qualified references still match through the private epic ID).
 
     Identical for every card in a repo, so it is memoized inside :func:`repo_scan_scope`
     instead of being rebuilt per card (which made full audits O(cards x epics)).
@@ -2863,6 +2910,8 @@ def _priv06_epic_scope(
     if cache is not None and ckey in cache:
         return cache[ckey]
     private_epic_ids: set[str] = set()
+    private_card_ids: set[str] = set()
+    public_card_ids: set[str] = set()
     private_prefixes_raw: set[str] = set(cns_config.private_exclusive_prefixes(repo_root=root))
     public_prefixes_set: set[str] = set(cns_config.all_stages(repo_root=root, include_local=False))
     for ep_dir in _discover_epic_dirs_for_privacy(root, configured_streams, eff_policy):
@@ -2878,8 +2927,10 @@ def _priv06_epic_scope(
                 private_epic_ids.add(ep_dir.name)
                 private_epic_ids.add(m.group(1))
             private_prefixes_raw.update(ep_prefixes)
+            private_card_ids.update(_epic_work_card_ids(ep_dir, read_front_matter=True))
         else:
             public_prefixes_set.update(ep_prefixes)
+            public_card_ids.update(_epic_work_card_ids(ep_dir, read_front_matter=False))
     private_exclusive_prefixes = sorted(private_prefixes_raw - public_prefixes_set)
     priv_pfx_id_re = (
         re.compile(
@@ -2895,7 +2946,17 @@ def _priv06_epic_scope(
         if private_exclusive_prefixes
         else None
     )
-    result = (private_epic_ids, priv_pfx_id_re, priv_pfx_num_re)
+    exact_private_ids = sorted(private_card_ids - public_card_ids, key=lambda s: (-len(s), s))
+    priv_exact_id_re = (
+        re.compile(
+            r"(?<![A-Za-z0-9_-])(?:"
+            + "|".join(re.escape(cid) for cid in exact_private_ids)
+            + r")(?![A-Za-z0-9_]|-[A-Za-z0-9])"
+        )
+        if exact_private_ids
+        else None
+    )
+    result = (private_epic_ids, priv_pfx_id_re, priv_pfx_num_re, priv_exact_id_re)
     if cache is not None:
         cache[ckey] = result
     return result
@@ -2908,8 +2969,16 @@ def check_priv06_references(
     meta: dict[str, Any] | None = None,
     body: str | None = None,
     policy: dict[str, Any] | None = None,
+    redact_findings: bool | None = None,
 ) -> list[dict[str, Any]]:
-    """Enforce Confidential-Split (PRIV-06): strict one-way Private -> Public references only."""
+    """Enforce Confidential-Split (PRIV-06): strict one-way Private -> Public references only.
+
+    With ``redact_findings`` true findings name the public file, field or body line, and a stable
+    ``private-ref:<sha8>`` token instead of the private identifier. ``None`` (default) leaves findings
+    raw for local callers; report emitters (``check_privacy``, ``audit-public``) resolve the ``CI`` env
+    via :func:`resolve_redact_findings` before calling.
+    """
+    redact = bool(redact_findings)
     root = Path(repo_root).expanduser().resolve()
     eff_policy = policy if policy is not None else load_privacy_policy(root)
     configured_streams = _load_all_configured_streams(root)
@@ -2971,33 +3040,48 @@ def check_priv06_references(
                 if rp_clean and f"{rp_clean}/" not in private_prefixes:
                     private_prefixes.append(f"{rp_clean}/")
 
-    private_epic_ids, priv_pfx_id_re, priv_pfx_num_re = _priv06_epic_scope(root, configured_streams, eff_policy)
+    private_epic_ids, priv_pfx_id_re, priv_pfx_num_re, priv_exact_id_re = _priv06_epic_scope(
+        root, configured_streams, eff_policy
+    )
 
-    hits: list[str] = []
+    # Each hit: {"where": str, "label": str, "ref": str, "line": int | None}; rendered at the end so
+    # raw private identifiers can be replaced by ``private-ref:<sha8>`` tokens in redacted mode.
+    hits: list[dict[str, Any]] = []
 
-    def _matches_private_ref(val: str) -> str | None:
+    def _line_at(text: str, idx: int) -> int:
+        return text.count("\n", 0, idx) + 1
+
+    def _matches_private_ref(val: str) -> tuple[str, str] | None:
         norm = val.strip().replace("\\", "/")
         while norm.startswith("./"):
             norm = norm[2:]
         low = norm.lower()
         if any(p in low for p in (".cns-local/", ".eos-local/", "internal/private/", "internal/founder-private/")):
-            return f"private storage path {val!r}"
+            return ("private storage path", val)
         if priv_storage_root and (low == priv_storage_root.lower() or (priv_storage_root.lower() + "/") in low):
-            return f"private storage root {val!r}"
+            return ("private storage root", val)
         for cp in configured_private_paths:
             cp_low = cp.lower()
             if low == cp_low or low.startswith(cp_low + "/") or ("/" + cp_low + "/") in low:
-                return f"private stream path {val!r}"
+                return ("private stream path", val)
         for ep_id in sorted(private_epic_ids):
             if re.search(rf"\b{re.escape(ep_id)}\b", norm):
-                return f"private epic ID {ep_id!r}"
+                return ("private epic ID", ep_id)
         if priv_pfx_id_re is not None:
             m_pfx = priv_pfx_id_re.search(norm)
             if m_pfx:
-                return f"private-stream card ID {m_pfx.group(0)!r}"
+                return ("private-stream card ID", m_pfx.group(0))
+        if priv_exact_id_re is not None:
+            m_exact = priv_exact_id_re.search(norm)
+            if m_exact:
+                return ("private-stream card ID", m_exact.group(0))
         return None
 
-    for key in ("moved_to", "promoted_from", "depends_on", "spec", "evidence", "related", "parent", "public_ref"):
+    def _add_body_hit(label: str, ref: str, text: str, needle: str, *, idx: int | None = None) -> None:
+        pos = idx if idx is not None else max(text.find(needle), 0)
+        hits.append({"where": "body", "label": label, "ref": ref, "line": _line_at(text, pos)})
+
+    for key in cns_config.CARD_RELATION_METADATA_KEYS:
         raw_val = eff_meta.get(key)
         vals = raw_val if isinstance(raw_val, (list, tuple)) else ([raw_val] if raw_val is not None else [])
         for v in vals:
@@ -3005,13 +3089,20 @@ def check_priv06_references(
                 continue
             hit = _matches_private_ref(v)
             if hit:
-                hits.append(f"metadata {key} -> {hit}")
+                hits.append({"where": f"metadata {key}", "label": hit[0], "ref": hit[1], "line": None})
 
     if eff_body:
         for link_target in _MD_LINK_RE.findall(eff_body):
             hit = _matches_private_ref(link_target)
             if hit:
-                hits.append(f"markdown link -> {hit}")
+                hits.append(
+                    {
+                        "where": "markdown link",
+                        "label": hit[0],
+                        "ref": hit[1],
+                        "line": _line_at(eff_body, max(eff_body.find(link_target), 0)),
+                    }
+                )
 
         prose_only = _INLINE_CODE_RE.sub(" ", _FENCED_CODE_RE.sub(" ", eff_body))
         canonical_doc_conventions = frozenset(
@@ -3028,24 +3119,31 @@ def check_priv06_references(
         for cp in configured_private_paths:
             if len(cp) < 4:
                 continue
-            if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(?:[/\s`'\"]|$)", prose_only):
-                hits.append(f"body references configured private stream path {cp!r}")
+            m_prose = re.search(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(?:[/\s`'\"]|$)", prose_only)
+            if m_prose:
+                _add_body_hit("configured private stream path", cp, eff_body, cp)
                 continue
             if cp.lower() not in canonical_doc_conventions:
                 if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(?:[/\s`'\"]|$)", eff_body):
-                    hits.append(f"body references configured private stream path {cp!r}")
+                    _add_body_hit("configured private stream path", cp, eff_body, cp)
             else:
                 for m_cp in re.finditer(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(/[^\s`'\")]*)?", eff_body):
                     suffix = (m_cp.group(1) or "").rstrip("/")
                     if suffix and suffix.lower() not in ("/_cns", "/_cns/work", "/_eos", "/_eos/work"):
-                        hits.append(f"body references configured private stream path {cp!r}")
+                        _add_body_hit("configured private stream path", cp, eff_body, m_cp.group(0), idx=m_cp.start())
                         break
         for ep_id in sorted(private_epic_ids):
-            if re.search(rf"\b{re.escape(ep_id)}\b", eff_body):
-                hits.append(f"body references private epic ID {ep_id!r}")
+            m_ep = re.search(rf"\b{re.escape(ep_id)}\b", eff_body)
+            if m_ep:
+                _add_body_hit("private epic ID", ep_id, eff_body, ep_id, idx=m_ep.start())
         if priv_pfx_num_re is not None:
             for m_pfx in priv_pfx_num_re.finditer(eff_body):
-                hits.append(f"body references private-stream card ID {m_pfx.group(0)!r}")
+                _add_body_hit("private-stream card ID", m_pfx.group(0), eff_body, m_pfx.group(0), idx=m_pfx.start())
+        if priv_exact_id_re is not None:
+            for m_exact in priv_exact_id_re.finditer(eff_body):
+                _add_body_hit(
+                    "private-stream card ID", m_exact.group(0), eff_body, m_exact.group(0), idx=m_exact.start()
+                )
 
         # Outside code blocks/inline code, ban private storage path literals
         for pat_str in (
@@ -3053,11 +3151,30 @@ def check_priv06_references(
             r"(?:internal/(?:private|founder-private)/[^\s)]+)",
         ):
             for m in re.finditer(pat_str, prose_only):
-                hits.append(f"body references private path {m.group(0)!r}")
+                _add_body_hit("private path", m.group(0), eff_body, m.group(0))
 
-    dedup_hits = list(dict.fromkeys(hits))
+    def _render(h: dict[str, Any]) -> str:
+        ref_txt = private_ref_token(h["ref"]) if redact else repr(h["ref"])
+        if h["where"].startswith("body"):
+            where = f"body line {h['line']} references" if redact and h["line"] else "body references"
+            return f"{where} {h['label']} {ref_txt}"
+        where = h["where"]
+        if redact and h.get("line"):
+            where = f"{where} (body line {h['line']})"
+        return f"{where} -> {h['label']} {ref_txt}"
+
+    dedup_hits = list(dict.fromkeys(_render(h) for h in hits))
     if not dedup_hits:
         return []
+    seen_refs: set[tuple[str, str, int | None]] = set()
+    hit_refs: list[dict[str, Any]] = []
+    for h in hits:
+        token = private_ref_token(h["ref"])
+        ident = (h["where"], token, h.get("line"))
+        if ident in seen_refs:
+            continue
+        seen_refs.add(ident)
+        hit_refs.append({"field": h["where"], "line": h.get("line"), "ref": token})
 
     display_path = rel_card or str(eff_meta.get("id") or "<public-artifact>")
     return [
@@ -3074,18 +3191,29 @@ def check_priv06_references(
                 "pointing into private storage; use `has_private_companion: true` (opaque boolean) and keep "
                 "`public_ref:` strictly Private -> Public."
             ),
-            "details": {"priv06_hits": dedup_hits},
+            "details": {"priv06_hits": dedup_hits, "priv06_refs": hit_refs, "redacted": redact},
         }
     ]
 
 
-def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]:
+def check_privacy(
+    repo_root: Path | str,
+    strict: bool = False,
+    *,
+    redact_findings: bool | None = None,
+) -> dict[str, Any]:
     """Audit all private streams and private-policy cards against ``.gitignore`` and Git index/HEAD."""
+    redact = resolve_redact_findings(redact_findings)
     with repo_scan_scope():
-        return _check_privacy_impl(repo_root, strict=strict)
+        return _check_privacy_impl(repo_root, strict=strict, redact_findings=redact)
 
 
-def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str, Any]:
+def _check_privacy_impl(
+    repo_root: Path | str,
+    strict: bool = False,
+    *,
+    redact_findings: bool | None = None,
+) -> dict[str, Any]:
     root = Path(repo_root).expanduser().resolve()
     local_dir_name = _display_local_state_dir(root)
     cfg_rel = _display_repo_config_rel(root)
@@ -3429,7 +3557,14 @@ def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str
         rel_card = rec["rel_path"]
         cf_path = rec["path"]
         card_meta, card_body = _split_card_front_matter(cf_path)
-        for p6 in check_priv06_references(root, card_path=cf_path, meta=card_meta, body=card_body, policy=policy):
+        for p6 in check_priv06_references(
+            root,
+            card_path=cf_path,
+            meta=card_meta,
+            body=card_body,
+            policy=policy,
+            redact_findings=redact_findings,
+        ):
             _add_finding(
                 code=p6["code"],
                 severity=p6["severity"],

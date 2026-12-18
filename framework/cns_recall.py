@@ -191,6 +191,17 @@ RELATION_WEIGHTS: dict[str, float] = {
     "owns_paths": 0.45,
 }
 
+_RECALL_RELATION_KEYS_NOT_IN_PRIVACY_REGISTRY: frozenset[str] = frozenset(
+    (set(CARD_RELATION_FIELDS) | set(RELATION_WEIGHTS) | {"moved_to"})
+    - {"owns_paths"}
+    - set(cns_config.CARD_RELATION_METADATA_KEYS)
+)
+if _RECALL_RELATION_KEYS_NOT_IN_PRIVACY_REGISTRY:
+    raise RuntimeError(
+        "cns_recall relation keys missing from cns_config.CARD_RELATION_METADATA_KEYS "
+        f"(PRIV-06 would not scan them): {sorted(_RECALL_RELATION_KEYS_NOT_IN_PRIVACY_REGISTRY)}"
+    )
+
 _DIRECTED_RELATIONS: frozenset[str] = frozenset({
     "supersedes",
     "governs",

@@ -1,0 +1,28 @@
+EOS Verification Receipt (v2.5.1)
+Card: S1-01
+Epic: EPIC_054_SHD
+Agent: s1-01-claude
+Git HEAD: 4723f0e7fe0f6372b1dcfb8bbe4580abf3aacd17
+Owned Files SHA-256: sha256:a03f2471f3544637d09775cd07e81e555c93cdf7765cac8275967945db0758dd
+Writer Model: anthropic_claude
+Writer Model Family: anthropic_claude
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_privacy_hardening.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-18T06:27:46Z
+Finished (UTC): 2026-12-18T06:28:37Z
+Duration (s): 50.409
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_privacy_hardening.py"]
+Parsed Test Summary: 90 passed
+Holdout Gate: NONE
+
+--- STDOUT ---
+........................................................................ [ 80%]
+..................                                                       [100%]
+90 passed in 37.77s
+
+--- STDERR ---
+

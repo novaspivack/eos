@@ -285,6 +285,31 @@ CORE_STAGES: tuple[str, ...] = (
     "X", "Z", "D", "COND", "BUG", "INB", "KFL", "DEC", "PAP", "CRM", "IDE", "WCH", "NOT",
 )
 CORE_LEDGER_STAGES: frozenset[str] = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
+
+# Canonical card front-matter keys that carry references to other cards, epics, specs or
+# decisions. Shared by recall graph materialization (``cns_recall``) and the PRIV-06
+# confidential-split scanner (``cns_privacy``) so a relation edge can never exist in one
+# without being inspected by the other.
+CARD_RELATION_METADATA_KEYS: tuple[str, ...] = (
+    "moved_to",
+    "promoted_from",
+    "depends_on",
+    "spec",
+    "evidence",
+    "related",
+    "parent",
+    "public_ref",
+    "supersedes",
+    "supports",
+    "derives_from",
+    "refutes",
+    "contradicts",
+    "governs",
+    "superseded_by",
+    "amends",
+    "decisions",
+    "blocks",
+)
 _STAGE_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
 CUSTOM_CARD_ID_PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
 RESERVED_CUSTOM_CARD_ID_PREFIXES: frozenset[str] = frozenset({"D", "OI", "EPIC", "MSG", "DEC", "X", "Z"})
