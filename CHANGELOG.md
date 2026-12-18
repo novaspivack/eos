@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.2 — 2026-12-18
+
+### Fixed
+- **Unified `PRIV-06` private-reference checks (`framework/cns_config.py`, `framework/cns_privacy.py`, `framework/cns_recall.py`):** One shared relation-key registry (`CARD_RELATION_METADATA_KEYS`) now drives both privacy scanning and `cns recall`, so no relationship field (`supersedes`, `refutes`, `contradicts`, `amends`, `blocks`, and the rest) can leak a private card. Front matter is scanned recursively, and exact private card and epic IDs are matched even under built-in prefixes such as `CRM` or `NOT`, while public cards that share a prefix still pass and `triage_inbox` `INB-*` Ship-to-Notify backlinks are preserved. Findings are reported as `private-ref:<sha8>` instead of the raw private ID in CI logs and every other caller.
+- **Fail-closed `PRIV-05` parsing:** Unparseable YAML or JSON is now reported as an error instead of being skipped. JSONC, custom YAML tags, and Helm templates are tolerated.
+- **Git hooks check the real content:** `pre-commit` inspects staged index blobs and `pre-push` inspects the pushed ref range, including merge commits and Git LFS pointers.
+- **Strict public audits (`cns audit-public --strict`):** Truncated history, shallow or partial clones, and failed `rev-list`/`git log` runs are `P1` blockers (`--allow-truncated-history` downgrades them with a loud warning). Paths with newlines are enumerated safely and messages use `cns` wording.
+- **Secret scrubbing:** `age` secret-key and plugin-identity patterns are linear-time (ReDoS-safe) across all four scrubbers.
+- **Fail-closed visibility:** `normalize_visibility_fail_closed()` clamps unknown or malformed visibility values to the most restrictive setting and reports `PRIV-00` diagnostics.
+- **Trusted `ssh-keygen`:** `cns_trust.py` and `cns_community.py` resolve `ssh-keygen` from trusted system paths rather than `PATH`, including NixOS and Linuxbrew locations.
+- **Version fallbacks:** Removed stale hardcoded `CNS_VERSION` fallbacks, added an AST ratchet in `scripts/check_cns_invariants.py` to keep them out, and fixed the Dashboard JavaScript fallback.
+
 ## 2.5.1 — 2026-12-17
 
 ### Added

@@ -63,7 +63,7 @@ Sub-second Python stdlib checks enforce:
 
 ---
 
-## v2.5.2-pre verification (`EPIC_054_SHD` — Pre-Existing Privacy, Trust, Audit & Version Hardening)
+## v2.5.2 verification (`EPIC_054_SHD` — Pre-Existing Privacy, Trust, Audit & Version Hardening)
 
 Verified 2026-12-18 on macOS across 100% of the pytest suite (`295` test files), `$0` Sim-Lab, static AST/privacy/brand/version-fallback/i18n invariants, Lean 4 zero-drift check, live `check-privacy --strict` & `audit-public --strict` runs, Gate 2 Cross-Seam Bug Hunt (`Claude Opus 5.5 (High)`), and 2-round Cold Cross-Model Read-Only `@verifier` audits (`Gemini 4 Neon (High)`):
 
@@ -80,6 +80,7 @@ Verified 2026-12-18 on macOS across 100% of the pytest suite (`295` test files),
 - **Gate 2 Cross-Seam Bug Hunt & Cold Cross-Model `@verifier` Audits:**
   - Read-only Cross-Seam Bug Hunt (`Claude Opus 5.5 (High)`): surfaced `0 P0 / 7 P1 / 10 P2` (JSONC/custom-tag/Helm `PRIV-05` tolerance, shallow/partial-clone & failed `rev-list` strict blockers, pre-push path-only privacy checks & Git LFS stdin preservation, shared `SECRET_PATTERNS` redaction across `cns_diff`/`cns_remote_transport`/`cns_autopilot_kernel`, missed fail-open visibility readers in `cns_upstream.py`/`epic.py`/`cns_backlog.py`, recursive `PRIV-06` front-matter leaf scanning, linear-time `AGE-PLUGIN` regex, `repo_scan_scope()` wrapping, `real_target` TOCTOU fix & `cns_community.py` `ssh-keygen` parity, and expanded version-fallback ratchet) — all remediated in `d1e9414`.
   - Cold Independent Read-Only `@verifier` (`Gemini 4 Neon (High)`, 2 rounds): Round 1 surfaced `0 P0 / 1 P1 / 2 P2` (redacting `PRIV-05`/`PRIV-08` content findings on private paths, `repr(rel)` replacement for newline paths, and `git log --raw -z -c` combined-diff merge commits) — all remediated in `b58aa54`; Round 2 delta audit on `d1e9414..b58aa54`: **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Final Hygiene Items (`ac15e2b`):** Uniform `PRIV-06` `private-ref:<sha8>` redaction across all callers under `CI=true`, newline-safe `audit-public` path enumeration with `cns` CLI wording, `PATH`-safe trusted `ssh-keygen` resolution including NixOS/Linuxbrew locations, and the JavaScript `CNS_VERSION` fallback fix: **`559 passed`** across the affected privacy, audit, trust, and version suites under both `CI` unset and `CI=true`.
 - **Untested Limits:** Local macOS environment does not have `lake` or `tla2tools.jar` installed, so full Lean 4 compilation (`78` modules) and TLA+ TLC verification (`26/26` configs) execute on GitHub Actions `formal.yml` prior to tagging `v2.5.2`; non-standard `ssh-keygen` install directories (e.g., NixOS/linuxbrew) intentionally fail closed until explicitly allowlisted.
 
 ---

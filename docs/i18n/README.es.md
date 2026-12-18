@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 29ba4207521ee12df64af4f6be8955f96dd8feba6a721e776c29532c8355863c -->
+<!-- cns-i18n-source-sha256: 9263d140bda8c86e5fa53ba9f3bfefc81afca5f96827f28c917c99cd81f8e17d -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — El Sistema Nervioso Central para Agentes de Programación IA](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,13 @@ O pega el **[Prompt de Inicio](../../instructions/GET_STARTED_PROMPT.md)** en cu
 
 ---
 
-## Novedades en `v2.5.1`
+## Novedades en `v2.5.2`
 
-- **Hooks Nativos de OpenCode, Ratio de Acierto de Caché FinOps y Auto-Atribución, Auto-Importación Opcional y Servicio Permanente del Dashboard (`v2.5.1`):** Incorpora el plugin TypeScript sin dependencias para OpenCode (`plugins/opencode-swarmcns/cns.ts`, instalado con `scripts/install_plugin.py --target opencode`, con guardia `tool.execute.before`, inyección en vivo de directivas `.cns-board/` y seguimientos, `cns doctor` `DOC-10` y auditoría `cns verify-repo`); calcula ratios exactos de caché de prompts para Antigravity, Claude Code y Codex (`cns usage leaderboard --json` + KPI y columna en los 14 idiomas del Dashboard, `2,731` claves), auto-atribución por sesión IDE y ventana de reclamo inequívoca, y tarifas `gemini-4-hydrogen-tiered-high` (+ variantes Gemini 4); añade el interruptor opcional (OFF por defecto) **Auto-Import IDE Costs** en Ajustes y `cns site service install|uninstall|status|restart` en loopback (`launchd`/`systemd --user`) con reinicio automático al actualizar `~/.cns`, además de fijación de IP en transporte remoto y mejoras en cabecera móvil ([`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)).
+- **Comprobación más estricta de referencias privadas y puertas de privacidad y auditoría más seguras (`v2.5.2`):** Cada campo de relación de una tarjeta se revisa ahora en busca de enlaces a tarjetas y épicas privadas, se detectan los ID privados exactos y los registros de CI muestran un código corto `private-ref:` en lugar del ID privado. Los archivos de configuración ilegibles y el historial de Git truncado o superficial ahora bloquean en lugar de pasar en silencio, los hooks de Git comprueban exactamente lo que confirmas y subes, el enmascarado de claves `age` es más seguro, los valores de visibilidad desconocidos se tratan de forma estricta y `ssh-keygen` solo se busca en rutas de sistema de confianza, incluidas NixOS y Linuxbrew ([`CHANGELOG.md#252--2026-12-18`](../../CHANGELOG.md#252--2026-12-18)).
 
 ### Lanzamientos Recientes
+
+- **Hooks Nativos de OpenCode, Ratio de Acierto de Caché FinOps y Auto-Atribución, Auto-Importación Opcional y Servicio Permanente del Dashboard (`v2.5.1`):** Incorpora el plugin TypeScript sin dependencias para OpenCode (`plugins/opencode-swarmcns/cns.ts`, instalado con `scripts/install_plugin.py --target opencode`, con guardia `tool.execute.before`, inyección en vivo de directivas `.cns-board/` y seguimientos, `cns doctor` `DOC-10` y auditoría `cns verify-repo`); calcula ratios exactos de caché de prompts para Antigravity, Claude Code y Codex (`cns usage leaderboard --json` + KPI y columna en los 14 idiomas del Dashboard, `2,731` claves), auto-atribución por sesión IDE y ventana de reclamo inequívoca, y tarifas `gemini-4-hydrogen-tiered-high` (+ variantes Gemini 4); añade el interruptor opcional (OFF por defecto) **Auto-Import IDE Costs** en Ajustes y `cns site service install|uninstall|status|restart` en loopback (`launchd`/`systemd --user`) con reinicio automático al actualizar `~/.cns`, además de fijación de IP en transporte remoto y mejoras en cabecera móvil ([`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)).
 
 - **Radar de Deriva Upstream sin Ruido Opcional y Auto-Mantenimiento Graduado (`v2.5.0`):** Supervisa de forma opcional (desactivado por defecto) CLIs externos sin dependencias, especificaciones MCP, integraciones de IDE y adaptadores de SDK, filtra el ruido de lanzamientos rutinarios para abrir alertas deduplicadas en bandeja solo ante cambios incompatibles, de protocolo o seguridad, protege los repositorios consumidores mediante límites estrictos de núcleo y puertas Lean 4 (`78` módulos / `683` públicos / `863` teoremas totales) en los modos `report_only`, `approve_pr` y `autopilot_patch` opcional, añade CI semanal aislada Live-SDK Canary (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), incorpora la herramienta MCP de solo lectura `cns_upstream_status` (`86` herramientas manteniendo `core=20`), añade controles del Radar en los 14 idiomas del Dashboard y mejora la fiabilidad de CI en Ubuntu ([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [Manual de Radar de Deriva Upstream](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
 
@@ -216,7 +218,7 @@ Consulta cada subcomando, operación del tablero, sandbox y opciones MCP en la *
 
 SwarmCNS nació tras escribir cerca de **15 millones de líneas de código agéntico** entre Cursor, Claude Code, Codex y Antigravity — y evolucionó usando al propio SwarmCNS en Metaswarms multi-IDE sobre su propio repositorio. Creado y mantenido por **Nova Spivack**, con desarrollo colaborativo junto a:
 
-1. **Antigravity** — Constructor principal y orquestador Metaswarm desde `v0.1` hasta `v2.5.1`, impulsando el CLI en Git, servidor MCP, Dashboard local, módulos opcionales y verificación formal.
+1. **Antigravity** — Constructor principal y orquestador Metaswarm desde `v0.1` hasta `v2.5.2`, impulsando el CLI en Git, servidor MCP, Dashboard local, módulos opcionales y verificación formal.
 2. **Claude Code** — Co-desarrollo multi-IDE, contribuciones al módulo Theory & Reasoning y pruebas multisesión.
 3. **Codex** — Pruebas de coordinación multi-IDE, refinamiento CLI y revisiones de código.
 4. **Grok Build (antes Cursor)** — Pruebas de coordinación, integración en workspace e iteración de UI.

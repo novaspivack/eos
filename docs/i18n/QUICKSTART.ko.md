@@ -1,6 +1,6 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: 40841380aa1fdc360a3f1b18f8272b27ee4391c794f9f9356a1aeab866fedc54 -->
-# SwarmCNS™ 빠른 시작 (2분 — `v2.5.1`)
+<!-- cns-i18n-source-sha256: f5c97f5d3b6f2cabbf38add9045958fdd95c7d3c6a0743b51f8228e55aadae77 -->
+# SwarmCNS™ 빠른 시작 (2분 — `v2.5.2`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **SwarmCNS(CNS)는 AI 에이전트 스웜을 위한 중앙 신경계입니다 — 에이전트를 위한 CMS와 같습니다.**
 > **어느 IDE나 채팅에서든 *"card this in your CNS"*라고 말하거나 `cns` / `scns` / `swarmcns`를 실행하세요(`cns ui`로 라이브 대시보드 실행).**
 
-**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **SwarmCNS(CNS)**(`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`)는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — `cns init --profile light` 또는 `full`로 시작하고, 교차 모델 검증(`Writer != Auditor`), 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 필요할 때만 선택(opt-in)해 추가하세요.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 SwarmCNS의 워크플로를 설정하려는 엔지니어 모두를 위한 문서입니다(`v2.5.1` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#251--2026-12-17) 참고).
+**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **SwarmCNS(CNS)**(`pip install swarmcns`, CLI: `cns` / `scns` / `swarmcns`)는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — `cns init --profile light` 또는 `full`로 시작하고, 교차 모델 검증(`Writer != Auditor`), 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 필요할 때만 선택(opt-in)해 추가하세요.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 SwarmCNS의 워크플로를 설정하려는 엔지니어 모두를 위한 문서입니다(`v2.5.2` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#252--2026-12-18) 참고).
 
 > **사전 요구 사항:** 프로젝트가 macOS 또는 Linux 환경에서 **Python 3.10+** 및 `PyYAML`을 실행하는 **Git 저장소**(`git init`)여야 합니다.
 >

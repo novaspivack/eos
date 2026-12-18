@@ -148,13 +148,15 @@ Or paste the **[Get Started Prompt](instructions/GET_STARTED_PROMPT.md)** into a
 
 ---
 
-## What's New in `v2.5.1`
+## What's New in `v2.5.2`
 
-- **Native OpenCode Lifecycle Hooks (`v2.5.1`):** Zero-dependency TypeScript plugin (`plugins/opencode-swarmcns/cns.ts`, installed via `scripts/install_plugin.py --target opencode`) adds `tool.execute.before` card-guard and live `.cns-board/` directive & follow-on injection, backed by `cns doctor` (`DOC-10`) and `cns verify-repo` supply-chain auditing.
-- **FinOps Prompt Cache Hit % & Auto-Attribution (`v2.5.1`):** Vendor-accurate cache hit ratios across Antigravity, Claude Code, and Codex in `cns usage leaderboard --json` and the 14-locale Dashboard (`2,731` keys), automatic IDE session-ID & single-card claim-window attribution, and tiered Gemini 4 starter pricing (`gemini-4-hydrogen-tiered-high` & siblings).
-- **Opt-In Auto-Import IDE Costs, Always-On Dashboard Service & Hardening (`v2.5.1`):** Default-OFF Dashboard Settings **Auto-Import IDE Costs** toggle, opt-in loopback-only `cns site service install|uninstall|status|restart` (`launchd`/`systemd --user`) with graceful auto-restart on `~/.cns` upgrade, plus dual-stack pinned-IP transport and mobile header fixes ([`CHANGELOG.md#251--2026-12-17`](CHANGELOG.md#251--2026-12-17)).
+- **Stronger private-reference checks:** Every card relationship field is now checked for links to private cards and epics, exact private IDs are caught, and CI logs show a short `private-ref:` code instead of the private ID.
+- **Safer privacy and audit gates:** Unreadable config files and truncated or shallow Git history now block instead of passing quietly, and the Git hooks check exactly what you commit and push.
+- **Safer tooling:** Better secret scrubbing for `age` keys, stricter handling of unknown visibility values, and `ssh-keygen` is found only in trusted system locations, including NixOS and Linuxbrew ([`CHANGELOG.md#252--2026-12-18`](CHANGELOG.md#252--2026-12-18)).
 
 ### Recent Releases
+
+- **Native OpenCode Lifecycle Hooks, FinOps Prompt Cache Hit % & Opt-In Always-On Dashboard Service (`v2.5.1`):** Adds a zero-dependency OpenCode plugin with card-guard and live `.cns-board/` directives, vendor-accurate cache hit ratios in `cns usage leaderboard --json` and the 14-locale Dashboard, a default-OFF **Auto-Import IDE Costs** toggle, and an opt-in loopback-only `cns site service` with auto-restart on upgrade ([`CHANGELOG.md#251--2026-12-17`](CHANGELOG.md#251--2026-12-17)).
 
 - **Opt-In Zero-Noise Upstream Drift Radar & Graduated Auto-Maintenance (`v2.5.0`):** Watches zero-dependency external CLIs, MCP specifications, IDE integrations, and SDK adapters on an opt-in basis (off by default), filters out routine release noise so only breaking, protocol, or security drift opens deduplicated inbox alerts, protects consuming repositories behind strict core-boundary and Lean 4 (`78` modules / `683` public / `863` total theorems) gates across `report_only`, `approve_pr`, and opt-in `autopilot_patch` modes, adds weekly isolated Live-SDK Canary CI (`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), adds read-only `cns_upstream_status` MCP tool (`86` total tools keeping `core=20`), adds 14-locale Dashboard Radar controls, and improves Ubuntu CI reliability ([`CHANGELOG.md#250--2026-12-16`](CHANGELOG.md#250--2026-12-16) · [Upstream Drift Radar Handbook](docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
 
@@ -214,7 +216,7 @@ See every subcommand, Metaswarm board operation, sandbox check, and MCP server f
 
 SwarmCNS grew out of writing roughly **15 million lines of agentic code** across Cursor, Claude Code, Codex, and Antigravity — then dogfooding SwarmCNS itself to coordinate multi-IDE Metaswarms on its own codebase. Created and maintained by **Nova Spivack**, SwarmCNS has been built collaboratively across:
 
-1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.5.1`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
+1. **Antigravity** — Primary builder and multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` through `v2.5.2`, driving the core Git-native CLI, MCP server, local Dashboard, optional modules, and formal verification suite.
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

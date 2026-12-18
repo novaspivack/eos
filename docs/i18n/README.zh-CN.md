@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 29ba4207521ee12df64af4f6be8955f96dd8feba6a721e776c29532c8355863c -->
+<!-- cns-i18n-source-sha256: 9263d140bda8c86e5fa53ba9f3bfefc81afca5f96827f28c917c99cd81f8e17d -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 编程智能体的中枢神经系统](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,13 @@ cns ui
 
 ---
 
-## `v2.5.1` 更新亮点
+## `v2.5.2` 更新亮点
 
-- **原生 OpenCode 生命周期钩子、FinOps 提示缓存命中率与自动归因、按需自动导入成本与常驻仪表盘服务（`v2.5.1`）：** 推出零依赖 TypeScript OpenCode 插件（`plugins/opencode-swarmcns/cns.ts`，通过 `scripts/install_plugin.py --target opencode` 安装，提供 `tool.execute.before` 卡片保护、实时 `.cns-board/` 指令与后续事项注入，以及 `cns doctor` `DOC-10` 与 `cns verify-repo` 供应链审计）；在 `cns usage leaderboard --json` 与 14 语言仪表盘（`2,731` 键）中新增按厂商精准计算的提示缓存命中率（Antigravity、Claude Code、Codex）、IDE 会话与单卡认领窗口自动归因及 `gemini-4-hydrogen-tiered-high` 等分级 Gemini 4 定价；新增默认关闭的仪表盘 **Auto-Import IDE Costs** 开关和仅限回环的常驻 `cns site service install|uninstall|status|restart`（`launchd`/`systemd --user`，升级 `~/.cns` 时平滑自动重启），并加固远程传输 IP 固定与移动端标题栏（[`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)）。
+- **更强的私有引用检查与更安全的隐私/审计关卡（`v2.5.2`）：** 现在会检查卡片的每个关系字段是否指向私有卡片或史诗，精确匹配私有 ID，并在 CI 日志中用简短的 `private-ref:` 代码代替私有 ID。无法解析的配置文件、被截断或浅克隆的 Git 历史现在会直接阻止发布；Git 钩子会检查你实际提交和推送的内容；`age` 密钥脱敏更安全，未知的可见性取值按最严格方式处理，`ssh-keygen` 仅从受信任的系统路径查找（含 NixOS 与 Linuxbrew）（[`CHANGELOG.md#252--2026-12-18`](../../CHANGELOG.md#252--2026-12-18)）。
 
 ### 近期版本
+
+- **原生 OpenCode 生命周期钩子、FinOps 提示缓存命中率与自动归因、按需自动导入成本与常驻仪表盘服务（`v2.5.1`）：** 推出零依赖 TypeScript OpenCode 插件（`plugins/opencode-swarmcns/cns.ts`，通过 `scripts/install_plugin.py --target opencode` 安装，提供 `tool.execute.before` 卡片保护、实时 `.cns-board/` 指令与后续事项注入，以及 `cns doctor` `DOC-10` 与 `cns verify-repo` 供应链审计）；在 `cns usage leaderboard --json` 与 14 语言仪表盘（`2,731` 键）中新增按厂商精准计算的提示缓存命中率（Antigravity、Claude Code、Codex）、IDE 会话与单卡认领窗口自动归因及 `gemini-4-hydrogen-tiered-high` 等分级 Gemini 4 定价；新增默认关闭的仪表盘 **Auto-Import IDE Costs** 开关和仅限回环的常驻 `cns site service install|uninstall|status|restart`（`launchd`/`systemd --user`，升级 `~/.cns` 时平滑自动重启），并加固远程传输 IP 固定与移动端标题栏（[`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)）。
 
 - **按需零噪音上游漂移雷达与分级自动维护（`v2.5.0`）：** 按需（默认关闭）监测零依赖外部 CLI、MCP 规范、IDE 集成与 SDK 适配器，过滤常规发布噪音，仅在出现破坏性变更、协议漂移或安全漂移时开启去重收件箱告警；在 `report_only`、`approve_pr` 与按需启用的 `autopilot_patch` 模式下通过严格核心边界与 Lean 4（`78` 个模块 / `683` 条公开 / `863` 条总定理）门控保护消费仓库；新增每周隔离的 Live-SDK 金丝雀 CI（`LangGraph`、`CrewAI`、`Google ADK`、`OpenAI Agents SDK`）、只读 `cns_upstream_status` MCP 工具（共 `86` 个工具，保持 `core=20`）、14 语言仪表盘雷达控件并提升 Ubuntu CI 稳定性（[`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [上游漂移雷达手册](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)）。
 
@@ -216,7 +218,7 @@ cns upstream status
 
 SwarmCNS 诞生于跨越 Cursor、Claude Code、Codex 与 Antigravity 编写约 **1500 万行智能体代码**的实战经验，并随后用 SwarmCNS 自身驱动多 IDE Metaswarm 持续迭代本仓库。本项目由 **Nova Spivack** 创建并维护，由以下智能体协同构建：
 
-1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.5.1` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
+1. **Antigravity** — 贯穿 SwarmCNS `v0.1` 至 `v2.5.2` 的核心主力与多智能体 Metaswarm 编排者，驱动 Git 原生 CLI、MCP 服务器、本地仪表盘、可选模块与形式化验证套件。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献与多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build（原 Cursor）** — 跨 IDE 协同测试、工作区集成与 UI 迭代。

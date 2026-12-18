@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-CNS_VERSION = "2.5.1"
+CNS_VERSION = "2.5.2"
 EOS_VERSION = CNS_VERSION
 
 CNS_WHATS_NEW: dict[str, Any] = {
     "version": CNS_VERSION,
-    "headline": "Native OpenCode TS Hooks, FinOps Prompt Cache Hit % & Auto-Attribution, Opt-In Auto-Import IDE Costs & Always-On Dashboard Service",
+    "headline": "Privacy, Trust & Audit Hardening Patch",
     "highlights": [
-        "Native zero-dependency OpenCode lifecycle hooks plugin (`plugins/opencode-swarmcns/cns.ts`, installed via `scripts/install_plugin.py --target opencode`) brings `tool.execute.before` card-guard and live `.cns-board/` directive & follow-on radar parity to OpenCode, backed by `cns doctor` (`DOC-10`) and `cns verify-repo` supply-chain auditing.",
-        "Vendor-accurate FinOps Prompt Cache Hit % metrics (Antigravity, Claude Code, Codex without double-counting) across `cns usage leaderboard --json` and 14-locale Dashboard FinOps KPI + table columns, plus automatic IDE session-ID & unambiguous claim-window card attribution and `gemini-4-hydrogen-tiered-high` (+ sibling tiered Gemini 4) pricing.",
-        "Strictly opt-in (default OFF) Dashboard Settings Auto-Import IDE Costs toggle (`finops.auto_ingest_enabled`) with cooldown-throttled repo-scoped `POST /api/finops/ingest`, plus opt-in loopback-only `cns site service install|uninstall|status|restart` (`launchd`/`systemd --user`) with graceful auto-restart during `~/.cns` upgrades and pinned-IP remote transport hardening.",
+        "Private-reference checks now cover every card relationship field, match exact private card and epic IDs, and redact private IDs in CI logs as `private-ref:<sha8>`.",
+        "Privacy, publish-audit and git-hook gates fail closed: unparseable config is blocked, hooks check the staged and pushed content, and `audit-public --strict` blocks on truncated or shallow history.",
+        "Safer secret scrubbing and tooling: ReDoS-safe `age` key patterns, fail-closed visibility handling, and `ssh-keygen` resolved from trusted system paths (including NixOS and Linuxbrew).",
     ],
     "release_url": f"https://github.com/swarmcns/swarmcns/releases/tag/v{CNS_VERSION}",
 }

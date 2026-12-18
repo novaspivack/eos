@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: 29ba4207521ee12df64af4f6be8955f96dd8feba6a721e776c29532c8355863c -->
+<!-- cns-i18n-source-sha256: 9263d140bda8c86e5fa53ba9f3bfefc81afca5f96827f28c917c99cd81f8e17d -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 ![SwarmCNS (CNS) — AI 코딩 에이전트를 위한 중앙 신경계](../../docs/images/swarmcns-cover.png)
 
@@ -150,11 +150,13 @@ cns ui
 
 ---
 
-## `v2.5.1` 새로운 기능
+## `v2.5.2` 새로운 기능
 
-- **네이티브 OpenCode 라이프사이클 훅, FinOps 캐시 적중률 및 자동 귀속, 옵트인 비용 자동 가져오기 및 상시 대시보드 서비스(`v2.5.1`):** 제로 의존성 TypeScript OpenCode 플러그인(`plugins/opencode-swarmcns/cns.ts`, `scripts/install_plugin.py --target opencode` 설치, `tool.execute.before` 카드 가드·실시간 `.cns-board/` 지시 및 후속 항목 주입·`cns doctor` `DOC-10`·`cns verify-repo` 공급망 감사)을 제공합니다. Antigravity·Claude Code·Codex 벤더별 정확한 프롬프트 캐시 적중률(`cns usage leaderboard --json` 및 14개 언어 대시보드 KPI/열, `2,731`개 키), 자동 IDE 세션/단일 클레임 창 귀속, `gemini-4-hydrogen-tiered-high` 등 계층형 Gemini 4 요금, 기본 OFF **Auto-Import IDE Costs** 설정, 루프백 전용 `cns site service install|uninstall|status|restart`(`launchd`/`systemd --user`, `~/.cns` 업그레이드 시 자동 재시작), 원격 전송 IP 고정 및 모바일 헤더 개선을 포함합니다([`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)).
+- **강화된 비공개 참조 검사와 더 안전한 개인정보/감사 게이트(`v2.5.2`):** 카드의 모든 관계 필드에서 비공개 카드·에픽 참조를 검사하고, 정확한 비공개 ID를 찾아내며, CI 로그에는 비공개 ID 대신 짧은 `private-ref:` 코드를 표시합니다. 읽을 수 없는 설정 파일이나 잘리거나 얕은 Git 기록은 이제 조용히 통과하지 않고 차단되며, Git 훅은 실제로 커밋·푸시하는 내용을 검사합니다. 또한 `age` 키 마스킹이 더 안전해지고, 알 수 없는 공개 범위 값은 가장 엄격하게 처리되며, `ssh-keygen`은 NixOS와 Linuxbrew를 포함한 신뢰할 수 있는 시스템 경로에서만 찾습니다([`CHANGELOG.md#252--2026-12-18`](../../CHANGELOG.md#252--2026-12-18)).
 
 ### 최근 릴리스
+
+- **네이티브 OpenCode 라이프사이클 훅, FinOps 캐시 적중률 및 자동 귀속, 옵트인 비용 자동 가져오기 및 상시 대시보드 서비스(`v2.5.1`):** 제로 의존성 TypeScript OpenCode 플러그인(`plugins/opencode-swarmcns/cns.ts`, `scripts/install_plugin.py --target opencode` 설치, `tool.execute.before` 카드 가드·실시간 `.cns-board/` 지시 및 후속 항목 주입·`cns doctor` `DOC-10`·`cns verify-repo` 공급망 감사)을 제공합니다. Antigravity·Claude Code·Codex 벤더별 정확한 프롬프트 캐시 적중률(`cns usage leaderboard --json` 및 14개 언어 대시보드 KPI/열, `2,731`개 키), 자동 IDE 세션/단일 클레임 창 귀속, `gemini-4-hydrogen-tiered-high` 등 계층형 Gemini 4 요금, 기본 OFF **Auto-Import IDE Costs** 설정, 루프백 전용 `cns site service install|uninstall|status|restart`(`launchd`/`systemd --user`, `~/.cns` 업그레이드 시 자동 재시작), 원격 전송 IP 고정 및 모바일 헤더 개선을 포함합니다([`CHANGELOG.md#251--2026-12-17`](../../CHANGELOG.md#251--2026-12-17)).
 
 - **옵트인 제로 노이즈 업스트림 드리프트 레이더 및 단계적 자동 유지보수(`v2.5.0`):** 제로 의존성 외부 CLI, MCP 사양, IDE 통합 및 SDK 어댑터를 옵트인(기본 비활성)으로 감시하고 일반 릴리스 노이즈를 걸러 호환성 파괴·프로토콜·보안 드리프트만 중복 제거된 수신함 알림으로 생성합니다. `report_only`, `approve_pr`, 옵트인 `autopilot_patch` 모드 전반에서 엄격한 코어 경계 및 Lean 4(`78`개 모듈 / `683` 공개 / `863` 전체 정리) 게이트로 소비 저장소를 보호하며, 주간 격리 Live-SDK 카나리 CI(`LangGraph`, `CrewAI`, `Google ADK`, `OpenAI Agents SDK`), 읽기 전용 `cns_upstream_status` MCP 도구(총 `86`개 도구, `core=20` 유지), 14개 언어 대시보드 레이더 제어를 추가하고 Ubuntu CI 안정성을 개선했습니다([`CHANGELOG.md#250--2026-12-16`](../../CHANGELOG.md#250--2026-12-16) · [업스트림 드리프트 레이더 핸드북](../../docs/handbooks/UPSTREAM_DRIFT_RADAR_AND_AUTO_MAINTENANCE_HANDBOOK.md)).
 
@@ -216,7 +218,7 @@ cns upstream status
 
 SwarmCNS는 Cursor, Claude Code, Codex, Antigravity를 넘나들며 약 **1,500만 줄의 에이전트 코드**를 작성한 실전 경험에서 태어났으며, 이후 SwarmCNS 자체로 멀티 IDE Metaswarm을 조율하며 개발되었습니다. **Nova Spivack**이 창시하고 유지보수하며 다음 에이전트들과 함께 구축되었습니다:
 
-1. **Antigravity** — `v0.1`부터 `v2.5.1`까지 코어 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈, 형식 검증 스위트를 주도한 주 구축자 겸 Metaswarm 오케스트레이터.
+1. **Antigravity** — `v0.1`부터 `v2.5.2`까지 코어 Git 네이티브 CLI, MCP 서버, 로컬 대시보드, 선택 모듈, 형식 검증 스위트를 주도한 주 구축자 겸 Metaswarm 오케스트레이터.
 2. **Claude Code** — 크로스 IDE 공동 개발, Theory & Reasoning 모듈 기여 및 멀티 세션 테스트.
 3. **Codex** — 크로스 IDE 조율 테스트, CLI 개선 및 코드 리뷰.
 4. **Grok Build (구 Cursor)** — 크로스 IDE 조율 테스트, 워크스페이스 통합 및 UI 반복 개선.
