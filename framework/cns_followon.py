@@ -27,6 +27,7 @@ import copy
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -692,13 +693,32 @@ def _normalize_visibility(vis: Any, *, default: str = "public") -> str:
     return norm
 
 
+_LOG = logging.getLogger(__name__)
+
+FAIL_CLOSED_VISIBILITY = "local_private"
+
+
+def _clamp_visibility_fail_closed(vis: Any, *, context: str, default: str = "public") -> str:
+    """Normalize ``vis``; an unrecognized value clamps to ``local_private`` (never ``None``/``public``)."""
+    try:
+        return _normalize_visibility(vis, default=default)
+    except ValueError:
+        _LOG.warning(
+            "Unrecognized follow-on visibility %r (%s); clamping fail-closed to %r",
+            vis,
+            context,
+            FAIL_CLOSED_VISIBILITY,
+        )
+        return FAIL_CLOSED_VISIBILITY
+
+
 def _max_visibility(*values: str | None) -> str:
     best = "public"
     best_rank = 0
     for val in values:
         if not val:
             continue
-        norm = _normalize_visibility(val)
+        norm = _clamp_visibility_fail_closed(val, context="max_visibility")
         rank = _VISIBILITY_RANK.get(norm, 0)
         if rank > best_rank:
             best = norm
@@ -824,7 +844,10 @@ def _compute_monotonic_visibility(
                 if bool(st.get("private", False)):
                     vis = _max_visibility(vis, "local_private")
                 elif st.get("visibility") is not None:
-                    vis = _max_visibility(vis, _normalize_visibility(st.get("visibility")))
+                    vis = _max_visibility(
+                        vis,
+                        _clamp_visibility_fail_closed(st.get("visibility"), context=f"stream {st_id!r}"),
+                    )
                 break
 
     policy = cns_privacy.load_privacy_policy(root)
@@ -1576,10 +1599,7 @@ def harvest_followons_from_text(
             raw_vis = raw.get("visibility")
             vis_hint: str | None = None
             if raw_vis is not None:
-                try:
-                    vis_hint = _normalize_visibility(raw_vis)
-                except ValueError:
-                    vis_hint = None
+                vis_hint = _clamp_visibility_fail_closed(raw_vis, context="add_followon item")
 
             eff_vis = _compute_monotonic_visibility(
                 root,
@@ -1782,7 +1802,7 @@ def ingest_untrusted_runner_followons(
     truncated_count = max(0, len(raw_items) - eff_cap)
     bounded_items = raw_items[:eff_cap]
 
-    base_stream_vis = _normalize_visibility(stream_visibility, default="public")
+    base_stream_vis = _clamp_visibility_fail_closed(stream_visibility, context="stream_visibility")
     eff_actor = _scrub_text(created_by or source_stream or "runner", max_chars=128, single_line=True) or "runner"
 
     ingested: list[dict[str, Any]] = []
@@ -1816,10 +1836,7 @@ def ingest_untrusted_runner_followons(
         # Monotonic visibility: runner may only restrict visibility, never downgrade.
         item_vis_hint: str | None = None
         if raw.get("visibility") is not None:
-            try:
-                item_vis_hint = _normalize_visibility(raw.get("visibility"))
-            except ValueError:
-                item_vis_hint = None
+            item_vis_hint = _clamp_visibility_fail_closed(raw.get("visibility"), context="untrusted item")
         eff_vis = _max_visibility(base_stream_vis, item_vis_hint)
 
         try:

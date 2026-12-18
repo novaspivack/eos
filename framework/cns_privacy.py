@@ -25,6 +25,7 @@ import contextlib
 import hashlib
 import inspect
 import json
+import logging
 import os
 import re
 import shlex
@@ -53,6 +54,8 @@ try:
     import cns_secret_patterns
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import cns_secret_patterns
+
+_LOG = logging.getLogger(__name__)
 
 
 VALID_REPO_POSTURES: tuple[str, ...] = (
@@ -382,6 +385,19 @@ def normalize_visibility(val: Any) -> str:
     if clean in ("local_private", "private"):
         return "local_private"
     raise ValueError(f"Invalid visibility {val!r}; expected public, repo_private, tracked, local_private, or private")
+
+
+def normalize_visibility_fail_closed(val: Any, *, context: str = "") -> str:
+    """Like :func:`normalize_visibility` but clamps an unrecognized value to ``local_private`` and logs a warning."""
+    try:
+        return normalize_visibility(val)
+    except ValueError:
+        _LOG.warning(
+            "Unrecognized visibility %r%s; clamping fail-closed to 'local_private'",
+            val,
+            f" ({context})" if context else "",
+        )
+        return "local_private"
 
 
 def is_private_visibility(val: Any, *, include_repo_private: bool = False) -> bool:
@@ -968,7 +984,10 @@ def _load_all_configured_streams_uncached(root: Path) -> list[dict[str, Any]]:
                 try:
                     norm_s_vis = normalize_visibility(item["visibility"])
                 except ValueError:
-                    norm_s_vis = "local_private"
+                    norm_s_vis = normalize_visibility_fail_closed(
+                        item["visibility"], context=f"configured stream {str(item.get('id') or '<unnamed>')!r}"
+                    )
+                    item["_visibility_invalid"] = str(item["visibility"])
                 item["_normalized_visibility"] = norm_s_vis
                 if "private" not in item:
                     item["private"] = norm_s_vis == "local_private"
@@ -1310,10 +1329,9 @@ def _explain_private_policy_match(
                 if not eff_stype:
                     eff_stype = str(s.get("stream_type") or s.get("type") or s.get("kind") or "").strip()
                 if "visibility" in s and s["visibility"] is not None:
-                    try:
-                        stream_vis = normalize_visibility(s["visibility"])
-                    except ValueError:
-                        stream_vis = "local_private"
+                    stream_vis = normalize_visibility_fail_closed(
+                        s["visibility"], context=f"stream {str(eff_stream)!r} visibility"
+                    )
                 if "private" in s:
                     stream_priv_flag = bool(s.get("private"))
                 break
@@ -1327,6 +1345,10 @@ def _explain_private_policy_match(
             reasons.append(f"visibility 'repo_private' is blocked in {posture!r} posture")
         elif posture in ("public", "private_may_publish"):
             reasons.append(f"visibility 'repo_private' is blocked in {posture!r} posture")
+    elif eff_vis is not None and vis_low not in ("", "public", "tracked"):
+        # Unrecognized (or non-string) visibility never classifies as public: clamp fail-closed.
+        if normalize_visibility_fail_closed(eff_vis, context="card/stream privacy classification") == "local_private":
+            reasons.append(f"visibility {vis_low!r} is unrecognized (clamped fail-closed to local_private)")
 
     if stream_vis == "local_private" or stream_priv_flag is True:
         reasons.append(f"stream {eff_stream!r} is local_private")
@@ -2052,6 +2074,7 @@ def _stream_entry_is_private_for_pin(
             if normalize_visibility(raw_vis) in ("local_private", "repo_private"):
                 return True
         except ValueError:
+            normalize_visibility_fail_closed(raw_vis, context="pinned stream entry visibility")
             return True
     cat_patterns = [p.lower() for p in (force_private_categories or ()) if p]
     cat = str(entry.get("category") or "").strip().lower()
@@ -2656,10 +2679,7 @@ def _path_is_explicit_public_stream(rel_path: str, root: Path) -> bool:
         vis_raw = s.get("visibility")
         if vis_raw is None:
             continue
-        try:
-            if normalize_visibility(vis_raw) != "public":
-                continue
-        except ValueError:
+        if normalize_visibility_fail_closed(vis_raw, context=f"public-stream check stream {s.get('id')!r}") != "public":
             continue
         for sp in _stream_paths(s, root):
             sp_norm = sp.strip("/")
@@ -2773,10 +2793,7 @@ def classify_content_privacy(
             if isinstance(fm, dict):
                 vis_raw = fm.get("visibility")
                 if vis_raw is not None:
-                    try:
-                        if normalize_visibility(vis_raw) == "local_private":
-                            is_local_private = True
-                    except ValueError:
+                    if normalize_visibility_fail_closed(vis_raw, context="classify_content_privacy frontmatter") == "local_private":
                         is_local_private = True
                 if str(fm.get("source_visibility") or "").strip().lower() == "private_email":
                     is_local_private = True
@@ -2893,6 +2910,21 @@ def _epic_work_card_ids(ep_dir: Path, *, read_front_matter: bool) -> set[str]:
     return ids
 
 
+def _priv06_is_triage_inbox_epic(
+    ep_dir: Path,
+    root: Path,
+    configured_streams: list[dict[str, Any]],
+) -> bool:
+    """True when ``ep_dir`` is owned by the ``triage_inbox`` stream (by kind/type or the built-in ``inbox`` id)."""
+    stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
+    if not stream:
+        return False
+    for key in ("kind", "stream_type", "type"):
+        if str(stream.get(key) or "").strip().lower() == "triage_inbox":
+            return True
+    return str(stream.get("id") or "").strip().lower() == "inbox"
+
+
 def _priv06_epic_scope(
     root: Path,
     configured_streams: list[dict[str, Any]],
@@ -2931,7 +2963,12 @@ def _priv06_epic_scope(
                 private_epic_ids.add(ep_dir.name)
                 private_epic_ids.add(m.group(1))
             private_prefixes_raw.update(ep_prefixes)
-            private_card_ids.update(_epic_work_card_ids(ep_dir, read_front_matter=True))
+            ep_card_ids = _epic_work_card_ids(ep_dir, read_front_matter=True)
+            if _priv06_is_triage_inbox_epic(ep_dir, root, configured_streams):
+                # Ship-to-Notify writes opaque ``promoted_from: INB-...`` backlinks on promoted public cards;
+                # only the INB-* IDs are exempt, every other card in the stream stays an exact private ID.
+                ep_card_ids = {cid for cid in ep_card_ids if not cid.upper().startswith("INB-")}
+            private_card_ids.update(ep_card_ids)
         else:
             public_prefixes_set.update(ep_prefixes)
             public_card_ids.update(_epic_work_card_ids(ep_dir, read_front_matter=False))
@@ -3014,7 +3051,13 @@ def check_priv06_references(
             if normalize_visibility(vis_raw) == "local_private":
                 return []
         except ValueError:
-            return []
+            # A private-companion exemption must never be granted on an unrecognized tier:
+            # keep enforcing PRIV-06 and let check_privacy surface the unknown visibility.
+            _LOG.warning(
+                "Unrecognized visibility %r on card %r; PRIV-06 exemption denied (fail-closed)",
+                vis_raw,
+                rel_card or "<inline>",
+            )
     if card_p is not None:
         cur_epic = card_p.parent.parent.parent if card_p.parent.name == "work" and card_p.parent.parent.name in ("_cns", "_eos") else None
         if cur_epic is not None and (cur_epic / card_p.parent.parent.name / "EPIC.md").is_file():
@@ -3937,6 +3980,13 @@ def _check_privacy_impl(
             matches_policy = bool(reasons)
             if matches_policy or ep_is_private_stream:
                 ignore_candidates.append(rel_card)
+            raw_card_vis = meta.get("visibility")
+            card_vis_invalid: str | None = None
+            if raw_card_vis is not None:
+                try:
+                    normalize_visibility(raw_card_vis)
+                except ValueError:
+                    card_vis_invalid = str(raw_card_vis)
             card_records.append({
                 "path": cf,
                 "rel_path": rel_card,
@@ -3945,6 +3995,7 @@ def _check_privacy_impl(
                 "matches_policy": matches_policy,
                 "reasons": reasons,
                 "card_id": str(meta.get("id") or cf.stem),
+                "visibility_invalid": card_vis_invalid,
             })
 
     for meta_rel in _PRIVATE_META_FILES:
@@ -4025,6 +4076,39 @@ def _check_privacy_impl(
                     remediation="Initialize Git and ensure `.gitignore` ignores this private stream path.",
                     details={"stream_id": sid, "non_git": True},
                 )
+
+    # 2b. Unrecognized visibility strings are clamped fail-closed to local_private; surface them explicitly.
+    unknown_vis_severity = "error" if strict else "warning"
+    for s in configured_streams:
+        bad_stream_vis = s.get("_visibility_invalid")
+        if bad_stream_vis is None:
+            continue
+        sid = str(s.get("id") or "<unnamed>")
+        _add_finding(
+            code="PRIV-00",
+            severity=unknown_vis_severity,
+            path=cfg_rel,
+            reason=(
+                f"Stream {sid!r} declares unrecognized visibility {bad_stream_vis!r}; "
+                "it is clamped fail-closed to 'local_private'."
+            ),
+            remediation="Set visibility to one of: public, repo_private, tracked, local_private, private.",
+            details={"decision": "unknown_visibility", "stream_id": sid},
+        )
+    for rec in card_records:
+        if rec.get("visibility_invalid") is None or rec["in_private_stream"]:
+            continue
+        _add_finding(
+            code="PRIV-00",
+            severity=unknown_vis_severity,
+            path=rec["rel_path"],
+            reason=(
+                f"Card {rec['card_id']} declares unrecognized visibility {rec['visibility_invalid']!r}; "
+                "it is clamped fail-closed to 'local_private'."
+            ),
+            remediation="Set visibility to one of: public, repo_private, tracked, local_private, private.",
+            details={"decision": "unknown_visibility", "card_id": rec["card_id"]},
+        )
 
     # 3. Check every private-policy or private-stream card via evaluate_card_privacy_gate()
     private_cards_checked = 0
@@ -4814,6 +4898,7 @@ __all__ = [
     "load_privacy_policy",
     "move_card_to_private_stream",
     "normalize_visibility",
+    "normalize_visibility_fail_closed",
     "pin_repo_privacy_posture",
     "resolve_repo_posture",
     "revoke_privacy_exception",

@@ -71,7 +71,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
     try:
         from .cns_version import CNS_VERSION
     except ImportError:
-        CNS_VERSION = "1.9.4"
+        CNS_VERSION = "0.0.0-unknown"
 
 
 # ---------------------------------------------------------------------------

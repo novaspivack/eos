@@ -1021,6 +1021,112 @@ _CONFIG_ONLY_DISALLOWED_FILES: frozenset[str] = frozenset(
 )
 
 
+class UntrustedExecutableError(RuntimeError):
+    """Raised when no trusted absolute system executable can be resolved (fail-closed)."""
+
+
+# Directories searched (in order) for ``ssh-keygen``. Ambient ``PATH`` is never consulted.
+_TRUSTED_SSH_KEYGEN_DIRS: tuple[str, ...] = (
+    "/usr/bin",
+    "/bin",
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/opt/local/bin",
+)
+# A resolved (symlink-followed) target must live under one of these roots.
+_TRUSTED_SSH_KEYGEN_ROOTS: tuple[str, ...] = (
+    "/usr",
+    "/bin",
+    "/opt/homebrew",
+    "/opt/local",
+)
+
+
+def _path_is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def _dir_chain_is_tamper_safe(directory: Path) -> bool:
+    """True when ``directory`` is not world-writable and no ancestor is world-writable without the sticky bit."""
+    try:
+        if directory.stat().st_mode & 0o002:
+            return False
+        for anc in directory.parents:
+            mode = anc.stat().st_mode
+            if (mode & 0o002) and not (mode & 0o1000):
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def _resolve_trusted_ssh_keygen(*, repo_root: Path | None = None) -> str:
+    """Return an absolute path to a trusted ``ssh-keygen`` or raise ``UntrustedExecutableError``.
+
+    Only fixed system directories are searched; ambient ``PATH`` (including relative entries) is ignored.
+    Candidates are rejected when they sit inside ``repo_root``, when the file or its directory is
+    world-writable, or when a symlink resolves outside the trusted system roots, into ``repo_root``,
+    or into a world-writable directory.
+    """
+    repo_resolved: Path | None = None
+    if repo_root is not None:
+        try:
+            repo_resolved = Path(repo_root).expanduser().resolve()
+        except OSError:
+            repo_resolved = None
+    roots: list[Path] = []
+    for raw_root in _TRUSTED_SSH_KEYGEN_ROOTS:
+        try:
+            roots.append(Path(raw_root).resolve())
+        except OSError:
+            continue
+
+    rejected: list[str] = []
+    for raw_dir in _TRUSTED_SSH_KEYGEN_DIRS:
+        dir_path = Path(raw_dir)
+        if not dir_path.is_absolute():
+            rejected.append(f"{raw_dir} (relative)")
+            continue
+        candidate = dir_path / "ssh-keygen"
+        if not candidate.exists():
+            continue
+        try:
+            real_dir = dir_path.resolve()
+            real_target = candidate.resolve()
+            target_mode = real_target.stat().st_mode
+        except OSError:
+            rejected.append(f"{candidate} (unreadable)")
+            continue
+        if repo_resolved is not None and (
+            _path_is_within(real_dir, repo_resolved) or _path_is_within(real_target, repo_resolved)
+        ):
+            rejected.append(f"{candidate} (inside repository)")
+            continue
+        if not real_target.is_file() or not os.access(str(real_target), os.X_OK):
+            rejected.append(f"{candidate} (not an executable file)")
+            continue
+        if target_mode & 0o002:
+            rejected.append(f"{candidate} (world-writable file)")
+            continue
+        if not _dir_chain_is_tamper_safe(real_dir) or not _dir_chain_is_tamper_safe(real_target.parent):
+            rejected.append(f"{candidate} (world-writable directory)")
+            continue
+        if not any(_path_is_within(real_target, root) for root in roots):
+            rejected.append(f"{candidate} (resolves outside trusted system roots: {real_target})")
+            continue
+        return str(candidate)
+
+    detail = f" Rejected: {'; '.join(rejected)}." if rejected else ""
+    raise UntrustedExecutableError(
+        "No trusted ssh-keygen found in system directories "
+        f"({', '.join(_TRUSTED_SSH_KEYGEN_DIRS)}); refusing to use ambient PATH.{detail}"
+    )
+
+
 def _verify_eos_manifest_and_files(
     repo_root: Path,
     *,
@@ -1239,27 +1345,37 @@ def _verify_eos_manifest_and_files(
         signers_candidates.append(cns_dir / OFFICIAL_SIGNERS_FILENAME)
         signers_file = next((p for p in signers_candidates if not p.is_symlink() and p.is_file()), None)
         if check_signature and sig_path.is_file() and signers_file is not None:
-            proc = subprocess.run(
-                [
-                    "ssh-keygen",
-                    "-Y",
-                    "verify",
-                    "-f",
-                    str(signers_file),
-                    "-I",
-                    OFFICIAL_UPSTREAM_REPO,
-                    "-n",
-                    "eos-manifest",
-                    "-s",
-                    str(sig_path),
-                ],
-                input=manifest_bytes,
-                capture_output=True,
-                check=False,
-                timeout=5,
-            )
-            if proc.returncode != 0:
-                critical.append("eos/CNS_MANIFEST.json.sig failed SSH cryptographic signature verification")
+            try:
+                ssh_keygen_bin = _resolve_trusted_ssh_keygen(repo_root=repo_root)
+            except UntrustedExecutableError as exc:
+                critical.append(f"{pkg_label}/{MANIFEST_SIG_FILENAME} cannot be verified: {exc}")
+            else:
+                try:
+                    proc = subprocess.run(
+                        [
+                            ssh_keygen_bin,
+                            "-Y",
+                            "verify",
+                            "-f",
+                            str(signers_file),
+                            "-I",
+                            OFFICIAL_UPSTREAM_REPO,
+                            "-n",
+                            "eos-manifest",
+                            "-s",
+                            str(sig_path),
+                        ],
+                        input=manifest_bytes,
+                        capture_output=True,
+                        check=False,
+                        timeout=5,
+                        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                    )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    critical.append(f"{pkg_label}/{MANIFEST_SIG_FILENAME} SSH signature verification could not run: {exc}")
+                else:
+                    if proc.returncode != 0:
+                        critical.append("eos/CNS_MANIFEST.json.sig failed SSH cryptographic signature verification")
 
         return (len(critical) == 0, cns_ver)
 

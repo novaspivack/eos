@@ -5685,6 +5685,86 @@ def check_legacy_eos_doc_stragglers(errors: list[str], *, repo_root: pathlib.Pat
             )
 
 
+_CNS_VERSION_BINDING_NAMES = frozenset({"CNS_VERSION", "EOS_VERSION"})
+_HARDCODED_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+")
+_VERSION_UNKNOWN_SENTINEL = "0.0.0-unknown"
+
+
+def _version_binding_name(target: ast.AST) -> str | None:
+    if isinstance(target, ast.Name):
+        raw = target.id
+    elif isinstance(target, ast.Attribute):
+        raw = target.attr
+    else:
+        return None
+    return raw if raw.lstrip("_") in _CNS_VERSION_BINDING_NAMES else None
+
+
+def _hardcoded_semver_literals(value: ast.AST) -> list[str]:
+    found: list[str] = []
+    for sub in ast.walk(value):
+        if (
+            isinstance(sub, ast.Constant)
+            and isinstance(sub.value, str)
+            and sub.value != _VERSION_UNKNOWN_SENTINEL
+            and _HARDCODED_SEMVER_RE.match(sub.value)
+        ):
+            found.append(sub.value)
+    return found
+
+
+def check_no_hardcoded_cns_version_fallbacks(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: only ``framework/cns_version.py`` may bind a SemVer literal to a ``CNS_VERSION``-style name.
+
+    Import-failure fallbacks elsewhere in ``framework/*.py`` must use ``"0.0.0-unknown"`` so a stale
+    literal can never masquerade as the running release.
+    """
+    fw_dir = repo_root / "framework"
+    if not fw_dir.is_dir():
+        return
+    for py_file in sorted(fw_dir.glob("*.py")):
+        if py_file.name == "cns_version.py":
+            continue
+        tree = _parsed_ast(py_file, ast_cache)
+        rel = _rel(py_file, repo_root)
+        for node in ast.walk(tree):
+            bound_name: str | None = None
+            value: ast.AST | None = None
+            if isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    bound_name = _version_binding_name(tgt) or bound_name
+                value = node.value
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+                bound_name = _version_binding_name(node.target)
+                value = node.value
+            elif isinstance(node, ast.NamedExpr):
+                bound_name = _version_binding_name(node.target)
+                value = node.value
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 3
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+                and node.args[1].value.lstrip("_") in _CNS_VERSION_BINDING_NAMES
+            ):
+                bound_name = node.args[1].value
+                value = node.args[2]
+            if bound_name is None or value is None:
+                continue
+            for literal in _hardcoded_semver_literals(value):
+                errors.append(
+                    f"Hardcoded version fallback violation: {rel}:{node.lineno} binds {bound_name} to {literal!r} "
+                    f"(use {_VERSION_UNKNOWN_SENTINEL!r} or import from cns_version)"
+                )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -5735,6 +5815,7 @@ def main() -> int:
     check_v223_ambient_post_guards(errors, ast_cache=ast_cache)
     check_v230_chain_followon_ratchets(errors, ast_cache=ast_cache)
     check_v250_upstream_invariants(errors, ast_cache=ast_cache)
+    check_no_hardcoded_cns_version_fallbacks(errors, ast_cache=ast_cache)
     check_v1100_release_doc_and_formal_guards(errors)
     check_cns_brand_token_ratchet(errors)
     check_legacy_eos_doc_stragglers(errors)

@@ -53,7 +53,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
     try:
         from .cns_version import CNS_VERSION
     except ImportError:
-        CNS_VERSION = "1.9.0"
+        CNS_VERSION = "0.0.0-unknown"
 
 SCHEMA_VERSION = 1
 DEFAULT_TIMEOUT_SECONDS = 10.0
