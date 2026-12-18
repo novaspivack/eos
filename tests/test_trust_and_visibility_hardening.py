@@ -523,7 +523,8 @@ def test_resolve_ssh_keygen_rejects_symlink_into_repo(tmp_path: Path, trusted_sy
 def test_resolve_ssh_keygen_accepts_symlink_staying_inside_trusted_roots(trusted_sys: Path) -> None:
     real = _make_exe(trusted_sys / "libexec" / "ssh-keygen")
     (trusted_sys / "bin" / "ssh-keygen").symlink_to(real)
-    assert cns_trust._resolve_trusted_ssh_keygen() == str(trusted_sys / "bin" / "ssh-keygen")
+    # The validated real target is returned (not the symlink) to close the re-point TOCTOU window.
+    assert cns_trust._resolve_trusted_ssh_keygen() == str(real.resolve())
 
 
 def _signed_manifest_repo(tmp_path: Path) -> Path:

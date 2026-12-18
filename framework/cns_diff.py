@@ -40,6 +40,11 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from ._atomic import atomic_write_text
 
+try:
+    import cns_secret_patterns  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import cns_secret_patterns  # type: ignore[no-redef]
+
 MAX_DIFF_FILES: int = 25
 MAX_DIFF_LINES: int = 200
 MAX_DIFF_BYTES: int = 24 * 1024  # 24576 bytes
@@ -554,6 +559,11 @@ def redact_diff_text(text: str | None) -> tuple[str, int]:
     total += n
 
     out, n = _UNQUOTED_ENV_ASSIGN_RE.subn(rf"\1{REDACTED_SECRET_MARKER}", out)
+    total += n
+
+    # Shared canonical credential patterns (age identities, DB URLs, vendor keys) so every
+    # scrubber stays in lock-step with ``cns_secret_patterns.SECRET_PATTERNS``.
+    out, n = cns_secret_patterns.redact_secret_tokens(out, replacement=REDACTED_SECRET_MARKER)
     total += n
 
     return (out, total)

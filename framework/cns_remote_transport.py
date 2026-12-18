@@ -89,6 +89,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     except ImportError:  # pragma: no cover
         cns_autopilot_kernel = None  # type: ignore[assignment]
 
+try:
+    import cns_secret_patterns  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback (stdlib-only module)
+    from . import cns_secret_patterns  # type: ignore[no-redef]
+
 
 SCHEMA_VERSION = 1
 
@@ -590,6 +595,9 @@ def scrub_tokens(
 
     for pat, repl in _TOKEN_SCRUB_PATTERNS:
         s = pat.sub(repl, s)
+    # Shared canonical credential patterns (age identities, DB URLs, vendor keys); applied
+    # directly so coverage never depends on the optional autopilot-kernel import above.
+    s, _ = cns_secret_patterns.redact_secret_tokens(s)
     return s
 
 

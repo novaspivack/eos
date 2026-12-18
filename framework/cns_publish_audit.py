@@ -924,11 +924,100 @@ def _scan_plane1_working_tree(
     }
 
 
+def _git_stderr_excerpt(proc: subprocess.CompletedProcess[bytes], limit: int = 240) -> str:
+    raw = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+    return _safe_redact(raw[:limit]) or f"exit {proc.returncode}"
+
+
+def _detect_incomplete_clone(root: Path) -> dict[str, Any]:
+    """Detect shallow and partial (promisor/filtered) clones whose history is incomplete locally.
+
+    ``actions/checkout`` defaults to ``fetch-depth: 1``; such a clone silently hides every older
+    commit and blob from ``rev-list --all``, so a history audit must treat it as truncated.
+    """
+    shallow = False
+    try:
+        proc = _run_git(root, ["rev-parse", "--is-shallow-repository"], timeout=10)
+        if proc.returncode == 0:
+            shallow = proc.stdout.decode("utf-8", errors="replace").strip().lower() == "true"
+        else:
+            # Older Git without --is-shallow-repository: fall back to the shallow marker file.
+            git_dir_proc = _run_git(root, ["rev-parse", "--git-dir"], timeout=10)
+            if git_dir_proc.returncode == 0:
+                git_dir = Path(git_dir_proc.stdout.decode("utf-8", errors="replace").strip())
+                if not git_dir.is_absolute():
+                    git_dir = root / git_dir
+                shallow = (git_dir / "shallow").is_file()
+    except (OSError, subprocess.SubprocessError):
+        shallow = False
+
+    promisor_remotes: list[str] = []
+    partial_ext = ""
+    try:
+        ext_proc = _run_git(root, ["config", "--get", "extensions.partialclone"], timeout=10)
+        if ext_proc.returncode == 0:
+            partial_ext = ext_proc.stdout.decode("utf-8", errors="replace").strip()
+        prom_proc = _run_git(
+            root,
+            ["config", "--get-regexp", r"^remote\..*\.(promisor|partialclonefilter)$"],
+            timeout=10,
+        )
+        if prom_proc.returncode == 0:
+            for line in prom_proc.stdout.decode("utf-8", errors="replace").splitlines():
+                key, _, value = line.strip().partition(" ")
+                if not key:
+                    continue
+                if key.lower().endswith(".promisor") and value.strip().lower() not in ("true", "yes", "on", "1"):
+                    continue
+                remote_name = key[len("remote.") :].rsplit(".", 1)[0]
+                if remote_name and remote_name not in promisor_remotes:
+                    promisor_remotes.append(remote_name)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    return {
+        "shallow": shallow,
+        "partial_clone": bool(partial_ext or promisor_remotes),
+        "partial_clone_remote": partial_ext,
+        "promisor_remotes": promisor_remotes,
+    }
+
+
 def _collect_unique_git_blobs(root: Path) -> list[tuple[str, list[str], int]]:
-    """Return sorted ``[(sha, paths, size), ...]`` across all branches and tags."""
-    rev_proc = _run_git(root, ["rev-list", "--all", "--objects"], timeout=60)
+    """Return sorted ``[(sha, paths, size), ...]`` across all branches and tags.
+
+    Compatibility wrapper; audits must use ``_collect_unique_git_blobs_with_status`` so a failed
+    enumeration is reported instead of looking like an empty (clean) history.
+    """
+    blobs, _status = _collect_unique_git_blobs_with_status(root)
+    return blobs
+
+
+def _collect_unique_git_blobs_with_status(
+    root: Path,
+    *,
+    partial_clone: bool = False,
+) -> tuple[list[tuple[str, list[str], int]], dict[str, Any]]:
+    """Return ``(blobs, status)`` where ``status`` records enumeration failures.
+
+    ``status`` keys: ``revlist_failed`` (bool), ``revlist_error`` (redacted stderr excerpt),
+    ``batch_check_failed_shas`` (objects whose ``cat-file --batch-check`` chunk failed).
+    """
+    status: dict[str, Any] = {"revlist_failed": False, "revlist_error": "", "batch_check_failed_shas": 0}
+    rev_args = ["rev-list", "--all", "--objects"]
+    if partial_clone:
+        # Never lazily fetch filtered-out objects from the promisor remote (audit is offline).
+        rev_args.append("--missing=allow-promisor")
+    try:
+        rev_proc = _run_git(root, rev_args, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        status["revlist_failed"] = True
+        status["revlist_error"] = _safe_redact(f"{type(exc).__name__}: {exc}")[:240]
+        return [], status
     if rev_proc.returncode != 0:
-        return []
+        status["revlist_failed"] = True
+        status["revlist_error"] = _git_stderr_excerpt(rev_proc)
+        return [], status
     sha_to_paths: dict[str, list[str]] = {}
     for raw_line in rev_proc.stdout.splitlines():
         line = raw_line.decode("utf-8", errors="replace")
@@ -944,7 +1033,7 @@ def _collect_unique_git_blobs(root: Path) -> list[tuple[str, list[str], int]]:
             bucket.append(rep_path)
 
     if not sha_to_paths:
-        return []
+        return [], status
 
     ordered_shas = list(sha_to_paths.keys())
     blobs: list[tuple[str, list[str], int]] = []
@@ -952,11 +1041,20 @@ def _collect_unique_git_blobs(root: Path) -> list[tuple[str, list[str], int]]:
     for i in range(0, len(ordered_shas), chunk_size):
         chunk = ordered_shas[i : i + chunk_size]
         payload = ("\n".join(chunk) + "\n").encode("utf-8")
-        chk_proc = _run_git(root, ["cat-file", "--batch-check"], input_bytes=payload, timeout=60)
+        try:
+            chk_proc = _run_git(root, ["cat-file", "--batch-check"], input_bytes=payload, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            status["batch_check_failed_shas"] += len(chunk)
+            continue
         if chk_proc.returncode != 0:
+            status["batch_check_failed_shas"] += len(chunk)
             continue
         for raw_out in chk_proc.stdout.splitlines():
             parts = raw_out.decode("utf-8", errors="replace").strip().split(" ")
+            if len(parts) == 2 and parts[1] == "missing":
+                # Listed by rev-list but absent from the object store: history is incomplete.
+                status["batch_check_failed_shas"] += 1
+                continue
             if len(parts) < 3:
                 continue
             sha, obj_type, size_str = parts[0], parts[1], parts[2]
@@ -970,7 +1068,7 @@ def _collect_unique_git_blobs(root: Path) -> list[tuple[str, list[str], int]]:
             blobs.append((sha, paths, size))
 
     blobs.sort(key=lambda item: (item[1][0] if item[1] else "", item[0]))
-    return blobs
+    return blobs, status
 
 
 def _scan_plane2_git_history(
@@ -1007,7 +1105,10 @@ def _scan_plane2_git_history(
         }
         return {"is_git_repo": is_git, "historical_findings_count": 0}, stats
 
-    all_blobs = _collect_unique_git_blobs(root)
+    clone_state = _detect_incomplete_clone(root)
+    all_blobs, enum_status = _collect_unique_git_blobs_with_status(
+        root, partial_clone=bool(clone_state["partial_clone"])
+    )
     total_unique = len(all_blobs)
     blobs_to_inspect = all_blobs[:eff_max_blobs]
     beyond_limit = max(0, total_unique - len(blobs_to_inspect))
@@ -1214,10 +1315,78 @@ def _scan_plane2_git_history(
                             )
 
     unscanned_blobs = beyond_limit + skipped_oversize_blobs + failed_chunk_blobs
-    # Strict audits fail closed on any unscanned history unless explicitly overridden.
-    truncation_overridden = bool(allow_truncated_history and unscanned_blobs > 0)
+    is_shallow = bool(clone_state.get("shallow"))
+    is_partial = bool(clone_state.get("partial_clone"))
+    revlist_failed = bool(enum_status.get("revlist_failed"))
+    batch_check_failed = int(enum_status.get("batch_check_failed_shas") or 0)
+    history_incomplete = is_shallow or is_partial or revlist_failed or batch_check_failed > 0
+    # Strict audits fail closed on any unscanned or locally-incomplete history unless overridden.
+    truncation_overridden = bool(allow_truncated_history and (unscanned_blobs > 0 or history_incomplete))
     truncation_severity = "P1" if (strict and not allow_truncated_history) else "P2"
-    if truncation_overridden:
+    override_suffix = (
+        " WARNING: incomplete history explicitly accepted via --allow-truncated-history."
+        if allow_truncated_history
+        else ""
+    )
+    if allow_truncated_history and history_incomplete:
+        _LOG.warning(
+            "audit-public --allow-truncated-history: Git history is incomplete locally "
+            "(shallow=%s, partial_clone=%s, rev-list failed=%s, batch-check failed objects=%d); "
+            "historical secrets may be missed.",
+            is_shallow,
+            is_partial,
+            revlist_failed,
+            batch_check_failed,
+        )
+    if is_shallow:
+        collector.add(
+            truncation_severity,
+            "plane2_git_history",
+            "SHALLOW_CLONE_HISTORY",
+            "<git-history>",
+            "Repository is a shallow clone; commits and blobs older than the shallow boundary were not scanned."
+            + override_suffix,
+            "Run `git fetch --unshallow` (in CI: `actions/checkout` with `fetch-depth: 0`) and re-run "
+            "`cns audit-public`, or pass `--allow-truncated-history` to accept incomplete coverage explicitly.",
+            details={"shallow": True},
+        )
+    if is_partial:
+        collector.add(
+            truncation_severity,
+            "plane2_git_history",
+            "PARTIAL_CLONE_HISTORY",
+            "<git-history>",
+            "Repository is a partial (filtered/promisor) clone; filtered-out historical objects are not present "
+            "locally and were not scanned." + override_suffix,
+            "Re-run on a full clone (`git clone --no-filter` or `git fetch --refetch`), or pass "
+            "`--allow-truncated-history` to accept incomplete coverage explicitly.",
+            details={
+                "partial_clone_remote": clone_state.get("partial_clone_remote") or "",
+                "promisor_remotes": list(clone_state.get("promisor_remotes") or [])[:10],
+            },
+        )
+    if revlist_failed or batch_check_failed > 0:
+        err = str(enum_status.get("revlist_error") or "")
+        summary = (
+            f"`git rev-list --all --objects` failed ({err}); no historical blobs could be enumerated."
+            if revlist_failed
+            else f"`git cat-file --batch-check` could not resolve {batch_check_failed} historical object(s)."
+        )
+        collector.add(
+            truncation_severity,
+            "plane2_git_history",
+            "HISTORY_ENUMERATION_FAILED",
+            "<git-history>",
+            summary + override_suffix,
+            "Verify Git object integrity (`git fsck --full`) and re-run `cns audit-public`, or publish via "
+            "clean orphan Path A.",
+            details={
+                "revlist_failed": revlist_failed,
+                "revlist_error": err,
+                "batch_check_failed_objects": batch_check_failed,
+            },
+        )
+    if truncation_overridden and unscanned_blobs > 0:
         _LOG.warning(
             "audit-public --allow-truncated-history: %d historical blob(s) were NOT content-scanned "
             "(%d beyond max_blobs, %d over max_bytes, %d failed cat-file); history coverage is incomplete.",
@@ -1275,6 +1444,9 @@ def _scan_plane2_git_history(
         "is_git_repo": True,
         "beyond_max_blobs": beyond_limit,
         "truncation_overridden": truncation_overridden,
+        "shallow_clone": is_shallow,
+        "partial_clone": is_partial,
+        "history_enumeration_failed": bool(revlist_failed or batch_check_failed > 0),
     }, stats
 
 
@@ -1286,7 +1458,15 @@ def _scan_plane3_git_metadata(
     configured_streams: list[dict[str, Any]],
     collector: _FindingCollector,
     max_commits: int = DEFAULT_MAX_COMMITS,
+    strict: bool = False,
+    allow_truncated_history: bool = False,
 ) -> dict[str, Any]:
+    truncation_severity = "P1" if (strict and not allow_truncated_history) else "P2"
+    override_suffix = (
+        " WARNING: truncated commit-log coverage explicitly accepted via --allow-truncated-history."
+        if allow_truncated_history
+        else ""
+    )
     allowed_emails = (
         frozenset(
             str(e).strip().lower() for e in (policy.get("allowed_public_emails") or []) if str(e).strip()
@@ -1329,6 +1509,17 @@ def _scan_plane3_git_metadata(
         ],
         timeout=60,
     )
+    log_failed = log_proc.returncode != 0
+    if log_failed:
+        collector.add(
+            truncation_severity,
+            "plane3_git_metadata",
+            "GIT_LOG_FAILED",
+            "<git-log>",
+            f"`git log --all` failed ({_git_stderr_excerpt(log_proc)}); commit messages and author emails were not scanned."
+            + override_suffix,
+            "Verify Git object integrity (`git fsck --full`) and re-run `cns audit-public`, or publish via clean orphan Path A.",
+        )
     raw_records = [r for r in log_proc.stdout.decode("utf-8", errors="replace").split("\x1e") if r.strip()]
     commits_truncated = len(raw_records) > max_commits
     records = raw_records[:max_commits]
@@ -1399,13 +1590,20 @@ def _scan_plane3_git_metadata(
                 )
 
     if commits_truncated:
+        if allow_truncated_history:
+            _LOG.warning(
+                "audit-public --allow-truncated-history: commit-message scan stopped at max_commits=%d.",
+                max_commits,
+            )
         collector.add(
-            "P2",
+            truncation_severity,
             "plane3_git_metadata",
             "COMMIT_LOG_TRUNCATED",
             "<git-log>",
-            f"Commit message scan stopped at max_commits={max_commits}; older commit messages were not scanned.",
-            "Publish via clean orphan Path A or run an unfiltered git log audit manually.",
+            f"Commit message scan stopped at max_commits={max_commits}; older commit messages were not scanned."
+            + override_suffix,
+            "Publish via clean orphan Path A or run an unfiltered git log audit manually, or pass "
+            "`--allow-truncated-history` to accept incomplete coverage explicitly.",
         )
 
     author_emails_list = sorted(email_index.values(), key=lambda x: x["email"].lower())
@@ -1518,6 +1716,8 @@ def _scan_plane3_git_metadata(
         "is_git_repo": True,
         "commits_scanned": len(records),
         "commits_truncated": commits_truncated,
+        "git_log_failed": log_failed,
+        "truncation_overridden": bool(allow_truncated_history and (commits_truncated or log_failed)),
         "author_emails": author_emails_list,
         "signoff_emails_count": len(signoff_emails),
         "branches_checked": len(branches),
@@ -1527,6 +1727,15 @@ def _scan_plane3_git_metadata(
 
 
 def _scan_plane4_cross_boundary(
+    root: Path,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Plane 4 under one ``repo_scan_scope`` so PRIV-06 epic scope is derived once, not per file."""
+    with cns_privacy.repo_scan_scope():
+        return _scan_plane4_cross_boundary_impl(root, **kwargs)
+
+
+def _scan_plane4_cross_boundary_impl(
     root: Path,
     *,
     is_git: bool,
@@ -1780,10 +1989,24 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
             f"unique blobs (`skipped_binary={stats['skipped_binary_blobs']}`, "
             f"`skipped_oversize={stats['skipped_oversize_blobs']}`, `unscanned={stats['unscanned_blobs']}`)"
         ),
-        "",
-        "> **Security Notice:** This report contains redacted previews only (`0o600`). EOS never executes destructive Git history rewrites automatically.",
+        f"- **Mode:** `strict={bool(report.get('strict'))}` · `allow_truncated_history={bool(report.get('allow_truncated_history'))}`",
         "",
     ]
+    if report.get("allow_truncated_history"):
+        lines.append(
+            "> **WARNING — `--allow-truncated-history` override in effect:** history truncation "
+            "(unscanned blobs, shallow/partial clone, failed enumeration, or a capped commit log) is downgraded "
+            "from a `P1` blocker to a `P2` sign-off. History coverage may be incomplete; historical secrets can be missed."
+        )
+        for warn in report.get("warnings") or []:
+            lines.append(f"> - {warn}")
+        lines.append("")
+    lines.extend(
+        [
+            "> **Security Notice:** This report contains redacted previews only (`0o600`). SwarmCNS never executes destructive Git history rewrites automatically.",
+            "",
+        ]
+    )
 
     sec_meta = (
         ("P0", "P0 — Hard Blockers (Rotate Exposed Secrets & Remove Local-Private Data Immediately)"),
@@ -1916,6 +2139,45 @@ def _write_audit_report(
     return written
 
 
+def _truncation_override_warnings(
+    plane2: dict[str, Any],
+    plane3: dict[str, Any],
+    history_stats: dict[str, Any],
+) -> list[str]:
+    """Loud warnings for every incomplete-coverage condition accepted via ``--allow-truncated-history``."""
+    warnings: list[str] = []
+    if plane2.get("truncation_overridden"):
+        unscanned = int(history_stats.get("unscanned_blobs", 0) or 0)
+        if unscanned > 0:
+            warnings.append(
+                "WARNING: --allow-truncated-history in effect; "
+                f"{unscanned} historical blob(s) were not content-scanned."
+            )
+        if plane2.get("shallow_clone"):
+            warnings.append(
+                "WARNING: --allow-truncated-history in effect; shallow clone — history before the shallow "
+                "boundary was not scanned."
+            )
+        if plane2.get("partial_clone"):
+            warnings.append(
+                "WARNING: --allow-truncated-history in effect; partial clone — filtered-out objects were not scanned."
+            )
+        if plane2.get("history_enumeration_failed"):
+            warnings.append(
+                "WARNING: --allow-truncated-history in effect; Git history enumeration failed for some objects."
+            )
+    if plane3.get("truncation_overridden"):
+        if plane3.get("git_log_failed"):
+            warnings.append(
+                "WARNING: --allow-truncated-history in effect; `git log` failed — commit messages were not scanned."
+            )
+        if plane3.get("commits_truncated"):
+            warnings.append(
+                "WARNING: --allow-truncated-history in effect; commit-message scan stopped at max_commits."
+            )
+    return warnings
+
+
 def run_publish_audit(
     repo_root: Path | str,
     *,
@@ -1931,9 +2193,11 @@ def run_publish_audit(
 ) -> dict[str, Any]:
     """Run an offline, read-only 5-plane pre-publication audit on ``repo_root``.
 
-    With ``strict=True`` any Plane-2 history truncation (blobs beyond ``max_blobs``, blobs over
-    ``max_bytes``, or failed ``git cat-file --batch`` chunks) is a ``P1`` blocker. Passing
-    ``allow_truncated_history=True`` keeps it a ``P2`` warning and logs a loud warning instead.
+    With ``strict=True`` any history truncation is a ``P1`` blocker: Plane-2 blobs beyond
+    ``max_blobs`` or over ``max_bytes``, failed ``git cat-file`` chunks, a failed
+    ``rev-list --all --objects``, a shallow or partial clone, and Plane-3 ``COMMIT_LOG_TRUNCATED``
+    or a failed ``git log``. Passing ``allow_truncated_history=True`` keeps these ``P2`` warnings,
+    logs a loud warning, and banners the override in the report header instead.
     """
     root = Path(repo_root).expanduser().resolve()
     exc_path = Path(exceptions_path).expanduser().resolve() if exceptions_path is not None else None
@@ -1994,6 +2258,8 @@ def run_publish_audit(
         policy=policy,
         configured_streams=configured_streams,
         collector=collector,
+        strict=strict,
+        allow_truncated_history=allow_truncated_history,
     )
     plane4 = _scan_plane4_cross_boundary(
         root,
@@ -2054,14 +2320,7 @@ def run_publish_audit(
         "report_path": None,
         "strict": bool(strict),
         "allow_truncated_history": bool(allow_truncated_history),
-        "warnings": (
-            [
-                "WARNING: --allow-truncated-history in effect; "
-                f"{history_stats.get('unscanned_blobs', 0)} historical blob(s) were not content-scanned."
-            ]
-            if plane2.get("truncation_overridden")
-            else []
-        ),
+        "warnings": _truncation_override_warnings(plane2, plane3, history_stats),
     }
 
     if write_report:
@@ -2095,6 +2354,10 @@ def format_publish_audit_report(report: dict[str, Any]) -> str:
             f"| unscanned={stats.get('unscanned_blobs', 0)}"
         ),
     ]
+    if report.get("allow_truncated_history"):
+        lines.append(
+            "Override:   --allow-truncated-history in effect (history truncation downgraded from P1 to P2)"
+        )
     for warn in report.get("warnings") or []:
         lines.append(str(warn))
     if report.get("report_path"):

@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import itertools
 import json
+from datetime import datetime, timedelta, timezone
 import subprocess
 import sys
 from pathlib import Path
@@ -939,11 +940,14 @@ def test_weekly_digest_and_merged_pr_lessons_priv06_exclusion(
         + "\n## Prior Attempt Summary (Do Not Repeat)\n\n- Always validate symlink escape before hashing.\n",
         encoding="utf-8",
     )
-    # Add recent decision in public epic
+    # Add recent decision in public epic (dated relative to now so it always falls inside --days 7)
+    recent = datetime.now(timezone.utc) - timedelta(days=1)
+    dec_day, dec_stamp = recent.strftime("%Y%m%d"), recent.strftime("%Y-%m-%d 08:00")
+    pub_dec_id = f"D-{dec_day}-01"
     dec_path = ep_dir / "_cns" / "DECISIONS.md"
     dec_path.write_text(
         dec_path.read_text(encoding="utf-8")
-        + "\n## D-20261211-01 — Adopt zero-cost digest\n\n- **date/time (ET):** 2026-12-11 08:00\n",
+        + f"\n## {pub_dec_id} — Adopt zero-cost digest\n\n- **date/time (ET):** {dec_stamp}\n",
         encoding="utf-8",
     )
 
@@ -957,7 +961,7 @@ def test_weekly_digest_and_merged_pr_lessons_priv06_exclusion(
     priv_ep = epic_mod.load_epic(priv_dir)
     epic_mod.new_card(priv_ep, "S1-99", "Confidential merger deal", "S1", status="done", visibility="local_private")
     (priv_dir / "_cns" / "DECISIONS.md").write_text(
-        "## D-20261211-99 — Secret private decision\n\n- **date/time (ET):** 2026-12-11 08:00\n",
+        f"## D-{dec_day}-99 — Secret private decision\n\n- **date/time (ET):** {dec_stamp}\n",
         encoding="utf-8",
     )
 
@@ -993,7 +997,7 @@ def test_weekly_digest_and_merged_pr_lessons_priv06_exclusion(
     assert any(c["card_uid"] == "EPIC_001_TST/S1-01" for c in dg["completed_cards"])
     assert not any("EPIC_999_PRV" in c["card_uid"] for c in dg["completed_cards"])
     assert not any("Secret private" in d["title"] for d in dg["recent_decisions"])
-    assert any(d["id"] == "D-20261211-01" for d in dg["recent_decisions"])
+    assert any(d["id"] == pub_dec_id for d in dg["recent_decisions"])
     assert dg["finops"]["cost_usd"] == 0.25
     assert dg["finops"]["excluded_private_events"] == 1
     assert "/Users/alice" not in dg["markdown"]

@@ -2124,13 +2124,17 @@ def _is_watch_private(
         return False
     if bool(watch.get("private")):
         return True
-    vis = str(watch.get("visibility") or "public").strip().lower()
+    vis_raw = watch.get("visibility")
+    vis = str(vis_raw or "public").strip().lower()
     if vis in ("private", "repo_private", "local_private"):
         return True
     try:
         cns_privacy = _import_sibling("cns_privacy")
-        if cns_privacy.is_private_visibility(vis, include_repo_private=True):
-            return True
+        if vis_raw is not None and str(vis_raw).strip():
+            # Unknown tiers (e.g. ``secret``) clamp to local_private: never shown in exclude_private views.
+            norm = cns_privacy.normalize_visibility_fail_closed(vis_raw, context="upstream watch")
+            if norm in ("local_private", "repo_private"):
+                return True
         pol = dict(policy) if policy is not None else cns_privacy.load_privacy_policy(root)
         for rel_p in watch.get("owned_adapters") or ():
             s = str(rel_p or "").strip().replace("\\", "/").rstrip("*")
@@ -2141,7 +2145,7 @@ def _is_watch_private(
                 if cns_privacy._is_under_private_storage(cand, root, pol):
                     return True
     except (ImportError, OSError, ValueError):
-        return False
+        return True  # fail closed: a watch whose privacy cannot be established is treated as private
     return False
 
 

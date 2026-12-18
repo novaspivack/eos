@@ -10,9 +10,10 @@ Complete command-line and MCP profile reference for **SwarmCNS™ (`CNS`)** (`cn
 4. [Metaswarm Board, Chains, Follow-Ons, Reservations, Pause / Resume & Crash Recovery](#metaswarm-board-chains-follow-ons-reservations-pause--resume--crash-recovery)
 5. [Ambient Cross-Chat Discovery & Governed OpenAPI 3.x Bridge](#ambient-cross-chat-discovery--governed-openapi-3x-bridge)
 6. [Health Checks, Validation, Rule Linting & Upgrades](#health-checks-validation-rule-linting--upgrades)
-7. [Zero-Trust Security, Device Budgets, Sandbox & Team Governance](#zero-trust-security-device-budgets-sandbox--team-governance)
-8. [Native MCP Server, Master Orchestrator & Optional Modules](#native-mcp-server-master-orchestrator--optional-modules)
-9. [Least-Privilege MCP Profiles & Tool Tiers](#least-privilege-mcp-profiles--tool-tiers)
+7. [Privacy Hooks, Git Blob Scans & Public Audits](#privacy-hooks-git-blob-scans--public-audits)
+8. [Zero-Trust Security, Device Budgets, Sandbox & Team Governance](#zero-trust-security-device-budgets-sandbox--team-governance)
+9. [Native MCP Server, Master Orchestrator & Optional Modules](#native-mcp-server-master-orchestrator--optional-modules)
+10. [Least-Privilege MCP Profiles & Tool Tiers](#least-privilege-mcp-profiles--tool-tiers)
 
 ---
 
@@ -298,6 +299,48 @@ python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
 python3 /path/to/swarmcns/scripts/install_global.py --upgrade
 ```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Privacy Hooks, Git Blob Scans & Public Audits
+
+The privacy hooks stop private cards, private-stream files, and secrets from reaching Git. The pre-commit hook scans what is actually staged, not just your working copy. The pre-push hook scans every commit you are about to push, so a leak removed by a later commit is still caught.
+
+```sh
+# Install (or refresh) the pre-commit and pre-push privacy hooks
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
+
+# What the pre-commit hook runs: worktree checks plus the staged Git index blobs
+python3 cns/epic.py check-privacy --strict --staged-blobs
+
+# Replace private IDs and paths in findings with private-ref:<sha8> tokens (automatic when CI=true)
+python3 cns/epic.py check-privacy --strict --redact-findings
+
+# Offline public-flip audit; fails on shallow, partial, or truncated history scans
+python3 cns/epic.py audit-public --strict --json
+
+# Accept a truncated history scan on purpose (stays P2, prints a loud override banner)
+python3 cns/epic.py audit-public --strict --allow-truncated-history
+```
+
+| Flag | Command | What it does |
+|---|---|---|
+| `--staged-blobs` | `check-privacy` | Scans the blobs in the Git index, so partial staging or a cleaned worktree cannot hide a leak. |
+| `--pushed-refs-stdin` | `check-privacy` | Reads pre-push ref lines from stdin and scans every new blob **and every introduced path** in each pushed range. |
+| `--pushed-fallback-head` | `check-privacy` | With `--pushed-refs-stdin`: if stdin is empty (an earlier hook line consumed it), scans `HEAD` minus the remote's branches instead of skipping. |
+| `--remote <name>` | `check-privacy` | Target remote; already-public content on that remote's branches is never re-scanned. |
+| `--redact-findings` | `check-privacy` | Pseudonymous `private-ref:<sha8>` tokens instead of raw private IDs or paths. On by default when `CI=true`. |
+| `--allow-truncated-history` | `audit-public` | Downgrades a shallow/partial clone, failed history walk, or truncated scan from a `--strict` P1 blocker to P2. |
+
+**Guarantees and limits:**
+
+- **Hooks share stdin:** the pre-push hook saves the ref list to a temp file and restores it, so later lines such as `git lfs pre-push` still work.
+- **Older CLIs degrade loudly:** if a vendored CLI predates the blob-scan flags, the hook runs the basic check and prints a warning instead of failing with a usage error.
+- **Structured files:** JSONC comments, trailing commas, custom YAML tags (`!Ref`, `!!python/name:`), and empty files parse cleanly. Helm templates get a non-blocking note. Any file that still cannot be parsed fails closed under `--strict`, and always fails if it lexically contains private-department or private-email markers.
+- **Tokens are pseudonymous, not secret:** `private-ref:<sha8>` is a stable unkeyed hash, so short guessable IDs can be recovered by brute force.
+- **Audit full history in CI:** `audit-public --strict` reports `SHALLOW_CLONE_HISTORY`, `PARTIAL_CLONE_HISTORY`, `HISTORY_ENUMERATION_FAILED`, `GIT_LOG_FAILED`, `COMMIT_LOG_TRUNCATED`, or `UNSCANNED_HISTORY_BLOBS` as P1 when it could not read every commit. Check out full history first (for example `fetch-depth: 0` in `actions/checkout`).
 
 [↑ Back to Top](#table-of-contents)
 

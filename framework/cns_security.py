@@ -1889,18 +1889,20 @@ def format_repo_map_brief_block(
         from . import cns_privacy  # type: ignore[no-redef]
 
     safe_lines: list[str] = []
-    for line in cleaned.split("\n"):
-        if scan_suspicious_content(line):
-            safe_lines.append("[REDACTED: suspicious content omitted]")
-            continue
-        if line.strip() and cns_privacy.check_priv06_references(rr_resolved, body=line):
-            safe_lines.append("[REDACTED: private reference omitted]")
-            continue
-        safe_lines.append(line)
+    # One scan scope memoizes the repo-wide PRIV-06 epic scope across every per-line check.
+    with cns_privacy.repo_scan_scope():
+        for line in cleaned.split("\n"):
+            if scan_suspicious_content(line):
+                safe_lines.append("[REDACTED: suspicious content omitted]")
+                continue
+            if line.strip() and cns_privacy.check_priv06_references(rr_resolved, body=line):
+                safe_lines.append("[REDACTED: private reference omitted]")
+                continue
+            safe_lines.append(line)
 
-    whole_safe = "\n".join(safe_lines)
-    if whole_safe.strip() and cns_privacy.check_priv06_references(rr_resolved, body=whole_safe):
-        safe_lines = ["[REDACTED: private reference omitted]"]
+        whole_safe = "\n".join(safe_lines)
+        if whole_safe.strip() and cns_privacy.check_priv06_references(rr_resolved, body=whole_safe):
+            safe_lines = ["[REDACTED: private reference omitted]"]
 
     eff_max_lines = max(1, int(max_lines))
     eff_max_chars = max(0, int(max_chars))

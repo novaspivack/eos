@@ -410,6 +410,8 @@ def test_seam4_owner_inbox_body_omitted_and_private_cards_excluded_from_tracked_
 
 
 def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # Raw private IDs are asserted below: pin local (non-CI) mode so CI=true redaction does not apply.
+    monkeypatch.delenv("CI", raising=False)
     repo, pub_epic, priv_epic = _init_repo_with_private_stream(tmp_path)
     ep = epic_mod.load_epic(pub_epic)
     epic_mod.new_card(

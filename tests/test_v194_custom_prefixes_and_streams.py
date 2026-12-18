@@ -320,7 +320,9 @@ def test_4_layer_stream_settings_and_save_routing(tmp_path: Path) -> None:
     assert any(f["category"] == "private_stream_settings_in_tracked_config" for f in leaks)
 
 
-def test_privacy_pin_backward_compat_and_stream_settings_tamper_and_priv06(tmp_path: Path) -> None:
+def test_privacy_pin_backward_compat_and_stream_settings_tamper_and_priv06(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Raw private IDs are asserted below: pin local (non-CI) mode so CI=true redaction does not apply.
+    monkeypatch.delenv("CI", raising=False)
     repo = _init_repo(tmp_path, "pin_repo", posture="public")
     cfg_p = repo / "cns" / "cns_repo_config.yaml"
 

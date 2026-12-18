@@ -5695,9 +5695,81 @@ def _version_binding_name(target: ast.AST) -> str | None:
         raw = target.id
     elif isinstance(target, ast.Attribute):
         raw = target.attr
+    elif (
+        isinstance(target, ast.Subscript)
+        and isinstance(target.slice, ast.Constant)
+        and isinstance(target.slice.value, str)
+    ):
+        # ``globals()["CNS_VERSION"] = ...`` / ``os.environ["CNS_VERSION"] = ...``
+        raw = target.slice.value
     else:
         return None
     return raw if raw.lstrip("_") in _CNS_VERSION_BINDING_NAMES else None
+
+
+def _is_version_name_constant(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.lstrip("_") in _CNS_VERSION_BINDING_NAMES
+    )
+
+
+def _version_assignment_pairs(target: ast.AST, value: ast.AST) -> list[tuple[str, ast.AST]]:
+    """Pair each CNS_VERSION-style target with the value it receives, including tuple unpacking."""
+    if isinstance(target, (ast.Tuple, ast.List)):
+        pairs: list[tuple[str, ast.AST]] = []
+        if isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(target.elts):
+            for sub_t, sub_v in zip(target.elts, value.elts):
+                pairs.extend(_version_assignment_pairs(sub_t, sub_v))
+            return pairs
+        for sub_t in target.elts:
+            inner = sub_t.value if isinstance(sub_t, ast.Starred) else sub_t
+            name = _version_binding_name(inner)
+            if name is not None:
+                # Unpacking from an opaque value (call, name, nested starred): scan it whole.
+                pairs.append((name, value))
+        return pairs
+    name = _version_binding_name(target)
+    return [(name, value)] if name is not None else []
+
+
+_VERSION_DEFAULT_GETTERS = frozenset({"get", "getenv", "setdefault", "pop"})
+
+
+def _version_call_default(node: ast.Call) -> tuple[str, ast.AST] | None:
+    """Return ``(name, default)`` for ``getattr(x, "CNS_VERSION", d)`` / ``os.environ.get("CNS_VERSION", d)``."""
+    func_name = (
+        node.func.id
+        if isinstance(node.func, ast.Name)
+        else node.func.attr
+        if isinstance(node.func, ast.Attribute)
+        else ""
+    )
+    if func_name == "getattr" and len(node.args) >= 3 and _is_version_name_constant(node.args[1]):
+        return str(node.args[1].value), node.args[2]  # type: ignore[attr-defined]
+    if func_name in _VERSION_DEFAULT_GETTERS and node.args and _is_version_name_constant(node.args[0]):
+        default: ast.AST | None = node.args[1] if len(node.args) >= 2 else None
+        if default is None:
+            for kw in node.keywords:
+                if kw.arg in ("default", "value"):
+                    default = kw.value
+        if default is not None:
+            return str(node.args[0].value), default  # type: ignore[attr-defined]
+    return None
+
+
+def _version_function_defaults(args: ast.arguments) -> list[tuple[str, ast.AST]]:
+    """Pair ``def f(CNS_VERSION="x.y.z")``-style parameters with their default values."""
+    pairs: list[tuple[str, ast.AST]] = []
+    positional = [*args.posonlyargs, *args.args]
+    for arg, default in zip(positional[len(positional) - len(args.defaults) :], args.defaults):
+        if arg.arg.lstrip("_") in _CNS_VERSION_BINDING_NAMES:
+            pairs.append((arg.arg, default))
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        if default is not None and arg.arg.lstrip("_") in _CNS_VERSION_BINDING_NAMES:
+            pairs.append((arg.arg, default))
+    return pairs
 
 
 def _hardcoded_semver_literals(value: ast.AST) -> list[str]:
@@ -5713,6 +5785,18 @@ def _hardcoded_semver_literals(value: ast.AST) -> list[str]:
     return found
 
 
+def _version_ratchet_files(repo_root: pathlib.Path) -> list[pathlib.Path]:
+    """Python sources the CNS_VERSION fallback ratchet covers (framework, its plugins, shipped modules)."""
+    files: list[pathlib.Path] = []
+    fw_dir = repo_root / "framework"
+    if fw_dir.is_dir():
+        files.extend(p for p in sorted(fw_dir.glob("*.py")) if p.name != "cns_version.py")
+    for sub in (fw_dir / "epic_plugins", repo_root / "epic_plugins", repo_root / "modules"):
+        if sub.is_dir():
+            files.extend(p for p in sorted(sub.rglob("*.py")) if "__pycache__" not in p.parts)
+    return files
+
+
 def check_no_hardcoded_cns_version_fallbacks(
     errors: list[str],
     *,
@@ -5721,48 +5805,41 @@ def check_no_hardcoded_cns_version_fallbacks(
 ) -> None:
     """Ratchet: only ``framework/cns_version.py`` may bind a SemVer literal to a ``CNS_VERSION``-style name.
 
-    Import-failure fallbacks elsewhere in ``framework/*.py`` must use ``"0.0.0-unknown"`` so a stale
-    literal can never masquerade as the running release.
+    Import-failure fallbacks elsewhere (``framework/*.py``, ``framework/epic_plugins/``, ``modules/``)
+    must use ``"0.0.0-unknown"`` so a stale literal can never masquerade as the running release.
+    Covered binding forms: plain/annotated/augmented/walrus assignment, tuple unpacking,
+    ``globals()["CNS_VERSION"] = ...``, ``getattr(m, "CNS_VERSION", d)``,
+    ``os.environ.get("CNS_VERSION", d)`` / ``os.getenv`` / ``setdefault`` / ``pop``, and
+    ``CNS_VERSION="x.y.z"`` function-parameter defaults.
     """
-    fw_dir = repo_root / "framework"
-    if not fw_dir.is_dir():
-        return
-    for py_file in sorted(fw_dir.glob("*.py")):
-        if py_file.name == "cns_version.py":
+    for py_file in _version_ratchet_files(repo_root):
+        try:
+            tree = _parsed_ast(py_file, ast_cache)
+        except SyntaxError as exc:
+            errors.append(f"Hardcoded version fallback ratchet could not parse {_rel(py_file, repo_root)}: {exc}")
             continue
-        tree = _parsed_ast(py_file, ast_cache)
         rel = _rel(py_file, repo_root)
         for node in ast.walk(tree):
-            bound_name: str | None = None
-            value: ast.AST | None = None
+            pairs: list[tuple[str, ast.AST]] = []
             if isinstance(node, ast.Assign):
                 for tgt in node.targets:
-                    bound_name = _version_binding_name(tgt) or bound_name
-                value = node.value
+                    pairs.extend(_version_assignment_pairs(tgt, node.value))
             elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
-                bound_name = _version_binding_name(node.target)
-                value = node.value
+                pairs.extend(_version_assignment_pairs(node.target, node.value))
             elif isinstance(node, ast.NamedExpr):
-                bound_name = _version_binding_name(node.target)
-                value = node.value
-            elif (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "getattr"
-                and len(node.args) >= 3
-                and isinstance(node.args[1], ast.Constant)
-                and isinstance(node.args[1].value, str)
-                and node.args[1].value.lstrip("_") in _CNS_VERSION_BINDING_NAMES
-            ):
-                bound_name = node.args[1].value
-                value = node.args[2]
-            if bound_name is None or value is None:
-                continue
-            for literal in _hardcoded_semver_literals(value):
-                errors.append(
-                    f"Hardcoded version fallback violation: {rel}:{node.lineno} binds {bound_name} to {literal!r} "
-                    f"(use {_VERSION_UNKNOWN_SENTINEL!r} or import from cns_version)"
-                )
+                pairs.extend(_version_assignment_pairs(node.target, node.value))
+            elif isinstance(node, ast.Call):
+                hit = _version_call_default(node)
+                if hit is not None:
+                    pairs.append(hit)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                pairs.extend(_version_function_defaults(node.args))
+            for bound_name, value in pairs:
+                for literal in _hardcoded_semver_literals(value):
+                    errors.append(
+                        f"Hardcoded version fallback violation: {rel}:{node.lineno} binds {bound_name} to {literal!r} "
+                        f"(use {_VERSION_UNKNOWN_SENTINEL!r} or import from cns_version)"
+                    )
 
 
 def main() -> int:

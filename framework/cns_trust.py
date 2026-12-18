@@ -1118,7 +1118,9 @@ def _resolve_trusted_ssh_keygen(*, repo_root: Path | None = None) -> str:
         if not any(_path_is_within(real_target, root) for root in roots):
             rejected.append(f"{candidate} (resolves outside trusted system roots: {real_target})")
             continue
-        return str(candidate)
+        # Return the validated real target (not the symlink) so a later re-pointing of the
+        # symlink cannot swap the executable between validation and use (TOCTOU).
+        return str(real_target)
 
     detail = f" Rejected: {'; '.join(rejected)}." if rejected else ""
     raise UntrustedExecutableError(
@@ -1375,7 +1377,9 @@ def _verify_eos_manifest_and_files(
                     critical.append(f"{pkg_label}/{MANIFEST_SIG_FILENAME} SSH signature verification could not run: {exc}")
                 else:
                     if proc.returncode != 0:
-                        critical.append("eos/CNS_MANIFEST.json.sig failed SSH cryptographic signature verification")
+                        critical.append(
+                            f"{pkg_label}/{MANIFEST_SIG_FILENAME} failed SSH cryptographic signature verification"
+                        )
 
         return (len(critical) == 0, cns_ver)
 

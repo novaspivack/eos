@@ -25,7 +25,6 @@ import hashlib
 import json
 import re
 import secrets
-import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -494,11 +493,18 @@ def verify_ssh_proof_of_possession(
         }
 
     normalized_sig_bytes = _inspect_sshsig_armored(clean_sig, clean_pub, expected_namespace=namespace)
-    ssh_keygen = shutil.which("ssh-keygen")
-    if not ssh_keygen:
+    # Resolve ssh-keygen only from tamper-safe system directories (never ambient PATH), sharing
+    # the trust-verification resolver so contributor proof-of-possession cannot be spoofed.
+    try:
+        import cns_trust  # noqa: PLC0415 - lazy: trust module is only needed for real verification
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import cns_trust  # type: ignore[no-redef]
+    try:
+        ssh_keygen = cns_trust._resolve_trusted_ssh_keygen()
+    except cns_trust.UntrustedExecutableError as exc:
         raise CommunityAuthError(
-            "ssh-keygen binary not found on PATH; cannot cryptographically verify SSH proof-of-possession"
-        )
+            f"No trusted ssh-keygen available; cannot cryptographically verify SSH proof-of-possession: {exc}"
+        ) from exc
 
     with tempfile.TemporaryDirectory(prefix="cns_pop_") as tmpdir:
         tdir = Path(tmpdir)

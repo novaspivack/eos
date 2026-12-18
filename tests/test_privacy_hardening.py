@@ -394,3 +394,138 @@ def test_clean_public_repo_valid_pass_under_both_modes(tmp_path: Path) -> None:
     assert _p6(repo, card, redact_findings=True) == []
     rep = cns_privacy.check_privacy(repo, redact_findings=True)
     assert not [f for f in rep["findings"] if f["code"] == "PRIV-06"]
+
+
+# ---------------------------------------------------------------------------
+# 4. Recursive front-matter leaf scanning (non-registry keys and nested values)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "front",
+    [
+        {"wake_on": {"card_done": "CRM-02"}},
+        {"wake_on": {"epic_complete": PRIVATE_EPIC}},
+        {"routed_from": "CRM-02"},
+        {"owns_paths": [".cns-local/streams/crm/notes.md"]},
+        {"attachments": [{"path": "internal/private/deal.pdf"}]},
+        {"depends_on": [{"card": "CRM-02"}]},
+        {"custom_meta": {"nested": [["CRM-02"]]}},
+    ],
+    ids=["wake_on_card_done", "wake_on_epic", "routed_from", "owns_paths", "attachments", "depends_on_dict", "deep"],
+)
+def test_non_registry_and_nested_front_matter_leaves_are_scanned(tmp_path: Path, front: dict[str, Any]) -> None:
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    card = _write_card(pub_ep, "S1-02", front=front)
+    hits = _p6(repo, card)
+    assert hits and hits[0]["code"] == "PRIV-06"
+    key = next(iter(front))
+    assert any(f"metadata {key}" in h for h in hits[0]["details"]["priv06_hits"])
+    red = _p6(repo, card, redact_findings=True)
+    assert "CRM-02" not in json.dumps(red) and PRIVATE_EPIC not in json.dumps(red)
+
+
+def test_nested_leaves_with_public_targets_and_opaque_keys_pass(tmp_path: Path) -> None:
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    card = _write_card(
+        pub_ep,
+        "S1-02",
+        front={
+            "wake_on": {"card_done": "S1-01"},
+            "depends_on": [{"card": "S1-01"}, f"{PUBLIC_EPIC}/CRM-01"],
+            "owns_paths": ["framework/x.py"],
+            "attachments": [{"path": "docs/diagram.png"}],
+            "has_private_companion": True,
+            "evidence_hashes": {"sha256": "deadbeef"},
+        },
+    )
+    assert _p6(repo, card) == []
+
+
+def test_inbox_promoted_from_backlink_still_passes_with_leaf_scan(tmp_path: Path) -> None:
+    repo, _priv, pub_ep = _setup_repo(tmp_path)
+    inbox = repo / ".cns-local" / "streams" / "inbox"
+    _write_card(inbox, "INB-20261218-001", front={"visibility": "local_private", "kind": "triage_inbox"})
+    (inbox / "_cns" / "EPIC.md").write_text(
+        "---\nid: EPIC_000_INB\nkind: triage_inbox\nprivate: true\nvisibility: private\n---\n", encoding="utf-8"
+    )
+    card = _write_card(
+        pub_ep,
+        "S1-02",
+        front={"promoted_from": "INB-20261218-001", "routed_from": {"inbox": "INB-20261218-001"}},
+        body="Promoted from INB-20261218-001.\n",
+    )
+    assert _p6(repo, card) == []
+
+
+def test_default_inbox_dir_without_streams_entry_is_triage_inbox(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    for rel in (".cns-local/streams/inbox", ".eos-local/streams/inbox", ".cns-local/private/inbox"):
+        ep = repo / rel
+        ep.mkdir(parents=True, exist_ok=True)
+        assert cns_privacy._priv06_is_triage_inbox_epic(ep, repo, [])
+    other = repo / ".cns-local" / "streams" / "crm"
+    other.mkdir(parents=True, exist_ok=True)
+    assert not cns_privacy._priv06_is_triage_inbox_epic(other, repo, [])
+    scaffolded = repo / "internal" / "private" / "triage"
+    (scaffolded / "_cns").mkdir(parents=True)
+    (scaffolded / "_cns" / "EPIC.md").write_text("---\nid: EPIC_000_INB\nkind: triage_inbox\n---\n", encoding="utf-8")
+    assert cns_privacy._priv06_is_triage_inbox_epic(scaffolded, repo, [])
+
+
+# ---------------------------------------------------------------------------
+# 5. Fail-closed visibility readers (upstream watches, tracked renders, backlog labels)
+# ---------------------------------------------------------------------------
+
+
+class _StubCard:
+    def __init__(self, vis: Any) -> None:
+        self._vis = vis
+        self.id = "S1-99"
+
+    def opt(self, key: str, default: Any = None) -> Any:
+        return self._vis if key == "visibility" else default
+
+
+@pytest.mark.parametrize(
+    ("vis", "expected"),
+    [
+        ("secret", True),
+        ("local-private", True),
+        ("local_private", True),
+        ("private", True),
+        ("local_private_gitignored", True),
+        (True, True),
+        ("public", False),
+        ("repo_private", False),
+        (None, False),
+        ("", False),
+    ],
+)
+def test_tracked_render_card_visibility_fails_closed(vis: Any, expected: bool) -> None:
+    assert epic_mod._is_private_card_visibility(_StubCard(vis)) is expected
+
+
+def test_upstream_watch_unknown_visibility_and_errors_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cns_upstream
+
+    repo = _init_repo(tmp_path)
+    assert cns_upstream._is_watch_private(repo, {"visibility": "secret"}) is True
+    assert cns_upstream._is_watch_private(repo, {"visibility": "tracked"}) is True
+    assert cns_upstream._is_watch_private(repo, {"visibility": "public"}) is False
+    assert cns_upstream._is_watch_private(repo, {"owned_adapters": ["framework/x.py"]}) is False
+
+    def _boom(_root: Any) -> Any:
+        raise OSError("policy unreadable")
+
+    monkeypatch.setattr(cns_privacy, "load_privacy_policy", _boom)
+    assert cns_upstream._is_watch_private(repo, {"visibility": "public"}) is True
+
+
+def test_backlog_unknown_visibility_label_clamps_to_local_private() -> None:
+    import cns_backlog
+
+    assert cns_backlog._normalize_item_visibility(ep_is_priv=False, raw_vis="secret") == "local_private"
+    assert cns_backlog._normalize_item_visibility(ep_is_priv=False, raw_vis="public") == "public"
+    assert cns_backlog._normalize_item_visibility(ep_is_priv=False, raw_vis=None) == "public"
+    assert cns_backlog._normalize_item_visibility(ep_is_priv=True, raw_vis="public") == "local_private"

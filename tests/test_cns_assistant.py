@@ -689,3 +689,40 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "47 operational handbooks",
     ):
         assert tok.lower() in res_upstream["reply"].lower(), f"Missing {tok!r}: {res_upstream['reply']}"
+
+
+def test_assistant_knowledge_and_chat_cover_privacy_hook_and_audit_hardening(tmp_path: Path) -> None:
+    """KB + local $0 assistant document blob hooks, redaction, PRIV-05 parsing, strict audits and age scrubbing."""
+    knowledge = (FRAMEWORK / "CNS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
+    for needle in (
+        "CARD_RELATION_METADATA_KEYS",
+        "--staged-blobs",
+        "--pushed-refs-stdin",
+        "--pushed-fallback-head",
+        "--redact-findings",
+        "private-ref:<sha8>",
+        "--allow-truncated-history",
+        "normalize_visibility_fail_closed",
+        "AGE-SECRET-KEY-PQ-1",
+        "git lfs pre-push",
+        "Helm",
+    ):
+        assert needle in knowledge, f"CNS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
+
+    repo = tmp_path / "assistant_privacy_repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    install_mod.install(repo)
+    snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
+    res = cns_control.handle_chat_message(
+        repo,
+        snap,
+        "How do --staged-blobs, --redact-findings and audit-public --allow-truncated-history work?",
+        writable=False,
+    )
+    reply = res["reply"]
+    for tok in (CNS_VERSION, "--pushed-refs-stdin", "git lfs pre-push", "private-ref:<sha8>", "P1", "AGE-SECRET-KEY"):
+        assert tok in reply, f"Missing {tok!r}: {reply}"
+    assert "EOS v" not in reply

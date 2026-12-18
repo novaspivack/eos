@@ -4431,32 +4431,37 @@ def validate(
         rep.errors.append(f"PRIV-06 reference check failed: {exc}")
         epic_is_private = True
     if not epic_is_private:
-        for c in cards.values():
-            if c.error or _is_private_card_visibility(c):
-                continue
-            try:
-                priv06_res = cns_privacy.check_priv06_references(
-                    priv_repo_root,
-                    card_path=c.path,
-                    meta=c.meta,
-                    body=c.body,
+        # One scan scope memoizes the repo-wide PRIV-06 private-ID scope across every card; CI=true
+        # (or explicit opt-in) redacts private IDs to private-ref:<sha8> tokens in validate output.
+        priv06_redact = cns_privacy.resolve_redact_findings(None)
+        with cns_privacy.repo_scan_scope():
+            for c in cards.values():
+                if c.error or _is_private_card_visibility(c):
+                    continue
+                try:
+                    priv06_res = cns_privacy.check_priv06_references(
+                        priv_repo_root,
+                        card_path=c.path,
+                        meta=c.meta,
+                        body=c.body,
+                        redact_findings=priv06_redact,
+                    )
+                except cns_privacy.PrivacyPolicyError as exc:
+                    rep.errors.append(f"PRIV-06 reference check failed: {exc}")
+                    break
+                raw_violations = (
+                    (priv06_res.get("violations") or priv06_res.get("errors") or [])
+                    if isinstance(priv06_res, dict)
+                    else (list(priv06_res) if isinstance(priv06_res, (list, tuple)) else [])
                 )
-            except cns_privacy.PrivacyPolicyError as exc:
-                rep.errors.append(f"PRIV-06 reference check failed: {exc}")
-                break
-            raw_violations = (
-                (priv06_res.get("violations") or priv06_res.get("errors") or [])
-                if isinstance(priv06_res, dict)
-                else (list(priv06_res) if isinstance(priv06_res, (list, tuple)) else [])
-            )
-            for item in raw_violations:
-                if isinstance(item, dict):
-                    code = str(item.get("code") or "PRIV-06")
-                    msg = str(item.get("message") or item.get("detail") or item.get("reason") or item)
-                    src = str(item.get("source") or item.get("path") or "").strip()
-                    rep.errors.append(f"{code} ({src}): {msg}" if src else f"{code}: {msg}")
-                else:
-                    rep.errors.append(str(item))
+                for item in raw_violations:
+                    if isinstance(item, dict):
+                        code = str(item.get("code") or "PRIV-06")
+                        msg = str(item.get("message") or item.get("detail") or item.get("reason") or item)
+                        src = str(item.get("source") or item.get("path") or "").strip()
+                        rep.errors.append(f"{code} ({src}): {msg}" if src else f"{code}: {msg}")
+                    else:
+                        rep.errors.append(str(item))
 
     try:
         repo_cfg = _effective_repo_config(epic.repo_root or epic.root)
@@ -5170,8 +5175,15 @@ def _counts_table(label: str, groups: dict[str, list[Card]]) -> list[str]:
 
 
 def _is_private_card_visibility(card: Card) -> bool:
-    vis = str(card.opt("visibility") or "").strip().lower()
-    return vis in ("private", "local_private", "local_private_gitignored")
+    """True when the card's visibility is local_private, including unknown tiers (fail-closed clamp)."""
+    raw = card.opt("visibility")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return False
+    if str(raw).strip().lower() == "local_private_gitignored":
+        return True
+    return (
+        cns_privacy.normalize_visibility_fail_closed(raw, context=f"tracked render card {card.id}") == "local_private"
+    )
 
 
 def _filter_cards_for_tracked_render(epic: Epic, cards: dict[str, Card]) -> tuple[dict[str, Card], int]:
@@ -21003,6 +21015,12 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     )
     cpriv.add_argument("--remote", dest="remote_name", default=None, help="remote name for new-branch pushes (pre-push first argument)")
     cpriv.add_argument(
+        "--pushed-fallback-head",
+        dest="pushed_fallback_head",
+        action="store_true",
+        help="with --pushed-refs-stdin: if stdin is empty (consumed by an earlier hook), scan HEAD --not --remotes[=<remote>] instead",
+    )
+    cpriv.add_argument(
         "--redact-findings",
         dest="redact_findings",
         action="store_true",
@@ -23248,12 +23266,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "check-privacy":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             pushed_updates: list[dict[str, str]] | None = None
+            fallback_head = False
             if getattr(args, "pushed_refs_stdin", False):
+                stdin_text = sys.stdin.read()
                 try:
-                    pushed_updates = cns_privacy.parse_pre_push_ref_updates(sys.stdin.read())
+                    pushed_updates = cns_privacy.parse_pre_push_ref_updates(stdin_text)
                 except ValueError as exc:
                     print(f"check-privacy: {exc} (failing closed)", file=sys.stderr)
                     return 1
+                # Only truly empty stdin falls back; a ref-deletion line is a real (object-free) update.
+                fallback_head = bool(getattr(args, "pushed_fallback_head", False)) and not stdin_text.strip()
+            elif getattr(args, "pushed_fallback_head", False):
+                fallback_head = True
             report = cns_privacy.check_privacy(
                 repo_root,
                 strict=bool(args.strict),
@@ -23261,6 +23285,7 @@ def main(argv: list[str] | None = None) -> int:
                 staged_blobs=bool(getattr(args, "staged_blobs", False)),
                 pushed_refs=pushed_updates,
                 remote_name=getattr(args, "remote_name", None),
+                pushed_fallback_head=fallback_head,
             )
             if args.as_json:
                 print(json.dumps(report, indent=2))

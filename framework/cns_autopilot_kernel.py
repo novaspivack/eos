@@ -91,6 +91,11 @@ except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallba
     except ImportError:  # pragma: no cover - pure-stdlib fallback when PyYAML is absent
         cns_privacy = None  # type: ignore[assignment]
 
+try:
+    import cns_secret_patterns  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback (stdlib-only module)
+    from . import cns_secret_patterns  # type: ignore[no-redef]
+
 
 # ---------------------------------------------------------------------------
 # Exceptions & Immutable Constants
@@ -817,6 +822,7 @@ def scrub_secrets(text: str | None) -> str:
     s = _sanitize_untrusted(str(text))
     for pat, repl in _SECRET_PATTERNS:
         s = pat.sub(repl, s)
+    s, _ = cns_secret_patterns.redact_secret_tokens(s)
     s = _HOST_HOME_PATH_RE.sub("[HOME]/", s)
     return s
 

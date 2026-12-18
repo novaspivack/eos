@@ -1877,7 +1877,8 @@ def _normalize_item_visibility(
                 return "local_private"
             return norm
         except ValueError:
-            pass
+            # Unrecognized tiers are clamped fail-closed (never labeled public).
+            return "local_private"
     return "local_private" if ep_is_priv else "public"
 
 

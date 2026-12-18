@@ -96,8 +96,13 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         # age plugin identities: ``AGE-PLUGIN-<NAME>-1<bech32 data>`` (e.g. hardware-token stubs).
+        # ReDoS-safe: name segments exclude ``-`` and are length-bounded, so repeated
+        # ``AGE-PLUGIN-`` prefixes cannot trigger quadratic backtracking on large blobs.
         "age plugin identity",
-        re.compile(rf"\bAGE-PLUGIN-[A-Z0-9][A-Z0-9._+-]*-1[{_AGE_BECH32_UPPER}]{{10,}}"),
+        re.compile(
+            rf"\bAGE-PLUGIN-[A-Z0-9][A-Z0-9._+]{{0,63}}(?:-[A-Z0-9._+]{{1,64}}){{0,3}}"
+            rf"-1[{_AGE_BECH32_UPPER}]{{10,}}"
+        ),
     ),
 )
 
@@ -329,19 +334,42 @@ def has_pii(
     return bool(scan_pii(text, allowed_emails=allowed_emails))
 
 
+def redact_secret_tokens(text: str | None, *, replacement: str = "[REDACTED]") -> tuple[str, int]:
+    """Replace every canonical ``SECRET_PATTERNS`` match in ``text`` with ``replacement``.
+
+    Shared by every secret scrubber (diff snapshots, remote transport, autopilot logs) so new
+    credential formats added to ``SECRET_PATTERNS`` are redacted everywhere. Unlike
+    ``redact_secrets`` this does not touch PII or local home paths, so callers keep their own
+    path/PII conventions. Returns ``(redacted_text, replacement_count)``.
+    """
+    if not text:
+        return ("", 0)
+    cleaned = str(text)
+    total = 0
+    for label, pat in SECRET_PATTERNS:
+        if label == "Bearer token":
+            hits = 0
+
+            def _bearer_repl(m: re.Match[str]) -> str:
+                nonlocal hits
+                if _is_plausible_bearer_token(m.group(0)):
+                    hits += 1
+                    return replacement
+                return m.group(0)
+
+            cleaned = pat.sub(_bearer_repl, cleaned)
+            total += hits
+        else:
+            cleaned, n = pat.subn(replacement, cleaned)
+            total += n
+    return (cleaned, total)
+
+
 def redact_secrets(text: str) -> str:
     """Replace secrets, hard-never-commit PII, and local home paths in ``text`` with ``[REDACTED]``."""
     if not text:
         return ""
-    cleaned = text
-    for label, pat in SECRET_PATTERNS:
-        if label == "Bearer token":
-            cleaned = pat.sub(
-                lambda m: "[REDACTED]" if _is_plausible_bearer_token(m.group(0)) else m.group(0),
-                cleaned,
-            )
-        else:
-            cleaned = pat.sub("[REDACTED]", cleaned)
+    cleaned, _ = redact_secret_tokens(text)
     cleaned = LOCAL_HOME_PATH_PATTERN.sub("[REDACTED]", cleaned)
     for label, pat in HARD_NEVER_COMMIT_PII_PATTERNS:
         kind = _PII_KIND_BY_LABEL.get(label, "pii")
@@ -380,6 +408,7 @@ __all__ = [
     "has_pii",
     "has_raw_credential",
     "is_synthetic_fixture_path",
+    "redact_secret_tokens",
     "redact_secrets",
     "scan_pii",
     "scan_secrets",

@@ -4195,6 +4195,26 @@ def _local_grounded_chat(
             "writable": writable,
         }
 
+    if re.search(
+        r"(?:--staged-blobs|--pushed-refs-stdin|--pushed-fallback-head|--redact-findings|private-ref|"
+        r"--allow-truncated-history|\bshallow\s+clone|\bpartial\s+clone|\bpre-push\s+hook|\bpre-commit\s+hook|"
+        r"\bblob\s+scan|\bjsonc\b|\bhelm\s+template|\bage-secret-key|\bunknown\s+visibility)",
+        low,
+    ):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**SwarmCNS v{CNS_VERSION} Privacy Hooks, Blob Scans & Strict Public Audits (`framework/cns_privacy.py`, `framework/cns_publish_audit.py`, `docs/CLI_REFERENCE.md`):**\n"
+                "- **Hooks:** `epic.py privacy install-hook --pre-commit --pre-push` makes pre-commit scan staged index blobs (`check-privacy --strict --staged-blobs`) and pre-push scan every new blob and every introduced path in the pushed range (`--pushed-refs-stdin --pushed-fallback-head --remote <remote>`). Pre-push restores stdin for later lines like `git lfs pre-push`, falls back to `HEAD` minus the remote's branches only on empty stdin, and warns instead of failing on older vendored CLIs.\n"
+                "- **Redaction:** `--redact-findings` (automatic when `CI=true`) swaps private IDs and paths for stable `private-ref:<sha8>` tokens; they are pseudonymous (unkeyed hash), not secret.\n"
+                "- **`PRIV-05` parsing:** JSONC, custom YAML tags (`!Ref`, `!!python/name:`) and empty files parse cleanly; clean Helm templates get a non-blocking note; unparseable files with private markers always error.\n"
+                "- **`audit-public --strict`:** shallow/partial clones and failed or truncated history scans are `P1` blockers unless you pass `--allow-truncated-history` (then `P2` + loud banner).\n"
+                "- **Fail-closed visibility & secrets:** unknown visibility values are treated as `local_private`; every scrubber redacts `AGE-SECRET-KEY-…` and `AGE-PLUGIN-…` identities while leaving `age1…` recipients visible."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
     if re.search(r"\b(?:repo_posture|private_may_publish|private_team|audit-public|audit-publish|priv-06|privacy\s+posture|privacy\s+exception)\b", low):
         return {
             "provider": "local",
