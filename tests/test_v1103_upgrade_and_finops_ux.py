@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
 import os
@@ -27,6 +28,12 @@ import cns_finops_parsers  # noqa: E402
 import cns_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
+
+
+def _recent_ts(offset_s: int = 0) -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=2) + timedelta(seconds=offset_s)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -70,7 +77,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
         return json.dumps(
             {
                 "type": "assistant",
-                "timestamp": "2026-12-11T12:00:00Z",
+                "timestamp": _recent_ts(0),
                 "sessionId": sid,
                 "cwd": cwd,
                 "message": {
@@ -98,8 +105,8 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
     def _codex_lines(sid: str, cwd: str, in_tok: int) -> str:
         return "\n".join(
             [
-                json.dumps({"type": "session_meta", "timestamp": "2026-12-11T12:00:00Z", "payload": {"id": sid, "cwd": cwd, "model": "gpt-6.2-preview"}}),
-                json.dumps({"type": "event_msg", "timestamp": "2026-12-11T12:00:05Z", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": in_tok, "output_tokens": 50}}}}),
+                json.dumps({"type": "session_meta", "timestamp": _recent_ts(0), "payload": {"id": sid, "cwd": cwd, "model": "gpt-6.2-preview"}}),
+                json.dumps({"type": "event_msg", "timestamp": _recent_ts(5), "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": in_tok, "output_tokens": 50}}}}),
             ]
         ) + "\n"
 
@@ -108,7 +115,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
     big_meta = json.dumps(
         {
             "type": "session_meta",
-            "timestamp": "2026-12-11T12:00:00Z",
+            "timestamp": _recent_ts(0),
             "payload": {
                 "id": "cx-b",
                 "cwd": str(repo_b.resolve()),
@@ -120,7 +127,7 @@ def test_claude_and_codex_repo_scoping_and_all_repos_opt_out(tmp_path: Path) -> 
     big_ev = json.dumps(
         {
             "type": "event_msg",
-            "timestamp": "2026-12-11T12:00:05Z",
+            "timestamp": _recent_ts(5),
             "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 7000, "output_tokens": 50}}},
         }
     )
@@ -190,8 +197,8 @@ def test_install_upgrade_fast_no_epics_and_auto_ingest_flag(tmp_path: Path) -> N
     (cx_dir / "sess.jsonl").write_text(
         "\n".join(
             [
-                json.dumps({"type": "session_meta", "timestamp": "2026-12-11T12:00:00Z", "payload": {"id": "up-cx-1", "cwd": str(repo.resolve()), "model": "gpt-6.2-preview"}}),
-                json.dumps({"type": "event_msg", "timestamp": "2026-12-11T12:00:05Z", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 5000, "output_tokens": 500}}}}),
+                json.dumps({"type": "session_meta", "timestamp": _recent_ts(0), "payload": {"id": "up-cx-1", "cwd": str(repo.resolve()), "model": "gpt-6.2-preview"}}),
+                json.dumps({"type": "event_msg", "timestamp": _recent_ts(5), "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 5000, "output_tokens": 500}}}}),
             ]
         )
         + "\n",
@@ -269,8 +276,8 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
     (cx_dir / "dash_cx.jsonl").write_text(
         "\n".join(
             [
-                json.dumps({"type": "session_meta", "timestamp": "2026-12-11T12:00:00Z", "payload": {"id": "dash-1", "cwd": str(repo.resolve()), "model": "gpt-5.3"}}),
-                json.dumps({"type": "event_msg", "timestamp": "2026-12-11T12:00:05Z", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 4000, "output_tokens": 400}}}}),
+                json.dumps({"type": "session_meta", "timestamp": _recent_ts(0), "payload": {"id": "dash-1", "cwd": str(repo.resolve()), "model": "gpt-5.3"}}),
+                json.dumps({"type": "event_msg", "timestamp": _recent_ts(5), "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 4000, "output_tokens": 400}}}}),
             ]
         )
         + "\n",
@@ -396,7 +403,7 @@ def test_claude_scoping_blocks_sibling_prefix_collision_nested_subagents_and_rel
         json.dumps(
             {
                 "type": "assistant",
-                "timestamp": "2026-12-11T12:00:00Z",
+                "timestamp": _recent_ts(0),
                 "sessionId": "docs-1",
                 "cwd": str(repo_eos_docs.resolve()),
                 "message": {"model": "claude-haiku-5-5", "usage": {"input_tokens": 500, "output_tokens": 50}},
@@ -413,7 +420,7 @@ def test_claude_scoping_blocks_sibling_prefix_collision_nested_subagents_and_rel
         json.dumps(
             {
                 "type": "assistant",
-                "timestamp": "2026-12-11T12:00:00Z",
+                "timestamp": _recent_ts(0),
                 "sessionId": "sub-1",
                 "message": {"model": "claude-haiku-5-5", "usage": {"input_tokens": 700, "output_tokens": 70}},
             }

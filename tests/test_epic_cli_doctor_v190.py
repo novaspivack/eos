@@ -40,6 +40,7 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PLUGIN_DATA", str(tmp_path / "plugin_data"))
     monkeypatch.delenv("CNS_CONFIG", raising=False)
     monkeypatch.delenv("CNS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
     monkeypatch.delenv("CNS_AUTO_HOOK", raising=False)
     monkeypatch.delenv("CNS_ALLOW_INSECURE_AUTOPILOT", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
@@ -296,13 +297,17 @@ def test_owns_paths_self_expansion_ban_acceptance_pin_and_worktree_session_id(tm
 # ---------------------------------------------------------------------------
 
 
-def test_validation_hardening_cross_repo_and_decision_cycles(tmp_path: Path, _isolated_home: Path) -> None:
+def test_validation_hardening_cross_repo_and_decision_cycles(
+    tmp_path: Path, _isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo_a, ep_a_dir = _init_repo_with_epic(tmp_path, "repo_a", epic_id="EPIC_001_AA1", with_git=True)
     repo_b, ep_b_dir = _init_repo_with_epic(tmp_path, "repo_b", epic_id="EPIC_002_BB2", with_git=True)
 
     cns_dir = _isolated_home / ".eos"
     cns_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(cns_dir, 0o700)
+    monkeypatch.setenv("CNS_GLOBAL_HOME", str(cns_dir))
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
     repos_json = cns_dir / "repos.json"
     repos_json.write_text(
         json.dumps({"repos": {"repo-a": str(repo_a), "repo-b": str(repo_b)}}, indent=2) + "\n",

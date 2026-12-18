@@ -21,6 +21,7 @@ def _isolate_eos_global_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     isolated_home = tmp_path / ".cns_test_global_home"
     isolated_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CNS_GLOBAL_HOME", str(isolated_home))
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
     monkeypatch.delenv("CNS_MASTER_POLICY_PATH", raising=False)
     # Prevent temporary installed-repo copies (`tmp_path/.../cns`) from staying
     # prepended to sys.path across tests under pytest-xdist `--dist worksteal`.
