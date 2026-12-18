@@ -4,6 +4,9 @@ Short project handoff for humans and AI agents working on the `swarmcns/swarmcns
 
 ## Active Roadmap
 
+**Planned Next Epics:**
+- **`specs/EPIC_054_SHD`** ([EPIC.md](EPIC_054_SHD/_cns/EPIC.md), [054_000_SHD_MASTER_ORCHESTRATION.md](EPIC_054_SHD/054_000_SHD_MASTER_ORCHESTRATION.md), `0/4` todo, `status: planned`) — **Pre-Existing Privacy, Trust, Audit & Version Hardening**: independent security hardening patch (`v2.5.2`-ready) fixing `PRIV-06` unscanned GraphRAG relation keys (`cns_privacy.py:3000` vs `cns_recall.py:168-177`) + core-stage prefix blindness (`CRM`/`NOT`/`PAP`/`IDE`/`WCH`) + CI finding redaction (`S1-01`), fail-closed `PRIV-05` YAML/JSON parse errors + staged-blob/pushed-range Git hooks + strict `audit-public` Plane-2 truncation + `age` secret-key patterns (`S1-02`), fail-closed `normalize_visibility()` `ValueError` clamping in `cns_followon.py`/`cns_privacy.py` + `PATH`-safe `ssh-keygen` resolution in `cns_trust.py` + stale `CNS_VERSION` fallback cleanup (`S1-03`), and full verification/docs sync (`S2-01`).
+
 **Current Published Release (`SwarmCNS™ v2.5.1` — `github.com/swarmcns/swarmcns`, Fair Source `FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge; historical `<= v1.10.x` releases remain `AGPL-3.0-only`):**
 
 _Shipped across `v2.1.0` – `v2.5.1` (green CI, published on GitHub Releases, floating `v2`, PyPI, Official MCP Registry, Glama, and `https://updates.swarmcns.ai/feed.atom`):_
